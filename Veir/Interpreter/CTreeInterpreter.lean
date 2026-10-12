@@ -38,9 +38,11 @@ def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
     Builtin.interpretOpCTree opType properties resultTypes operands blockOperands mem
   | .func .call => interpretCall Func.callInterface properties operands mem
   | .riscv_cf .call => interpretCall Riscv_Cf.callInterface properties operands mem
-  /- Other dialects rely on lifting the `Interp`-based interpreter. -/
+  /- Other dialects rely on lifting the `Interp`-based interpreter, which runs on an
+  `EffectState`. Its entropy and network components start empty and are dropped afterwards. -/
   | opType =>
-    monadLift <| Veir.interpretOp' opType properties resultTypes operands blockOperands mem
+    monadLift <| (Veir.interpretOp' opType properties resultTypes operands blockOperands
+      ⟨mem, .empty, .empty⟩).map fun (vals, es, act) => (vals, es.memory, act)
 
 end CTree
 
@@ -103,13 +105,13 @@ def interpretOp (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
   let (resultValues, mem, action) ← CTree.interp (fun
     | .inl ⟨region, values, memoryState, inBounds⟩ => do
       let (state, results) ← runRegion region values
-        ({ variables := state.variables, memory := memoryState } : InterpreterState ctx) inBounds
+        ({ state with memory := memoryState } : InterpreterState ctx) inBounds
       return (state.memory, results)
     | .inr e => CTree.trigger (SubE := E) e)
     opCTreeWithRegion
   let some variables := state.variables.setResultValues? op resultValues inBounds
     | fail
-  return (⟨variables, mem⟩, action)
+  return ({ state with variables, memory := mem }, action)
 
 /--
 A location where interpretation occurs during `interpretCFG`.
@@ -133,7 +135,7 @@ def interpretCFG.iter (interpOpCode : OpCodeInterpreter E) {ctx : WfIRContext Op
       return ← fail
     let some variables := state.variables.setArgumentValues? block values | fail
     rlet some firstOp := block.getFirstOp ctx.raw | fail
-    return .inl (.inr ⟨firstOp, by grind⟩, ⟨variables, state.memory⟩)
+    return .inl (.inr ⟨firstOp, by grind⟩, { state with variables })
   | .inr ⟨op, opInBounds⟩ =>
     let (state, action) ← interpretOp interpOpCode op state opInBounds
     match action with
@@ -175,7 +177,7 @@ def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
     fail
   else
     let (state, results) ← interpretRegion interpOpCode funcOp.getFunctionBody
-      values ⟨.empty ctx, mem⟩
+      values ⟨{ EffectState.empty with memory := mem }, .empty ctx⟩
     return (state.memory, results)
 
 end

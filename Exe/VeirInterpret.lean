@@ -131,11 +131,12 @@ def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
       match region.getFirstBlock ctx.raw with
       | none => pure mem
       | some _ => do
+        let initial : InterpreterState ctx := ⟨{ EffectState.empty with memory := mem }, .empty ctx⟩
         let (state, results) ← expectOk name <|
           if useCTree then
             Tree.run <| CTree.resolveCalls @CTree.interpretOp' (ctx := ctx) functions
-              (CTree.interpretRegion @CTree.interpretOp' region #[] ⟨.empty ctx, mem⟩)
-          else interpretRegion region #[] (ctx := ctx) ⟨.empty ctx, mem⟩
+              (CTree.interpretRegion @CTree.interpretOp' region #[] initial)
+          else interpretRegion region #[] (ctx := ctx) initial
         let some value := results[0]? | pure state.memory
         expectOk name (state.memory.llvmStore ptr value)
 
@@ -194,12 +195,12 @@ def main (args : List String) : IO Unit := do
     let (mem, functions) ← materializeGlobals ctx firstOp MemoryState.empty useCTree
     let result :=
       if useCTree then
-        Tree.run <| CTree.resolveCalls @CTree.interpretOp' (ctx := ctx) functions
+        (Tree.run <| CTree.resolveCalls @CTree.interpretOp' (ctx := ctx) functions
           (CTree.interpretFunction @CTree.interpretOp' (ctx := ctx) mainOp.val #[] mem
-            (by sorry))
+            (by sorry))).map (·.2)
       else
-        interpretFunction (ctx := ctx) mainFunc #[] mem (by sorry)
-    let result := result.map (·.2)
+        let es := { EffectState.empty with memory := mem }
+        (interpretFunction (ctx := ctx) mainFunc #[] es (by sorry)).map (·.2)
     match result with
     | .ok results => IO.println s!"Program output: {results}"
     | .ub op? =>
