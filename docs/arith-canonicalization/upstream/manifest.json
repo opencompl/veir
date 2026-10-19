@@ -1,0 +1,24 @@
+{
+  "commit": "a8d64261bc4d45209be621bd01a4349aa99e50dd",
+  "url": "https://github.com/llvm/llvm-project/commit/a8d64261bc4d45209be621bd01a4349aa99e50dd",
+  "author_date": "2026-12-13T04:27:18Z",
+  "committer_date": "2026-12-13T04:27:18Z",
+  "subject": "[mlir][python] Make the source install directory configurable (#251338)",
+  "resolved_at_utc": "2026-12-13T06:12:02+00:00",
+  "files": {
+    "ArithCanonicalization.td": "dd13e8b9703cf5ae0baadf37d899b7a050996011f96fa7ce1f4ea64d28fc3eeb",
+    "ArithDialect.cpp": "97858dbfb3fbd38085f30f4d667fa6d8704b593ae8e60497e889eab2d81a995e",
+    "ArithOps.cpp": "155239b58e01c3439d00d71e58ef0c94557749fd2bb5d36d0e64739bf9dea3de",
+    "ArithOps.td": "d8342670fb5850cbb187c0dcda3ae2a83e0d1b51b0168743251f6a18ed342d01",
+    "Canonicalizer.cpp": "b49eac03651700f327d3c711b2583f680d5a3ce3dd2025ac5c29abaa933d1aaa",
+    "CastInterfaces.cpp": "986bdecbba28fe7a98037b683483e94796ba7591a7aff40f145d2b63b98b2561",
+    "CastInterfaces.h": "82d5cb1f7085637d031f0577638ba206d7a3f173a520499a799c6f8506b9314e",
+    "CastInterfaces.td": "9194957f9a19dab222b6ecd661f29d73d957abd3bc6ae49ec8d6e54b02704c73",
+    "CommonFolders.h": "52b0362642fb9e6d64382e34426f16d85372ad5b14f1250e60d95dc8f52e409c",
+    "GreedyPatternRewriteDriver.cpp": "0d27ab32fe98defdeb5f0e4294549bf010a5f5bf36886b96869e5ee4feb04c6c",
+    "OpDefinition.h": "65d1254f1877452e2c68e30bc95fe8f8ab8425b40e0652871f85e823ea2dda97",
+    "Operation.cpp": "89acf4ebac8e74de0891c78a61ecb9e3d5b99fa95188886fb363a60aa9288ba9",
+    "OperationSupport.cpp": "0faf2a165b790b646aea8b624cb58e8e5e64a7cceadeef3f25372b11ae533152",
+    "commit.txt": "9891875e9e82d696961d233baa788e4d57caab4238f4affae59f78d39676496c"
+  }
+}

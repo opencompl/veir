@@ -1,0 +1,41 @@
+import Veir.Passes.ArithCanonicalize.FoldBitwiseSupport
+
+/-! `arith.ori(x, all_ones) -> x`. -/
+
+namespace Veir.ArithCanonicalize.F059
+
+open Veir Veir.Puddle Veir.Data Veir.ArithPuddle
+open Veir.ArithCanonicalize
+
+def pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ty ← MatchProg.type (Attr := IntegerType)
+      let x ← MatchProg.value ty
+      let ones ← MatchProg.operation (.arith .constant) #[] #[ty]
+      MatchProg.matchNative (ty, ones.properties) (fun (ty, props) =>
+        props.intAttr?.any fun attr =>
+          (attr.type : TypeAttr) == ty &&
+          (BitVec.ofInt attr.type.bitwidth attr.value) ==
+            (BitVec.ofInt attr.type.bitwidth (-1)))
+      let _ ← MatchProg.root (.arith .ori) #[x, ones.res[0]!] #[ty]
+      return ones.res[0]!)
+    pure
+    (fun ones => ones)
+
+theorem valid : Pattern.Valid pattern := by
+  unfold pattern
+  provePuddleValid
+  simp only [RuntimeValue.Conforms.integerType,
+    forall_exists_index, forall_eq_apply_imp_iff]
+  rintro ⟨w, signedness⟩ x c vc _ hc _ result _ hresult hguard
+  obtain ⟨c, rfl, rfl⟩ := (constant_iff_exists _ _ _).mp hc
+  obtain rfl := (ori_iff _ _ _ _ _).mp hresult
+  simp only [ArithConstantProperties.intAttr?, Option.any_some, Bool.and_eq_true, beq_iff_eq] at hguard
+  obtain ⟨hty, hbits⟩ := hguard
+  have htype : c.type = IntegerType.mk w signedness := by grind
+  rw [htype] at hbits
+  rw [hbits]
+  exact or_ones_refines w x _
+
+end Veir.ArithCanonicalize.F059
