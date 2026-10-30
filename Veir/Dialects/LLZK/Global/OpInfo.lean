@@ -2,6 +2,7 @@ module
 
 public import Veir.IR.Simp
 public import Veir.IR.OpInfo
+public import Veir.IR.SymbolRef
 public import Veir.Verifier.Basic
 public import Veir.Dialects.LLZK.Global.Properties
 meta import Veir.Meta.OpCode
@@ -89,6 +90,8 @@ private def OperationPtr.resolveGlobalDef {OpInfo : Type} [IsOpCode OpInfo]
     (props : GlobalRefProperties) : Except String GlobalDefProperties := do
   let some moduleOp := op.getEnclosingBuiltinModule? ctx.raw
     | throw "expected an enclosing builtin.module"
+  let some referenceName := props.name_ref.getName?
+    | throw s!"'{props.name_ref}' does not name a global.def"
   let mut target : Option GlobalDefProperties := none
   for candidate in ctx.raw.operations.keys do
     if candidate.getParentOp! ctx.raw = some moduleOp then
@@ -96,8 +99,7 @@ private def OperationPtr.resolveGlobalDef {OpInfo : Type} [IsOpCode OpInfo]
       | some .«def» =>
         let candidateProps : LLZK.Global.propertiesOf .«def» :=
           candidate.getProperties! ctx.raw LLZK.Global.«def»
-        let candidateName := "@" ++ String.fromUTF8! candidateProps.sym_name.value
-        if candidateName = props.name_ref.value then
+        if candidateProps.sym_name.value = referenceName then
           if target.isSome then
             throw s!"global reference '{props.name_ref}' is ambiguous"
           target := some candidateProps
