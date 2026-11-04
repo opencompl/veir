@@ -113,9 +113,8 @@ theorem toNat_clz_setWidth {o w : Nat} (a : BitVec w) (h : w ≤ o) :
   induction o
   case zero =>
     have : w = 0 := by grind
-    simp only [BitVec.clz, Nat.zero_le, Nat.sub_eq_zero_of_le, BitVec.clzAuxRec, Std.le_refl,
-      BitVec.getLsbD_of_ge, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat, Nat.pow_zero,
-      Nat.mod_succ, this, Nat.add_zero]
+    simp only [clz, toNat_setWidth, Nat.pow_zero, ofNatLT_zero, Nat.le_add_left,
+      Nat.sub_eq_zero_of_le, ite_self, toNat_ofNat, Nat.mod_succ, this, Nat.sub_self, Nat.add_zero]
   case succ o' ih =>
     rcases Nat.lt_or_eq_of_le h
     case inl h' =>
