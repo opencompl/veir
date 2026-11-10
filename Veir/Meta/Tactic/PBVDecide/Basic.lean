@@ -25,7 +25,7 @@ meta def mkNatLT (a b : Expr) : Expr :=
   mkApp2 (mkApp2 (mkConst ``LT.lt [0]) Nat.mkType Nat.mkInstLT) a b
 
 meta inductive BinOp
-| add | sub
+| add | sub | mod
 deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
 /--
@@ -62,6 +62,7 @@ meta def WidthTm.boundAtoms (bound : Bool) : WidthTm → Std.HashSet Nat
   | .atom id => if bound then {id} else {}
   | .bin a .add b => .union (a.boundAtoms false) (b.boundAtoms false)
   | .bin a .sub b => .union (a.boundAtoms true) (b.boundAtoms false)
+  | .bin a .mod b => .union (a.boundAtoms true) (b.boundAtoms false)
 
 meta def WidthProp.boundAtoms : WidthProp → Std.HashSet Nat
   | .rel v _ w => .union (v.boundAtoms true) (w.boundAtoms true)
@@ -80,10 +81,12 @@ meta def WidthEnv.fvarId? (env : WidthEnv) (id : Nat) : Option FVarId :=
 meta def BinOp.toString : BinOp → String
   | .add => "add"
   | .sub => "sub"
+  | .mod => "mod"
 
 meta def BinOp.mkExpr : BinOp → Expr → Expr → Expr
   | .add => mkNatAdd
   | .sub => mkNatSub
+  | .mod => mkNatMod
 
 meta def RelOp.toString : RelOp → String
   | .lt => "lt"
@@ -142,6 +145,7 @@ meta def WidthTm.getUpperBound (tm : WidthTm) (bound : Nat) : Nat :=
   | .atom _ => bound
   | .bin wa .add wb => (wa.getUpperBound bound) + (wb.getUpperBound bound)
   | .bin wa .sub wb => (wa.getUpperBound bound).max (wb.getUpperBound bound)
+  | .bin wa .mod wb => (1 + wa.getUpperBound bound).max (wb.getUpperBound bound)
 
 meta def WidthProp.getUpperBound (tm : WidthProp) (bound : Nat) : Nat :=
   match tm with
