@@ -25,7 +25,7 @@ Reify a `Nat` width: literals, `+` and `-` become the corresponding `WidthTm`
 constructors, anything else (including a width variable) becomes an atom.
 -/
 public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
-  if let some val := e.nat? then
+  if let some val := e.rawNatLit? <|> e.nat? then
     return .lit val
   match_expr e with
   | HAdd.hAdd ty _ _ _ ae be =>
@@ -145,14 +145,14 @@ meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : Re
       else
         -- Run reification on the local decl to extract width terms
         let (_, reified) ← (visitExprRec (ldecl.type)).run { (← get) with widthTms := {} }
-        let newAtoms := reified.widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union t.getAtoms
-        let oldAtoms := (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union t.getAtoms
+        let newAtoms := reified.widthTms.atoms
+        let oldAtoms := (← get).widthTms.atoms
         -- Only if the term contains widths variables which also exist in the main goal
         -- then it should be reverted into the goal and translated
         let shared := newAtoms.inter oldAtoms
         if shared.size > 0 then
           trace[pbv_decide] m!"reverting {ldecl.toExpr}: it mentions a `BitVec` whose width \
-            shares {← shared.toList.mapM (·.toExpr reified.env)} with the goal"
+            shares {shared.toList.map (fun id => reified.env[id]?)} with the goal"
           modify fun s => { reified with widthTms := s.widthTms.union reified.widthTms }
           return visited.insert ldecl.fvarId ldecl
         else

@@ -13,7 +13,7 @@ namespace Veir.Meta.Tactic.PBVDecide
 /--
 Get the side goal for `prop`, creating a fresh mvar for it if there is none yet.
 -/
-meta def getOrCreateFreshMVar (g : MVarId)
+public meta def getOrCreateFreshMVar (g : MVarId)
   (prop : WidthProp) : TranslateM Expr := do
   if let some mvar := (← get).freshMVars.get? prop then
     return .mvar mvar
@@ -22,10 +22,23 @@ meta def getOrCreateFreshMVar (g : MVarId)
     modifyGet fun s =>
       (freshMVar, { s with freshMVars := s.freshMVars.insert prop freshMVar.mvarId! })
 
+/-- Create a proof obligation that the `WidthTm` is bounded by the blastWidth. -/
+meta def WidthInfo.getOrMakeBound (self : WidthInfo) (tm : WidthTm) (g : MVarId) : TranslateM (MVarId × FVarId) := do
+  if let some fvarId := self.hypWidthLeBoundNote then
+    return (g, fvarId)
+  let maskName := Name.mkSimple s!"m_{← tm.toNameM}"
+  let hypWidthLeBound ← getOrCreateFreshMVar g (.rel tm .le (.lit (← read).blastWidth))
+  let (hypWidthLeBoundFvar, g) ← g.withContext do g.note (Name.mkSimple s!"h_{maskName}_le_blast") hypWidthLeBound
+  trace[pbv_decide] m!"bounding the mask {maskName}, with the side goal \
+    {← tm.toExprM} ≤ {(← read).blastWidth}"
+  modify fun s => { s with widthInfos := s.widthInfos.insert tm { self with hypWidthLeBoundNote := hypWidthLeBoundFvar } }
+  return (g, hypWidthLeBoundFvar)
+
 /--
 Given a width term (`widthTm`), introduce a `BitVec` variable corresponding
-to the mask of that width. Then introduce a hypothesis bounding the width by the
-blast width and enforce it as a mask with `and_add_one_eq_zero_of_maskOfWidth`.
+to the mask of that width, and enforce it as a mask with
+`and_add_one_eq_zero_of_maskOfWidth`. The hypothesis bounding the width by the blast
+width is not introduced here, but on demand by `WidthInfo.getOrMakeBound`.
 -/
 meta def introMaskWidth (g : MVarId) (widthTm : WidthTm)
   : TranslateM (MVarId × WidthInfo) := g.withContext do
@@ -39,12 +52,8 @@ meta def introMaskWidth (g : MVarId) (widthTm : WidthTm)
     let maskName := Name.mkSimple s!"m_{name}"
     let (#[mask, maskHyp], g) ← g.introN 2 [maskName, Name.mkSimple s!"h_{maskName}"]
       | throwError m!"Failed to intro {``width_elim}"
-    -- Introduce width bound on the variable.
-    let blastWidth := (← read).blastWidth
-    trace[pbv_decide] m!"mask {maskName} for {expr}, with the side goal \
-      {expr} ≤ {blastWidth}"
-    let hypWidthLeBound ← getOrCreateFreshMVar g (.rel widthTm .le (.lit (← read).blastWidth))
-    let (hypWidthLeBoundNote, g) ← g.note (Name.mkSimple s!"h_{maskName}_le_blast") hypWidthLeBound
+    -- The bound on the width is introduced when needed, by `WidthInfo.getOrMakeBound`.
+    trace[pbv_decide] m!"mask {maskName} for {expr}"
     -- Assert the BitVec mask constraint.
     let hypExpr ← g.withContext do mkAppM ``and_add_one_eq_zero_of_maskOfWidth #[mkFVar maskHyp]
     let (_, g) ← g.note (Name.mkSimple s!"h_{maskName}_bv_mask") hypExpr
@@ -52,7 +61,6 @@ meta def introMaskWidth (g : MVarId) (widthTm : WidthTm)
     let info : WidthInfo := {
       widthMaskFVar := mask,
       widthMaskHypFvar := maskHyp
-      hypWidthLeBoundNote
     }
     modifyGet fun s =>
       ((g, info), { s with widthInfos := s.widthInfos.insert widthTm info })
@@ -78,9 +86,10 @@ meta def introMaskLit (g : MVarId) (widthLit : WidthTm) : TranslateM (MVarId × 
   let (mask, g) ← g.intro1P
   let (_maskValue, g) ← g.introN 1 [Name.mkSimple s!"{maskName}_val"]
   -- Prove that the mask is indeed a maskOfWidth
-  let applyMask ← mkAppM ``maskOfWidth #[o, n]
-  let proof ← g.withContext do mkExpectedTypeHint (← mkEqRefl (mkFVar mask)) (← mkEq (mkFVar mask) applyMask)
-  let (maskHyp, g) ← g.note (Name.mkSimple s!"h_{maskName}") proof
+  let (maskHyp, g) ← g.withContext do
+    let applyMask ← mkAppM ``maskOfWidth #[o, n]
+    let proof ← mkExpectedTypeHint (← mkEqRefl (.fvar mask)) (← mkEq (.fvar mask) applyMask)
+    g.note (Name.mkSimple s!"h_{maskName}") proof
   -- Prove that the lit respects the bound
   let (hypWidthLeBound, g) ←
     g.note (Name.mkSimple s!"h_{maskName}_le_blast") <| ← mkDecideProof (mkNatLE n o)
@@ -113,20 +122,18 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
     -- Intro the mask for this term
     let (g, thisInfo) ← introMaskWidth g widthTm
     -- Relate the mask of the sum or difference to the masks of its parts.
-    let (thm, args) ← match op with
-      | .add => pure (``add_eq_shiftLeft_of_maskOfWidth, #[
-        .fvar vInfo.hypWidthLeBoundNote,
-        .fvar wInfo.hypWidthLeBoundNote,
-        .fvar thisInfo.hypWidthLeBoundNote,
+    let (g, thm, args) ← match op with
+      | .add => pure (g, ``add_eq_shiftLeft_of_maskOfWidth, #[
         .fvar vInfo.widthMaskHypFvar,
         .fvar wInfo.widthMaskHypFvar,
         .fvar thisInfo.widthMaskHypFvar])
-      | .sub => pure (``sub_eq_shiftRight_of_maskOfWidth, #[
-        .fvar vInfo.hypWidthLeBoundNote,
-        .fvar wInfo.hypWidthLeBoundNote,
-        .fvar vInfo.widthMaskHypFvar,
-        .fvar wInfo.widthMaskHypFvar,
-        .fvar thisInfo.widthMaskHypFvar])
+      | .sub => do
+          let (g, vfvar) ← vInfo.getOrMakeBound v g
+          pure (g, ``sub_eq_shiftRight_of_maskOfWidth, #[
+            .fvar vfvar,
+            .fvar vInfo.widthMaskHypFvar,
+            .fvar wInfo.widthMaskHypFvar,
+            .fvar thisInfo.widthMaskHypFvar])
     trace[pbv_decide] m!"the mask of {← widthTm.toExprM} is built from the masks of \
       {← v.toExprM} and {← w.toExprM} by {.ofConstName thm}"
     let (_hyp, g) ← g.withContext do
@@ -148,13 +155,15 @@ meta def getMaskedExprFromProp (g : MVarId) (prop : WidthProp) (proof : Expr)
   | .rel v op w =>
     let (g, vInfo) ← getOrCreateWidthMask g v
     let (g, wInfo) ← getOrCreateWidthMask g w
+    let (g, vfvar) ← vInfo.getOrMakeBound v g
+    let (g, wfvar) ← wInfo.getOrMakeBound w g
     let thm := match op with
       | .lt => ``lt_of_lt_of_eq_maskOfWidth
       | .le => ``le_of_le_of_eq_maskOfWidth
       | .eq => ``eq_of_eq_of_eq_maskOfWidth
     let expr ← g.withContext <| mkAppM thm #[
-          .fvar vInfo.hypWidthLeBoundNote,
-          .fvar wInfo.hypWidthLeBoundNote,
+          .fvar vfvar,
+          .fvar wfvar,
           .fvar vInfo.widthMaskHypFvar,
           .fvar wInfo.widthMaskHypFvar,
           proof,
@@ -188,7 +197,9 @@ public meta def introMaskWidths (g : MVarId) : TranslateM MVarId
   (← read).widthTms.foldM
     (init := g)
     fun g widthTm => do
-      let (g, _) ← getOrCreateWidthMask g widthTm
+      let (g, info) ← getOrCreateWidthMask g widthTm
+      -- Generate the hypothesis that the width is bounded by the blastWidth
+      let (g, _) ← info.getOrMakeBound widthTm g
       return g
 
 /--
@@ -197,15 +208,17 @@ width constrained by the mask of its width. `Unchecked` because `widthTm` is tru
 `bvFVarId`; it is not re-derived from the local context.
 -/
 meta def introBitvecFVarUnchecked (g : MVarId) (bvFVarId : FVarId) (widthTm : WidthTm) :
-      TranslateM MVarId := g.withContext do
+      TranslateM MVarId := do
   -- Revert to expose forall with the BitVec.
   let (#[oldVar], g) ← g.revert #[bvFVarId]
     | throwError m!"Reverting {g} should produce a var."
-  let wExpr ← widthTm.toExprM
+  -- Generate width mask
+  let (g, info) ← getOrCreateWidthMask g widthTm
+  -- Generate the hypothesis that the width is bounded by the blastWidth
+  let (g, boundFvar) ← info.getOrMakeBound widthTm g
   -- Apply ``var_elim.
-  let some infos := (← get).widthInfos[widthTm]?
-    | throwError m!"{wExpr} should have been defined in widthInfos."
-  let [g] ← g.withContext <| g.apply <| ← mkAppM ``var_elim #[.fvar infos.hypWidthLeBoundNote, .fvar infos.widthMaskHypFvar]
+  let appl ← g.withContext <| mkAppM ``var_elim #[.fvar boundFvar, .fvar info.widthMaskHypFvar]
+  let [g] ← g.apply appl
     | throwError m!"{``var_elim} should generate a single goal. Produced {g}"
 
   let name ← oldVar.getUserName

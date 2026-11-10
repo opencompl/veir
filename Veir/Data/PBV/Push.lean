@@ -262,7 +262,7 @@ theorem setWidth_smtUDiv {o w : Nat} (h : w ≤ o) (a b : BitVec w) :
       bif (b.setWidth o == (0#w).setWidth o)
       then maskOfWidth o w
       else (a / b).setWidth o := by
-  rw [BitVec.smtUDiv_eq, ← beq_setWidth o h, maskOfWidth_eq_allOnes h, ← setWidth_bif]
+  rw [BitVec.smtUDiv_eq, ← beq_setWidth o h, maskOfWidth_eq_allOnes, ← setWidth_bif]
   simp only [cond_eq_ite, beq_iff_eq]
 
 @[pbv_push]
@@ -516,7 +516,7 @@ theorem setWidth_ctz {o w : Nat} (h : w ≤ o) (a : BitVec w) :
   by_cases ha : a = 0#w
   · subst ha
     have : w < 2 ^ o := Nat.lt_of_le_of_lt h Nat.lt_two_pow_self
-    simp [cpop_eq_width_of_maskOfWidth h rfl, Nat.mod_eq_of_lt this]
+    simp [cpop_eq_width_of_maskOfWidth_of_le h rfl, Nat.mod_eq_of_lt this]
   · simp [ha, BitVec.setWidth_ne_zero_of_le h ha, BitVec.toNat_ctz, BitVec.toNat_setWidth_of_le h]
 
 /-! ### Other ops in terms of `maskOfWidth` -/
@@ -598,9 +598,8 @@ theorem negOverflow_eq_beq_setWidth (o : Nat) {w : Nat} (h : w ≤ o) (x : BitVe
 @[pbv_push_bound]
 theorem sdivOverflow_eq_negOverflow_and (o : Nat) {w : Nat} (h : w ≤ o) (x y : BitVec w) :
     x.sdivOverflow y = (x.negOverflow && y.setWidth o == maskOfWidth o w) := by
-  rw [BitVec.sdivOverflow_eq, BitVec.negOverflow_eq, maskOfWidth_eq_allOnes h]
+  rw [BitVec.sdivOverflow_eq, BitVec.negOverflow_eq, maskOfWidth_eq_allOnes]
   have := beq_setWidth o h y (BitVec.allOnes w)
-  simp only [BitVec.truncate_eq_setWidth] at *
   rw [← this]
   simp [Bool.and_assoc, Bool.beq_eq_decide_eq]
 
@@ -634,7 +633,7 @@ theorem setWidth_twoPow {o w n : Nat} (h : w ≤ o) :
 theorem setWidth_ofIntMin {o w : Nat} (h : w ≤ o) :
     (BitVec.intMin w).setWidth o = maskOfWidth o w ^^^ (maskOfWidth o w >>> 1) := by
   ext i hi
-  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_intMin, maskOfWidth_eq_allOnes h, BitVec.truncate_eq_setWidth,
+  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_intMin, maskOfWidth_eq_allOnes,
     BitVec.getElem_xor, BitVec.getLsbD_allOnes, BitVec.getElem_ushiftRight, BitVec.getLsbD_setWidth]
   grind
 
@@ -642,7 +641,7 @@ theorem setWidth_ofIntMin {o w : Nat} (h : w ≤ o) :
 theorem setWidth_ofIntMax {o w : Nat} (h : w ≤ o) :
     (BitVec.intMax w).setWidth o = (maskOfWidth o w >>> 1) := by
   ext i hi
-  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_intMax, maskOfWidth_eq_allOnes h, BitVec.truncate_eq_setWidth,
+  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_intMax, maskOfWidth_eq_allOnes,
     BitVec.getElem_ushiftRight, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
   grind
 
@@ -661,16 +660,16 @@ theorem setWidth_ofInt {o w : Nat} {i : Int} (h : w ≤ o) :
 
 /-- `allOnes w` zero-extended to `o` is the mask of width `w`. -/
 @[pbv_push]
-theorem setWidth_allOnes {o w : Nat} (h : w ≤ o) :
+theorem setWidth_allOnes {o w : Nat} (_h : w ≤ o) :
     (BitVec.allOnes w).setWidth o = maskOfWidth o w := by
-  exact Eq.symm (maskOfWidth_eq_allOnes h)
+  exact Eq.symm (maskOfWidth_eq_allOnes)
 
 /-- Push a variable `Nat` which corresponds to a mask into a `cpop` of the mask. -/
 @[pbv_push]
 theorem ofNat_eq_cpop_of_maskOfWidth {o w : Nat} {m : BitVec o} (h : w ≤ o) (hm : m = maskOfWidth o w) :
     BitVec.ofNat o w = BitVec.cpop m := by
   symm
-  exact cpop_eq_width_of_maskOfWidth h hm
+  exact cpop_eq_width_of_maskOfWidth_of_le h hm
 
 /-- Convert a `NatClamp` of a variable which corresponds to a mask into a `cpop` of the mask. -/
 @[pbv_push]
