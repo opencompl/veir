@@ -6,15 +6,15 @@ public meta import Veir.Meta.Tactic.PBVDecide.PBVPushSimp
 
 /-! # Rewriting a parametric expression into a concrete, single-width one.
 
-`pbv_lift` lemmas introduce a `setWidth o` at the root of `BitVec` expressions,
-the `pbv_push` lemmas push it down towards the leaves, converting `setWidth`s
-of a width variable into masks of every operation.
+The `pbv_unfold` lemmas first rewrite derived operations into simpler ones. Then the
+`pbv_lift` lemmas introduce a `setWidth o` at the root of `BitVec` expressions, and the
+`pbv_push` lemmas push it down to the leaves, turning widths into masks.
 See `Veir.Data.PBV` for more details.
 
 ## Supported `BitVec` operations
 
-An operation is supported if there is a lemma pushing `setWidth o` through it
-(defined here, or a core lemma registered here with `attribute [pbv_push]`).
+An operation is supported if a lemma pushes `setWidth o` through it, or unfolds it
+into supported operations (‡).
 The table lists every user-facing `BitVec` operation in core, as of Lean v4.37.
 Operations without a push theorem (`—`) are abstracted as opaque variables by `bv_decide`.
 
@@ -45,7 +45,7 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | From `Bool`                     | `BitVec.ofBool`              | —                                        |
 | From `List Bool` (big-endian)   | `BitVec.ofBoolListBE`        | —                                        |
 | From `List Bool` (little-end.)  | `BitVec.ofBoolListLE`        | —                                        |
-| Fill                            | `BitVec.fill`                | `BitVec.fill_eq`                         |
+| Fill                            | `BitVec.fill`                | `BitVec.fill_eq` ‡                       |
 | To `Nat`                        | `BitVec.toNat`               | `BitVec.ofNat_toNat` †                   |
 | To `Int`                        | `BitVec.toInt`               | `BitVec.ofInt_toInt` †                   |
 | Set width                       | `BitVec.setWidth`            | `setWidth_setWidth`                      |
@@ -55,14 +55,14 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | Sign extend                     | `BitVec.signExtend`          | `setWidth_signExtend`                    |
 | Cast                            | `BitVec.cast`                | `BitVec.setWidth_cast`                   |
 | Append (`++`)                   | `BitVec.append`              | `setWidth_append`                        |
-| Extract (SMT-Lib)               | `BitVec.extractLsb`          | unfolded to `extractLsb'`                |
+| Extract (SMT-Lib)               | `BitVec.extractLsb`          | `BitVec.extractLsb` ‡                    |
 | Extract                         | `BitVec.extractLsb'`         | `setWidth_extractLsb'`                   |
 | Replicate                       | `BitVec.replicate`           | —                                        |
 | Concat bit                      | `BitVec.concat`              | `setWidth_concat`                        |
 | Cons bit                        | `BitVec.cons`                | `setWidth_cons`                          |
 | Shift in bit from LSB           | `BitVec.shiftConcat`         | —                                        |
 | Flatten list                    | `BitVec.flattenList`         | —                                        |
-| Shift left, extend              | `BitVec.shiftLeftZeroExtend` | `BitVec.shiftLeftZeroExtend_eq`          |
+| Shift left, extend              | `BitVec.shiftLeftZeroExtend` | `BitVec.shiftLeftZeroExtend_eq` ‡        |
 | Add (`+`)                       | `BitVec.add`                 | `setWidth_add`                           |
 | Sub (`-`)                       | `BitVec.sub`                 | `setWidth_sub`                           |
 | Neg (`-`)                       | `BitVec.neg`                 | `setWidth_neg`                           |
@@ -70,7 +70,7 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | Unsigned div (`/`)              | `BitVec.udiv`                | `setWidth_udiv`                          |
 | Unsigned mod (`%`)              | `BitVec.umod`                | `setWidth_umod`                          |
 | Pow (`^`)                       | `BitVec.pow`                 | —                                        |
-| Abs                             | `BitVec.abs`                 | `BitVec.abs_eq`                          |
+| Abs                             | `BitVec.abs`                 | `BitVec.abs_eq` ‡                        |
 | Signed div                      | `BitVec.sdiv`                | `sdiv_eq_bif_udiv`                       |
 | Signed rem                      | `BitVec.srem`                | `srem_eq_bif_umod`                       |
 | Signed mod                      | `BitVec.smod`                | `smod_eq_bif_umod`                       |
@@ -86,12 +86,12 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | Shift right by `BitVec` (`>>>`) | `BitVec.ushiftRight`         | `setWidth_ushiftRight`                   |
 | Arith shift right by `Nat`      | `BitVec.sshiftRight`         | `setWidth_sshiftRight` †                 |
 | Arith shift right by `BitVec`   | `BitVec.sshiftRight'`        | `setWidth_sshiftRight'`                  |
-| Rotate left                     | `BitVec.rotateLeft`          | `BitVec.rotateLeft_def` †                |
-| Rotate right                    | `BitVec.rotateRight`         | `BitVec.rotateRight_def` †               |
+| Rotate left                     | `BitVec.rotateLeft`          | `BitVec.rotateLeft_def` † ‡              |
+| Rotate right                    | `BitVec.rotateRight`         | `BitVec.rotateRight_def` † ‡             |
 | MSB                             | `BitVec.msb`                 | `msb_eq_and_signBitOfMask_ne_zero`       |
 | Bit, from LSB                   | `BitVec.getLsbD`             | `getLsbD_eq_setWidth_ushiftRight` †      |
 | Bit, from MSB                   | `BitVec.getMsbD`             | `getMsbD_eq_and_signBitOfMask_ne_zero` † |
-| Bit indexing (`x[i]`)           | `GetElem.getElem`            | `BitVec.getLsbD_eq_getElem` (←) †        |
+| Bit indexing (`x[i]`)           | `GetElem.getElem`            | `BitVec.getLsbD_eq_getElem` (←) † ‡      |
 | Bit, from LSB (`Fin` index)     | `BitVec.getLsb`              | —                                        |
 | Bit, from MSB (`Fin` index)     | `BitVec.getMsb`              | —                                        |
 | Bit, from LSB (`Option`)        | `BitVec.getLsb?`             | —                                        |
@@ -101,23 +101,19 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | Leading zeros                   | `BitVec.clz`                 | `setWidth_clz`                           |
 | Trailing zeros                  | `BitVec.ctz`                 | `setWidth_ctz`                           |
 | Unsigned add overflow           | `BitVec.uaddOverflow`        | `uaddOverflow_eq_ult_setWidth`           |
-| Signed add overflow             | `BitVec.saddOverflow`        | `BitVec.saddOverflow_eq`                 |
+| Signed add overflow             | `BitVec.saddOverflow`        | `BitVec.saddOverflow_eq` ‡               |
 | Unsigned sub overflow           | `BitVec.usubOverflow`        | `usubOverflow_eq_ult_setWidth`           |
-| Signed sub overflow             | `BitVec.ssubOverflow`        | `BitVec.ssubOverflow_eq`                 |
+| Signed sub overflow             | `BitVec.ssubOverflow`        | `BitVec.ssubOverflow_eq` ‡               |
 | Neg overflow                    | `BitVec.negOverflow`         | `negOverflow_eq_beq_setWidth`            |
 | Unsigned mul overflow           | `BitVec.umulOverflow`        | —                                        |
 | Signed mul overflow             | `BitVec.smulOverflow`        | —                                        |
 | Signed div overflow             | `BitVec.sdivOverflow`        | `sdivOverflow_eq_negOverflow_and`        |
 
 † Only applies to some forms of the operation:
-- A `Nat` argument (the `n` of `ofNatClamp o n`, the amount of a shift by `Nat`, the index of
-  `getLsbD` or `x[i]`, and the exponent of `twoPow`) is pushed only when it is a numeral or the
-  width of a bitvector in the goal: `w` for `x : BitVec w`, but also e.g. `w - 1` or `t - w` when
-  a `BitVec (w - 1)` or `BitVec (t - w)` occurs. Any other `Nat` (such as `w - 1` with no
-  `BitVec (w - 1)`, or `k % w`) is abstracted, which usually gives a spurious counterexample.
+- A `Nat` argument is pushed only when it can be expressed as a mask without introducing
+  any extra bounds to the goal (see `filterNatTms`).
 - `rotateLeft`/`rotateRight` are pushed only when the amount is the width itself:
   `rotateLeft_def` produces `r % w`, which only simplifies away for `r = w`.
-- `getMsbD x i` is pushed when the index `i` is a numeral.
 - `toNat` and `toInt` are eliminated only directly under `BitVec.ofNat`/`BitVec.ofInt`
   (`BitVec.ofNat v x.toNat = x.setWidth v`, `BitVec.ofInt w x.toInt = x`).
 -/
@@ -127,17 +123,16 @@ namespace Veir.Data.PBV
 public section
 
 attribute [pbv_push] signBitOfMask_eq BitVec.setWidth_zero BitVec.ofNat_eq_ofNat
-  BitVec.setWidth_cast BitVec.shiftLeftZeroExtend_eq BitVec.setWidth_and Nat.sub_zero
-  BitVec.extractLsb BitVec.ofInt_natCast BitVec.ofNat_toNat BitVec.umod_eq
-  BitVec.ofInt_toInt
-
+  BitVec.setWidth_cast BitVec.setWidth_and Nat.sub_zero BitVec.ofInt_natCast
+  BitVec.ofNat_toNat BitVec.umod_eq BitVec.ofInt_toInt BitVec.ofNat_add
 attribute [pbv_push low] BitVec.setWidth_eq
 
--- Operations that unfold into supported ones. `x[i]` is rewritten to `x.getLsbD i`, which
--- `getLsbD_eq_setWidth_ushiftRight` pushes.
-attribute [pbv_push] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def BitVec.rotateRight_def
-  Nat.mod_self
-attribute [pbv_push ←] BitVec.getLsbD_eq_getElem
+-- Unfold BitVec ops in terms of other ops
+attribute [pbv_unfold] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def
+  BitVec.rotateRight_def Nat.mod_self BitVec.extractLsb BitVec.shiftLeftZeroExtend_eq
+  BitVec.ofNat_mul BitVec.ofInt_sub' BitVec.ofInt_min_toInt BitVec.ofInt_max_toInt
+  BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
+attribute [pbv_unfold ←] BitVec.getLsbD_eq_getElem
 
 /-- Introducing `setWidth o` at the root.
 `o` must be the first binder, since it should be bound to the concrete width
@@ -305,7 +300,6 @@ theorem smod_eq_bif_umod (o : Nat) {w : Nat} (h : w ≤ o) (a b : BitVec w) :
       else bif a.msb && b.msb then -rem else rem := by
   simp only [BitVec.smod_eq, ← beq_setWidth o h]
   cases a.msb <;> cases b.msb <;> simp [BitVec.add_comm]
-
 
 /-! ## Push `setWidth` into `BitVec` ops -/
 
@@ -559,7 +553,9 @@ theorem getLsbD_eq_setWidth_ushiftRight (o : Nat) {w : Nat} (h : w ≤ o) (x : B
 @[pbv_push_bound]
 theorem getMsbD_eq_and_signBitOfMask_ne_zero (o : Nat) {w : Nat} (h : w ≤ o)
     (x : BitVec w) (i : Nat) :
-    x.getMsbD i = ((x.setWidth o &&& (signBitOfMask (maskOfWidth o w) >>> i)) != 0#o) := by
+    x.getMsbD i =
+      ((x.setWidth o &&& (signBitOfMask (maskOfWidth o w) >>> BitVec.ofNatClamp o i)) != 0#o) := by
+  rw [← BitVec.ushiftRight_eq_ushiftRight_ofNatClamp Nat.lt_two_pow_self]
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · simp [BitVec.getMsbD]
   · rw [signBitOfMask_maskOfWidth_eq_twoPow_of_pos h hw, BitVec.getMsbD_eq_getLsbD]
@@ -577,13 +573,7 @@ theorem getMsbD_eq_and_signBitOfMask_ne_zero (o : Nat) {w : Nat} (h : w ≤ o)
         grind
       simp [hi, hs]
 
-/-! ### Overflow flags
-
-The signed overflows are unfolded into `msb`s, which `msb_eq_and_signBitOfMask_ne_zero` pushes.
-Otherwise `bv_decide` would unfold them only after pushing, leaving `msb`s at the parametric width.
--/
-
-attribute [pbv_push] BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
+/-! ### Overflow flags -/
 
 /-- Negation overflows iff `x` is `intMin`, for a non-zero width. -/
 @[pbv_push_bound]

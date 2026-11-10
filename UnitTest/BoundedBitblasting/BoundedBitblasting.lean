@@ -403,6 +403,30 @@ example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
     x >>> w = 0#w := by
   pbv_decide 4
 
+/-- A `Nat` shift by a difference of widths agrees with the `BitVec` shift -/
+example {w t : Nat} (x : BitVec t) (hwt : w ≤ t) (ht : t ≤ 8) :
+    x >>> (t - w) = x >>> BitVec.ofNat t (t - w) := by
+  pbv_decide 8
+
+/-- A `Nat` shift amount built from the width is reified, and given a mask -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 8) :
+    x <<< (w + 1) = 0#w := by
+  pbv_decide 8
+
+/-- A bit index built from widths is a shift amount -/
+example {w t : Nat} (x : BitVec t) (hwt : w ≤ t) (ht : t ≤ 8) :
+    x.getLsbD (t - w) = (x >>> BitVec.ofNat t (t - w)).getLsbD 0 := by
+  pbv_decide 8
+
+/-- Two pow of width sub one is intMin -/
+example {w : Nat} (hw : w ≤ 4) : BitVec.twoPow w (w - 1) = BitVec.intMin w := by
+  pbv_decide 4
+
+/-- Subtracting a `Nat` which is not a width from a width does not exceed the width -/
+example {w n : Nat} (hw : w ≤ 8) :
+    BitVec.ofNat w (w - n) ≤ BitVec.ofNat w w := by
+  pbv_decide 8
+
 /-- Shifting right commutes with zero extension -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
     (x.zeroExtend (w + w)) >>> 1 = (x >>> 1).zeroExtend (w + w) := by
@@ -421,6 +445,11 @@ example {w : Nat} (a b : BitVec w) (hw : w ≤ 4) :
 /-- Nested extracts collapse to the narrower one -/
 example {w v u : Nat} (x : BitVec w) (hw : w ≤ 4) (hv : v ≤ w) (hu : u ≤ v) :
     (x.extractLsb' 0 v).extractLsb' 0 u = x.extractLsb' 0 u := by
+  pbv_decide 4
+
+/-- Extract by a symbolic amount `s` -/
+example {w s v : Nat} (x : BitVec w) (hw : w ≤ 4) (hv : v ≤ w) :
+    x.extractLsb' s v = (x >>> s).setWidth v := by
   pbv_decide 4
 
 /-- Shifting left with extension by a literal is appending zeros -/
@@ -543,6 +572,10 @@ example {w : Nat} (n m : Nat) (x : BitVec w) (hw : w ≤ 4) :
 example {w v : Nat} (n : Nat) (x : BitVec w) (hwv : w ≤ v) (hv : v ≤ 4) :
     (x.sshiftRight n).signExtend v = (x.signExtend v).sshiftRight n := by
   pbv_decide 4
+
+/-- SshiftRight by `w - 1` (encoded as v) equals negation of normal shift right -/
+example {w v : Nat} (a : BitVec w) (h : v + 1 = w) (hw : w ≤ 4) :
+  (a.sshiftRight v) = -(a >>> v) := by pbv_decide 8
 
 /-- Signed dividing by zero is zero -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
@@ -818,3 +851,21 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
 /-- The first bit from the top is the sign bit -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.getMsbD 0 = x.msb := by
   pbv_decide 4
+
+/-- A bit index built from the width, from the top and from the bottom -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 1 < w) :
+    x.getMsbD (w - 2) = x.getLsbD 1 := by
+  pbv_decide 4
+
+/-- Bits from the top and from the bottom agree -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 1 < w) : x.getMsbD 1 = x.getLsbD (w - 2) := by
+  pbv_decide 4
+
+/-- Indexing the complement complements the bit -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 0 < w) : (~~~x)[0] = !x[0] := by
+  pbv_decide 4
+
+/-- Shifting the sign bit down to the lowest bit -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 0 < w) : (x >>> (w - 1))[0] = x.msb := by
+  pbv_decide 4
+
