@@ -112,8 +112,6 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 † Only applies to some forms of the operation:
 - A `Nat` argument is pushed only when it can be expressed as a mask without introducing
   any extra bounds to the goal (see `filterNatTms`).
-- `rotateLeft`/`rotateRight` are pushed only when the amount is the width itself:
-  `rotateLeft_def` produces `r % w`, which only simplifies away for `r = w`.
 - `toNat` and `toInt` are eliminated only directly under `BitVec.ofNat`/`BitVec.ofInt`
   (`BitVec.ofNat v x.toNat = x.setWidth v`, `BitVec.ofInt w x.toInt = x`).
 -/

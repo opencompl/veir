@@ -103,8 +103,8 @@ meta def introMaskLit (g : MVarId) (widthLit : WidthTm) : TranslateM (MVarId × 
     ((g, info), { s with widthInfos := s.widthInfos.insert widthLit info })
 
 /--
-Get the mask of a width term, creating it if needed. The mask of a sum is
-created from the masks of its parts, together with a hypothesis relating them.
+Get the mask of a width term, creating it if needed. Composite masks are created
+from the masks of the subterms, together with a theorem relating them.
 -/
 meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVarId × WidthInfo) := do
   -- Check if this width term is already in widthInfos
@@ -121,7 +121,7 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
     let (g, wInfo) ← getOrCreateWidthMask g w
     -- Intro the mask for this term
     let (g, thisInfo) ← introMaskWidth g widthTm
-    -- Relate the mask of the sum or difference to the masks of its parts.
+    -- Relate the mask of the sum, difference or modulo to the masks of its parts.
     let (g, thm, args) ← match op with
       | .add => pure (g, ``add_eq_shiftLeft_of_maskOfWidth, #[
         .fvar vInfo.widthMaskHypFvar,
@@ -131,6 +131,17 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
           let (g, vfvar) ← vInfo.getOrMakeBound v g
           pure (g, ``sub_eq_shiftRight_of_maskOfWidth, #[
             .fvar vfvar,
+            .fvar vInfo.widthMaskHypFvar,
+            .fvar wInfo.widthMaskHypFvar,
+            .fvar thisInfo.widthMaskHypFvar])
+      | .mod => do
+          let vPlusOne := WidthTm.bin v .add (.lit 1)
+          trace[pbv_decide] m!"bounding the modulo operand: {← vPlusOne.toExprM} ≤ {(← read).blastWidth}"
+          let hypName := Name.mkSimple s!"{← vPlusOne.toNameM}_le_blast"
+          let hypWidthLeBound ← getOrCreateFreshMVar g (.rel vPlusOne .le (.lit (← read).blastWidth))
+          let (vFvarBound, g) ← g.withContext do g.note hypName hypWidthLeBound
+          pure (g, ``mod_eq_shiftLeft_of_maskOfWidth, #[
+            .fvar vFvarBound,
             .fvar vInfo.widthMaskHypFvar,
             .fvar wInfo.widthMaskHypFvar,
             .fvar thisInfo.widthMaskHypFvar])
