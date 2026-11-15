@@ -149,6 +149,7 @@ meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : Re
       if ldecl.isImplementationDetail || visited.contains ldecl.fvarId then
         return visited
       if ← (← get).dependsOnBvs ldecl then
+        trace[pbv_decide] m!"reverting {ldecl.toExpr}: it depends on a `BitVec` variable"
         visitExprRec ldecl.type
         return visited.insert ldecl.fvarId ldecl
       else
@@ -162,7 +163,10 @@ meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : Re
         let oldAtoms := (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
         -- Only if the term contains widths variables which also exist in the main goal
         -- then it should be reverted into the goal and translated
-        if (newAtoms.inter oldAtoms).size > 0 then
+        let shared := newAtoms.inter oldAtoms
+        if shared.size > 0 then
+          trace[pbv_decide] m!"reverting {ldecl.toExpr}: it mentions a `BitVec` whose width \
+            shares {shared.toList.map (·.toExpr reified.env)} with the goal"
           modify fun s => { reified with widthTms := s.widthTms.union reified.widthTms }
           return visited.insert ldecl.fvarId ldecl
         else
@@ -183,6 +187,12 @@ public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) := 
   let ldecls ← getBvLocalDecls
   -- Traverse the context to find props on widths (preconditions)
   reifyPreconditions ldecls
+  let s ← get
+  trace[pbv_decide] m!"reified widths: {s.widthTms.toList.map (·.toExpr s.env)}\n\
+    opaque width atoms: {s.env.toList.filter (!·.isFVar)}\n\
+    `BitVec` variables: {s.bvs.keys.map mkFVar}\n\
+    preconditions: {s.props.toList.map (·.1.toExpr s.env)}\n\
+    reverted hypotheses: {ldecls.keys.map mkFVar}"
   return ldecls
 
 end Veir.Meta.Tactic.PBVDecide

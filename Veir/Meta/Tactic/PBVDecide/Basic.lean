@@ -11,6 +11,16 @@ open Lean Meta Std
 
 namespace Veir.Meta.Tactic.PBVDecide
 
+/--
+Trace the decisions `pbv_decide` makes, grouped by phase: the reified widths and
+preconditions, why each hypothesis is reverted, the blast width, the masks and the
+side goals created, side goal discharging and counterexample checking.
+-/
+initialize registerTraceClass `pbv_decide
+
+/-- Trace the goal after each step of `pbv_decide`. -/
+initialize registerTraceClass `pbv_decide.goal
+
 meta def mkNatLT (a b : Expr) : Expr :=
   mkApp2 (mkApp2 (mkConst ``LT.lt [0]) Nat.mkType Nat.mkInstLT) a b
 

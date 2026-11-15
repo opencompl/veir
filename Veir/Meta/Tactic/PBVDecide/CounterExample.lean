@@ -117,6 +117,13 @@ meta inductive CexCheck where
   /-- The assignment could not be evaluated on the original goal. -/
   | unchecked (reason : MessageData)
 
+/-- A confirmed counterexample is a success of the check, any other outcome a failure. -/
+meta instance : ExceptToTraceResult ε CexCheck where
+  toTraceResult
+    | .error _ => .error
+    | .ok .confirmed => .success
+    | .ok _ => .failure
+
 /--
 Decide a closed proposition by evaluating its `Decidable` instance. Returns
 `none` if `p` is not closed, has no instance, or does not reduce to a literal.
@@ -160,6 +167,7 @@ meta def checkCounterExample (origGoal : MVarId) (widthCexs : WidthMaskCexs)
     let w := w.replaceFVars widthFVars widthVals
     fvars := fvars.push (.fvar cex.origVar)
     vals := vals.push <| mkApp2 (mkConst ``BitVec.ofNat) w (mkNatLit cex.assignedVal.toNat)
+  trace[pbv_decide] m!"substituting {(fvars.zip vals).toList.map fun (f, v) => m!"{f} := {v}"}"
   -- Every hypothesis must hold
   let mut undecided : Option MessageData := none
   for ldecl in ← getLCtx do
@@ -168,16 +176,22 @@ meta def checkCounterExample (origGoal : MVarId) (widthCexs : WidthMaskCexs)
     let ty := (← zetaReduce (← instantiateMVars ldecl.type)).replaceFVars fvars vals
     match ← evalDecide? ty with
     | some true =>
+      trace[pbv_decide] m!"the hypothesis {ldecl.userName} : {ty} holds"
       fvars := fvars.push ldecl.toExpr
       vals := vals.push (← mkDecideProof ty)
     | some false =>
+      trace[pbv_decide] m!"the hypothesis {ldecl.userName} : {ty} is violated"
       return .spurious m!"it violates the hypothesis {ldecl.userName} : {ty}"
     | none =>
+      let msg := m!"the hypothesis {ldecl.userName} : {ty} could not be decided"
+      trace[pbv_decide] msg
       if undecided.isNone then
-        undecided := some m!"the hypothesis {ldecl.userName} : {ty} could not be decided"
+        undecided := some msg
   -- The goal must be false
   let target := (← zetaReduce (← instantiateMVars (← origGoal.getType))).replaceFVars fvars vals
-  match ← evalDecide? target with
+  let targetVal ← evalDecide? target
+  trace[pbv_decide] m!"the goal {target} evaluates to {targetVal.map toString |>.getD "nothing: it could not be decided"}"
+  match targetVal with
   | some false => return match undecided with
     | some reason => .unchecked reason
     | none => .confirmed
@@ -214,7 +228,9 @@ meta def prettyPrintCounterExample (counterExample : CounterExample) (translated
     translated.widthInfos.keys.filterMap (fun | .widthAtom id => some id | _ => none)
       |>.toArray.qsort (· < ·) |>.map (translated.env[·]!)
 
-  let check ← checkCounterExample origGoal widthCexs bitvecCexs
+  let check ← withTraceNode `pbv_decide
+    (fun _ => return "checking the counterexample against the original goal") do
+    checkCounterExample origGoal widthCexs bitvecCexs
 
   let mut err := m!""
   match check with
