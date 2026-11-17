@@ -518,3 +518,25 @@ def Pattern.compile (rule : Pattern OpInfo) : CompiledPattern OpInfo :=
 end
 
 end Veir.Puddle
+
+namespace Veir.RewritePattern
+
+public section
+
+variable {OpInfo : Type} [HasOpInfo OpInfo]
+
+/-- Try, in order, the rules chosen from the context and the operation.
+
+The chosen rules are data, not a pattern: a choice returning a pattern would be compiled as one
+function taking the context and the rewriter, which keeps the context shared while the rules run
+and makes every rewrite copy it. -/
+@[expose]
+def ofRules (choose : WfIRContext OpInfo → OperationPtr → List (Puddle.Pattern OpInfo)) :
+    RewritePattern OpInfo :=
+  fun rewriter op opIn =>
+    let rules := choose rewriter.ctx op
+    GreedyRewritePattern (rules.toArray.map fun rule => rule.compile.run) rewriter op opIn
+
+end
+
+end Veir.RewritePattern

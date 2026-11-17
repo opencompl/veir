@@ -56,6 +56,16 @@ def createNot (type : Handle OpCode .type) (c : Handle OpCode .value) :
   let ones ← createConstant type (-1)
   CreateProg.operation (.gmir .g_xor) #[c, ones.res[0]!] #[type]
 
+/-- Sign-extend or truncate the `srcWidth`-bit `x` to the `dstWidth`-bit `type`, as LLVM's
+`buildSExtOrTrunc`. -/
+def createSExtOrTrunc (type : Handle OpCode .type) (x : Handle OpCode .value)
+    (srcWidth dstWidth : Nat) : CreateProg.Builder (Handle OpCode .value) := do
+  if srcWidth < dstWidth then
+    return (← CreateProg.operation (.gmir .g_sext) #[x] #[type]).res[0]!
+  if srcWidth > dstWidth then
+    return (← CreateProg.operation (.gmir .g_trunc) #[x] #[type]).res[0]!
+  return x
+
 /-- `k` when the constant is `2^k`, read as an unsigned integer. -/
 def createLog2 (type : Handle OpCode .type) (c : Handle OpCode (.prop (.gmir .g_constant))) :
     CreateProg.Builder CreatedOpHandle :=
