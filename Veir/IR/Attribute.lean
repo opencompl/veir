@@ -635,6 +635,70 @@ deriving Inhabited, Repr, DecidableEq, Hashable
 
 end Seq
 
+namespace WasmSSA
+/-!
+# WASM dialect types
+Only leaf types are part of Attribute to prevent storing and comparing of
+multiple reprs of the same type, but the full hierarchy is implemented
+to aid in simplifying verification.
+-/
+
+/--- WASM integers -/
+inductive IntegerType where
+| i32
+| i64
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/---
+WASM numeric types: ints and floats
+
+TODO: add floats
+
+NOT PART OF `Attribute`.
+-/
+inductive NumericType where
+| integer (int : WasmSSA.IntegerType)
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/---
+WASM values: numerics, vectors, and function/extern references
+
+TODO: add vectors, and function and extern references
+
+NOT PART OF `Attribute`.
+--/
+inductive ValType where
+| numeric (num : WasmSSA.NumericType)
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+instance : Coe WasmSSA.IntegerType Veir.IntegerType where
+  coe := fun t =>
+    match t with
+    | .i32 => Veir.IntegerType.signless 32
+    | .i64 => Veir.IntegerType.signless 64
+
+/-- Allow free coercions up the WASM type hierarchy -/
+instance : Coe WasmSSA.IntegerType WasmSSA.NumericType := ⟨.integer⟩
+instance : Coe WasmSSA.NumericType WasmSSA.ValType := ⟨.numeric⟩
+
+/--
+  A WasmSSA LocalRefType (`wasmssa.local<ty>`), the type of local variables.
+
+  The `elementType` can be a 32- or 64-bit signless integer or float,
+  or 128-bit signless integer or a function reference or external reference.
+-/
+structure LocalRefType where
+  elementType : WasmSSA.ValType
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--- WasmSSA function type, taking arguments and returning values of WASM value types. -/
+structure FuncType where
+  ins : Array WasmSSA.ValType
+  outs : Array WasmSSA.ValType
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+end WasmSSA
+
 mutual
 
 /--
@@ -748,15 +812,6 @@ structure LLVM.StructType where
 -/
 structure Match.OptionalType where
   innerType : Attribute
-
-/--
-  A WasmSSA LocalRefType (`wasmssa.local<ty>`), the type of local variables.
-
-  The `elementType` can be a 32- or 64-bit signless integer or float,
-  or 128-bit signless integer or a function reference or external reference.
--/
-structure WasmSSA.LocalRefType where
-  elementType : Attribute
 
 /--
   An attribute from an unknown dialect, kept as its source text.
@@ -905,6 +960,8 @@ inductive Attribute
 | seqFirMemType (type : Seq.FirMemType)
 /-- SMT sort type (`!smt.bool` or `!smt.bv<width>`) -/
 | smtSortType (type : SMT.SortType)
+/-- WasmSSA IntegerType) -/
+| wasmssaIntegerType (type : WasmSSA.IntegerType)
 /-- WasmSSA LocalRefType (`wasmssa.local<ty>`) -/
 | wasmssaLocalRefType (type : WasmSSA.LocalRefType)
 deriving Inhabited
@@ -915,11 +972,11 @@ end
 derive_mutual_repr for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  WasmSSA.LocalRefType, UnregisteredAttr, Attribute
+  UnregisteredAttr, Attribute
 derive_mutual_hashable for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  WasmSSA.LocalRefType, UnregisteredAttr, Attribute
+  UnregisteredAttr, Attribute
 
 instance : Inhabited VectorType where
   default := { shape := #[], elementType := .integerType (IntegerType.signless 0) }
@@ -941,9 +998,6 @@ instance : Inhabited LLVM.StructType where
 
 instance : Inhabited Match.OptionalType where
   default := { innerType := .pdlValueType .mk }
-
-instance : Inhabited WasmSSA.LocalRefType where
-  default := { elementType := .unitAttr .mk }
 
 def ArrayAttr.empty : ArrayAttr := { value := #[] }
 
@@ -999,10 +1053,6 @@ theorem LLVM.StructType.sizeOf_elems_body {t : StructType} (hx : x ∈ t.body) :
 theorem Match.OptionalType.sizeOf_innerType {t : Match.OptionalType} :
     sizeOf t.innerType < sizeOf t := by
   grind [cases Match.OptionalType]
-
-theorem WasmSSA.LocalRefType.sizeOf_elementType {t : WasmSSA.LocalRefType} :
-    sizeOf t.elementType < sizeOf t := by
-  grind [cases WasmSSA.LocalRefType]
 
 theorem UnregisteredAttr.sizeOf_type {a : UnregisteredAttr} (h : a.type = some t) :
     sizeOf t < sizeOf a := by
@@ -1248,6 +1298,25 @@ instance : ToString Seq.FirMemType where
       | none => ""
     s!"!seq.firmem<{type.depth} x {type.width}{mask}>"
 
+instance : ToString WasmSSA.IntegerType where
+  toString type :=
+    match type with
+    | .i32 => toString (IntegerType.signless 32)
+    | .i64 => toString (IntegerType.signless 64)
+
+instance : ToString WasmSSA.NumericType where
+  toString type :=
+    match type with
+    | .integer i => toString i
+
+instance : ToString WasmSSA.ValType where
+  toString type :=
+    match type with
+    | .numeric n => toString n
+
+instance : ToString WasmSSA.LocalRefType where
+  toString type := s!"!wasmssa<local ref to {type.elementType}>"
+
 /-- Print a shaped type such as `vector<2x4xi32>` or `tensor<f32>`. -/
 def shapedTypeToString (keyword : String) (shape : Array Nat) (elementType : String) : String :=
   let shape := String.intercalate "x" (shape.toList.map ToString.toString)
@@ -1336,9 +1405,6 @@ partial def LLVM.StructType.toString (type : LLVM.StructType) : String :=
   let body := String.intercalate ", " (type.body.toList.map Attribute.toString)
   s!"!llvm.struct<{name}{packed}({body})>"
 
-partial def WasmSSA.LocalRefType.toString (type : WasmSSA.LocalRefType) : String :=
-  s!"!wasmssa<local ref to {Attribute.toString type.elementType}>"
-
 partial def Match.OptionalType.toString (type : Match.OptionalType) : String :=
   s!"!match.optional<{Attribute.toString type.innerType}>"
 
@@ -1414,7 +1480,8 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .seqClockType type => ToString.toString type
   | .seqFirMemType type => ToString.toString type
   | .smtSortType type => ToString.toString type
-  | .wasmssaLocalRefType type => type.toString
+  | .wasmssaIntegerType type => ToString.toString type
+  | .wasmssaLocalRefType type => ToString.toString type
 
 end
 
@@ -1447,9 +1514,6 @@ instance : ToString LLVM.ArrayType where
 
 instance : ToString LLVM.StructType where
   toString := LLVM.StructType.toString
-
-instance : ToString WasmSSA.LocalRefType where
-  toString := WasmSSA.LocalRefType.toString
 
 instance : ToString Match.OptionalType where
   toString := Match.OptionalType.toString
@@ -1811,15 +1875,6 @@ decreasing_by
   have := @LLVM.StructType.sizeOf_elems_body
   grind
 
-def WasmSSA.LocalRefType.decEq (opt1 opt2 : WasmSSA.LocalRefType) : Decidable (opt1 = opt2) :=
-  match Attribute.decEq opt1.elementType opt2.elementType with
-  | isTrue _ => isTrue (by grind [cases WasmSSA.LocalRefType])
-  | isFalse _ => isFalse (by grind)
-termination_by sizeOf opt1
-decreasing_by
-  have := @WasmSSA.LocalRefType.sizeOf_elementType
-  grind
-
 def Match.OptionalType.decEq (opt1 opt2 : Match.OptionalType) : Decidable (opt1 = opt2) :=
   match Attribute.decEq opt1.innerType opt2.innerType with
   | isTrue _ => isTrue (by grind [cases Match.OptionalType])
@@ -1991,8 +2046,10 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case smtSortType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case wasmssaIntegerType x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case wasmssaLocalRefType x =>
-    exact IsAttr.decEqAgainst x attr2 (WasmSSA.LocalRefType.decEq x)
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
 termination_by sizeOf attr1
 decreasing_by
   all_goals exact Nat.lt_add_of_pos_left (by decide)
@@ -2085,6 +2142,7 @@ def isType (attr : Attribute) : Bool :=
   | .seqClockType _ => true
   | .seqFirMemType _ => true
   | .smtSortType _ => true
+  | .wasmssaIntegerType _ => true
   | .wasmssaLocalRefType _ => true
 
 /--
@@ -2193,6 +2251,8 @@ theorem isType_seqClockType type : (Attribute.of Seq.ClockType type).isType = tr
 theorem isType_seqFirMemType type : (Attribute.of Seq.FirMemType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_smtSortType type : (Attribute.of SMT.SortType type).isType = true := by rfl
+@[simp, grind =]
+theorem isType_wasmssaIntegerType type : (Attribute.of WasmSSA.IntegerType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_wasmssaLocalRefType type : (Attribute.of WasmSSA.LocalRefType type).isType = true := by rfl
 
@@ -2436,6 +2496,7 @@ type_attribute_instance PDL.TypeType => Attribute.pdlTypeType
 type_attribute_instance Seq.ClockType => Attribute.seqClockType
 type_attribute_instance Seq.FirMemType => Attribute.seqFirMemType
 type_attribute_instance SMT.SortType => Attribute.smtSortType
+type_attribute_instance WasmSSA.IntegerType => Attribute.wasmssaIntegerType
 type_attribute_instance WasmSSA.LocalRefType => Attribute.wasmssaLocalRefType
 
 instance : CoeDep (RegisterClass → Option Int → RegisterType) RegisterType.mk TypeAttr where
@@ -2452,6 +2513,31 @@ instance : IsTypeAttr TypeAttr where
 
 @[simp, grind norm]
 theorem TypeAttr.of_typeAttr (type : TypeAttr) : TypeAttr.of TypeAttr type = type := by rfl
+
+/-! # Non-WASM type casting for WasmSSA types -/
+def WasmSSA.ValType.ofAttribute? (type : Attribute) : Option WasmSSA.ValType :=
+  match type with
+  | .wasmssaIntegerType t => some t
+  | _ => none
+
+instance : Coe WasmSSA.ValType TypeAttr where
+  coe := fun v => match v with
+  | .numeric n => match n with
+  | .integer i => i
+
+def WasmSSA.ValType.toAttribute (t : WasmSSA.ValType) : TypeAttr := t
+
+def WasmSSA.FuncType.fromFunctionType? (t : FunctionType) : Option WasmSSA.FuncType :=
+  match (t.inputs.mapM WasmSSA.ValType.ofAttribute?),
+        (t.outputs.mapM WasmSSA.ValType.ofAttribute?) with
+  | none, _ | _, none => none
+  | some ins, some outs => some ⟨ins, outs⟩
+
+instance : Coe WasmSSA.FuncType FunctionType where
+  coe := fun t => ⟨
+    t.ins.map WasmSSA.ValType.toAttribute|>.map (·.val),
+    t.outs.map WasmSSA.ValType.toAttribute|>.map (·.val),
+    false⟩
 
 end
 end Veir

@@ -1391,8 +1391,12 @@ partial def parseOptionalWasmSSAType : AttrParserM (Option TypeAttr) := do
     let _ ← parseKeyword "ref".toByteArray "expected 'ref' after '!wasmssa<local'"
     let _ ← parseKeyword "to".toByteArray "expected 'to' after '!wasmssa<local ref'"
     let inner ← parseType "expected the wrapped type of a '!wasmssa<local ref to ...>'"
+    let refined ← match inner.val with
+    | .integerType ⟨32, .signless⟩ => pure WasmSSA.IntegerType.i32
+    | .integerType ⟨64, .signless⟩ => pure WasmSSA.IntegerType.i64
+    | _ => throwAtCurrentPos "expected 32-bit signless integer or 64-bit signless integer" -- or 32-bit float or 64-bit float or 128-bit signless integer or Opaque type for function reference or Opaque type for external reference"
     parsePunctuation ">"
-    return some (WasmSSA.LocalRefType.mk inner)
+    return some (WasmSSA.LocalRefType.mk refined)
   | false => throwAtCurrentPos "unable to parse unknown WasmSSA type: expected '!wasmssa<local ref to ...>'"
 
 /--

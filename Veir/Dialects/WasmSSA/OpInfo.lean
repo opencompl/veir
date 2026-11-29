@@ -197,9 +197,9 @@ instance : OpcodeFamily LabelLevelOp where
     | .loop => some .loop
     | _ => none
 
-abbrev WasmI32 : TypeAttr := IntegerType.signless 32
-abbrev WasmI64 : TypeAttr := IntegerType.signless 64
-abbrev WasmLocal : TypeAttr → TypeAttr := fun t => WasmSSA.LocalRefType.mk t
+abbrev WasmI32 := WasmSSA.IntegerType.i32
+abbrev WasmI64 := WasmSSA.IntegerType.i64
+abbrev WasmLocal := fun t => WasmSSA.LocalRefType.mk t
 
 inductive WasmSSAOperationType where
   /-- Has a fixed set of possible input and output types -/
@@ -264,7 +264,7 @@ def WasmSSA.verifyLocalInvariants
         else
           s!"({operandStr}) -> {resultStr}"
       let expectedTypeString := " | ".intercalate (expectedTypes.map prettyPrint).toList
-      throw s!"expected to have one of the following types: {expectedTypeString}; \
+      throw s!"expected op to have one of the following types: {expectedTypeString}; \
         but found type {prettyPrint opTypes} instead"
 
   match opType with
@@ -333,9 +333,9 @@ def WasmSSA.verifyLocalInvariants
   | .branch_if => do
     op.verifyTerminatorCounts ctx opIn 1
     -- We know from WasmSSABranchIfProperties.fromAttrDict that it is a non-negative integer
-    let expectedNesting := (op.getProperties! ctx.raw WasmSSA.branch_if).exitLevel.value.natAbs
+    let expectedNesting := (op.getProperties! ctx.raw WasmSSA.branch_if).exitLevel
     let some frameOp := op.getNthAncestorOpInMatchingChain? LabelLevelOp ctx.raw expectedNesting
-      | throw s!"wasmssa.branch_if: expects {expectedNesting + 1} directly nested parent op(s) \
+      | throw s!"wasmssa.branch_if: expects {expectedNesting.val + 1} directly nested parent op(s) \
           of 'wasmssa.block', 'wasmssa.loop', 'wasmssa.if'"
     -- The branch target is the successor in the case of `if` or `block`,
     -- but the body in the case of `loop`.
@@ -372,14 +372,13 @@ def WasmSSA.verifyLocalInvariants
 
   | .const => do
     op.verifyPlainOpCounts ctx opIn 0 1
-    let props : WasmSSAConstProperties := op.getProperties! ctx.raw WasmSSA.const
-    -- TODO: when adding float const support: add necessary checks here
-    op.verifyNormalizedIntegerAttr ctx opIn props.value
-    if ((op.getResult 0).getType! ctx.raw).val ≠ .integerType props.value.type then
+    match op.getProperties! ctx.raw WasmSSA.const with
+    | .integerConst value intType =>
+      if ((op.getResult 0).getType! ctx.raw).val ≠ .wasmssaIntegerType intType then
       throw "wasmssa.const: failed to verify that all of {value, result} have same type"
 
   | .extend => do
-    let bitsToTake := (op.getProperties! ctx.raw WasmSSA.extend).bitsToTake.value
+    let bitsToTake := (op.getProperties! ctx.raw WasmSSA.extend).bitsToTake
     let inputType := (op.getOperand! ctx.raw 0).getType! ctx.raw
     let .integerType intType := inputType.val | unreachable!
     if bitsToTake ≥ intType.bitwidth then
@@ -402,13 +401,11 @@ def WasmSSA.verifyLocalInvariants
     let actualResultType := (op.getResult 0).getType! ctx.raw
     if actualResultType ≠ expectedResultType then
       throw s!"wasmssa.local: expected result type to be '{expectedResultType}' but found '{actualResultType}'"
-    unless #[WasmI32, WasmI64].contains localRefType.elementType.asType do
-      throw s!"wasmssa.local: expected reference to signless 32-bit integer or signless 64-bit integer"
 
   | .return => do
     op.verifyTerminatorCounts ctx opIn 0
     if let some ⟨.func, _, props⟩ := op.getNthMatchingAncestorOpUnbounded? IsFunc ctx.raw 0 then
-        let funcOutputType := props.function_type.outputs
+        let funcOutputType := props.type.outs.map WasmSSA.ValType.toAttribute|>.map (·.val)
         let opOperandCount := op.getNumOperands ctx.raw opIn
         if opOperandCount ≠ funcOutputType.size then
           throw s!"wasmssa.return: has {opOperandCount} operands, but enclosing function returns {funcOutputType.size}"
@@ -441,7 +438,7 @@ def WasmSSA.verifyBody {OpInfo : Type} [IsOpCode OpInfo]
   if let some entryBlock := op.getRegion! ctx 0 |>.getFirstBlock! ctx then
     let entryBlockArgTypes := entryBlock.getArgumentTypes! ctx
 
-    let functionInputTypes := props.function_type.inputs
+    let functionInputTypes := props.type.ins
     if functionInputTypes.size ≠ entryBlockArgTypes.size then
       throw s!"entry block should have same number of arguments as function type. \
         Function type has {functionInputTypes.size}, entry block has {entryBlockArgTypes.size}"
@@ -457,9 +454,12 @@ def WasmSSA.functionInterface? (op : WasmSSA) : Option (FunctionOpInterface (Was
   match op with
   | .func =>
     some {
-      getFunctionType := fun props => props.function_type
+      getFunctionType := (·.type)
       setFunctionType := fun props functionType =>
-          { props with function_type := functionType }
+        if let some ty := WasmSSA.FuncType.fromFunctionType? functionType then
+          { props with type := ty }
+        else
+          props
       verifyBody := WasmSSA.verifyBody
     }
   | _ => none
@@ -508,6 +508,7 @@ instance : HasOpInfo WasmSSA where
   hasSSADominance := WasmSSA.hasSSADominance
   isTerminator := WasmSSA.isTerminator
   isIsolatedFromAbove := WasmSSA.isIsolatedFromAbove
+  refineParsedType := fun _ t => WasmSSA.refineParsedType t
 
 end
 
