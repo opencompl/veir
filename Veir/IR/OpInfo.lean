@@ -84,7 +84,7 @@ structure FunctionOpInterface (Properties : Type) where
   -/
   verifyBody : {OpInfo : Type} → [IsOpCode OpInfo] → Properties → OperationPtr → IRContext OpInfo
       → Except String Unit :=
-    fun props op ctx => FunctionOpInterface.defaultVerifyBody (getFunctionType props) op ctx
+    fun props => FunctionOpInterface.defaultVerifyBody (getFunctionType props)
 
 /-- The callee of a call: a symbol, or one of its operands. -/
 inductive CallInterfaceCallable (α : Type) where
@@ -269,6 +269,14 @@ class HasOpInfo (opCode: Type)
   looked up by name.
   -/
   isSymbolTable : opCode → Bool := fun _ => false
+
+  /--
+  Called by the parser each time a type is parsed immediately within a an op
+  of the implementing dialect (operands, results, block args, etc.). Dialects
+  which need to parse types that have the same printed name but are represented
+  differently can override this to apply the required refinement.
+  -/
+  refineParsedType : opCode → TypeAttr → TypeAttr := fun _ t => t
 
 attribute [get_effects] HasOpInfo.getEffects
 attribute [is_terminator] HasOpInfo.isTerminator

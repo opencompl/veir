@@ -85,6 +85,13 @@ structure MlirParserState (OpInfo : Type) [HasOpInfo OpInfo] where
   typeAliases : Std.HashMap ByteArray TypeAttr := {}
   /-- The location of each parsed operation. -/
   opLocations : Std.HashMap OperationPtr Location := {}
+
+  /--
+    The currently-parsed opcode.
+
+    The parser can use this to contextually alter its behaviour on a per-dialect basis.
+  -/
+  opTypeContext : Option OpInfo
   deriving Inhabited
 
 def MlirParserState.fromContext (ctx : WfIRContext OpInfo)
@@ -96,6 +103,7 @@ def MlirParserState.fromContext (ctx : WfIRContext OpInfo)
     definitionsPerScope := #[Std.HashSet.emptyWithCapacity 2]
     forwardValues := Std.HashMap.emptyWithCapacity 1
     blocks := Std.HashMap.emptyWithCapacity 1
+    opTypeContext := none
   }
 
 abbrev MlirParserM (OpInfo : Type) [HasOpInfo OpInfo] :=
@@ -523,12 +531,16 @@ def attrParserState : MlirParserM OpInfo AttrParserState := do
 
 /--
   Parse a type, if present.
+
+  Dialects can alter the resulting type by overriding HasOpInfo.refineParsedType.
 -/
 def parseOptionalType : MlirParserM OpInfo (Option TypeAttr) := do
   match AttrParser.parseOptionalType.run (← attrParserState) (← getThe ParserState) with
   | .ok (ty, _, parserState) =>
     set parserState
-    return ty
+    match (←get).opTypeContext with
+    | some ctx => return ty.map (HasOpInfo.refineParsedType ctx)
+    | none => return ty
   | .error err => throw err
 
 /--
@@ -680,8 +692,6 @@ partial def parseOptionalOp (ip : Option InsertPoint) :
   let some opName ← parseOptionalStringLiteral | return none
   let some opNameStr := String.fromUTF8? opName
     | throwAt opNameStart s!"op '{escapeStringLiteral opName}' not a valid UTF8 string."
-  let operands ← parseOperands
-  let blockOperands ← parseBlockOperands
 
   /- Get the operation opcode. -/
   let unregisteredOp : OpInfo := ofDialect OpInfo Builtin.unregistered
@@ -692,6 +702,13 @@ partial def parseOptionalOp (ip : Option InsertPoint) :
       throwAt opNameStart
         s!"op '{opNameStr}' is not registered. Consider using --allow-unregistered-dialect."
 
+  -- Set the opTypeContext for nested parses
+  let savedOpTypeContext := (←get).opTypeContext
+  modify fun s => { s with opTypeContext := some opId }
+
+  let operands ← parseOperands
+  let blockOperands ← parseBlockOperands
+
   let properties ← parseOpProperties opId
   /- For `builtin.unregistered`, record the original op name in the properties so it can be
      printed back out. The properties dictionary itself has already been populated by
@@ -700,6 +717,9 @@ partial def parseOptionalOp (ip : Option InsertPoint) :
   let regions ← parseOpRegions
   let attrs ← parseOpAttributes
   let (inputTypes, outputTypes) ← parseOperationType
+
+  -- Restore the previous opTypeContext
+  modify fun s => { s with opTypeContext := savedOpTypeContext }
 
   /- Results can have multiple parts so sum the sizes. -/
   let numResults := results.foldl (· + ·.2.1) 0

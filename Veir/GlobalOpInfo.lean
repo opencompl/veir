@@ -721,6 +721,37 @@ def OpCode.isCommutative (opCode : OpCode) : Bool :=
   | .smt op => HasOpInfo.isCommutative op
   | .wasmssa op =>  HasOpInfo.isCommutative op
 
+/-- Delegate parsed type refinement to the operation's dialect-local `HasOpInfo` instance. -/
+def Opcode.refineParsedType (op : OpCode) (t : TypeAttr) : TypeAttr :=
+  match op with
+  | .arith op => HasOpInfo.refineParsedType op t
+  | .llvm op => HasOpInfo.refineParsedType op t
+  | .riscv op => HasOpInfo.refineParsedType op t
+  | .riscv_cf op => HasOpInfo.refineParsedType op t
+  | .riscv_stack op => HasOpInfo.refineParsedType op t
+  | .rv64 op => HasOpInfo.refineParsedType op t
+  | .mod_arith op => HasOpInfo.refineParsedType op t
+  | .cf op => HasOpInfo.refineParsedType op t
+  | .comb op => HasOpInfo.refineParsedType op t
+  | .hw op => HasOpInfo.refineParsedType op t
+  | .verif op => HasOpInfo.refineParsedType op t
+  | .builtin op => HasOpInfo.refineParsedType op t
+  | .func op => HasOpInfo.refineParsedType op t
+  | .datapath op => HasOpInfo.refineParsedType op t
+  | .pdl op => HasOpInfo.refineParsedType op t
+  | .io op => HasOpInfo.refineParsedType op t
+  | .gmir op => HasOpInfo.refineParsedType op t
+  | .gmir_riscv op => HasOpInfo.refineParsedType op t
+  | .test op => HasOpInfo.refineParsedType op t
+  | .felt op => HasOpInfo.refineParsedType op t
+  | .cir op => HasOpInfo.refineParsedType op t
+  | .include op => HasOpInfo.refineParsedType op t
+  | .function op => HasOpInfo.refineParsedType op t
+  | .seq op => HasOpInfo.refineParsedType op t
+  | .tensor op => HasOpInfo.refineParsedType op t
+  | .smt op => HasOpInfo.refineParsedType op t
+  | .wasmssa op =>  HasOpInfo.refineParsedType op t
+
 instance : HasOpInfo OpCode where
   verifyLocalInvariants := OpCode.verifyLocalInvariants
   tryFold := OpCode.tryFold
@@ -741,6 +772,7 @@ instance : HasOpInfo OpCode where
   isTerminator := OpCode.isTerminator
   isIsolatedFromAbove := OpCode.isIsolatedFromAbove
   isSymbolTable := OpCode.isSymbolTable
+  refineParsedType := Opcode.refineParsedType
 
 /--
 Ask the dialect of `opCode` how to represent a folded
