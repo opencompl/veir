@@ -2,7 +2,7 @@ module
 
 public import Veir.PatternRewriter.Puddle.Definitions
 import Veir.PatternRewriter.Puddle.Builders
-import Veir.Passes.Legalization.LegalizerHelper
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # Legalization Artifact Combiner
