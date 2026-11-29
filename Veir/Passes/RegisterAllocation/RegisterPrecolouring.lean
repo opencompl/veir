@@ -67,7 +67,7 @@ private def allocationState (ctx : WfIRContext OpCode) (v : ValuePtr) (reg : Reg
   | some _ => return .preallocated r
 
 /--
-Pin each argument `i` of the function `func` to its register `a<i>` (`aRegister i`).
+Pin each argument `i` of the function `func` to its register `a<i>` (`argRegister i`).
 
 The calling convention is part of the signature, so the assignment is updated there first and
 then passed down to the entry block's arguments. Each used argument is copied by a `mv` at the
@@ -79,14 +79,14 @@ def precolourArguments (ctx : WfIRContext OpCode) (func : OperationPtr) :
   let some entry := funcOp.getEntryBlock? | return ctx
   let n := funcOp.getNumArguments
   let ctx := FunctionOp.setFunctionType! ctx funcOp
-    ((Array.range n).map (.registerType <| aRegister ·)) funcOp.getResultTypes
+    ((Array.range n).map (.registerType <| argRegister ·)) funcOp.getResultTypes
   let mut ctx := ctx
   -- Copies are inserted at the start of the block, so walk the arguments backwards to
   -- leave the copies in argument order.
   for i in (List.range n).reverse do
     let arg : BlockArgumentPtr := { block := entry, index := i }
     let arg' : ValuePtr := .blockArgument arg
-    let reg := aRegister i
+    let reg := argRegister i
     ctx := WfRewriter.setType! ctx arg' reg
     if (arg'.getFirstUse! ctx.raw).isNone then continue
     let some (ctx', copy) := WfRewriter.createOp! ctx Riscv.mv #[RegisterType.mk] #[] #[] #[] ()
@@ -98,7 +98,7 @@ def precolourArguments (ctx : WfIRContext OpCode) (func : OperationPtr) :
 
 /--
 Copy each result returned by the `riscv_cf.return` `ret` into its return value:
-- A return value is the operand of `riscv_cf.return`, and must be in `a<i>` (`aRegister i`).
+- A return value is the operand of `riscv_cf.return`, and must be in `a<i>` (`retRegister i`).
 - A result is the value the function computes. It may have a preallocated physical register,
   and is copied into its return value.
 
@@ -116,7 +116,7 @@ def precolourReturn (ctx : WfIRContext OpCode) (ret : OperationPtr) :
   let mut ctx := ctx
   for h : i in [0:operands.size] do
     let value := operands[i]
-    let reg := aRegister i
+    let reg := retRegister i
     let some (ctx', copy) := WfRewriter.createOp! ctx Riscv.mv #[reg] #[value] #[] #[] ()
         (some (.before ret))
       | throw s!"precolouring could not copy result {i} into its return value"
@@ -132,7 +132,7 @@ def checkPrecolourable (ctx : WfIRContext OpCode) (func : OperationPtr) : Except
   let some entry := funcOp.getEntryBlock? | return
   checkCallingConvention funcOp
   for i in [0:funcOp.getNumArguments] do
-    let reg := aRegister i
+    let reg := argRegister i
     let arg : ValuePtr := .blockArgument { block := entry, index := i }
     if let .preallocated r ← allocationState ctx arg reg s!"argument {i}" then
       throw s!"illegal register allocation of function arguments: argument {i} cannot be passed \
@@ -145,10 +145,10 @@ def checkPrecolourable (ctx : WfIRContext OpCode) (func : OperationPtr) : Except
     let operands := ret.getOperands! ctx.raw
     for h : i in [0:operands.size] do
       let value := operands[i]
-      if let .preallocated r ← allocationState ctx value (aRegister i) s!"result {i}" then
+      if let .preallocated r ← allocationState ctx value (retRegister i) s!"result {i}" then
         -- Only result 1 can be in a0 here (result 0 in a0 is `inTarget`). It is overwritten by the
         -- copy of result 0 into a0, unless result 0 also is in a0, e.g. (return %a, %a).
-        if r == aRegister 0 && operands[0]? != some value then
+        if r == retRegister 0 && operands[0]? != some value then
           throw s!"illegal register allocation of function results: result {i} cannot be returned \
             from {r}, the copy of result 0 into it overwrites it"
 
@@ -159,7 +159,7 @@ def checkPrecolourable (ctx : WfIRContext OpCode) (func : OperationPtr) : Except
 def precolourArgumentsPattern : RewritePattern OpCode := fun rewriter op _ => do
   let some funcOp := FunctionOp.of? op rewriter.ctx.raw | return rewriter
   let some _ := funcOp.getEntryBlock? | return rewriter
-  if funcOp.getArgumentTypes.zipIdx.all (fun (t, i) => t == .registerType (aRegister i)) then
+  if funcOp.getArgumentTypes.zipIdx.all (fun (t, i) => t == .registerType (argRegister i)) then
     return rewriter
   let ctx ← (precolourArguments rewriter.ctx op).toOption
   return { rewriter with ctx, hasDoneAction := true }
@@ -168,7 +168,7 @@ def precolourArgumentsPattern : RewritePattern OpCode := fun rewriter op _ => do
 def precolourReturnPattern : RewritePattern OpCode := fun rewriter op _ => do
   if op.getOpType! rewriter.ctx.raw != .riscv_cf .return then return rewriter
   let operands := op.getOperands! rewriter.ctx.raw
-  if operands.zipIdx.all (fun (v, i) => (v.getType! rewriter.ctx.raw).val == .registerType (aRegister i)) then
+  if operands.zipIdx.all (fun (v, i) => (v.getType! rewriter.ctx.raw).val == .registerType (retRegister i)) then
     return rewriter
   let ctx ← (precolourReturn rewriter.ctx op).toOption
   return { rewriter with ctx, hasDoneAction := true }
