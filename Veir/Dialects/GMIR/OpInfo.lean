@@ -142,27 +142,10 @@ def GMIR.toAttrDict
     (op : GMIR) (props : GMIR.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
   match op with
-  | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    let val := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
-    if val > 0 then
-      dict := dict.insert "overflowFlags".toUTF8
-        (.integerAttr (IntegerAttr.mk (Int.ofNat val) (IntegerType.signless 32)))
-    dict
-  | .g_icmp =>
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr value)
-  | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    if props.exact then
-      dict := dict.insert "isExact".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
-  | .g_or => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    if props.disjoint then
-      dict := dict.insert "isDisjoint".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
+  | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => props.toAttrDict
+  | .g_icmp => props.toAttrDict
+  | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => props.toAttrDict
+  | .g_or => props.toAttrDict
   | .g_zext => props.toAttrDict
   | .g_sext_inreg => (Std.HashMap.emptyWithCapacity 1).insert "sz".toUTF8 (i64Attr props.sz)
   | .g_constant => (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 (.integerAttr props.value)

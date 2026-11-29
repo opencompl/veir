@@ -35,6 +35,14 @@ def NswNuwProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nuw := (value.toNat &&& 2) ≠ 0
   return { nsw := nsw, nuw := nuw }
 
+def NswNuwProperties.toAttrDict (props : NswNuwProperties) : Std.HashMap ByteArray Attribute :=
+  let value := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
+  if value > 0 then
+    (Std.HashMap.emptyWithCapacity 1).insert "overflowFlags".toUTF8
+      (.integerAttr (IntegerAttr.mk (Int.ofNat value) (IntegerType.signless 32)))
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `exact` flags, such as
   `llvm.udiv`, or `llvm.sdiv`.
@@ -48,6 +56,12 @@ def ExactProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let exact ← getUnitAttr "isExact" attrDict
   return { exact := exact }
 
+def ExactProperties.toAttrDict (props : ExactProperties) : Std.HashMap ByteArray Attribute :=
+  if props.exact then
+    (Std.HashMap.emptyWithCapacity 1).insert "isExact".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `disjoint` flags, such as
   `llvm.or`.
@@ -60,6 +74,12 @@ def DisjointProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
     Except String DisjointProperties := do
   let disjoint ← getUnitAttr "isDisjoint" attrDict
   return { disjoint := disjoint }
+
+def DisjointProperties.toAttrDict (props : DisjointProperties) : Std.HashMap ByteArray Attribute :=
+  if props.disjoint then
+    (Std.HashMap.emptyWithCapacity 1).insert "isDisjoint".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
 
 /--
   Properties of operations that can have the `nneg` flag, such as `llvm.zext`.
@@ -412,6 +432,10 @@ def IcmpProperties.fromAttrDictFor (opName : String) (attrDict : Std.HashMap Byt
 def IcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
     Except String IcmpProperties :=
   IcmpProperties.fromAttrDictFor "llvm.icmp" attrDict
+
+def IcmpProperties.toAttrDict (props : IcmpProperties) : Std.HashMap ByteArray Attribute :=
+  let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
+  (Std.HashMap.emptyWithCapacity 1).insert "predicate".toUTF8 (.integerAttr value)
 
 /-- Properties of `llvm.fcmp`. -/
 structure FcmpProperties where
