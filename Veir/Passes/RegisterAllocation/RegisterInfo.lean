@@ -35,6 +35,18 @@ def argRegisters : RegisterClass → Array Nat
   | .int => #[10, 11, 12, 13, 14, 15, 16, 17]
   | .stack => #[]
 
+/-- The registers that return function results, in order: `a0`, `a1` (`x10`, `x11`). -/
+def retRegisters : RegisterClass → Array Nat
+  | .int => #[10, 11]
+  | .stack => #[]
+
+/--
+The registers that precolouring pins values to, including the argument and return registers
+without duplicates.
+-/
+def precolouredRegisters (cls : RegisterClass) : Array Nat :=
+  argRegisters cls ++ (retRegisters cls).filter (· ∉ argRegisters cls)
+
 /-- The registers a callee must preserve: `s0`–`s11` (`x8`, `x9`, `x18`–`x27`). -/
 def calleeSaved : RegisterClass → Array Nat
   | .int => #[8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
@@ -46,6 +58,8 @@ def calleeSaved : RegisterClass → Array Nat
 #guard (allocOrder .int).all (· ∉ reserved .int)
 #guard (List.range 32).all (fun r => r ∈ allocOrder .int || r ∈ reserved .int)
 #guard (argRegisters .int).all (· ∈ allocOrder .int)
+#guard (retRegisters .int).all (· ∈ allocOrder .int)
+#guard (precolouredRegisters .int).all (· ∉ reserved .int)
 
 end RegisterInfo
 

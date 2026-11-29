@@ -15,13 +15,16 @@ support yet.
 def maxRegisterArguments : Nat := (RegisterInfo.argRegisters .int).size
 
 /--
-The number of function results returned in registers, `a0` and `a1`. Larger results are
-returned through memory, which the allocator does not support yet.
+The number of function results returned in registers, `a0` and `a1`.
+Larger results are returned through memory, which the allocator does not support yet.
 -/
-def maxRegisterResults : Nat := 2
+def maxRegisterResults : Nat := (RegisterInfo.retRegisters .int).size
 
-/-- The ABI registers `a<i>` (`x(10+i)`) that hold function arguments and return values. -/
-def aRegister (i : Nat) : RegisterType := { cls := .int, index := some (10 + i) }
+def argRegister (i : Nat) : RegisterType :=
+  { cls := .int, index := some (RegisterInfo.argRegisters .int)[i]! }
+
+def retRegister (i : Nat) : RegisterType :=
+  { cls := .int, index := some (RegisterInfo.retRegisters .int)[i]! }
 
 /--
 The results of function `funcOp`. An `llvm.func` that returns nothing declares a single
@@ -52,8 +55,8 @@ def checkCallingConvention {ctx : IRContext OpCode} {op : OperationPtr}
     throw s!"register allocation supports at most {maxRegisterResults} function results"
   if requirePrecoloured then
     for (t, i) in funcOp.getArgumentTypes.zipIdx do
-      if t != .registerType (aRegister i) then
-        throw s!"register allocation requires argument {i} to be precoloured to {aRegister i}; \
+      if t != .registerType (argRegister i) then
+        throw s!"register allocation requires argument {i} to be precoloured to {argRegister i}; \
           run register-precolouring-riscv64 first"
 
 /--
