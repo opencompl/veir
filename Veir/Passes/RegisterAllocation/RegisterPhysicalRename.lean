@@ -43,13 +43,7 @@ end Assignment
 /-- Map the virtual registers in the function's collected values to physical registers. -/
 public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr) :
     Except String (WfIRContext OpCode) := do
-  -- Remove the physical registers already used in the function from the pool.
-  let used := values.filterMap fun v =>
-    match (v.getType! ctx.raw).val with
-    | .registerType { cls := .int, index := some n } => if n ≥ 0 then some n.toNat else none
-    | _ => none
-  let mut assignment : Assignment .int :=
-    { pool := (RegisterInfo.allocOrder .int).toList.filter (!used.contains ·) }
+  let mut assignment : Assignment .int := { pool := availableRegisters ctx values }
   let available := assignment.pool.length
   let mut ctx := ctx
   for v in values do

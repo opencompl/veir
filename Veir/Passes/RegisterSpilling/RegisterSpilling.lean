@@ -10,43 +10,45 @@ namespace Veir
 namespace RegisterSpilling
 
 /-!
-  Pass that ensure that all blocks can be allocated in `numberRegisters` (size of `RegisterInfo.allocOrder`) registers by inserting spills and reloads.
+  Pass that ensure that all blocks can be allocated in `availableRegisters` by inserting spills and reloads.
 
   High-level algorithm for each basic block:
   1. Do backwards walk on block and record for every op which SSA values are last used ("die" at that op)
-  2. Move block arguments into `state.loadedValues`.
+  2. Move block arguments that are not precoloured into `state.loadedValues`.
      `state.loadedValues` holds SSA values that are currently in a register, ordered by when they were loaded (oldest first)
   3. Do forward walk on block.
      `state.slots`: Map from SSA value that was spilled to the new SSA value that is returned by the spill op that was used to put the original value on the stack
      For every op:
      3.1 Check if (loadedValues union srcOperands) are larger than number of available registers
          If so, evict the loadedValues that were loaded first (FIFO) to memory.
-         Values that are used as operands in that operation and values that are precoloured are not evicted.
+         Values that are used as operands in that operation are not evicted.
      3.2 Check if all operands are in loadedValues.
          If not, insert reload operations (throw error if there is no slot that holds the value)
      3.3 Check which SSA values are last used at an op. Remove them from loadedValues
      3.4 Check if (loadedValues union opResults) are larger than number of available registers
-         If so, evict the loadedValues that were loaded first (FIFO) (not operands and precoloured values!) to memory
+         If so, evict the loadedValues that were loaded first (FIFO) to memory
 
-  Values preallocated to a reserved register (`x0`, `x2`, `x3`, `x4`, `x8`) are ignored. They do not enter `state.loadedValues` and are never spilled/reloaded.
+  Precoloured values (preallocated to a physical register such as `x0` or `x10`) are ignored. They do not enter `state.loadedValues` and are never spilled/reloaded.
 -/
-
-/--
-check if value is preallocated to a reserved register (not in `RegisterInfo.allocOrder`)
--/
-def isReserved (ctx : WfIRContext OpCode) (value : ValuePtr) : Bool :=
-  match (value.getType! ctx.raw).val with
-  | .registerType { cls := .int, index := some n } =>
-    n ≥ 0 && !(RegisterInfo.allocOrder .int).contains n.toNat
-  | _ => false
 
 /--
 check if value is preallocated to a physical register
 -/
 def isPrecoloured (ctx : WfIRContext OpCode) (value : ValuePtr) : Bool :=
-  match (value.getType! ctx.raw).val with
-  | .registerType { cls := .int, index := some n } => n ≥ 0
-  | _ => false
+  (physicalRegister? ctx value).isSome
+
+/--
+The number of registers that the values of `block` that are not precoloured can use:
+the size of the pool of `renameToPhysicalRegisters` (see `availableRegisters`).
+-/
+def numAvailableRegisters (ctx : WfIRContext OpCode) (block : BlockPtr) : Nat := Id.run do
+  let mut values : Array ValuePtr := (Array.range (block.getNumArguments! ctx.raw)).map
+    fun i => ValuePtr.blockArgument { block, index := i }
+  let mut op? := block.getFirstOp! ctx.raw
+  while let some op := op? do
+    op? := op.getNextOp! ctx.raw
+    values := values ++ op.getResults! ctx.raw
+  return (availableRegisters ctx values.toList).length
 
 /-- The spiller's state while walking a block forward. -/
 structure SpillState where
@@ -85,12 +87,12 @@ def evictValue (ctx : WfIRContext OpCode) (state : SpillState) (op : OperationPt
 /--
 Evict loaded values until all values `needed` by `op` fit in the registers.
 FIFO is used for evicting from the `loadedValues`.
-Values in `needed` and values that are precoloured are never evicted.
+ Values in `needed` are never evicted.
 -/
 def evict (ctx : WfIRContext OpCode) (state : SpillState) (op : OperationPtr)
     (needed : Std.HashSet ValuePtr) (numRegisters : Nat) :
     Except String (WfIRContext OpCode × SpillState) := do
-  let evictable := state.loadedValues.filter fun v => !needed.contains v && !isPrecoloured ctx v
+  let evictable := state.loadedValues.filter (!needed.contains ·)
   -- check if the number of currently loaded + for the next op needed registers is larger than the number of available registers
   let numberToEvict := (needed.insertMany state.loadedValues).size - numRegisters
   if evictable.size < numberToEvict then
@@ -126,7 +128,7 @@ def spillOp (ctx : WfIRContext OpCode) (state : SpillState)
   let mut ctx := ctx
   let mut state := state
 
-  let operands := (op.getOperands! ctx.raw).filter (!isReserved ctx ·)
+  let operands := (op.getOperands! ctx.raw).filter (!isPrecoloured ctx ·)
 
   -- evict enough values that all operands fit into registers
   (ctx, state) <- evict ctx state op (Std.HashSet.ofArray operands) numRegisters
@@ -152,7 +154,7 @@ def spillOp (ctx : WfIRContext OpCode) (state : SpillState)
   for value in lastUses.getD op ∅ do
     state := { state with loadedValues := state.loadedValues.erase value }
 
-  let results := (op.getResults! ctx.raw).filter (!isReserved ctx ·)
+  let results := (op.getResults! ctx.raw).filter (!isPrecoloured ctx ·)
   (ctx, state) <- evict ctx state op (Std.HashSet.ofArray results) numRegisters
 
   -- add results to loadedValues (if they have uses, otherwise they can just be discarded)
@@ -220,20 +222,17 @@ def spillBlock (ctx : WfIRContext OpCode) (block : BlockPtr)
   let lastUses := lastUsesFrom ctx (block.getLastOp! ctx.raw) ∅ ∅
 
   -- At the start of the pass, loadedValues contains the block arguments
-  -- Arguments that are not used are ignored (and not put in loadedValues)
+  -- Arguments that are precoloured or not used are ignored (and not put in loadedValues)
   let mut loadedValues := #[]
   for i in [0:block.getNumArguments! ctx.raw] do
     let argument : ValuePtr := .blockArgument { block, index := i }
-    if !isReserved ctx argument && argument.hasUses! ctx.raw then
+    if !isPrecoloured ctx argument && argument.hasUses! ctx.raw then
       loadedValues := loadedValues.push argument
 
   let (ctx, state) ← spillOps ctx { loadedValues } lastUses numRegisters (block.getFirstOp! ctx.raw)
   return (ctx, state.slots)
 
 end RegisterSpilling
-
-/-- The number of registers that can be allocated, see `RegisterInfo.allocOrder`.  -/
-def rv64NumRegisters : Nat := (RegisterInfo.allocOrder .int).size
 
 def RegisterSpillingPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
   (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
@@ -242,7 +241,8 @@ def RegisterSpillingPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     RegisterSpilling.checkSpillable ctx entry
   let mut ctx := ctx
   for (_, entry) in funcs do
-      (ctx, _) ← RegisterSpilling.spillBlock ctx entry rv64NumRegisters
+      let numRegisters := RegisterSpilling.numAvailableRegisters ctx entry
+      (ctx, _) ← RegisterSpilling.spillBlock ctx entry numRegisters
   return ctx
 
 public def RegisterSpillingPass : Pass OpCode :=

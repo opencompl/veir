@@ -1,11 +1,11 @@
 // RUN: veir-opt %s -p='register-spilling-riscv64' | filecheck %s
 
-// A used precoloured value takes up one of the 27 registers, but is never evicted.
-// Unused arguments are ignored
+// A register that a value is precoloured to is removed from the budget
+// Precoloured values are never spilled or reloaded.
 
 "builtin.module"() ({
 
-  // Precoloured and used argument stays in its register, unused argument is ignored.
+  // x10 and x11 are taken by the arguments (the unused one as well), so 25 registers are left.
   "riscv_cf.func"() <{sym_name = "precoloured_argument", function_type = (!riscv.reg<x10>, !riscv.reg<x11>) -> ()}> ({
   ^entry(%a : !riscv.reg<x10>, %unused : !riscv.reg<x11>):
     %1 = "riscv.li"() <{value = 1 : i64}> : () -> !riscv.reg
@@ -79,21 +79,28 @@
   // CHECK-NEXT:  [[V23:%[^ ]+]] = "riscv.li"() <{"value" = 23 : i64}> : () -> !riscv.reg
   // CHECK-NEXT:  [[V24:%[^ ]+]] = "riscv.li"() <{"value" = 24 : i64}> : () -> !riscv.reg
   // CHECK-NEXT:  [[V25:%[^ ]+]] = "riscv.li"() <{"value" = 25 : i64}> : () -> !riscv.reg
-  // CHECK-NEXT:  [[V26:%[^ ]+]] = "riscv.li"() <{"value" = 26 : i64}> : () -> !riscv.reg
 
-  // Value 27 needs a register. The argument is not evicted, the oldest other value is.
+  // Only 25 registers are left, so values 26 and 27 each evict the oldest loaded value.
   // CHECK-NEXT:  [[S1:%[^ ]+]] = "riscv_regalloc.spill"([[V1]]) : (!riscv.reg) -> !riscv.stack
+  // CHECK-NEXT:  [[V26:%[^ ]+]] = "riscv.li"() <{"value" = 26 : i64}> : () -> !riscv.reg
+  // CHECK-NEXT:  [[S2:%[^ ]+]] = "riscv_regalloc.spill"([[V2]]) : (!riscv.reg) -> !riscv.stack
   // CHECK-NEXT:  [[V27:%[^ ]+]] = "riscv.li"() <{"value" = 27 : i64}> : () -> !riscv.reg
 
-  // Value 1 is reloaded, which evicts 2. The argument is still in its register.
-  // CHECK-NEXT:  [[S2:%[^ ]+]] = "riscv_regalloc.spill"([[V2]]) : (!riscv.reg) -> !riscv.stack
+  // Value 1 is reloaded, which evicts 3. The argument is used from its register, without a reload.
+  // CHECK-NEXT:  [[S3:%[^ ]+]] = "riscv_regalloc.spill"([[V3]]) : (!riscv.reg) -> !riscv.stack
   // CHECK-NEXT:  [[R1:%[^ ]+]] = "riscv_regalloc.reload"([[S1]]) : (!riscv.stack) -> !riscv.reg
   // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[R1]], [[A]]) : (!riscv.reg, !riscv.reg<x10>) -> !riscv.reg
 
-  // Value 1 and the argument died at the add, so reloading 2 evicts nothing.
+  // The argument died at the add, but x10 stays taken: only the register of value 1 is free,
+  // so reloading 2 and 3 evicts 4.
+  // CHECK-NEXT:  [[S4:%[^ ]+]] = "riscv_regalloc.spill"([[V4]]) : (!riscv.reg) -> !riscv.stack
   // CHECK-NEXT:  [[R2:%[^ ]+]] = "riscv_regalloc.reload"([[S2]]) : (!riscv.stack) -> !riscv.reg
-  // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[R2]], [[V3]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
-  // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[V4]], [[V5]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  // CHECK-NEXT:  [[R3:%[^ ]+]] = "riscv_regalloc.reload"([[S3]]) : (!riscv.stack) -> !riscv.reg
+  // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[R2]], [[R3]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+
+  // Values 2 and 3 died at the add, so reloading 4 evicts nothing.
+  // CHECK-NEXT:  [[R4:%[^ ]+]] = "riscv_regalloc.reload"([[S4]]) : (!riscv.stack) -> !riscv.reg
+  // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[R4]], [[V5]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
   // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[V6]], [[V7]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
   // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[V8]], [[V9]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
   // CHECK-NEXT:  %{{[^ ]+}} = "riscv.add"([[V10]], [[V11]]) : (!riscv.reg, !riscv.reg) -> !riscv.reg
