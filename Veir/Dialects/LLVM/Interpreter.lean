@@ -20,31 +20,13 @@ open Veir.Data
 
 namespace Veir
 
-/-- A nondeterministic `w`-bit byte: any value, with any of its bits poison. -/
-def Llvm.chooseByte {EIn : Type} {E : EIn → Type} (w : Nat) : CTree E FreezeC (LLVM.Byte w) := do
-  let poison : FreezeC (.mk w) ← CTree.choose (FreezeCIn.mk w)
-  let val : FreezeC (.mk w) ← CTree.choose (FreezeCIn.mk w)
-  return ⟨val &&& ~~~poison, poison, by simp [BitVec.and_assoc]⟩
-
-/--
-The value of a volatile load of `type`: any value of that type, poison included. A volatile
-location may be changed by something outside the program, such as a device behind MMIO, so
-the load does not return what memory holds.
--/
-def Llvm.chooseVolatileLoad {EIn : Type} {E : EIn → Type} [ErrorE -< E]
-    (type : TypeAttr) (mem : MemoryState) : CTree E FreezeC RuntimeValue :=
-  match type.val with
-  | .integerType t => return .int t.bitwidth (← Llvm.chooseByte t.bitwidth).toInt
-  | .byteType t => return .byte t.bitwidth (← Llvm.chooseByte t.bitwidth)
-  | .llvmPointerType _ => return .addr (mem.ptrOfByte (← Llvm.chooseByte 64))
-  | _ => fail
-
 /--
 Interprets an LLVM operation using CTrees.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
 def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
-    [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
+    [CallE -< E] [VolatileLoadE -< E] [VolatileStoreE -< E] [ErrorE -< E] [UBE -< E]
+    (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout := .riscv64)
     : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
@@ -67,13 +49,34 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     | .addr (.val p) => return (#[.addr (.val p)], mem, none)
     | _ => fail
   | .call => interpretCall Llvm.callInterface properties operands mem
-  | .load => do
-    /- The non-volatile semantics supplies the UB of a null, misaligned or out-of-bounds access. -/
-    let (results, mem, action) ←
+  | .load =>
+    if !properties.volatile_ then
       monadLift (Llvm.interpretOp' .load properties resultTypes operands blockOperands mem layout)
-    if !properties.volatile_ then return (results, mem, action)
-    let [type] := resultTypes.toList | fail
-    return (#[← Llvm.chooseVolatileLoad type mem], mem, action)
+    else do
+      /- The environment answers a volatile load, which does not read `mem`. -/
+      let [.addr addr] := operands.toList | fail
+      let .val addr := addr | ub
+      let [type] := resultTypes.toList | fail
+      match type.val with
+      | .integerType t =>
+        let bits ← CTree.trigger (SubE := VolatileLoadE) ⟨addr, t.bitwidth⟩
+        return (#[.int t.bitwidth (.val bits)], mem, none)
+      | .byteType t =>
+        let bits ← CTree.trigger (SubE := VolatileLoadE) ⟨addr, t.bitwidth⟩
+        return (#[.byte t.bitwidth (.fromBitVec bits)], mem, none)
+      | .llvmPointerType _ =>
+        let bits ← CTree.trigger (SubE := VolatileLoadE) ⟨addr, 64⟩
+        return (#[.addr (.val (mem.decode (UInt64.ofBitVec bits)))], mem, none)
+      | _ => fail
+  | .store =>
+    if !properties.volatile_ then
+      monadLift (Llvm.interpretOp' .store properties resultTypes operands blockOperands mem layout)
+    else do
+      /- The environment observes a volatile store, which does not write `mem`. -/
+      let [val, .addr addr] := operands.toList | fail
+      let .val addr := addr | ub
+      CTree.trigger (SubE := VolatileStoreE) ⟨addr, val⟩
+      return (#[], mem, none)
   | other =>
     monadLift (Llvm.interpretOp' other properties resultTypes operands blockOperands mem layout)
 

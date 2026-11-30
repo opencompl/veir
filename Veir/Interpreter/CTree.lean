@@ -118,9 +118,35 @@ structure CallEIn where
 abbrev CallE (_ : CallEIn) : Type :=
   MemoryState × Array RuntimeValue
 
+/-! ## Volatile Memory Effects -/
+
+/--
+A volatile load of `bitwidth` bits at `address` (input type). Something outside the program, such
+as a device behind MMIO, answers it, as if the user were asked to type a value.
+-/
+structure VolatileLoadEIn where
+  address : Data.Pointer
+  bitwidth : Nat
+
+/-- A volatile load effect output type: the bits the environment answers, which are never poison. -/
+abbrev VolatileLoadE (e : VolatileLoadEIn) : Type :=
+  BitVec e.bitwidth
+
+/-- A volatile store of `value` at `address` (input type), which the environment observes. -/
+structure VolatileStoreEIn where
+  address : Data.Pointer
+  value : RuntimeValue
+
+/-- A volatile store effect output type. The environment answers nothing. -/
+abbrev VolatileStoreE (_ : VolatileStoreEIn) : Type :=
+  Unit
+
+/-- The volatile memory effects, which stay observable after calls are resolved. -/
+abbrev VolatileE := VolatileLoadE ⊕ₑ VolatileStoreE
+
 /-- Trees whose function calls have not yet been interpreted. -/
 abbrev FunctionTree (α : Type) :=
-  CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α
+  CTree (CallE ⊕ₑ (VolatileE ⊕ₑ (ErrorE ⊕ₑ UBE))) FreezeC α
 
 /--
 Interpret a call-like operation by triggering a `CallE` effect on the symbol of its callee. Calling
@@ -158,15 +184,15 @@ abbrev RunRegionE (ctx : WfIRContext OpCode) (σ : Type) (_ : RunRegionEIn ctx �
 
 /-- Trees whose region calls have not yet been interpreted. -/
 abbrev RegionTree (ctx : WfIRContext OpCode) (σ α : Type) :=
-  CTree (RunRegionE ctx σ ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) FreezeC α
+  CTree (RunRegionE ctx σ ⊕ₑ (CallE ⊕ₑ (VolatileE ⊕ₑ (ErrorE ⊕ₑ UBE)))) FreezeC α
 
 /-- Request region execution without choosing its recursive interpretation. -/
 def runRegion (region : RegionPtr) (values : Array RuntimeValue) (state : σ)
     (inBounds : region.InBounds ctx.raw := by grind) : RegionTree ctx σ (σ × Array RuntimeValue) :=
   CTree.trigger (SubE := RunRegionE ctx σ) ⟨region, values, state, inBounds⟩
 
-/-- A CTree with the error and UB effect, and the freeze choice. -/
-abbrev Tree (α : Type) := CTree (ErrorE ⊕ₑ UBE) FreezeC α
+/-- A CTree with the volatile, error and UB effects, and the freeze choice. -/
+abbrev Tree (α : Type) := CTree (VolatileE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α
 
 /-! ## Monad Lifting To CTrees -/
 

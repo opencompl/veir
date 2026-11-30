@@ -90,7 +90,7 @@ def interpretOp (op : OperationPtr) {ctx : WfIRContext OpCode}
       let (state, results) ← runRegion region values
         ({ variables := state.variables, memory := memoryState } : InterpreterState ctx) inBounds
       return (state.memory, results)
-    | .inr e => CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) e)
+    | .inr e => CTree.trigger (SubE := CallE ⊕ₑ (VolatileE ⊕ₑ (ErrorE ⊕ₑ UBE))) e)
     opCTreeWithRegion
   let some variables := state.variables.setResultValues? op resultValues inBounds
     | fail
