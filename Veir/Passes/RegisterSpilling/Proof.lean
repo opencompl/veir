@@ -1,22 +1,23 @@
 module
 
 import Std.Tactic.Do
-import all Veir.Passes.RegisterSpilling.SpillShape
+import all Veir.Passes.RegisterSpilling.ProofInvariants
 
 /-!
 # Register spilling: the pass preserves semantics
 
-`SpillRefinement.lean` proves that a block of the shape `Spilled` refines the original block. This
-file proves that `RegisterSpilling.spillBlock` produces that shape, and combines the two into the
+`ProofBlockShape.lean` proves that a block of the shape `Spilled` refines the original block.
+This file proves that `RegisterSpilling.spillBlock` produces that shape, and combines the two into the
 statement about the pass (`spillBlock_isRefinedBy`).
 
 The proof follows the pass with `vcgen`, Lean's verification condition generator. Every function
 of the pass gets a Hoare triple `⦃ P ⦄ f ⦃ Q ⦄`, and every `for` loop an invariant. `vcgen` turns a
 triple into verification conditions, and `grind` proves them from one lemma per action of the pass.
 
-The invariant is `Inv'` from `SpillShape.lean`. `Inv' ctx₀ block done rest A ctx st` says that the
-pass has walked the operations `done` of the original block and still has `rest` to do, that the
-block in `ctx` has the shape `Spilled` so far, and that the bookkeeping `st` of the pass is true.
+The invariant is `Inv'` from `ProofInvariants.lean`. `Inv' ctx₀ block done rest A ctx st` says that
+the pass has walked the operations `done` of the original block and still has `rest` to do, that
+the block in `ctx` has the shape `Spilled` so far, and that the bookkeeping `st` of the pass is
+true.
 -/
 
 open Std.WP
@@ -139,13 +140,7 @@ variable {newCtx : WfIRContext OpCode} {root : OperationPtr} {mapping : ValueMap
   {state : InterpreterState ctx} {state' : InterpreterState newCtx}
 
 /--
-Spilling a block preserves its semantics: interpreting the operations of `block` is refined by
-interpreting the operations of the spilled block.
-
-The two runs start from related states (`hstate`) and end in related states with the same
-control flow action. `mapping` keeps every value under its name (`hmapping`): spilling only adds
-operations. The arguments of the block must be defined at the start (`hargs`), because the pass
-may spill one before any operation of the block uses it.
+Spilling a block preserves its semantics
 -/
 theorem spillBlock_isRefinedBy (hVerif : newCtx.Verified root)
     (blockIn : block.InBounds ctx.raw) (blockIn' : block.InBounds newCtx.raw)

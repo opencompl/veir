@@ -1,6 +1,6 @@
 module
 
-import Veir.Passes.RegisterSpilling.SpillRefinement
+import Veir.Passes.RegisterSpilling.ProofRefinement
 import all Veir.Passes.RegisterSpilling.RegisterSpilling
 import Veir.Rewriter.WfRewriter.GetSet
 import Veir.Rewriter.WfRewriter.InBounds
@@ -14,14 +14,11 @@ namespace Veir
 /-!
 # Register spilling: the invariant of the walk
 
-`Veir.Passes.RegisterSpilling.SpillRefinement` proves that a block of the shape `Spilled` refines
+`Veir.Passes.RegisterSpilling.ProofRefinement` proves that a block of the shape `Spilled` refines
 the original block. This file defines the invariant that the spilling pass keeps while it walks a
 block (`Inv'`), and proves that the two edits of the pass keep it: inserting a spill or reload
 (`Inv.insertCopy`) and redirecting an operand to a reloaded copy (`Inv'.redirect`).
-`Veir.Passes.RegisterSpilling.SpillLoops` then follows the pass through its loops.
-
-The theorems here are private to this module, because the functions of the pass are private to
-theirs.
+`Veir.Passes.RegisterSpilling.Proof` then follows the pass through its loops.
 -/
 
 namespace RegisterSpilling

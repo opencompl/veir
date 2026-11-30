@@ -19,8 +19,6 @@ operations, it inserts `riscv_regalloc.reload` operations, and it redirects oper
 original operations to reloaded copies. This file describes that shape as a relation between the
 original and the new list of operations (`Spilled`), and proves that it implies refinement of the
 interpreter (`Spilled.interpretOpList_isRefinedBy`).
-
-Nothing here mentions the pass itself: which values get spilled, and when, does not matter.
 -/
 
 /-! ## The shape of a spilled block -/
