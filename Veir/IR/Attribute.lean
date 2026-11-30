@@ -742,6 +742,14 @@ structure Match.OptionalType where
   innerType : Attribute
 
 /--
+  The `!seq.immutable<T>` type from CIRCT's seq dialect: a value of type `T` fixed at
+  initialization, as produced by `seq.initial`. Like `Match.OptionalType`, it wraps an
+  arbitrary type, so it lives in the mutual block with `Attribute`.
+-/
+structure Seq.ImmutableType where
+  innerType : Attribute
+
+/--
   An attribute from an unknown dialect, kept as its source text.
   It can be either a type attribute or a non-type attribute.
 
@@ -884,6 +892,8 @@ inductive Attribute
 | seqClockType (type : Seq.ClockType)
 /-- CIRCT seq FIRRTL-flavored memory type -/
 | seqFirMemType (type : Seq.FirMemType)
+/-- CIRCT seq immutable type, fixed at initialization -/
+| seqImmutableType (type : Seq.ImmutableType)
 /-- SMT sort type (`!smt.bool` or `!smt.bv<width>`) -/
 | smtSortType (type : SMT.SortType)
 deriving Inhabited
@@ -894,11 +904,11 @@ end
 derive_mutual_repr for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  UnregisteredAttr, Attribute
+  Seq.ImmutableType, UnregisteredAttr, Attribute
 derive_mutual_hashable for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  UnregisteredAttr, Attribute
+  Seq.ImmutableType, UnregisteredAttr, Attribute
 
 instance : Inhabited VectorType where
   default := { shape := #[], elementType := .integerType (IntegerType.signless 0) }
@@ -920,6 +930,9 @@ instance : Inhabited LLVM.StructType where
 
 instance : Inhabited Match.OptionalType where
   default := { innerType := .pdlValueType .mk }
+
+instance : Inhabited Seq.ImmutableType where
+  default := { innerType := .integerType (IntegerType.signless 1) }
 
 def ArrayAttr.empty : ArrayAttr := { value := #[] }
 
@@ -975,6 +988,10 @@ theorem LLVM.StructType.sizeOf_elems_body {t : StructType} (hx : x ∈ t.body) :
 theorem Match.OptionalType.sizeOf_innerType {t : Match.OptionalType} :
     sizeOf t.innerType < sizeOf t := by
   grind [cases Match.OptionalType]
+
+theorem Seq.ImmutableType.sizeOf_innerType {t : Seq.ImmutableType} :
+    sizeOf t.innerType < sizeOf t := by
+  grind [cases Seq.ImmutableType]
 
 theorem UnregisteredAttr.sizeOf_type {a : UnregisteredAttr} (h : a.type = some t) :
     sizeOf t < sizeOf a := by
@@ -1308,6 +1325,9 @@ partial def LLVM.StructType.toString (type : LLVM.StructType) : String :=
 partial def Match.OptionalType.toString (type : Match.OptionalType) : String :=
   s!"!match.optional<{Attribute.toString type.innerType}>"
 
+partial def Seq.ImmutableType.toString (type : Seq.ImmutableType) : String :=
+  s!"!seq.immutable<{Attribute.toString type.innerType}>"
+
 partial def UnregisteredAttr.toString (attr : UnregisteredAttr) : String :=
   match _h : attr.type with
   | none => attr.value
@@ -1378,6 +1398,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .matchOptionalType type => type.toString
   | .seqClockType type => ToString.toString type
   | .seqFirMemType type => ToString.toString type
+  | .seqImmutableType type => type.toString
   | .smtSortType type => ToString.toString type
 
 end
@@ -1414,6 +1435,9 @@ instance : ToString LLVM.StructType where
 
 instance : ToString Match.OptionalType where
   toString := Match.OptionalType.toString
+
+instance : ToString Seq.ImmutableType where
+  toString := Seq.ImmutableType.toString
 
 instance : ToString UnregisteredAttr where
   toString := UnregisteredAttr.toString
@@ -1781,6 +1805,15 @@ decreasing_by
   have := @Match.OptionalType.sizeOf_innerType
   grind
 
+def Seq.ImmutableType.decEq (t1 t2 : Seq.ImmutableType) : Decidable (t1 = t2) :=
+  match Attribute.decEq t1.innerType t2.innerType with
+  | isTrue _ => isTrue (by grind [cases Seq.ImmutableType])
+  | isFalse _ => isFalse (by grind)
+termination_by sizeOf t1
+decreasing_by
+  have := @Seq.ImmutableType.sizeOf_innerType
+  grind
+
 def UnregisteredAttr.decEq (attr1 attr2 : UnregisteredAttr) : Decidable (attr1 = attr2) :=
   let type1 := attr1.type
   let type2 := attr2.type
@@ -1939,6 +1972,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case seqFirMemType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case seqImmutableType x =>
+    exact IsAttr.decEqAgainst x attr2 (Seq.ImmutableType.decEq x)
   case smtSortType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
 termination_by sizeOf attr1
@@ -1955,6 +1990,7 @@ instance : DecidableEq CirFuncType := CirFuncType.decEq
 instance : DecidableEq ArrayAttr := ArrayAttr.decEq
 instance : DecidableEq DictionaryAttr := DictionaryAttr.decEq
 instance : DecidableEq UnregisteredAttr := UnregisteredAttr.decEq
+instance : DecidableEq Seq.ImmutableType := Seq.ImmutableType.decEq
 
 /-!
   ## TypeAttr definition
@@ -2031,6 +2067,7 @@ def isType (attr : Attribute) : Bool :=
   | .matchOptionalType _ => true
   | .seqClockType _ => true
   | .seqFirMemType _ => true
+  | .seqImmutableType _ => true
   | .smtSortType _ => true
 
 /--
@@ -2135,6 +2172,9 @@ theorem isType_pdlTypeType type : (Attribute.of PDL.TypeType type).isType = true
 theorem isType_seqClockType type : (Attribute.of Seq.ClockType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_seqFirMemType type : (Attribute.of Seq.FirMemType type).isType = true := by rfl
+@[simp, grind =]
+theorem isType_seqImmutableType type :
+    (Attribute.of Seq.ImmutableType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_smtSortType type : (Attribute.of SMT.SortType type).isType = true := by rfl
 
@@ -2371,6 +2411,7 @@ type_attribute_instance Io.AddressType => Attribute.ioAddressType
 type_attribute_instance HW.ModuleType => Attribute.hwModuleType
 type_attribute_instance PDL.RangeType => Attribute.pdlRangeType
 type_attribute_instance Match.OptionalType => Attribute.matchOptionalType
+type_attribute_instance Seq.ImmutableType => Attribute.seqImmutableType
 type_attribute_instance PDL.AttributeType => Attribute.pdlAttributeType
 type_attribute_instance PDL.OperationType => Attribute.pdlOperationType
 type_attribute_instance PDL.ValueType => Attribute.pdlValueType
