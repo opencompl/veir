@@ -26,6 +26,19 @@ def argRegister (i : Nat) : RegisterType :=
 def retRegister (i : Nat) : RegisterType :=
   { cls := .int, index := some (RegisterInfo.retRegisters .int)[i]! }
 
+/-- The physical register that `value` is preallocated to, if any. -/
+def physicalRegister? (ctx : WfIRContext OpCode) (value : ValuePtr) : Option Nat :=
+  match (value.getType! ctx.raw).val with
+  | .registerType { cls := .int, index := some n } => if n ≥ 0 then some n.toNat else none
+  | _ => none
+
+/--
+The registers in `RegisterInfo.allocOrder` that are not precoloured
+-/
+def availableRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr) : List Nat :=
+  let preallocated := values.filterMap (physicalRegister? ctx)
+  (RegisterInfo.allocOrder .int).toList.filter (!preallocated.contains ·)
+
 /--
 The results of function `funcOp`. An `llvm.func` that returns nothing declares a single
 `!llvm.void` result, which is not a value and is dropped here.
