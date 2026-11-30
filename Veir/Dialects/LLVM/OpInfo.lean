@@ -273,17 +273,7 @@ def Llvm.toAttrDict
       dict := dict.insert "unnamed_addr".toUTF8 (.integerAttr unnamedAddr)
     dict := dict.insert "visibility_".toUTF8 (.integerAttr props.visibility_)
     dict
-  | .add | .sub | .mul | .shl | .trunc => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    let mut val := 0
-    if props.nsw then
-      val := val + 1
-    if props.nuw then
-      val := val + 2
-    if val > 0 then
-      let attr := IntegerAttr.mk (Int.ofNat val) (IntegerType.signless 32)
-      dict := dict.insert "overflowFlags".toUTF8 (Attribute.integerAttr attr)
-    dict
+  | .add | .sub | .mul | .shl | .trunc => props.toAttrDict
   | .fadd | .fsub | .fmul | .fdiv | .frem | .fneg | .intr__fmuladd | .intr__fabs =>
     (Std.HashMap.emptyWithCapacity 1).insert
       "fastmathFlags".toUTF8 (Attribute.fastMathFlagsAttr props.attr)
@@ -293,10 +283,7 @@ def Llvm.toAttrDict
     let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
     dict := dict.insert "predicate".toUTF8 (Attribute.integerAttr value)
     dict
-  | .icmp =>
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr value)
+  | .icmp => props.toAttrDict
   | .br => Id.run do
     let mut dict := Std.HashMap.emptyWithCapacity 1
     if let some annotation := props.loop_annotation then
@@ -336,16 +323,8 @@ def Llvm.toAttrDict
     dict := dict.insert "operandSegmentSizes".toUTF8
       (Attribute.denseArrayAttr props.operandSegmentSizes)
     dict
-  | .udiv | .sdiv | .lshr | .ashr => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.exact then
-      dict := dict.insert "isExact".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
-  | .or => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.disjoint then
-      dict := dict.insert "isDisjoint".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
+  | .udiv | .sdiv | .lshr | .ashr => props.toAttrDict
+  | .or => props.toAttrDict
   | .zext | .uitofp => props.toAttrDict
   | .intr__ctlz | .intr__cttz =>
     let value := if props.is_zero_poison then 1 else 0
