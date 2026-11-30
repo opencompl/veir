@@ -855,6 +855,16 @@ macro "#assert " e:term : command =>
 #assert expectRoundTripAttr "#vector.kind<xor>"
 #assert ToString.toString (VectorKindAttr.mk "add") == "#vector.kind<add>"
 
+/-! ## CIRCT hw inner symbols -/
+#assert expectSuccessAttr "#hw<innerSym@reg>" (HW.InnerSymAttr.mk "innerSym@reg")
+#assert expectSuccessAttr "#hw<innerSym[<@x,1,public>, <@y,0,private>]>"
+  (HW.InnerSymAttr.mk "innerSym[<@x,1,public>, <@y,0,private>]")
+#assert expectErrorAttr "#hw<innerSymGarbage@x>"
+  "attribute '#hw<innerSymGarbage@x>' is not registered. \
+    Consider using --allow-unregistered-dialect." (some 0)
+#assert expectSuccessAttr "#hw<innerSymGarbage@x>"
+  (UnregisteredAttr.mk "#hw<innerSymGarbage@x>" false none) (allowUnregisteredDialect := true)
+
 /-! ## CUDA Pointer type -/
 #assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))
 #assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (IntegerType.signless 32))
