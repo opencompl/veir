@@ -328,7 +328,7 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     : Interp ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) :=
   match opType with
   | .g_anyext => do
-    /- TODO: the semantics need to be updated once we support nondeterminism. -/
+    /- GMIR.interpretOpCTree models the extended bits as nondeterministic -/
     let [.int w val] := operands.toList | none
     let some resType := resultTypes[0]? | none
     let .integerType resBw := resType.val | none
