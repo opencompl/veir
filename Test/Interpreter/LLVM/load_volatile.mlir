@@ -1,5 +1,6 @@
 // RUN: veir-interpret %s | filecheck %s
 // RUN: CTREE_CHECK
+// NO_CROSS_CHECK: volatile loads are nondeterministic, so a reference interpreter need not read back 42.
 
 // The CTree interpreter lets a volatile load return any value, poison included,
 // since something outside the program may change a volatile location. Its
