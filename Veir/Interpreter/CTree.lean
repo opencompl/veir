@@ -121,6 +121,13 @@ abbrev CallE (_ : CallEIn) : Type :=
 /-! ## Volatile Memory Effects -/
 
 /--
+An optional replacement for the bytes touched by a volatile access. The environment may change
+only these bytes, and only when the access lies in allocated memory. `none` leaves them alone.
+-/
+abbrev VolatileMemoryUpdate (bitwidth : Nat) :=
+  Option (BitVec (8 * ((bitwidth + 7) / 8)))
+
+/--
 A volatile load of `bitwidth` bits at `address` (input type). Something outside the program, such
 as a device behind MMIO, answers it, as if the user were asked to type a value.
 -/
@@ -128,18 +135,19 @@ structure VolatileLoadEIn where
   address : Data.Pointer
   bitwidth : Nat
 
-/-- A volatile load effect output type: the bits the environment answers, which are never poison. -/
+/-- The loaded bits (never poison), and an optional update of the addressed memory. -/
 abbrev VolatileLoadE (e : VolatileLoadEIn) : Type :=
-  BitVec e.bitwidth
+  BitVec e.bitwidth × VolatileMemoryUpdate e.bitwidth
 
 /-- A volatile store of `value` at `address` (input type), which the environment observes. -/
 structure VolatileStoreEIn where
   address : Data.Pointer
   value : RuntimeValue
+  bitwidth : Nat
 
-/-- A volatile store effect output type. The environment answers nothing. -/
-abbrev VolatileStoreE (_ : VolatileStoreEIn) : Type :=
-  Unit
+/-- An optional memory update, applied after the ordinary store when the address is allocated. -/
+abbrev VolatileStoreE (e : VolatileStoreEIn) : Type :=
+  VolatileMemoryUpdate e.bitwidth
 
 /-- The volatile memory effects, which stay observable after calls are resolved. -/
 abbrev VolatileE := VolatileLoadE ⊕ₑ VolatileStoreE

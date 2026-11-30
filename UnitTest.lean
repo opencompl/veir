@@ -33,6 +33,7 @@ import UnitTest.BoundedBitblasting.Elab
 import UnitTest.BoundedBitblasting.CounterExamples
 import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.MemoryLayout
+import UnitTest.VolatileMemory
 import UnitTest.DataLayout
 import UnitTest.RegisterAllocation
 import UnitTest.ResultsConform
