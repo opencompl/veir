@@ -29,8 +29,7 @@ match op with
 | _ => Unit
 
 /--
-We chose not to add support for `inner_sym` and `doNotPrint` for `instance`
-because we don't have support for circt::hw::InnerSymAttr and mlir::UnitAttr yet.
+We chose not to add support for `doNotPrint` for `instance` yet.
 -/
 def HW.fromAttrDict
     (op : HW) (attrDict : Std.HashMap ByteArray Attribute) :
@@ -56,12 +55,15 @@ def HW.toAttrDict
     let dict := dict.insert "parameters".toUTF8 (.arrayAttr props.parameters)
     dict
   | .instance => Id.run do
-    let dict := Std.HashMap.emptyWithCapacity 5
+    let dict := Std.HashMap.emptyWithCapacity 6
     let dict := dict.insert "instanceName".toUTF8 (.stringAttr props.instanceName)
     let dict := dict.insert "moduleName".toUTF8 (.flatSymbolRefAttr props.moduleName)
     let dict := dict.insert "argNames".toUTF8 (.arrayAttr props.argNames)
     let dict := dict.insert "resultNames".toUTF8 (.arrayAttr props.resultNames)
     let dict := dict.insert "parameters".toUTF8 (.arrayAttr props.parameters)
+    let dict := match props.innerSym with
+      | some innerSym => dict.insert "inner_sym".toUTF8 (.hwInnerSymAttr innerSym)
+      | none => dict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
