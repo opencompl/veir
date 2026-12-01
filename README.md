@@ -27,6 +27,13 @@ Non-Nix builds need GMP development headers and `pkg-config` (or `pkgconf`).
 
 With Nix, `nix develop` enters a development shell containing Lean's toolchain
 manager and all native and Python dependencies needed by those Make targets.
+The InstCombine rule table (`Veir/Passes/InstCombine/InstructionSimplify.lean`)
+and its proofs are large, so the default build leaves them out. To work on them,
+`make instcombine` builds them along with `veir-opt-instcombine`, which is
+`veir-opt` with the rule table added to its `instcombine` and `apply-patterns`
+passes, and `make instcombine-tests` runs the FileCheck tests against it,
+including those marked `REQUIRES: instcombine-rules`.
+
 Executable targets like `veir-opt` and `veir-interpret` can be run with `nix run
 .#veir-opt`, `nix run .#veir-interpret`, etc. For convenience, makefile targets
 are also exposed as flake apps with `nix run .#build` and `nix run .#tests`;

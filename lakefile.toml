@@ -22,9 +22,26 @@ root = "Veir"
 name = "UnitTest"
 root = "UnitTest"
 
+# The `veir-opt` driver, shared by `veir-opt` and `veir-opt-instcombine`.
+[[lean_lib]]
+name = "VeirOptDriver"
+roots = ["Exe.VeirOpt.Driver"]
+
 [[lean_exe]]
 name = "veir-opt"
 root = "Exe.VeirOpt"
+
+# The InstCombine rule table and its proofs are large, so they are not default
+# targets: `veir-opt` above leaves them out. `make instcombine` builds both of
+# these, and `make instcombine-tests` runs the tests against
+# `veir-opt-instcombine`, `veir-opt` with the rule table linked in.
+[[lean_lib]]
+name = "VeirInstCombine"
+roots = ["Veir.Passes.InstCombine.InstructionSimplify", "Veir.Passes.InstCombine.Proofs"]
+
+[[lean_exe]]
+name = "veir-opt-instcombine"
+root = "Exe.VeirOptInstCombine"
 
 [[lean_exe]]
 name = "run-benchmarks"

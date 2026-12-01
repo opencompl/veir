@@ -347,9 +347,14 @@ def minMaxSelfToX (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) :=
   RewritePattern.fromLocalRewrite minMaxSelfToX_local rewriter op opInBounds
 
-def InstCombinePass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
+/--
+  Run the built-in rewrites, then `rules`, the optional rule families from
+  `Veir.Passes.InstCombine.InstructionSimplify` (empty unless `veir-opt-instcombine` is built).
+-/
+def InstCombinePass.impl (rules : Array (String × RewritePattern OpCode)) (ctx : WfIRContext OpCode)
+    (op : OperationPtr) (_ : op.InBounds ctx.raw) :
     ExceptT String IO (WfIRContext OpCode) := do
-  let pattern := RewritePattern.GreedyRewritePattern #[
+  let pattern := RewritePattern.GreedyRewritePattern <| #[
     mulITwoToAddi, mulIZeroToCst, mulIOneToX,
     subiZeroToX, subiSelfToZero,
     andiSelfToX, andiZeroToZero,
@@ -357,13 +362,16 @@ def InstCombinePass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.
     xoriZeroToX, xoriSelfToZero,
     notNotToX, deMorganAndToOr, deMorganOrToAnd,
     mulNegOneToNeg, uremPow2ToAnd, sextSextToSext, bitreverseBitreverseToX, minMaxSelfToX
-  ]
+  ] ++ rules.map (·.2)
   match RewritePattern.applyInContext pattern ctx op with
   | none => throw "Error while applying pattern rewrites"
   | some ctx => pure ctx
 
-public def InstCombinePass : Pass OpCode :=
+/-- The `instcombine` pass, extended with the given optional rule families. -/
+public def instCombinePassWith (rules : Array (String × RewritePattern OpCode)) : Pass OpCode :=
   { name := "instcombine"
     description :=
       "Combine instructions into more efficient forms, e.g., fold constants or simplify llvmmetic."
-    run := fun _ => InstCombinePass.impl }
+    run := fun _ => InstCombinePass.impl rules }
+
+public def InstCombinePass : Pass OpCode := instCombinePassWith #[]
