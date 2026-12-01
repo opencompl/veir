@@ -118,28 +118,14 @@ theorem kept_createOp {hoper hblock hregions hins}
   have := WfRewriter.createOp_inBounds_mono (ptr := .operation o) h oIn
   constructor <;> grind
 
-/-- `replaceOperand!` is `replaceOperand` when the use and the new value are in bounds. -/
-theorem replaceOperand!_eq (useIn : use.InBounds ctx.raw) (valueIn : v.InBounds ctx.raw) :
-    WfRewriter.replaceOperand! ctx use v = WfRewriter.replaceOperand ctx use v useIn valueIn := by
-  simp [WfRewriter.replaceOperand!, useIn, valueIn]
-
-/-- Replacing an operand does not change the result types of any operation. -/
-theorem getResultTypes!_replaceUse {ctx : IRContext OpCode} {useIn valueIn ctxIn} :
-    o.getResultTypes! (Rewriter.replaceUse ctx use v useIn valueIn ctxIn) =
-      o.getResultTypes! ctx := by
-  ext i hi hi'
-  · grind
-  · have := ValuePtr.getType!_replaceUse (ctx := ctx) (use := use) (value' := v) (useIn := useIn)
-      (newValueInBounds := valueIn) (ctxIn := ctxIn) (v := .opResult (o.getResult i))
-    grind
-
 /-- Replacing operand `i` of `op` by `r` changes that operand, and nothing else. -/
 theorem kept_replaceOperand {useIn : (op.getOpOperand i).InBounds ctx.raw}
     {rIn : r.InBounds ctx.raw} (oIn : o.InBounds ctx.raw) :
     Kept ctx (WfRewriter.replaceOperand ctx (op.getOpOperand i) r useIn rIn)
       (fun x v => o = op ∧ x = r ∧ v = op.getOperand! ctx.raw i) o := by
-  refine ⟨oIn, by grind, ?_, fun _ => ?_, getResultTypes!_replaceUse, ?_, ?_, ?_, fun j _ => ?_⟩
-    <;> simp only [WfRewriter.replaceOperand] <;> grind [OperationPtr.getOpOperand_def]
+  refine ⟨oIn, by grind, ?_, fun _ => ?_, ?_, ?_, ?_, ?_, fun j _ => ?_⟩
+    <;> simp only [WfRewriter.replaceOperand, OperationPtr.getResultTypes!_def,
+      OperationPtr.getResults!] <;> grind [OperationPtr.getOpOperand_def]
 
 /-! ## The invariant
 
@@ -148,12 +134,6 @@ are the original operations still to do, of which only the first one may have ha
 redirected. `doneT` is everything in front of them, already related to the original operations
 `done`. `ctx₀` is the original context, and `A` and `C` are the bookkeeping of `Spilled`.
 -/
-
-/-- The arguments of a block are values of its context. -/
-theorem inBounds_of_mem_getArguments! (h : v ∈ block.getArguments! ctx.raw) :
-    v.InBounds ctx.raw := by
-  obtain ⟨index, hIndex, rfl⟩ := BlockPtr.getArguments!.mem_iff_exists_index.mp h
-  grind
 
 /-- The invariant of the walk over `block`, between the original context `ctx₀` and `ctx`. -/
 structure Inv (ctx₀ : WfIRContext OpCode) (block : BlockPtr) (done rest : List OperationPtr)
@@ -197,7 +177,7 @@ theorem Inv'.start (blockIn : block.InBounds ctx.raw)
       { loadedValues } :=
   ⟨[], fun _ _ => False,
     { blockIn₀ := blockIn, blockIn := blockIn, ops₀ := by simp, ops := by simp, spilled := .nil
-      mono := fun _ h => h, copy := nofun, availIn := fun _ => inBounds_of_mem_getArguments!
+      mono := fun _ h => h, copy := nofun, availIn := by grind
       kept := fun o ho => .refl (inBounds_of_mem_operationList blockIn ho)
       restNew := by
         grind [OperationPtr.getResults!.mem_iff_exists_index,
@@ -300,7 +280,7 @@ theorem Inv'.redirect (h : Inv' ctx₀ block done (op :: rest) A ctx st)
   have rIn : r.InBounds ctx.raw := (hInv.copy _ _ hCr).1
   have useIn : (op.getOpOperand i).InBounds ctx.raw := by
     grind [(hInv.kept op (by simp)).inBounds']
-  rw [replaceOperand!_eq useIn rIn]
+  simp only [WfRewriter.replaceOperand!, useIn, rIn, ↓reduceDIte]
   have hStep : ∀ o, o ∈ doneT ++ op :: rest → Kept ctx _ _ o := fun o ho =>
     kept_replaceOperand (useIn := useIn) (rIn := rIn)
       (inBounds_of_mem_operationList hInv.blockIn (hInv.ops ▸ ho))
@@ -331,7 +311,7 @@ theorem Inv'.advance (h : Inv' ctx₀ block done (op :: rest) A ctx st) :
         (.keep (hInv.kept op (by simp)) (hInv.restNew op (by simp)) .nil)
       kept := fun o ho => hInv.kept o (by simp [ho])
       copy := fun y w hyw => (hInv.copy y w hyw).imp id (.imp id .inl)
-      availIn := fun w hw => hw.elim (hInv.availIn w) OperationPtr.inBounds_of_mem_getResults!
+      availIn := fun w hw => hw.elim (hInv.availIn w) (OperationPtr.getResults!_mem_inBounds w)
       restNew := by
         grind [hInv.restNew, OperationPtr.getResults!.mem_iff_exists_index,
           OperationPtr.getResult_def] },

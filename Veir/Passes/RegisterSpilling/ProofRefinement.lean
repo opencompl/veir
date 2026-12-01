@@ -1,15 +1,19 @@
 module
 
-public import Veir.Interpreter.Refinement.Monotonicity
+public import Veir.Interpreter.Refinement.Basic
+public import Veir.Verifier
 public import Veir.Dialects.RISCV_RegAlloc.OpInfo
 import Veir.Interpreter.Lemmas
 import Veir.Dialects.Monotonicity
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Interpreter.Refinement.Basic
+import all Veir.Interpreter.CTreeInterpreter
 
 public section
 
 namespace Veir
+
+open _root_.CTree (Sim)
 
 /-!
 # Register spilling: any block of the right shape is a refinement
@@ -17,9 +21,42 @@ namespace Veir
 The spilling pass only does three things to a block: it inserts `riscv_regalloc.spill`
 operations, it inserts `riscv_regalloc.reload` operations, and it redirects operands of the
 original operations to reloaded copies. This file describes that shape as a relation between the
-original and the new list of operations (`Spilled`), and proves that it implies refinement of the
-interpreter (`Spilled.interpretOpList_isRefinedBy`).
+original and the new list of operations (`Spilled`), and proves that the new list simulates the
+original one in the CTree interpreter (`Spilled.sim`).
+
+A spill or a reload copies its operand, so every original operation runs the same tree on
+operands that refine the original ones. The simulation then follows from the monotonicity of the
+operation (`OpCode.interpretCTree_monotone_of_opCode`), which is assumed for every opcode that
+has no proof of it yet.
 -/
+
+/-! ## Interpreting a list of operations
+
+The trees of `CTree.interpretOp` have effects that mention the context, so `Sim` cannot compare
+them across two contexts. The two functions below leave out the region calls: their trees are
+`FunctionTree`s for every context.
+-/
+
+/-- Interpret one operation: read its operands, run its tree, and store its results. -/
+def CTree.interpretOpF {ctx : WfIRContext OpCode} (op : OperationPtr)
+    (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw := by grind) :
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) := do
+  let some operands := state.variables.getOperandValues op | fail
+  let (results, mem, action) ← op.interpretCTree opIn operands state.memory
+  let some variables := state.variables.setResultValues? op results opIn | fail
+  return (⟨variables, mem⟩, action)
+
+/-- Interpret a list of operations, stopping at the first terminator. -/
+def CTree.interpretOpListF {ctx : WfIRContext OpCode} (ops : List OperationPtr)
+    (state : InterpreterState ctx) (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw := by grind) :
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) :=
+  match ops with
+  | [] => return (state, none)
+  | op :: ops => do
+    let (state, action) ← CTree.interpretOpF op state
+    match action with
+    | none => CTree.interpretOpListF ops state
+    | some cf => return (state, some cf)
 
 /-! ## The shape of a spilled block -/
 
@@ -45,7 +82,7 @@ structure Kept (ctx ctx' : WfIRContext OpCode) (C : ValuePtr → ValuePtr → Pr
   props : ∀ code : OpCode, op.getProperties! ctx'.raw code = op.getProperties! ctx.raw code
   resultTypes : op.getResultTypes! ctx'.raw = op.getResultTypes! ctx.raw
   successors : op.getSuccessors! ctx'.raw = op.getSuccessors! ctx.raw
-  numResults : op.getNumResults! ctx'.raw = op.getNumResults! ctx.raw
+  regions : op.getRegions! ctx'.raw = op.getRegions! ctx.raw
   numOperands : op.getNumOperands! ctx'.raw = op.getNumOperands! ctx.raw
   operands : ∀ i, i < op.getNumOperands! ctx.raw →
     op.getOperand! ctx'.raw i = op.getOperand! ctx.raw i ∨
@@ -81,72 +118,49 @@ inductive Spilled (ctx ctx' : WfIRContext OpCode) :
 
 variable {ctx ctx' ctx₁ ctx₂ : WfIRContext OpCode} {root op c : OperationPtr} {x v : ValuePtr}
   {C C₁ C₂ D : ValuePtr → ValuePtr → Prop} {A A₁ A₂ : ValuePtr → Prop}
-  {src tgt src' tgt' : List OperationPtr}
+  {src tgt src' tgt' : List OperationPtr} {mapping : ValueMapping ctx ctx'}
+  {state : InterpreterState ctx} {state' : InterpreterState ctx'}
 
 /-! ## Spills and reloads are copies -/
 
-/-- A spill or a reload that does not fail was given one register value, and returns it. -/
-theorem interpretOp'_regalloc_of_not_fail {opType : OpCode} {properties : propertiesOf opType}
+/-- A spill or a reload that does not fail returns its operand. -/
+theorem interpretOp'_regalloc {opType : OpCode} {properties : propertiesOf opType}
     (hOpType : ∃ k, opType = .riscv_regalloc k)
     (h : (interpretOp' opType properties resultTypes operands blockOperands mem).isFail = false) :
-    ∃ value, operands = #[.reg value] ∧
-      interpretOp' opType properties resultTypes operands blockOperands mem =
-        .ok (#[.reg value], mem, none) := by
+    interpretOp' opType properties resultTypes operands blockOperands mem =
+        .ok (operands, mem, none) ∧
+      CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
+        pure (operands, mem, none) := by
   obtain ⟨k, rfl⟩ := hOpType
   obtain ⟨list⟩ := operands
-  cases k <;>
-  · simp only [interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢
+  cases k <;> simp only [CTree.interpretOp', interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
     split at h <;> simp_all [liftM, monadLift, MonadLift.monadLift, Interp.isFail]
 
 /--
-Running a verified spill or reload whose operand is defined succeeds. It gives its result the
+Running a verified spill or reload whose operand is defined returns. It gives its result the
 value of its operand and changes nothing else.
 -/
-theorem IsCopyOf.interpretOp_eq_ok (hVerif : ctx.Verified root) (hc : IsCopyOf ctx c x)
-    {state : InterpreterState ctx} (hx : state.variables.getVar? x = some xv) :
-    ∃ state', interpretOp c state hc.inBounds = .ok (state', none) ∧
+theorem IsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : IsCopyOf ctx c x)
+    (hx : state.variables.getVar? x = some xv) :
+    ∃ state', CTree.interpretOpF c state hc.inBounds = pure (state', none) ∧
       state'.memory = state.memory ∧ state'.variables.getVar? (c.getResult 0) = some xv ∧
       ∀ y : ValuePtr, y ≠ c.getResult 0 →
         state'.variables.getVar? y = state.variables.getVar? y := by
-  have cIn := hc.inBounds
-  have hNum := hc.numOperands
+  obtain ⟨cIn, hType, hNum, rfl⟩ := hc
   have hOps : state.variables.getOperandValues c = some #[xv] := by
-    grind [VariableState.getOperandValues_eq_some_iff, hc.operand]
+    grind [VariableState.getOperandValues_eq_some_iff]
   have hConf := VariableState.getOperandValues_conforms hOps
   have cVerif : c.Verified ctx cIn := by grind
-  obtain ⟨value, hval, hres⟩ := interpretOp'_regalloc_of_not_fail hc.opType
+  obtain ⟨hRun, hTree⟩ := interpretOp'_regalloc (regions := c.getRegions! ctx.raw) hType
     (interpretOp'_ne_fail cVerif hConf state.memory)
-  obtain ⟨state', hInterp, hMem, hSet⟩ := interpretOp_forward (inBounds := cIn) hOps hres
-    (interpretOp'_results_conform cVerif hConf hres)
+  obtain ⟨vars', hSet⟩ := (VariableState.setResultValues?_isSome_iff_conforms state.variables
+    cIn).mp (interpretOp'_results_conform cVerif hConf hRun)
   have hnum : c.getNumResults! ctx.raw = 1 := by grind
-  have := VariableState.getVar?_getResult_of_setResultValues? (i := 0) (by omega) hSet
-  refine ⟨state', hInterp, hMem, by simp_all, fun y hy =>
-    VariableState.getVar?_setResultValues?_of_notMem_getResults!
+  exact ⟨⟨vars', state.memory⟩,
+    by simp [CTree.interpretOpF, hOps, OperationPtr.interpretCTree_def!, hTree, hSet], rfl,
+    by simpa using VariableState.getVar?_getResult_of_setResultValues? (i := 0) (by omega) hSet,
+    fun y hy => VariableState.getVar?_setResultValues?_of_notMem_getResults!
       (by grind [OperationPtr.getResults!.mem_iff_exists_index]) hSet⟩
-
-/-! ## Facts about one interpreter step -/
-
-/-- An operation that runs successfully leaves every value that is not one of its results alone. -/
-theorem interpretOp_ok_getVar?_of_notMem_getResults! {opIn : op.InBounds ctx.raw}
-    {state state₂ : InterpreterState ctx} (h : interpretOp op state opIn = .ok (state₂, action))
-    (hNotMem : value ∉ op.getResults! ctx.raw) :
-    state₂.variables.getVar? value = state.variables.getVar? value := by
-  obtain ⟨_, _, _, _, _, _, hSet, rfl⟩ := interpretOp_some_iff.mp h
-  exact VariableState.getVar?_setResultValues?_of_notMem_getResults! hNotMem hSet
-
-/-- An operation that runs successfully defines all of its results. -/
-theorem interpretOp_ok_getVar?_isSome_of_mem_getResults! {opIn : op.InBounds ctx.raw}
-    {state state₂ : InterpreterState ctx} (h : interpretOp op state opIn = .ok (state₂, action))
-    (hMem : value ∈ op.getResults! ctx.raw) : (state₂.variables.getVar? value).isSome := by
-  obtain ⟨_, _, _, _, _, _, hSet, rfl⟩ := interpretOp_some_iff.mp h
-  obtain ⟨index, hIndex, rfl⟩ := OperationPtr.getResults!.mem_iff_exists_index.mp hMem
-  simp [VariableState.getVar?_getResult_of_setResultValues? hIndex hSet]
-
-/-- The results of an operation are values of its context. -/
-theorem OperationPtr.inBounds_of_mem_getResults! (h : value ∈ op.getResults! ctx.raw) :
-    value.InBounds ctx.raw := by
-  obtain ⟨index, hIndex, rfl⟩ := OperationPtr.getResults!.mem_iff_exists_index.mp h
-  grind
 
 /-! ## Kept operations -/
 
@@ -165,117 +179,112 @@ theorem Kept.trans (h₁ : Kept ctx ctx₁ C op) (h₂ : Kept ctx₁ ctx₂ D op
 /-- A kept operation has the same results in both contexts. -/
 theorem Kept.getResults!_eq (hKept : Kept ctx ctx' C op) :
     op.getResults! ctx'.raw = op.getResults! ctx.raw := by
-  have := hKept.numResults
+  have := congrArg Array.size hKept.resultTypes
   apply Array.ext <;> grind [OperationPtr.getResults!.size_eq_getNumResults!]
 
 theorem IsCopyOf.of_kept (hc : IsCopyOf ctx₁ c x) (h : Kept ctx₁ ctx₂ (fun _ _ => False) c) :
     IsCopyOf ctx₂ c x := by
   cases hc; cases h; constructor <;> grind
 
-/--
-The step for a kept operation: if the two states are related, and every copy holds a value that
-refines its original, then a successful run of `op` in the original context is matched by a
-successful run in the new context, with a refined result.
--/
-theorem Kept.interpretOp_ok (hVerif : ctx'.Verified root) (hKept : Kept ctx ctx' C op)
-    {mapping : ValueMapping ctx ctx'} (hmapping : ∀ value, (mapping value).val = value.val)
-    {state state₂ : InterpreterState ctx} {state' : InterpreterState ctx'}
-    (hstate : state.isRefinedBy state' mapping)
-    (hC : ∀ x v, C x v → ∀ sv, state.variables.getVar? v = some sv →
-      ∃ tv, state'.variables.getVar? x = some tv ∧ sv ⊒ tv)
-    (hsrc : interpretOp op state hKept.inBounds = .ok (state₂, act)) :
-    ∃ state₂' act', interpretOp op state' hKept.inBounds' = .ok (state₂', act') ∧
-      state₂.isRefinedBy state₂' mapping ∧ ControlFlowAction.optionIsRefinedBy act act' := by
-  have hNum := hKept.numOperands
-  obtain ⟨operands, resValues, mem₂, vars₂, hSrcOps, hinterp, hResValues, rfl⟩ :=
-    interpretOp_some_iff.mp hsrc
-  -- The operands of the new operation are defined, and refine the original ones.
-  obtain ⟨hSize, hGet⟩ := VariableState.getOperandValues_eq_some_iff.mp hSrcOps
-  have hEach : ∀ i, i < op.getNumOperands! ctx.raw →
-      ∃ tv, state'.variables.getVar? (op.getOperand! ctx'.raw i) = some tv ∧
-        operands[i]! ⊒ tv := fun i hi => by
-    have := hKept.operands i hi
-    have := hstate.2 _ (by grind) _ (hGet i hi)
-    grind
-  obtain ⟨operands', hTgtOps⟩ :
-      ∃ operands', state'.variables.getOperandValues op = some operands' := by
-    simp only [VariableState.getOperandValues, Array.exists_mapM_option_eq_some_iff]
-    grind
-  obtain ⟨hSize', hGet'⟩ := VariableState.getOperandValues_eq_some_iff.mp hTgtOps
-  have hOpsRef : operands ⊒ operands' := ⟨by omega, by grind⟩
-  -- Both operations run the same `interpretOp'`, which is monotone.
-  have hInterpEq : op.interpret ctx'.raw operands' state'.memory =
-      op.interpret ctx.raw operands' state'.memory := by
-    simp only [OperationPtr.interpret, hKept.resultTypes, hKept.successors]
-    grind [interpretOp'_opType_cast, hKept.opType, hKept.props]
-  have hMono := interpretOp'_monotone (op.getOpType! ctx.raw)
-    (op.getProperties! ctx.raw (op.getOpType! ctx.raw)) (op.getResultTypes! ctx.raw)
-    operands operands' (op.getSuccessors! ctx.raw) state.memory state'.memory hOpsRef hstate.1
-  simp only [hinterp, Interp.isRefinedBy_ok_target_iff, OperationResult.isRefinedBy,
-    Prod.exists] at hMono
-  obtain ⟨resValues', mem₂', act', hinterp', resValuesRef, memoryRef, actRef⟩ := hMono
-  simp only [← hInterpEq] at hinterp'
-  -- Storing the results keeps the states related.
-  have hConf := interpretOp'_results_conform (opInBounds := hKept.inBounds') (by grind)
-    (VariableState.getOperandValues_conforms hTgtOps) hinterp'
-  obtain ⟨vars₂', hSet', hVarsRef⟩ := VariableState.setResultValues?_isRefinedBy
-    hstate.2 resValuesRef (by simp [hKept.getResults!_eq, ValueMapping.applyToArray, hmapping])
-    (fun val valIn i h => by simpa [hmapping] using h) hResValues hConf hKept.inBounds'
-  exact ⟨⟨vars₂', mem₂'⟩, act', (interpretOp_ok_iff_of_getOperandValues_eq_some hTgtOps).mpr
-    ⟨resValues', hinterp', hSet'⟩, ⟨memoryRef, hVarsRef⟩, actRef⟩
+/-- A kept operation has the same tree in both contexts. -/
+theorem Kept.interpretCTree_eq {values : Array RuntimeValue} {mem : MemoryState}
+    (hKept : Kept ctx ctx' C op) :
+    op.interpretCTree hKept.inBounds' values mem = op.interpretCTree hKept.inBounds values mem := by
+  grind [OperationPtr.interpretCTree_def!, cases Kept]
 
 /-! ## Spilled blocks are refinements -/
 
 /--
-A block of the shape `Spilled` refines the original block: interpreting the original operations
-is refined by interpreting the new ones.
-
-The two runs start in related states. `hC` and `hA` say that the bookkeeping of `Spilled` is
-true in those states: every copy holds a value that refines its original, and every available
-value is defined. `hCopy` and `hAIn` say that the bookkeeping is consistent: copies are new
-values whose originals are available, and available values are original values.
+The states of the two runs are related: the new memory refines the original one, and the
+bookkeeping of `Spilled` is true and consistent.
+* `values`: an original value, and every copy of it, holds a value that refines the original.
+* `defined`: every available value is defined.
+* `fresh`, `availIn`: copies are new values whose originals are available, and available values
+  are original values.
 -/
-theorem Spilled.interpretOpList_isRefinedBy (hVerif : ctx'.Verified root)
+structure Related (C : ValuePtr → ValuePtr → Prop) (A : ValuePtr → Prop)
+    (state : InterpreterState ctx) (state' : InterpreterState ctx') : Prop where
+  memory : state.memory ⊒ state'.memory
+  values : ∀ x v, x = v ∨ C x v → v.InBounds ctx.raw → ∀ sv,
+    state.variables.getVar? v = some sv → ∃ tv, state'.variables.getVar? x = some tv ∧ sv ⊒ tv
+  defined : ∀ v, A v → (state.variables.getVar? v).isSome
+  fresh : ∀ x v, C x v → ¬ x.InBounds ctx.raw ∧ A v
+  availIn : ∀ v, A v → v.InBounds ctx.raw
+
+/-- Related states are in the refinement relation of the interpreter. -/
+theorem Related.isRefinedBy (h : Related C A state state')
+    (hmapping : ∀ value, (mapping value).val = value.val) : state.isRefinedBy state' mapping :=
+  ⟨h.memory, fun v vIn sv hsv => by simpa [hmapping] using h.values v v (.inl rfl) vIn sv hsv⟩
+
+/--
+The step for a kept operation: if the two states are related, running `op` in the new context
+simulates running it in the original context. The states they return are related again, with the
+results of `op` available.
+-/
+theorem Kept.sim_interpretOpF (hVerif : ctx.Verified root) (hKept : Kept ctx ctx' C op)
+    (hNew : ∀ r, r ∈ op.getResults! ctx.raw → ¬ A r) (hRel : Related C A state state') :
+    Sim (fun r' r => Related C (fun w => A w ∨ w ∈ op.getResults! ctx.raw) r.1 r'.1 ∧
+        ControlFlowAction.optionIsRefinedBy r.2 r'.2)
+      (CTree.interpretOpF op state' hKept.inBounds')
+      (CTree.interpretOpF op state hKept.inBounds) := by
+  have hNum := hKept.numOperands
+  have opIn := hKept.inBounds
+  obtain ⟨hMem, hValues, hDefined, hFresh, hAvailIn⟩ := hRel
+  simp only [CTree.interpretOpF]
+  -- If the original operation cannot read its operands, it fails, and anything simulates it.
+  rcases hSrcOps : state.variables.getOperandValues op with _ | operands
+  · exact sim_fail _ _
+  -- The operands of the new operation are defined, and refine the original ones.
+  obtain ⟨hSize, hGet⟩ := VariableState.getOperandValues_eq_some_iff.mp hSrcOps
+  have hEach := fun i hi => hValues _ _ (hKept.operands i hi) (by grind) _ (hGet i hi)
+  obtain ⟨operands', hTgtOps⟩ : ∃ r, state'.variables.getOperandValues op = some r :=
+    Array.exists_mapM_option_eq_some_iff.mpr (by grind)
+  obtain ⟨hSize', hGet'⟩ := VariableState.getOperandValues_eq_some_iff.mp hTgtOps
+  simp only [hTgtOps, hKept.interpretCTree_eq]
+  -- Both operations run the same tree, which is monotone.
+  refine Sim.bind _ _ _ _ (OpCode.interpretCTree_monotone_of_opCode _ ctx op opIn rfl
+    (by grind) operands operands' state.memory state'.memory
+    (VariableState.getOperandValues_conforms hSrcOps) ⟨by omega, by grind⟩ hMem) ?_
+  rintro ⟨res', mem', act'⟩ ⟨res, mem, act⟩ ⟨⟨hRes, hMem', hAct⟩, hConf⟩
+  rcases hSet : state.variables.setResultValues? op res opIn with _ | vars₂
+  · exact sim_fail _ _
+  -- The new operation can store its results: they have the types of the original results.
+  obtain ⟨vars₂', hSet'⟩ := (VariableState.setResultValues?_isSome_iff_conforms
+    state'.variables hKept.inBounds').mp (hKept.resultTypes ▸ hConf)
+  simp only [hSet', Sim.pure]
+  -- Values that are not results of `op` are unchanged on both sides, and its results are new.
+  refine ⟨⟨hMem', fun x v hxv vIn sv hsv => ?_, ?_, ?_, ?_⟩, hAct⟩ <;>
+    grind [RuntimeValue.arrayIsRefinedBy, OperationPtr.getResults!.mem_iff_exists_index]
+
+/--
+A block of the shape `Spilled` refines the original block: started in related states,
+interpreting the new operations simulates interpreting the original ones.
+-/
+theorem Spilled.sim (hVerif : ctx.Verified root) (hVerif' : ctx'.Verified root)
     (h : Spilled ctx ctx' C A src tgt C₁ A₁)
     (srcIn : ∀ op ∈ src, op.InBounds ctx.raw) (tgtIn : ∀ op ∈ tgt, op.InBounds ctx'.raw)
-    {mapping : ValueMapping ctx ctx'} (hmapping : ∀ value, (mapping value).val = value.val)
-    (hCopy : ∀ x v, C x v → ¬ x.InBounds ctx.raw ∧ A v)
-    (hAIn : ∀ v, A v → v.InBounds ctx.raw)
-    {state : InterpreterState ctx} {state' : InterpreterState ctx'}
-    (hstate : state.isRefinedBy state' mapping)
-    (hC : ∀ x v, C x v → ∀ sv, state.variables.getVar? v = some sv →
-      ∃ tv, state'.variables.getVar? x = some tv ∧ sv ⊒ tv)
-    (hA : ∀ v, A v → (state.variables.getVar? v).isSome) :
-    Interp.isRefinedBy
-      (fun r r' => r.1.isRefinedBy r'.1 mapping ∧ ControlFlowAction.optionIsRefinedBy r.2 r'.2)
-      (interpretOpList src state srcIn) (interpretOpList tgt state' tgtIn) := by
+    (hmapping : ∀ value, (mapping value).val = value.val) (hRel : Related C A state state') :
+    Sim (fun r' r => r.1.isRefinedBy r'.1 mapping ∧ ControlFlowAction.optionIsRefinedBy r.2 r'.2)
+      (CTree.interpretOpListF tgt state' tgtIn) (CTree.interpretOpListF src state srcIn) := by
   induction h generalizing state state' with
-  | nil => simpa [Interp.isRefinedBy, ControlFlowAction.optionIsRefinedBy] using hstate
+  | nil => simpa [CTree.interpretOpListF, ControlFlowAction.optionIsRefinedBy] using
+      hRel.isRefinedBy hmapping
   | @keep C op A src tgt C₁ A₁ hKept hNew _ ih =>
-    simp only [interpretOpList_cons]
-    rcases hsrc : interpretOp op state hKept.inBounds with _ | _ | ⟨s, act⟩
-    · simp [Interp.isRefinedBy]
-    · simp
-    obtain ⟨s', act', htgt, hsRef, hactRef⟩ := hKept.interpretOp_ok hVerif hmapping hstate hC hsrc
-    simp only [htgt]
-    cases act with
-    | some cf => cases act' <;> simp_all [ControlFlowAction.optionIsRefinedBy]
-    | none =>
-      obtain rfl : act' = none := by grind [ControlFlowAction.optionIsRefinedBy]
-      -- Values that are not results of `op` are unchanged on both sides, and its results are new.
-      refine ih _ _ ?_ ?_ hsRef ?_ ?_ <;> grind [interpretOp_ok_getVar?_isSome_of_mem_getResults!,
-        interpretOp_ok_getVar?_of_notMem_getResults!, OperationPtr.inBounds_of_mem_getResults!,
-        Kept.getResults!_eq]
+    simp only [CTree.interpretOpListF]
+    refine Sim.bind _ _ _ _ (hKept.sim_interpretOpF hVerif hNew hRel) ?_
+    rintro ⟨s', act'⟩ ⟨s, act⟩ ⟨hRel₂, hAct⟩
+    -- Both runs stop at a terminator, or both go on.
+    cases act <;> cases act' <;> simp only [ControlFlowAction.optionIsRefinedBy] at hAct
+    · exact ih _ _ hRel₂
+    · simpa using ⟨hRel₂.isRefinedBy hmapping, hAct⟩
   | @copy c x C A v src tgt C₁ A₁ hc hFreshOp hNoClash hAv hOrig _ ih =>
     -- The operand of the copy is defined, so the copy runs and adds one value to the new state.
-    obtain ⟨sv, hsv⟩ := Option.isSome_iff_exists.mp (hA v hAv)
-    obtain ⟨tv, htv, hRef⟩ : ∃ tv, state'.variables.getVar? x = some tv ∧ sv ⊒ tv := by
-      have := hstate.2 v (hAIn v hAv) sv hsv
-      grind
-    obtain ⟨state'', hInterp, hMem, hRes, hOther⟩ := hc.interpretOp_eq_ok hVerif htv
-    simp only [interpretOpList_cons, hInterp]
-    refine ih _ _ ?_ hAIn ⟨hMem ▸ hstate.1, fun val valIn sv hsv => ?_⟩ ?_ hA <;>
-      grind [InterpreterState.isRefinedBy, VariableState.isRefinedBy]
+    obtain ⟨hMem, hValues, hDefined, hFresh, hAvailIn⟩ := hRel
+    obtain ⟨sv, hsv⟩ := Option.isSome_iff_exists.mp (hDefined v hAv)
+    obtain ⟨tv, htv, hRef⟩ := hValues x v hOrig (hAvailIn v hAv) sv hsv
+    obtain ⟨state'', hInterp, hMem', hRes, hOther⟩ := hc.interpretOpF_eq hVerif' htv
+    simp only [CTree.interpretOpListF, hInterp, pure_bind]
+    refine ih _ _ ⟨hMem' ▸ hMem, fun y w hyw wIn sw hsw => ?_, hDefined, ?_, hAvailIn⟩ <;> grind
 
 /-! ## Building the relation step by step
 

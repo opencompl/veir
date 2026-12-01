@@ -6,7 +6,7 @@ import all Veir.Passes.RegisterSpilling.ProofInvariants
 /-!
 # Register spilling: the pass preserves semantics
 
-`ProofBlockShape.lean` proves that a block of the shape `Spilled` refines the original block.
+`ProofRefinement.lean` proves that a block of the shape `Spilled` refines the original block.
 This file proves that `RegisterSpilling.spillBlock` produces that shape, and combines the two into the
 statement about the pass (`spillBlock_isRefinedBy`).
 
@@ -113,13 +113,12 @@ theorem spillOps_spec (ctx₀ : WfIRContext OpCode) (block : BlockPtr)
   induction rest generalizing fuel done A ctx st with
   | nil => cases fuel <;> cases hRun <;> exact ⟨A, by simpa using h⟩
   | cons op rest ih =>
-    cases fuel with
-    | zero => cases hRun
-    | succ fuel =>
-      obtain ⟨⟨c, s⟩, hOp, hRun⟩ := Except.bind_eq_ok.mp hRun
-      obtain ⟨h, hNext⟩ := (spillOp_spec ctx₀ block done rest A).ok h hOp
-      simp only [hNext] at hRun
-      simpa using ih h hRun
+    obtain _ | fuel := fuel
+    · cases hRun
+    obtain ⟨⟨c, s⟩, hOp, hRun⟩ := Except.bind_eq_ok.mp hRun
+    obtain ⟨h, hNext⟩ := (spillOp_spec ctx₀ block done rest A).ok h hOp
+    simp only [hNext] at hRun
+    simpa using ih h hRun
 
 /-- `spillBlock` walks the whole block, starting with the arguments of the block in registers. -/
 theorem spillBlock_spec (blockIn : block.InBounds ctx.raw) :
@@ -140,21 +139,23 @@ variable {newCtx : WfIRContext OpCode} {root : OperationPtr} {mapping : ValueMap
   {state : InterpreterState ctx} {state' : InterpreterState newCtx}
 
 /--
-Spilling a block preserves its semantics
+Spilling a block preserves its semantics: if the new state refines the original one, interpreting
+the operations of the new block simulates interpreting the operations of the original block, and
+the states they end in refine again.
 -/
-theorem spillBlock_isRefinedBy (hVerif : newCtx.Verified root)
+theorem spillBlock_isRefinedBy (hVerif : ctx.Verified root) (hVerif' : newCtx.Verified root)
     (blockIn : block.InBounds ctx.raw) (blockIn' : block.InBounds newCtx.raw)
     (hspill : spillBlock ctx block numRegisters = .ok (newCtx, slots))
     (hmapping : ∀ value, (mapping value).val = value.val)
     (hstate : state.isRefinedBy state' mapping)
     (hargs : ∀ arg ∈ block.getArguments! ctx.raw, (state.variables.getVar? arg).isSome) :
-    Interp.isRefinedBy
-      (fun r r' => r.1.isRefinedBy r'.1 mapping ∧ ControlFlowAction.optionIsRefinedBy r.2 r'.2)
-      (interpretOpList (block.operationList ctx.raw).toList state)
-      (interpretOpList (block.operationList newCtx.raw).toList state') := by
+    CTree.Sim
+      (fun r' r => r.1.isRefinedBy r'.1 mapping ∧ ControlFlowAction.optionIsRefinedBy r.2 r'.2)
+      (CTree.interpretOpListF (block.operationList newCtx.raw).toList state')
+      (CTree.interpretOpListF (block.operationList ctx.raw).toList state) := by
   obtain ⟨A₁, st, doneT, C₁, hEnd, -⟩ := (spillBlock_spec blockIn).ok trivial hspill
   obtain rfl : (block.operationList newCtx.raw).toList = doneT := by simpa using hEnd.ops
-  exact hEnd.spilled.interpretOpList_isRefinedBy hVerif _ _ hmapping (fun _ _ h => h.elim)
-    (fun _ => inBounds_of_mem_getArguments!) hstate (fun _ _ h => h.elim) hargs
+  exact hEnd.spilled.sim hVerif hVerif' _ _ hmapping ⟨hstate.1, fun x v h vIn sv hsv => by
+    simpa [hmapping, h.resolve_right id] using hstate.2 v vIn sv hsv, hargs, nofun, by grind⟩
 
 end Veir.RegisterSpilling
