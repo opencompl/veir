@@ -170,8 +170,7 @@ theorem InsertPoint.block!_after_eq (hctx : ctx.WellFormed) :
 
 /-- The insertion point at a block's start belongs to that block, including when it is empty. -/
 @[simp, grind =]
-theorem InsertPoint.block!_atStart!_eq {block : BlockPtr} (ctxWf : ctx.WellFormed)
-    (blockInBounds : block.InBounds ctx) :
+theorem InsertPoint.block!_atStart!_eq (block : BlockPtr) (ctxWf : ctx.WellFormed) :
     (InsertPoint.atStart! block ctx).block! ctx = some block := by
   grind [InsertPoint.atStart!]
 
