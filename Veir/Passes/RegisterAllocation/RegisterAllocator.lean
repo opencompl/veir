@@ -9,61 +9,71 @@ namespace Veir
 public section
 /--
 Assign a virtual register to an unassigned register-typed SSA value, updating its type in the context.
-Preserve existing assignments and reject values with non-register types
-or with a register class other than the one of `stack`.
+Each register class is allocated from its own stack, either from `intStack` for integer register or from `slotStack` for stack slot.
+Preserve existing assignments and reject values with non-register types.
 -/
-def allocateRegister (ctx : WfIRContext OpCode) (value : ValuePtr) (stack : RegisterStack cls) :
-    Except String (WfIRContext OpCode × RegisterStack cls × RegisterType) := do
+def allocateRegister (ctx : WfIRContext OpCode) (value : ValuePtr)
+    (intStack : RegisterStack .int) (slotStack : RegisterStack .stack) :
+    Except String (WfIRContext OpCode × RegisterStack .int × RegisterStack .stack × RegisterType) := do
   let .registerType reg := (value.getType! ctx.raw).val
     | throw "expected a register-typed value"
-  if reg.cls != cls then
-    throw s!"expected a value of type {RegisterType.mk cls none}, got {reg}"
-  if reg.index.isSome then return (ctx, stack, reg)
-  let (reg, s) := stack.pop
-  let ctx := WfRewriter.setType! ctx value reg
-  return (ctx, s, reg)
+  if reg.index.isSome then return (ctx, intStack, slotStack, reg)
+  match reg.cls with
+  | .int =>
+    let (reg, intStack) := intStack.pop
+    return (WfRewriter.setType! ctx value reg, intStack, slotStack, reg)
+  | .stack =>
+    let (reg, slotStack) := slotStack.pop
+    return (WfRewriter.setType! ctx value reg, intStack, slotStack, reg)
 
 /--
 Allocate virtual registers for an operation and all preceding operations by traversing backward.
 For each operation, allocate registers for all unallocated results before releasing reusable virtual registers.
-with `collectValues`, collect results in forward order for the subsequent physical renaming round.
+Each register class is allocated from its own stack, either from `intStack` for integer register or from `slotStack` for stack slot.
+With `collectValues`, collect results in forward order for the subsequent physical renaming round.
 Termination is guaranteed by the finite number of operations in the block.
 -/
 partial def allocateOps (ctx: WfIRContext OpCode) (op: Option OperationPtr)
-    (stack: RegisterStack .int) (collectValues : Bool) (values : List ValuePtr := []) :
-    Except String (WfIRContext OpCode × RegisterStack .int × List ValuePtr) := do
-    let some op := op | return (ctx, stack, values)
+    (intStack : RegisterStack .int) (slotStack : RegisterStack .stack) (collectValues : Bool)
+    (values : List ValuePtr := []) :
+    Except String (WfIRContext OpCode × RegisterStack .int × RegisterStack .stack × List ValuePtr) := do
+    let some op := op | return (ctx, intStack, slotStack, values)
     let results := op.getResults! ctx.raw
     let values := if collectValues then results.toList ++ values else values
     let mut ctx := ctx
-    let mut stack := stack
+    let mut intStack := intStack
+    let mut slotStack := slotStack
     let mut resultRegs : Array RegisterType := #[]
 
     for result in results do
-        let (newCtx, newStack, reg) ← allocateRegister ctx result stack
+        let (newCtx, newIntStack, newSlotStack, reg) ← allocateRegister ctx result intStack slotStack
         ctx := newCtx
-        stack := newStack
+        intStack := newIntStack
+        slotStack := newSlotStack
         resultRegs := resultRegs.push reg
 
-      for reg in resultRegs do
+    for reg in resultRegs do
         if let some index := reg.index.filter (· < 0) then
-            stack := stack.push index
-
+            match reg.cls with
+            | .int => intStack := intStack.push index
+            | .stack => slotStack := slotStack.push index
 
     for operand in op.getOperands! ctx.raw do
-        let (newCtx, newStack, _) ← allocateRegister ctx operand stack
+        let (newCtx, newIntStack, newSlotStack, _) ← allocateRegister ctx operand intStack slotStack
         ctx := newCtx
-        stack := newStack
+        intStack := newIntStack
+        slotStack := newSlotStack
 
-    allocateOps ctx (op.getPrevOp! ctx.raw) stack collectValues values
+    allocateOps ctx (op.getPrevOp! ctx.raw) intStack slotStack collectValues values
 
 /--
-Allocate virtual registers for all operations in a block, traversing backwards with the default empty register stack.
-When `collectValues` is true, returns all block arguments and operation results in forward order.
+Allocate virtual registers for all operations in a block, traversing backwards with empty register stacks.
+With `collectValues`, returns all block arguments and operation results of every register class (integer registers and stack slots)
+in forward order.
 -/
 def allocateBlock (ctx : WfIRContext OpCode) (block : BlockPtr) (collectValues : Bool := false) :
     Except String (WfIRContext OpCode × List ValuePtr) := do
-  let (ctx, _, values) ← allocateOps ctx (block.getLastOp! ctx.raw) default collectValues
+  let (ctx, _, _, values) ← allocateOps ctx (block.getLastOp! ctx.raw) default default collectValues
   let values := if collectValues then
       (List.range (block.getNumArguments! ctx.raw)).map
         (fun i => ValuePtr.blockArgument { block, index := i }) ++ values
