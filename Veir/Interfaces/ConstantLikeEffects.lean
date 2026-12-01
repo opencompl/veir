@@ -23,6 +23,7 @@ import all Veir.Dialects.PDL.OpInfo
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.RISCV_Cf.OpInfo
 import all Veir.Dialects.RISCV_Stack.OpInfo
+import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Dialects.RV64.OpInfo
 import all Veir.Dialects.SMT.OpInfo
 import all Veir.Dialects.Seq.OpInfo
@@ -67,6 +68,7 @@ theorem OpCode.getEffects_eq_none_of_isConstantLike
   -- Dialects with no constant-like ops: `h` is `false = true`.
   | riscv_cf op => simp [OpCode.isConstantLike, Riscv_Cf.isConstantLike] at h
   | riscv_stack op => simp [OpCode.isConstantLike, Riscv_Stack.isConstantLike] at h
+  | riscv_regalloc op => simp [OpCode.isConstantLike, Riscv_RegAlloc.isConstantLike] at h
   | rv64 op => simp [OpCode.isConstantLike, Rv64.isConstantLike] at h
   | cf op => simp [OpCode.isConstantLike, Cf.isConstantLike] at h
   | comb op => simp [OpCode.isConstantLike, Comb.isConstantLike] at h
