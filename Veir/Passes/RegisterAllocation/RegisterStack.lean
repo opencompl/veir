@@ -1,7 +1,6 @@
 module
 
 public import Veir.IR.Attribute
-meta import Veir.IR.Attribute
 
 namespace Veir
 
