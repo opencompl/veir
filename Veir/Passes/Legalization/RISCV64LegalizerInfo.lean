@@ -4,6 +4,7 @@ public import Veir.Pass
 public import Veir.Passes.Legalization.LegalizerInfo
 import Veir.Passes.Legalization.Legalizer
 import Veir.Passes.Legalization.LegalizerHelper
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # RISC-V 64 Legalization

@@ -4,7 +4,7 @@ public import Veir.Passes.Legalization.LegalizerInfo
 public import Veir.PatternRewriter.Puddle.Execution
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.Interfaces.ConstantLikeInterfaces
-import Veir.Passes.Legalization.LegalizerHelper
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # Combines
@@ -1150,12 +1150,6 @@ condition could not produce, and values wider than 64 bits, whose extensions the
 not lower.
 -/
 
-/-- The `g_xor` of the `i1` value `c` with all ones, as LLVM's `MachineIRBuilder::buildNot`. -/
-def createNot (type : Handle OpCode .type) (c : Handle OpCode .value) :
-    CreateProg.Builder CreatedOpHandle := do
-  let ones ← createConstant type (-1)
-  CreateProg.operation (.gmir .g_xor) #[c, ones.res[0]!] #[type]
-
 /-- What the select of constants rewrites read: the type of the values, the type of the condition,
     the condition, the constant false value, and the properties of the true and false constants. -/
 abbrev SelectOfConstants :=
@@ -1179,11 +1173,6 @@ def select_of_constants_pattern
       return (type, condType, c, f.res[0]!, t.properties, f.properties))
     rewrite
     (fun op => op)
-
-/-- `k` when the constant is `2^k`, read as an unsigned integer. -/
-def createLog2 (type : Handle OpCode .type) (c : Handle OpCode (.prop (.gmir .g_constant))) :
-    CreateProg.Builder CreatedOpHandle :=
-  createConstantWith type c fun c => c.ulog2?.get!
 
 /-- The combines of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
     `c ? 1 : 0` also has the form `c ? C : C - 1`, and the first match wins. -/
