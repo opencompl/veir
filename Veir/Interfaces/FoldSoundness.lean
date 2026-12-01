@@ -385,6 +385,22 @@ def FoldTableSound (opType : OpCode) : Prop :=
     decision.SoundFor operands
       (interpretResults opType properties resultTypes operands blockOperands memory) i
 
+/-- The evaluation leg declines for an operation with memory effects: `foldEvaluate`
+refuses to run it, so no decision comes from the empty memory. -/
+private theorem foldByEvaluation_eq_none_of_effects
+    (opType : OpCode) (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
+    (constOperands : Array (Option RuntimeValue))
+    (hEffects : (HasOpInfo.getEffects opType properties == .none) = false) :
+    foldByEvaluation opType properties resultTypes constOperands = none := by
+  simp only [foldByEvaluation, bind, Option.bind]
+  cases constOperands.mapM id with
+  | none => rfl
+  | some values =>
+    have hEval : foldEvaluate opType properties resultTypes values = .fail none := by
+      simp [foldEvaluate, isFoldEvaluationCandidate, hEffects, liftM, monadLift,
+        MonadLift.monadLift]
+    simp [hEval]
+
 /-- `preferredFold` returns one of its two arguments unchanged. -/
 private theorem preferredFold_eq (first second : Option (Array FoldDecision)) :
     preferredFold first second = first ∨ preferredFold first second = second := by
@@ -398,10 +414,11 @@ Fold soundness for `OpCode.foldsTo`: every decision it returns refines the
 value the interpreter produces, whenever the interpreter produces one.
 
 The decision is sound for every run of the operation, on any memory and any block
-operands. `hTable`, `hPoison` and `hPure` are the per-opcode obligations of the
+operands. `hTable`, `hPoison` and `hMem` are the per-opcode obligations of the
 dialect fold table, of the `propagatesPoison` flag, and of evaluating on the empty
-memory. `hAgree` and `hSize` say the constant operands the caller supplies describe
-the real operands.
+memory. `hMem` is either `MemoryIndependent`, or that the operation has memory
+effects, in which case the folder never evaluates it. `hAgree` and `hSize` say the
+constant operands the caller supplies describe the real operands.
 -/
 theorem foldsTo_sound
     (opType : OpCode) (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
@@ -410,7 +427,8 @@ theorem foldsTo_sound
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
     (hTable : FoldTableSound opType)
     (hPoison : PropagatesPoisonSound opType)
-    (hPure : MemoryIndependent opType)
+    (hMem : MemoryIndependent opType ∨
+      (HasOpInfo.getEffects opType properties == .none) = false)
     (hAgree : ConstOperandsAgree constOperands operands)
     (hSize : constOperands.size = operands.size)
     (hFold : OpCode.foldsTo opType properties resultTypes constOperands = some decisions)
@@ -434,7 +452,11 @@ theorem foldsTo_sound
       rw [h] at hPreferred
     · exact hTable properties resultTypes operands constOperands blockOperands memory
         decisions i decision hAgree hPreferred hDecision
-    · exact foldByEvaluation_sound opType properties resultTypes operands constOperands
-        blockOperands memory decisions i decision hPure hAgree hSize hPreferred hDecision
+    · rcases hMem with hPure | hEffects
+      · exact foldByEvaluation_sound opType properties resultTypes operands constOperands
+          blockOperands memory decisions i decision hPure hAgree hSize hPreferred hDecision
+      · rw [foldByEvaluation_eq_none_of_effects opType properties resultTypes constOperands
+          hEffects] at hPreferred
+        cases hPreferred
 
 end Veir

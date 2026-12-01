@@ -8,6 +8,10 @@ import Veir.Interpreter.Refinement.Lemmas
 import all Veir.IR.Basic
 import all Veir.Interfaces.ConstantLikeInterfaces
 import all Veir.Interfaces.FoldInterfaces
+import Veir.Interfaces.ConstantLikeEffects
+import all Veir.Dialects.LLVM.OpInfo
+import all Veir.GlobalOpInfo
+import all Veir.IR.OpInfo
 
 /-!
 # Soundness of sparse constant propagation
@@ -24,7 +28,8 @@ of the interpreter.
 
 The theorem is stated for the operation's real run: its successors as block operands,
 on any memory. The analysis itself evaluates operations on the empty memory, so this
-needs those evaluations to be memory-independent (`MemoryIndependent`).
+needs those evaluations to be memory-independent (`MemoryIndependent`), unless the
+operation has memory effects, in which case the analysis never evaluates it.
 -/
 
 public section
@@ -166,7 +171,8 @@ theorem fold_sound
     (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
     (hTable : FoldTableSound opType) (hPoison : PropagatesPoisonSound opType)
-    (hPure : MemoryIndependent opType)
+    (hMem : MemoryIndependent opType ∨
+      (HasOpInfo.getEffects opType properties == .none) = false)
     (hOperands : OperandsInGamma facts vs)
     (hFold : OpCode.foldsTo opType properties resultTypes (constantOperands facts)
       = some decisions)
@@ -175,7 +181,7 @@ theorem fold_sound
       (interpretResults opType properties resultTypes vs blockOperands memory) i := by
   have hExact := foldsTo_sound opType properties resultTypes (refineOperands facts vs)
     (constantOperands facts) blockOperands memory decisions i decision hTable hPoison
-    hPure (constOperandsAgree_refineOperands hOperands)
+    hMem (constOperandsAgree_refineOperands hOperands)
     (by simp [constantOperands, hOperands.1]) hFold hDecision
   exact AbstractConstant.soundFor_of_isRefinedBy
     (interpretResults_isRefinedBy opType properties resultTypes blockOperands memory
@@ -194,8 +200,9 @@ successors as block operands, on any memory, as `OperationPtr.interpret` runs it
 Hypotheses:
 * `InterpretOp'Monotone` — the opcode's interpreter is monotone under refinement;
 * `hTable`, `hPoison` — per-opcode obligations of `foldsTo_sound`;
-* `hPure` — the empty-memory runs the analysis makes (fold by evaluation,
-  `ValuePtr.constantValue`) predict every run;
+* `hMem` — either the empty-memory runs the analysis makes (fold by evaluation,
+  `ValuePtr.constantValue`) predict every run (`MemoryIndependent`), or the operation
+  has memory effects, so the analysis makes no such run;
 * `hArity` — as many operands as the op has.
 -/
 theorem transfer_sound
@@ -205,7 +212,9 @@ theorem transfer_sound
     (memory : MemoryState)
     (hTable : FoldTableSound (op.getOpType! irCtx.raw))
     (hPoison : PropagatesPoisonSound (op.getOpType! irCtx.raw))
-    (hPure : MemoryIndependent (op.getOpType! irCtx.raw))
+    (hMem : MemoryIndependent (op.getOpType! irCtx.raw) ∨
+      (HasOpInfo.getEffects (op.getOpType! irCtx.raw)
+        (op.getProperties! irCtx.raw (op.getOpType! irCtx.raw)) == .none) = false)
     (hOperands : OperandsInGamma abstractOperands concreteOperands)
     (hArity : concreteOperands.size = op.getNumOperands! irCtx.raw)
     (i : Nat) :
@@ -235,7 +244,11 @@ theorem transfer_sound
     exact AbstractConstant.not_mem_γ_bot _ hMem
   by_cases hConst : (op.getOpType! irCtx.raw).isConstantLike = true
   · -- The fact comes from the empty-memory run in `ValuePtr.constantValue`;
-    -- `hPure` makes that run speak for the run on `memory`.
+    -- `hPure` makes that run speak for the run on `memory`. A constant-like op has no
+    -- memory effects, so `hMem` gives `MemoryIndependent` here.
+    have hPure : MemoryIndependent (op.getOpType! irCtx.raw) :=
+      hMem.resolve_right fun hEff => by
+        simp [OpCode.isConstantLike_eq_false_of_effects _ _ hEff] at hConst
     rw [show transfer op abstractOperands irCtx =
         (op.getResults! irCtx.raw).map (fun result =>
           (result.constantValue irCtx.raw).map AbstractConstant.constant |>.getD ⊤) by
@@ -303,11 +316,23 @@ theorem transfer_sound
           ← OperationPtr.getResultTypes!_eq_getResultTypes hInBounds,
           ← OperationPtr.getOpType!_eq_getOpType hInBounds] at hFold
         exact fold_sound _ _ _ abstractOperands concreteOperands _ memory decisions i
-          decision hTable hPoison hPure hOperands hFold hDecision
+          decision hTable hPoison hMem hOperands hFold hDecision
   · rw [show transfer op abstractOperands irCtx =
         Array.replicate (op.getNumResults! irCtx.raw) ⊤ by
           simp [transfer, hRegions0, hBot, hConst, hInBounds], hTop]
     exact AbstractConstant.soundFor_top _ i
+
+/-- `llvm.load` has memory effects, for every property value (volatile or not). -/
+theorem Llvm.load_hasEffects (properties : propertiesOf (OpCode.llvm .load)) :
+    (HasOpInfo.getEffects (OpCode.llvm .load) properties == .none) = false := by
+  simp only [HasOpInfo.getEffects, OpCode.getEffects, Llvm.getEffects]
+  split <;> simp [MemoryEffects.none, MemoryEffects.read, MemoryEffects.readWrite]
+
+/-- `llvm.store` has memory effects, for every property value (volatile or not). -/
+theorem Llvm.store_hasEffects (properties : propertiesOf (OpCode.llvm .store)) :
+    (HasOpInfo.getEffects (OpCode.llvm .store) properties == .none) = false := by
+  simp only [HasOpInfo.getEffects, OpCode.getEffects, Llvm.getEffects]
+  split <;> simp [MemoryEffects.none, MemoryEffects.write, MemoryEffects.readWrite]
 
 end SparseConstantPropagation
 
