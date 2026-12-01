@@ -13,13 +13,14 @@ open Veir
 public section
 
 /-!
-  # VeIR RISC-V dialect → LLVM pre-register-allocation MIR
+  # VeIR RISC-V dialect → LLVM MIR
 
   A small, intentionally non-general printer: it takes a module whose function
-  bodies have already been lowered to the `riscv` / `riscv_cf` dialects (the
-  output of the `isel-*` pipeline) and emits textual MIR with virtual
-  registers, suitable for `llc -run-pass=none` / `-start-before=...`, or with
-  physical registers once VeIR has allocated them.
+  bodies have been lowered to the `riscv`, `riscv_cf`, `rv64`, `riscv_stack`
+  and `riscv_regalloc` dialects, whether directly after instruction selection
+  or after subsequent register allocation in VeIR passes. It emits textual MIR
+  with virtual registers, suitable for `llc -run-pass=none` / `-start-before=...`,
+  or with physical registers once VeIR has allocated them.
 
   The target is riscv64 Linux with the lp64d ABI on rv64g (no C), plus the extensions
   used by instruction selection. Keep it in sync with `Tools/riscv_target.py`.
@@ -216,11 +217,12 @@ structure Frame where
   folded : List Nat
   /-- The number of spill slots. Slot `jk` is `%stack.{objects.size + k}`. -/
   spillSlots : Nat := 0
-  /-- Whether values are named by their physical registers (see `isAllocated`). -/
+  /-- Whether all integer registers have physical assignments and all stack registers
+      have spill-slot assignments (see `isPhysicalAllocated`). -/
   physical : Bool := false
 
-/-- Assign a frame index to every alloca in `blocks` and decide which of them
-    fold into their accesses. -/
+/-- Assign frame indices to allocas and spill slots in `blocks`, placing spill
+    slots after the alloca objects, and decide which allocas fold into their accesses. -/
 def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.run do
   let mut fi : Std.HashMap Nat Nat := {}
   let mut objects : Array (Int × Int) := #[]
