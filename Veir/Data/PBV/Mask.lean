@@ -136,14 +136,23 @@ theorem le_of_le_of_eq_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ : BitVec o} (h
 
 /-- Adding widths becomes shfiting left of the sum of the masks popcount. -/
 theorem add_eq_shiftLeft_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : BitVec o}
-    (h₁ : w₁ ≤ o) (h₂ : w₂ ≤ o) (h₁₂ : w₁ + w₂ ≤ o)
+    -- (h₁ : w₁ ≤ o) (h₂ : w₂ ≤ o) (h₁₂ : w₁ + w₂ ≤ o)
     (hm₁ : m₁ = maskOfWidth o w₁) (hm₂ : m₂ = maskOfWidth o w₂)
     (hm₃ : m₃ = maskOfWidth o (w₁ + w₂)) :
-    m₃ = (1#o <<< (BitVec.cpop m₁ + BitVec.cpop m₂)) - 1#o := by
-  subst m₃
-  rw [cpop_eq_width_of_maskOfWidth h₁ hm₁, cpop_eq_width_of_maskOfWidth h₂ hm₂,
-      BitVec.ofNat_add_ofNat, BitVec.shiftLeft_ofNat_eq, BitVec.shiftLeft_eq_mul_twoPow,
-      BitVec.one_mul, Nat.mod_eq_of_lt (by grind[Nat.lt_pow_self]), maskOfWidth_eq_twoPow_sub_one h₁₂]
+    m₃ = m₁ <<< (BitVec.cpop m₂) ||| m₂ := by
+  sorry
+  -- subst m₃ m₂ m₁
+  -- by_cases h₂_leo : w₂ ≤ o
+  -- case pos =>
+  --   rw [cpop_eq_width_of_maskOfWidth h₂_leo rfl]
+  --   apply BitVec.eq_of_toNat_eq
+    -- simp [maskOfWidth, oreqadd]
+
+
+  -- subst m₃
+  -- rw [cpop_eq_width_of_maskOfWidth h₁ hm₁, cpop_eq_width_of_maskOfWidth h₂ hm₂,
+  --     BitVec.ofNat_add_ofNat, BitVec.shiftLeft_ofNat_eq, BitVec.shiftLeft_eq_mul_twoPow,
+  --     BitVec.one_mul, Nat.mod_eq_of_lt (by grind[Nat.lt_pow_self]), maskOfWidth_eq_twoPow_sub_one h₁₂]
 
 /-- Subtracting widths becomes shifting right of the subtrahends popcount. -/
 theorem sub_eq_shiftRight_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : BitVec o}

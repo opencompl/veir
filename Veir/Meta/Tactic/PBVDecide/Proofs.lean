@@ -1,9 +1,12 @@
 import Veir.Meta.Tactic.PBVDecide.Basic
 import Veir.Data.PBV
+import Std.Tactic.BVDecide.Bitblast.BVExpr
 
 namespace Veir.Meta.Tactic.PBVDecide
 
 open Veir.Data.PBV
+
+open Std.Tactic.BVDecide
 
 structure Env where
   atom : Nat -> Nat
@@ -18,6 +21,7 @@ def Tm.denote (self : Tm k) (ρ : Env) : k.Sem :=
   | .widthAtom id | .widthFVar id _ => ρ.atom id
   | .widthAdd a b => (a.denote ρ) + (b.denote ρ)
   | .widthSub a b => (a.denote ρ) - (b.denote ρ)
+  | .widthMin a b => (a.denote ρ).min (b.denote ρ)
   | .widthLt  v w => (v.denote ρ) < (w.denote ρ)
   | .widthLe  v w => (v.denote ρ) ≤ (w.denote ρ)
   | .widthEq  v w => (v.denote ρ) = (w.denote ρ)
@@ -28,13 +32,15 @@ theorem Tm.width_induction {motive : WidthTm → Prop}
     (atom : ∀ i, motive (.widthAtom i))
     (fvar : ∀ i f, motive (.widthFVar i f))
     (add  : ∀ a b, motive a → motive b → motive (.widthAdd a b))
-    (sub  : ∀ a b, motive a → motive b → motive (.widthSub a b)) :
+    (sub  : ∀ a b, motive a → motive b → motive (.widthSub a b))
+    (min  : ∀ a b, motive a → motive b → motive (.widthMin a b)) :
     ∀ t, motive t
   | .widthLit n     => lit n
   | .widthAtom i    => atom i
   | .widthFVar i f  => fvar i f
-  | .widthAdd a b   => add a b (width_induction lit atom fvar add sub a) (width_induction lit atom fvar add sub b)
-  | .widthSub a b   => sub a b (width_induction lit atom fvar add sub a) (width_induction lit atom fvar add sub b)
+  | .widthAdd a b   => add a b (width_induction lit atom fvar add sub min a) (width_induction lit atom fvar add sub min b)
+  | .widthSub a b   => sub a b (width_induction lit atom fvar add sub min a) (width_induction lit atom fvar add sub min b)
+  | .widthMin a b   => min a b (width_induction lit atom fvar add sub min a) (width_induction lit atom fvar add sub min b)
 
 theorem upperBound_correct (bound : Nat) (ρ : Env) (tm : WidthTm) (hρ : ∀ i, ρ.atom i ≤ bound) :
   tm.denote ρ ≤ tm.getUpperBound bound := by
@@ -52,43 +58,46 @@ theorem upperBound_correct (bound : Nat) (ρ : Env) (tm : WidthTm) (hρ : ∀ i,
   | sub v w vih wih =>
     unfold Tm.denote Tm.getUpperBound
     grind
+  | min v w vih wih =>
+    unfold Tm.denote Tm.getUpperBound
+    grind
 
-def Tm.toMask (maskMap : Nat → BitVec o) : WidthTm → BitVec o
-  | .widthLit val => maskOfWidth o val
-  | .widthAtom id | .widthFVar id _ => maskMap id
-  | .widthAdd v w => (1#o <<< (BitVec.cpop (v.toMask maskMap) + BitVec.cpop (w.toMask maskMap))) - 1#o
-  | .widthSub v w => (v.toMask maskMap) >>> BitVec.cpop (w.toMask maskMap)
+@[simp]
+def NoSub : Tm k → Prop
+  | .widthSub _ _ => False
+  | .widthAdd a b | .widthMin a b => NoSub a ∧ NoSub b
+  | _             => True
 
-theorem maskCorrect {o bound : Nat} {ρ : Env} {m : Nat → BitVec o} (tm : WidthTm)
-  (hρ : ∀ i, ρ.atom i ≤ bound)
-  (hm : ∀ i, m i = maskOfWidth o (ρ.atom i))
-  (ho : tm.getUpperBound bound ≤ o) :
-    maskOfWidth o (tm.denote ρ) = tm.toMask m := by
-  induction tm using Tm.width_induction with
-  | lit val =>
-    unfold Tm.denote Tm.toMask
-    rfl
-  | atom id
-  | fvar id _ =>
-    unfold Tm.denote Tm.toMask
-    simp only [hm id]
-  | add v w ihv ihw =>
-    unfold Tm.denote Tm.toMask
-    rw [← ihv, ← ihw]
-    have vBound := by apply upperBound_correct bound ρ v hρ
-    have wBound := by apply upperBound_correct bound ρ w hρ
-    apply add_eq_shiftLeft_of_maskOfWidth (w₁ := v.denote ρ) (w₂ := w.denote ρ)
-      (hm₁ := rfl) (hm₂ := rfl) (hm₃ := rfl)
-    all_goals
-      unfold Tm.getUpperBound at ho
-      grind
-  | sub v w ihv ihw =>
-    unfold Tm.denote Tm.toMask
-    rw [← ihv, ← ihw]
-    have vBound := by apply upperBound_correct bound ρ v hρ
-    have wBound := by apply upperBound_correct bound ρ w hρ
-    apply sub_eq_shiftRight_of_maskOfWidth (w₁ := v.denote ρ) (w₂ := w.denote ρ)
-      (hm₁ := rfl) (hm₂ := rfl) (hm₃ := rfl)
-    all_goals
-      unfold Tm.getUpperBound at ho
-      grind
+abbrev WidthTmNoSub := {t : Tm .width // NoSub t}
+
+def Tm.removeSub (getId : Unit → Nat) (p : List WidthProp) : WidthTm → (List WidthProp × WidthTmNoSub)
+  | .widthSub v w => Id.run do
+    -- s = a - b iff a = s + min(a, b)
+    let (vp, v') := Tm.removeSub getId [] v
+    let (wp, w') := Tm.removeSub getId [] w
+    let newVar := Tm.widthAtom (getId ())
+    let newProp : WidthProp := .widthEq v' (.widthAdd newVar (.widthMin v' w'))
+    let newTm : WidthTmNoSub := ⟨Tm.widthAdd v' w', by simp; exact ⟨v'.2, w'.2⟩⟩
+    return (p ++ vp ++ wp ++ [newProp], newTm)
+  | .widthAdd v w => Id.run do
+    let (vp, v') := Tm.removeSub getId [] v
+    let (wp, w') := Tm.removeSub getId [] w
+    let newTm : WidthTmNoSub := ⟨Tm.widthAdd v' w', by simp; exact ⟨v'.2, w'.2⟩⟩
+    return (p ++ vp ++ wp, newTm)
+  | .widthMin v w => Id.run do
+    let (vp, v') := Tm.removeSub getId [] v
+    let (wp, w') := Tm.removeSub getId [] w
+    let newTm : WidthTmNoSub := ⟨Tm.widthMin v' w', by simp; exact ⟨v'.2, w'.2⟩⟩
+    return (p ++ vp ++ wp, newTm)
+  | .widthLit val => (p, ⟨.widthLit val, by simp⟩)
+  | .widthAtom id => (p, ⟨.widthAtom id, by simp⟩)
+  | .widthFVar id fvar => (p, ⟨.widthFVar id fvar, by simp⟩)
+
+def Tm.toMask : WidthTmNoSub → BVExpr o
+  | ⟨.widthLit val, _⟩ => .const (maskOfWidth o val)
+  | ⟨.widthAtom id, _⟩
+  | ⟨.widthFVar id _, _⟩ => .var id
+  | ⟨.widthAdd v w, h⟩ => -- m_v <<< (m_w).cpop ||| m_w
+    .bin (@.shiftLeft o o (Tm.toMask ⟨v, h.1⟩) (Tm.toMask ⟨w, h.2⟩)) .or (Tm.toMask ⟨w, h.2⟩)
+  | ⟨.widthMin v w, h⟩ => -- m_v &&& m_w
+    .bin (Tm.toMask ⟨v, h.1⟩) .and (Tm.toMask ⟨w, h.2⟩)
