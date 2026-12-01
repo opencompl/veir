@@ -9,7 +9,6 @@ import UnitTest.IR.Operation
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
-import UnitTest.RegisterAllocation
 import UnitTest.FP
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
@@ -34,5 +33,5 @@ import UnitTest.BoundedBitblasting.CounterExamples
 import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.MemoryLayout
 import UnitTest.DataLayout
-import UnitTest.RegisterAllocation
+import UnitTest.RegisterStack
 import UnitTest.ResultsConform

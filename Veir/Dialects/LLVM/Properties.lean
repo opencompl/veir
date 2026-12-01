@@ -8,6 +8,7 @@ public import Std.Data.HashMap
 public import Veir.IR.Attribute
 
 import Veir.Dialects.Builtin.Properties
+import Veir.IR.DenseElementsAttr
 
 namespace Veir
 
@@ -34,6 +35,14 @@ def NswNuwProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nuw := (value.toNat &&& 2) ≠ 0
   return { nsw := nsw, nuw := nuw }
 
+def NswNuwProperties.toAttrDict (props : NswNuwProperties) : Std.HashMap ByteArray Attribute :=
+  let value := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
+  if value > 0 then
+    (Std.HashMap.emptyWithCapacity 1).insert "overflowFlags".toUTF8
+      (.integerAttr (IntegerAttr.mk (Int.ofNat value) (IntegerType.signless 32)))
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `exact` flags, such as
   `llvm.udiv`, or `llvm.sdiv`.
@@ -47,6 +56,12 @@ def ExactProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let exact ← getUnitAttr "isExact" attrDict
   return { exact := exact }
 
+def ExactProperties.toAttrDict (props : ExactProperties) : Std.HashMap ByteArray Attribute :=
+  if props.exact then
+    (Std.HashMap.emptyWithCapacity 1).insert "isExact".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `disjoint` flags, such as
   `llvm.or`.
@@ -59,6 +74,12 @@ def DisjointProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
     Except String DisjointProperties := do
   let disjoint ← getUnitAttr "isDisjoint" attrDict
   return { disjoint := disjoint }
+
+def DisjointProperties.toAttrDict (props : DisjointProperties) : Std.HashMap ByteArray Attribute :=
+  if props.disjoint then
+    (Std.HashMap.emptyWithCapacity 1).insert "isDisjoint".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
 
 /--
   Properties of operations that can have the `nneg` flag, such as `llvm.zext`.
@@ -412,6 +433,10 @@ def IcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
     Except String IcmpProperties :=
   IcmpProperties.fromAttrDictFor "llvm.icmp" attrDict
 
+def IcmpProperties.toAttrDict (props : IcmpProperties) : Std.HashMap ByteArray Attribute :=
+  let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
+  (Std.HashMap.emptyWithCapacity 1).insert "predicate".toUTF8 (.integerAttr value)
+
 /-- Properties of `llvm.fcmp`. -/
 structure FcmpProperties where
   predicate : Data.LLVM.FloatPred
@@ -680,7 +705,7 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 
 /--
   The element count and integer width of a `case_values` type, `vector<NxiW>` or
-  `tensor<NxiW>`.
+  `tensor<NxiW>`. As in MLIR, a vector must have at least one element.
 -/
 private def caseValuesShape? (type : String) : Option (Nat × Nat) := do
   let t := String.ofList (type.toList.filter (!·.isWhitespace))
@@ -689,29 +714,66 @@ private def caseValuesShape? (type : String) : Option (Nat × Nat) := do
   let [count, elem] := rest.splitOn "x" | none
   let [elem, ""] := elem.splitOn ">" | none
   let ["", width] := elem.splitOn "i" | none
-  return (← count.toNat?, ← width.toNat?)
+  let count ← count.toNat?
+  guard (kind == "tensor" || count > 0)
+  return (count, ← width.toNat?)
+
+private def trimWhitespace (cs : List Char) : List Char :=
+  ((cs.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace).reverse
+
+/--
+  One element of a decimal dense elements body, as MLIR's `TensorLiteralParser::parseElement`
+  and `buildAttributeAPInt` read it: `true` or `false` for `i1`, or an optional `-` followed by
+  decimal digits. A value must fit `width` bits: up to the unsigned maximum, or, when negated,
+  down to the signed minimum with its sign bit set, which rules out `-0`.
+-/
+private def decimalCaseValue? (cs : List Char) (width : Nat) : Option Int := do
+  let cs := trimWhitespace cs
+  if width == 1 && cs == "true".toList then return 1
+  if width == 1 && cs == "false".toList then return 0
+  let (negative, digits) := match cs with
+    | '-' :: rest => (true, trimWhitespace rest)
+    | _ => (false, cs)
+  guard (!digits.isEmpty && digits.all Char.isDigit)
+  let n := digits.foldl (fun acc d => acc * 10 + (d.toNat - '0'.toNat)) 0
+  if negative then
+    guard (0 < width && 1 ≤ n && n ≤ 2 ^ (width - 1))
+    return -(n : Int)
+  guard (n < 2 ^ width)
+  return n
+
+/--
+  Reads a decimal dense elements body: empty, a single element, or a flat bracketed list of
+  comma-separated elements (see `decimalCaseValue?`). A nested list is rejected, since it would
+  not match a one-dimensional type.
+-/
+private def decimalCaseValues? (body : String) (width : Nat) : Option (Array Int) := do
+  match trimWhitespace body.toList with
+  | [] => return #[]
+  | '[' :: rest =>
+    guard (rest.getLast? == some ']')
+    let inner := trimWhitespace rest.dropLast
+    if inner.isEmpty then return #[]
+    ((String.ofList inner).splitOn ",").toArray.mapM (decimalCaseValue? ·.toList width)
+  | cs => return #[← decimalCaseValue? cs width]
 
 /--
   Reads a `case_values` attribute: a one-dimensional tensor or vector of `W`-bit integers, each in
-  MLIR's range for `W`, from the signed minimum to the unsigned maximum. `none` otherwise.
+  MLIR's range for `W`, from the signed minimum to the unsigned maximum. `none` otherwise. Bodies
+  follow MLIR's grammar, so one MLIR's parser rejects is rejected here too.
 
   `case_values` is a dense elements attribute VeIR keeps as text, so its body -- `5` for one
   case, `[13, 35]` for several -- is read back here. MLIR prints `i1` elements as `true` and
-  `false`, which are read as 1 and 0. Other encodings, such as raw hex data, are not read.
+  `false`, which are read as 1 and 0. MLIR prints a body with more than 100 elements as raw hex
+  data by default, `"0x..."`, which `DenseElementsAttr.parseRawIntegers?` reads.
 -/
 def LLVMSwitchCaseValues.parse? (attr : DenseElementsAttr) : Option LLVMSwitchCaseValues := do
   let (count, width) ← caseValuesShape? attr.type
-  let body := String.ofList (attr.value.toList.filter fun c =>
-    !c.isWhitespace && c != '[' && c != ']')
-  let element (s : String) : Option Int :=
-    if width == 1 && s == "true" then some 1
-    else if width == 1 && s == "false" then some 0
-    else s.toInt?
-  let values ← if body.isEmpty then pure #[] else (body.splitOn ",").toArray.mapM element
+  if let some bits := DenseElementsAttr.parseRawIntegers? attr.value.trimAscii.toString count width then
+    return { width, bits }
+  let values ← decimalCaseValues? attr.value width
   guard (values.size == count)
   let modulus : Int := 2 ^ width
-  let signedMin : Int := -(2 ^ (width - 1) : Int)
-  guard (values.all fun v => signedMin ≤ v && v < modulus)
   /- `BitVec.ofInt width v`, without recomputing `2 ^ width` per value. -/
   let bits := values.map fun v => (v.emod modulus).toNat
   return { width, bits }

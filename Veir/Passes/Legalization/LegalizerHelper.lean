@@ -90,7 +90,6 @@ def widenTypeGroup (opcode : GMIR) (typeIdx : TypeGroup) (extOpcode : GMIR) (wid
     (fun results => results)
 
 /-- Clears the no-wrap flags, which no longer hold once the high bits are unconstrained. -/
--- NOTE: (for reviewers) we could also default construct to clear.
 def clearNswNuwProperties (props : NswNuwProperties) : NswNuwProperties :=
   { props with nsw := false, nuw := false }
 
