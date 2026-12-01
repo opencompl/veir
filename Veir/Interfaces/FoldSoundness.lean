@@ -7,6 +7,7 @@ import all Veir.Interfaces.FoldInterfaces
 import all Veir.Interpreter.Evaluate
 import Veir.Interpreter.Refinement.Lemmas
 import all Veir.Data.LLVM.Int.Basic
+import all Veir.Dialects.Arith.OpInfo
 
 /-!
 # Fold soundness contract
@@ -15,7 +16,9 @@ import all Veir.Data.LLVM.Int.Basic
 decision to `interpretOp'`, which is the project's only concrete semantics,
 states the contract, and discharges it leg by leg.
 
-The contract is stated against an interpreter *outcome* rather than a value.
+The contract is stated against an interpreter *outcome* rather than a value, for
+a run on any memory and any block operands. Fold by evaluation decides from a run
+on the empty memory; `MemoryIndependent` is what makes that run speak for the others.
 -/
 
 public section
@@ -30,13 +33,63 @@ def FoldDecision.valueFor (decision : FoldDecision) (operands : Array RuntimeVal
   | .useOperand j => operands[j]?
   | .useConstant value => some value
 
-/-- Interpret an operation at empty memory, keeping only the result values. -/
+/--
+Interpret an operation, keeping only the result values. With the operation's own
+successors as `blockOperands`, this is the result part of `OperationPtr.interpret`.
+-/
 @[expose]
-def interpretPure (opType : OpCode) (properties : propertiesOf opType)
+def interpretResults (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     : Interp (Array RuntimeValue) :=
-  (interpretOp' opType properties resultTypes operands #[] MemoryState.empty).map
+  (interpretOp' opType properties resultTypes operands blockOperands memory).map
     (fun (results, _, _) => results)
+
+/--
+The empty-memory run of `opType` predicts every run, wherever the analysis relies on
+it: for operations without memory effects (fold by evaluation, `foldEvaluate`) and for
+constant-like operations (`ValuePtr.constantValue`). Both run the interpreter on
+`MemoryState.empty`.
+
+If that run returns results and no control-flow action, every run, on any memory and
+any block operands, returns the same results; if that run is UB, every run is UB. A
+failing empty-memory run constrains nothing. This admits `llvm.mlir.addressof`, which
+is declared effect-free but reads the memory's globals: it fails on the empty memory.
+
+This is a per-opcode obligation: `getEffects` does not imply it.
+-/
+@[expose]
+def MemoryIndependent (opType : OpCode) : Prop :=
+  ∀ (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
+    (operands : Array RuntimeValue) (emptyRunBlockOperands blockOperands : Array BlockPtr)
+    (memory : MemoryState),
+    ((HasOpInfo.getEffects opType properties == .none) = true ∨
+      opType.isConstantLike = true) →
+    match interpretOp' opType properties resultTypes operands emptyRunBlockOperands
+        MemoryState.empty with
+    | .ok (results, _, none) =>
+        interpretResults opType properties resultTypes operands blockOperands memory =
+          .ok results
+    | .ub _ =>
+        ∃ op, interpretResults opType properties resultTypes operands blockOperands memory =
+          .ub op
+    | _ => True
+
+/--
+Every `arith` operation is memory-independent: `interpretOp'` threads the memory
+through unchanged and `Arith.interpretOp'` ignores its block operands.
+-/
+theorem MemoryIndependent.arith (op : Arith) : MemoryIndependent (.arith op) := by
+  intro properties resultTypes operands emptyRunBlockOperands blockOperands memory _
+  have hBlocks : Arith.interpretOp' op properties resultTypes operands emptyRunBlockOperands =
+      Arith.interpretOp' op properties resultTypes operands blockOperands := rfl
+  simp only [interpretOp', interpretResults, hBlocks]
+  cases Arith.interpretOp' op properties resultTypes operands blockOperands with
+  | fail _ => simp
+  | ub _ => simp [Interp.map]
+  | ok r =>
+    obtain ⟨values, action⟩ := r
+    cases action <;> simp [pure, Interp.map]
 
 /-- `constOperands` agrees with the real operands wherever it claims a value. -/
 @[expose]
@@ -160,15 +213,18 @@ theorem ConstOperandsAgree.mapM_id_eq
       | none => simp [hc, hv] at hEntry
       | some c => simp_all
 
-/-- A successful `foldEvaluate` agrees with the empty-memory interpretation. -/
-theorem interpretPure_of_foldEvaluate_ok {opType : OpCode} {properties : propertiesOf opType}
+/-- A successful `foldEvaluate` ran an effect-free operation on the empty memory. -/
+theorem foldEvaluate_ok_spec {opType : OpCode} {properties : propertiesOf opType}
     {resultTypes : Array TypeAttr} {operands results : Array RuntimeValue}
     (h : foldEvaluate opType properties resultTypes operands = .ok results) :
-    interpretPure opType properties resultTypes operands = .ok results := by
+    (HasOpInfo.getEffects opType properties == .none) = true ∧
+      ∃ mem, interpretOp' opType properties resultTypes operands #[] MemoryState.empty =
+        .ok (results, mem, none) := by
   simp only [foldEvaluate] at h
   split at h
   · simp [liftM, monadLift, MonadLift.monadLift] at h
-  · simp only [interpretPure]
+  · rename_i hCandidate
+    refine ⟨by simpa [isFoldEvaluationCandidate] using hCandidate, ?_⟩
     cases hInterp : interpretOp' opType properties resultTypes operands #[] MemoryState.empty with
     | fail _ => simp [hInterp, bind] at h
     | ub _ => simp [hInterp, bind] at h
@@ -176,15 +232,18 @@ theorem interpretPure_of_foldEvaluate_ok {opType : OpCode} {properties : propert
       obtain ⟨rs, mem, action⟩ := triple
       cases action <;> simp_all [bind, liftM, monadLift, MonadLift.monadLift]
 
-/-- `foldEvaluate` reports UB only when the empty-memory interpretation does. -/
-theorem interpretPure_of_foldEvaluate_ub {opType : OpCode} {properties : propertiesOf opType}
+/-- `foldEvaluate` reports UB only for an effect-free operation that is UB on the empty
+memory. -/
+theorem foldEvaluate_ub_spec {opType : OpCode} {properties : propertiesOf opType}
     {resultTypes : Array TypeAttr} {operands : Array RuntimeValue} {op : Option OperationPtr}
     (h : foldEvaluate opType properties resultTypes operands = .ub op) :
-    interpretPure opType properties resultTypes operands = .ub op := by
+    (HasOpInfo.getEffects opType properties == .none) = true ∧
+      interpretOp' opType properties resultTypes operands #[] MemoryState.empty = .ub op := by
   simp only [foldEvaluate] at h
   split at h
   · simp [liftM, monadLift, MonadLift.monadLift] at h
-  · simp only [interpretPure]
+  · rename_i hCandidate
+    refine ⟨by simpa [isFoldEvaluationCandidate] using hCandidate, ?_⟩
     cases hInterp : interpretOp' opType properties resultTypes operands #[] MemoryState.empty with
     | fail _ => simp [hInterp, bind] at h
     | ub _ => simp_all [bind]
@@ -196,12 +255,15 @@ theorem interpretPure_of_foldEvaluate_ub {opType : OpCode} {properties : propert
 private theorem foldByEvaluation_sound
     (opType : OpCode) (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (constOperands : Array (Option RuntimeValue))
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
+    (hPure : MemoryIndependent opType)
     (hAgree : ConstOperandsAgree constOperands operands)
     (hSize : constOperands.size = operands.size)
     (hFold : foldByEvaluation opType properties resultTypes constOperands = some decisions)
     (hDecision : decisions[i]? = some decision) :
-    decision.SoundFor operands (interpretPure opType properties resultTypes operands) i := by
+    decision.SoundFor operands
+      (interpretResults opType properties resultTypes operands blockOperands memory) i := by
   simp only [foldByEvaluation, bind, Option.bind] at hFold
   cases hValues : constOperands.mapM id with
   | none => simp [hValues] at hFold
@@ -211,13 +273,21 @@ private theorem foldByEvaluation_sound
     simp only [hValues] at hFold
     cases hEval : foldEvaluate opType properties resultTypes values with
     | fail _ => simp [hEval] at hFold
-    | ub _ => simp [interpretPure_of_foldEvaluate_ub hEval]
+    | ub _ =>
+      obtain ⟨hEffects, hRun⟩ := foldEvaluate_ub_spec hEval
+      have hReal := hPure properties resultTypes values #[] blockOperands memory (.inl hEffects)
+      simp only [hRun] at hReal
+      obtain ⟨_, hReal⟩ := hReal
+      simp [hReal]
     | ok results =>
+      obtain ⟨hEffects, _, hRun⟩ := foldEvaluate_ok_spec hEval
+      have hReal := hPure properties resultTypes values #[] blockOperands memory (.inl hEffects)
+      simp only [hRun] at hReal
       simp only [hEval, pure] at hFold
       cases hFold
       have hDecisionEq : decision = .useConstant results[i]! := by
         grind
-      rw [interpretPure_of_foldEvaluate_ok hEval]
+      rw [hReal]
       simp only [FoldDecision.SoundFor]
       cases hResult : results[i]? with
       | none => trivial
@@ -238,9 +308,10 @@ nothing in `Veir/IR/OpInfo.lean` enforces it.
 def PropagatesPoisonSound (opType : OpCode) : Prop :=
   opType.propagatesPoison = true →
   ∀ (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
-    (operands : Array RuntimeValue) (results : Array RuntimeValue),
+    (operands : Array RuntimeValue) (blockOperands : Array BlockPtr) (memory : MemoryState)
+    (results : Array RuntimeValue),
     operands.any RuntimeValue.isPoison = true →
-    interpretPure opType properties resultTypes operands = .ok results →
+    interpretResults opType properties resultTypes operands blockOperands memory = .ok results →
     ∀ (i : Nat) (actual : RuntimeValue), results[i]? = some actual →
       resultTypes[i]?.bind RuntimeValue.getPoisonForType = some actual
 
@@ -251,12 +322,14 @@ The poison leg: poison-propagating folds are sound, given that the
 private theorem foldPoisonedOperand_sound
     (opType : OpCode) (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (constOperands : Array (Option RuntimeValue))
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
     (hPoison : PropagatesPoisonSound opType)
     (hAgree : ConstOperandsAgree constOperands operands)
     (hFold : foldPoisonedOperand opType resultTypes constOperands = some decisions)
     (hDecision : decisions[i]? = some decision) :
-    decision.SoundFor operands (interpretPure opType properties resultTypes operands) i := by
+    decision.SoundFor operands
+      (interpretResults opType properties resultTypes operands blockOperands memory) i := by
   simp only [foldPoisonedOperand] at hFold
   simp [guard, Option.bind_eq_some_iff] at hFold
   obtain ⟨hPropagates, ⟨j, hj, hConstPoison⟩, hFold⟩ := hFold
@@ -277,7 +350,8 @@ private theorem foldPoisonedOperand_sound
     have hEntry := Array.getElem?_of_mapM_eq_some hPoisons i
     simp only [Array.getElem?_map, Option.map_eq_some_iff] at hDecision
     obtain ⟨poison, hPoisonAt, rfl⟩ := hDecision
-    cases hInterp : interpretPure opType properties resultTypes operands with
+    cases hInterp :
+        interpretResults opType properties resultTypes operands blockOperands memory with
     | fail _ => trivial
     | ub _ => trivial
     | ok results =>
@@ -285,8 +359,8 @@ private theorem foldPoisonedOperand_sound
       cases hResult : results[i]? with
       | none => trivial
       | some actual =>
-        have := hPoison hPropagates properties resultTypes operands results hOperandPoison
-          hInterp i actual hResult
+        have := hPoison hPropagates properties resultTypes operands blockOperands memory results
+          hOperandPoison hInterp i actual hResult
         refine ⟨actual, ?_, RuntimeValue.isRefinedBy_refl actual⟩
         simp only [FoldDecision.valueFor]
         rw [← this, hEntry, hPoisonAt]
@@ -294,19 +368,22 @@ private theorem foldPoisonedOperand_sound
 /--
 The dialect fold table for `opType` satisfies the contract.
 
-This is a per-dialect obligation. It is discharged for `arith` by
-`Arith.tryFold_sound` in `Veir/Dialects/Arith/FoldProofs.lean`, and is open for
-`llvm` and `riscv`, the other dialects that override `tryFold`.
+This is a per-dialect obligation, open for every dialect that overrides
+`tryFold` (`arith`, `llvm`, `riscv`). It is assumed as `hTable` in
+`foldsTo_sound` and `transfer_sound`, and is expected to be replaced by
+`FoldTable.correctAt` once #1441 lands.
 -/
 @[expose]
 def FoldTableSound (opType : OpCode) : Prop :=
   ∀ (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (constOperands : Array (Option RuntimeValue))
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision),
     ConstOperandsAgree constOperands operands →
     HasOpInfo.tryFold opType properties resultTypes constOperands = some decisions →
     decisions[i]? = some decision →
-    decision.SoundFor operands (interpretPure opType properties resultTypes operands) i
+    decision.SoundFor operands
+      (interpretResults opType properties resultTypes operands blockOperands memory) i
 
 /-- `preferredFold` returns one of its two arguments unchanged. -/
 private theorem preferredFold_eq (first second : Option (Array FoldDecision)) :
@@ -320,21 +397,26 @@ private theorem preferredFold_eq (first second : Option (Array FoldDecision)) :
 Fold soundness for `OpCode.foldsTo`: every decision it returns refines the
 value the interpreter produces, whenever the interpreter produces one.
 
-`hTable` and `hPoison` are the per-opcode obligations of the dialect fold table
-and of the `propagatesPoison` flag. `hAgree` and `hSize` say the constant
-operands the caller supplies describe the real operands.
+The decision is sound for every run of the operation, on any memory and any block
+operands. `hTable`, `hPoison` and `hPure` are the per-opcode obligations of the
+dialect fold table, of the `propagatesPoison` flag, and of evaluating on the empty
+memory. `hAgree` and `hSize` say the constant operands the caller supplies describe
+the real operands.
 -/
 theorem foldsTo_sound
     (opType : OpCode) (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (constOperands : Array (Option RuntimeValue))
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
     (hTable : FoldTableSound opType)
     (hPoison : PropagatesPoisonSound opType)
+    (hPure : MemoryIndependent opType)
     (hAgree : ConstOperandsAgree constOperands operands)
     (hSize : constOperands.size = operands.size)
     (hFold : OpCode.foldsTo opType properties resultTypes constOperands = some decisions)
     (hDecision : decisions[i]? = some decision) :
-    decision.SoundFor operands (interpretPure opType properties resultTypes operands) i := by
+    decision.SoundFor operands
+      (interpretResults opType properties resultTypes operands blockOperands memory) i := by
   simp only [OpCode.foldsTo] at hFold
   cases hPoisonFold : foldPoisonedOperand opType resultTypes constOperands with
   | some poisonDecisions =>
@@ -342,7 +424,7 @@ theorem foldsTo_sound
       cases hConst : opType.isConstantLike <;> simp_all [guard, bind, Option.bind]
     subst hEq
     exact foldPoisonedOperand_sound opType properties resultTypes operands constOperands
-      decisions i decision hPoison hAgree hPoisonFold hDecision
+      blockOperands memory decisions i decision hPoison hAgree hPoisonFold hDecision
   | none =>
     have hPreferred : preferredFold (foldByTable opType properties resultTypes constOperands)
         (foldByEvaluation opType properties resultTypes constOperands) = some decisions := by
@@ -350,9 +432,9 @@ theorem foldsTo_sound
     rcases preferredFold_eq (foldByTable opType properties resultTypes constOperands)
         (foldByEvaluation opType properties resultTypes constOperands) with h | h <;>
       rw [h] at hPreferred
-    · exact hTable properties resultTypes operands constOperands decisions i decision
-        hAgree hPreferred hDecision
+    · exact hTable properties resultTypes operands constOperands blockOperands memory
+        decisions i decision hAgree hPreferred hDecision
     · exact foldByEvaluation_sound opType properties resultTypes operands constOperands
-        decisions i decision hAgree hSize hPreferred hDecision
+        blockOperands memory decisions i decision hPure hAgree hSize hPreferred hDecision
 
 end Veir

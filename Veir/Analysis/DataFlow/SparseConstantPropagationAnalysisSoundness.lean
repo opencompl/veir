@@ -21,6 +21,10 @@ says `5`), so the folder's inputs do not describe it. The proof replaces each su
 operand by the fact's value (`refineOperands`), applies the fold contract there
 (`foldsTo_sound`), and carries the result back to the real operands by monotonicity
 of the interpreter.
+
+The theorem is stated for the operation's real run: its successors as block operands,
+on any memory. The analysis itself evaluates operations on the empty memory, so this
+needs those evaluations to be memory-independent (`MemoryIndependent`).
 -/
 
 public section
@@ -102,18 +106,22 @@ theorem operandsInGamma_refineOperands {facts : Array AbstractConstant}
     subst hv
     exact hOperands.2 j _ _ ha (Array.getElem?_eq_getElem hj)
 
-/-- `interpretPure` is monotone in its operands wherever `interpretOp'` is. -/
-theorem interpretPure_isRefinedBy (opType : OpCode) [InterpretOp'Monotone opType]
+/--
+`interpretResults` is monotone in its operands wherever `interpretOp'` is, for a fixed
+memory and fixed block operands.
+-/
+theorem interpretResults_isRefinedBy (opType : OpCode) [InterpretOp'Monotone opType]
     (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     {vs vs' : Array RuntimeValue} (h : vs ⊒ vs') :
     Interp.isRefinedBy RuntimeValue.arrayIsRefinedBy
-      (interpretPure opType properties resultTypes vs)
-      (interpretPure opType properties resultTypes vs') := by
-  have hMono := interpretOp'_monotone opType properties resultTypes vs vs' #[]
-    MemoryState.empty MemoryState.empty h (MemoryState.isRefinedBy_refl _)
-  simp only [interpretPure]
-  cases hs : interpretOp' opType properties resultTypes vs #[] MemoryState.empty <;>
-    cases ht : interpretOp' opType properties resultTypes vs' #[] MemoryState.empty <;>
+      (interpretResults opType properties resultTypes vs blockOperands memory)
+      (interpretResults opType properties resultTypes vs' blockOperands memory) := by
+  have hMono := interpretOp'_monotone opType properties resultTypes vs vs' blockOperands
+    memory memory h (MemoryState.isRefinedBy_refl _)
+  simp only [interpretResults]
+  cases hs : interpretOp' opType properties resultTypes vs blockOperands memory <;>
+    cases ht : interpretOp' opType properties resultTypes vs' blockOperands memory <;>
     simp_all [Interp.isRefinedBy, OperationResult.isRefinedBy]
 
 /-- A fold decision sound for `operands` yields a fact sound for the same outcome. -/
@@ -155,20 +163,22 @@ and monotonicity carries it back.
 theorem fold_sound
     (opType : OpCode) [InterpretOp'Monotone opType] (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (facts : Array AbstractConstant) (vs : Array RuntimeValue)
+    (blockOperands : Array BlockPtr) (memory : MemoryState)
     (decisions : Array FoldDecision) (i : Nat) (decision : FoldDecision)
     (hTable : FoldTableSound opType) (hPoison : PropagatesPoisonSound opType)
+    (hPure : MemoryIndependent opType)
     (hOperands : OperandsInGamma facts vs)
     (hFold : OpCode.foldsTo opType properties resultTypes (constantOperands facts)
       = some decisions)
     (hDecision : decisions[i]? = some decision) :
     (AbstractConstant.ofFoldDecision decision facts).SoundFor
-      (interpretPure opType properties resultTypes vs) i := by
+      (interpretResults opType properties resultTypes vs blockOperands memory) i := by
   have hExact := foldsTo_sound opType properties resultTypes (refineOperands facts vs)
-    (constantOperands facts) decisions i decision hTable hPoison
-    (constOperandsAgree_refineOperands hOperands)
+    (constantOperands facts) blockOperands memory decisions i decision hTable hPoison
+    hPure (constOperandsAgree_refineOperands hOperands)
     (by simp [constantOperands, hOperands.1]) hFold hDecision
   exact AbstractConstant.soundFor_of_isRefinedBy
-    (interpretPure_isRefinedBy opType properties resultTypes
+    (interpretResults_isRefinedBy opType properties resultTypes blockOperands memory
       (isRefinedBy_refineOperands hOperands))
     (ofFoldDecision_soundFor decision facts _ _ i
       (operandsInGamma_refineOperands hOperands) hExact)
@@ -178,30 +188,32 @@ Local soundness of the constant-propagation transfer function.
 
 If every operand lies in `γ` of its fact, every result lies in `γ` of the fact
 `transfer` produces (`AbstractConstant.SoundFor`), whenever interpretation succeeds;
-UB and interpreter failure constrain nothing.
+UB and interpreter failure constrain nothing. The run is the operation's own: its
+successors as block operands, on any memory, as `OperationPtr.interpret` runs it.
 
 Hypotheses:
 * `InterpretOp'Monotone` — the opcode's interpreter is monotone under refinement;
 * `hTable`, `hPoison` — per-opcode obligations of `foldsTo_sound`;
-* `hArity` — as many operands as the op has;
-* `hConstSuccessors` — a constant-like operation has no successors, so the
-  interpretation that `ValuePtr.constantValue` runs agrees with `interpretPure`.
+* `hPure` — the empty-memory runs the analysis makes (fold by evaluation,
+  `ValuePtr.constantValue`) predict every run;
+* `hArity` — as many operands as the op has.
 -/
 theorem transfer_sound
     (op : OperationPtr) (irCtx : WfIRContext OpCode)
     [InterpretOp'Monotone (op.getOpType! irCtx.raw)]
     (abstractOperands : Array AbstractConstant) (concreteOperands : Array RuntimeValue)
+    (memory : MemoryState)
     (hTable : FoldTableSound (op.getOpType! irCtx.raw))
     (hPoison : PropagatesPoisonSound (op.getOpType! irCtx.raw))
+    (hPure : MemoryIndependent (op.getOpType! irCtx.raw))
     (hOperands : OperandsInGamma abstractOperands concreteOperands)
     (hArity : concreteOperands.size = op.getNumOperands! irCtx.raw)
-    (hConstSuccessors : (op.getOpType! irCtx.raw).isConstantLike = true →
-      op.getSuccessors! irCtx.raw = #[])
     (i : Nat) :
     ((transfer op abstractOperands irCtx)[i]?.getD ⊤).SoundFor
-      (interpretPure (op.getOpType! irCtx.raw)
+      (interpretResults (op.getOpType! irCtx.raw)
         (op.getProperties! irCtx.raw (op.getOpType! irCtx.raw))
-        (op.getResultTypes! irCtx.raw) concreteOperands) i := by
+        (op.getResultTypes! irCtx.raw) concreteOperands (op.getSuccessors! irCtx.raw)
+        memory) i := by
   have hTop : ∀ n, ((Array.replicate n (⊤ : AbstractConstant))[i]?.getD ⊤) = ⊤ := by
     intro n
     rw [Array.getElem?_replicate]
@@ -222,11 +234,8 @@ theorem transfer_sound
     rw [hjBot] at hMem
     exact AbstractConstant.not_mem_γ_bot _ hMem
   by_cases hConst : (op.getOpType! irCtx.raw).isConstantLike = true
-  · -- Port of the constant-like branch of `transferExact_sound` on
-    -- `constant-propagation-proofs` (SparseConstantPropagationSoundness.lean:228-264),
-    -- with `AbstractConstant.exact` renamed to `AbstractConstant.constant` and
-    -- `mem_γ_exact_self` to `mem_γ_constant_self`.
-    have hSuccessors := hConstSuccessors hConst
+  · -- The fact comes from the empty-memory run in `ValuePtr.constantValue`;
+    -- `hPure` makes that run speak for the run on `memory`.
     rw [show transfer op abstractOperands irCtx =
         (op.getResults! irCtx.raw).map (fun result =>
           (result.constantValue irCtx.raw).map AbstractConstant.constant |>.getD ⊤) by
@@ -243,19 +252,29 @@ theorem transfer_sound
     simp only [Decidable.not_not] at hNum
     have hEmpty : concreteOperands = #[] := Array.eq_empty_of_size_eq_zero (by omega)
     subst hEmpty
+    have hReal := hPure (op.getProperties! irCtx.raw (op.getOpType! irCtx.raw))
+      (op.getResultTypes! irCtx.raw) #[] (op.getSuccessors! irCtx.raw)
+      (op.getSuccessors! irCtx.raw) memory (.inr hConst)
     simp only [ValuePtr.constantValue, OperationPtr.getResult, hConstOp, hNum,
-      OperationPtr.interpret, hSuccessors, interpretPure, not_true_eq_false, ite_false, ne_eq]
-    cases interpretOp' (op.getOpType! irCtx.raw)
+      OperationPtr.interpret, not_true_eq_false, ite_false, ne_eq]
+    cases hRun : interpretOp' (op.getOpType! irCtx.raw)
         (op.getProperties! irCtx.raw (op.getOpType! irCtx.raw))
-        (op.getResultTypes! irCtx.raw) #[] #[] MemoryState.empty with
-    | fail _ => exact AbstractConstant.soundFor_fail _ i
-    | ub _ => exact AbstractConstant.soundFor_ub _ i
+        (op.getResultTypes! irCtx.raw) #[] (op.getSuccessors! irCtx.raw)
+        MemoryState.empty with
+    | fail _ => exact AbstractConstant.soundFor_top _ i
+    | ub _ =>
+      simp only [hRun] at hReal
+      obtain ⟨_, hReal⟩ := hReal
+      rw [hReal]
+      exact AbstractConstant.soundFor_ub _ i
     | ok triple =>
       obtain ⟨results, _, action⟩ := triple
       cases action with
       | some _ => exact AbstractConstant.soundFor_top _ i
       | none =>
-        simp only [Interp.map_ok, AbstractConstant.SoundFor]
+        simp only [hRun] at hReal
+        rw [hReal]
+        simp only [AbstractConstant.SoundFor]
         cases hResult : results[i]? with
         | none => trivial
         | some actual =>
@@ -283,8 +302,8 @@ theorem transfer_sound
         rw [← OperationPtr.getProperties!_eq_getProperties hInBounds (by grind),
           ← OperationPtr.getResultTypes!_eq_getResultTypes hInBounds,
           ← OperationPtr.getOpType!_eq_getOpType hInBounds] at hFold
-        exact fold_sound _ _ _ abstractOperands concreteOperands decisions i decision
-          hTable hPoison hOperands hFold hDecision
+        exact fold_sound _ _ _ abstractOperands concreteOperands _ memory decisions i
+          decision hTable hPoison hPure hOperands hFold hDecision
   · rw [show transfer op abstractOperands irCtx =
         Array.replicate (op.getNumResults! irCtx.raw) ⊤ by
           simp [transfer, hRegions0, hBot, hConst, hInBounds], hTop]
