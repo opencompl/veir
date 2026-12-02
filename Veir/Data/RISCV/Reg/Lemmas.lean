@@ -3,7 +3,6 @@ module
 public import  Veir.Data.RISCV.Reg.Basic
 import all Veir.Data.RISCV.Reg.Basic
 meta import Veir.Meta.Tactic.BVDecide
-import Std.Tactic.BVDecide
 
 public section
 
@@ -471,7 +470,8 @@ theorem add_li_addi_comm (c : BitVec 64) (r : Reg) (h₁ : -2048 ≤ c.toInt) (h
 /-! ### and -/
 
 @[veir_bv_normalize]
-theorem and_li_zextw (r : Reg) : and (li ((BitVec.allOnes 32).setWidth 64)) r = zextw r := by
+theorem and_li_zextw (r : Reg) : and (li 4294967295#64) r = zextw r := by
+  show and (li ((BitVec.allOnes 32).setWidth 64)) r = zextw r
   simp only [and, li, zextw, adduw, Nat.sub_zero, -Nat.reduceAdd, BitVec.truncate_eq_setWidth,
     BitVec.shiftLeft_eq', BitVec.toNat_ofNat, -Nat.reducePow, Nat.zero_mod, BitVec.shiftLeft_zero,
     BitVec.ofNat_eq_ofNat, BitVec.add_zero, Reg.mk.injEq]
@@ -484,7 +484,8 @@ theorem and_li_zextw (r : Reg) : and (li ((BitVec.allOnes 32).setWidth 64)) r = 
   omega
 
 @[veir_bv_normalize]
-theorem and_li_zextw_comm (r : Reg) : and r (li ((BitVec.allOnes 32).setWidth 64)) = zextw r := by
+theorem and_li_zextw_comm (r : Reg) : and r (li 4294967295#64) = zextw r := by
+  show and r (li ((BitVec.allOnes 32).setWidth 64)) = zextw r
   simp only [and, li, zextw, adduw, Nat.sub_zero, -Nat.reduceAdd, BitVec.truncate_eq_setWidth,
     BitVec.shiftLeft_eq', BitVec.toNat_ofNat, -Nat.reducePow, Nat.zero_mod, BitVec.shiftLeft_zero,
     BitVec.ofNat_eq_ofNat, BitVec.add_zero, Reg.mk.injEq]
@@ -535,7 +536,8 @@ theorem andi_one_srli (r : Reg) : andi 1#12 (srli 63#6 r) = srli 63#6 r := by
 
 @[veir_bv_normalize]
 theorem andi_mk_setWidth (x : BitVec 8) :
-    andi ((BitVec.allOnes 8).setWidth 12) ⟨x.setWidth 64⟩ = ⟨x.setWidth 64⟩ := by
+    andi 255#12 ⟨x.setWidth 64⟩ = ⟨x.setWidth 64⟩ := by
+  show andi ((BitVec.allOnes 8).setWidth 12) ⟨x.setWidth 64⟩ = ⟨x.setWidth 64⟩
   simp only [andi, BitVec.and_eq, Reg.mk.injEq]
   ext k hk
   simp only [BitVec.getElem_and, BitVec.getElem_setWidth, Bool.and_eq_left_iff_imp]
@@ -558,46 +560,81 @@ amount, the first argument. -/
 
 @[veir_bv_normalize]
 theorem sll_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64) :
+    (h : c &&& 63#64 = 63#64) :
     sll (andi (c.setWidth 12) r2) r1 = sll r2 r1 := by
-  simp [andi, sll]
-  congr
-  sorry
+  replace h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64 := h
+  simp only [sll, andi, Reg.mk.injEq]
+  congr 1
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem srl_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64) :
+    (h : c &&& 63#64 = 63#64) :
     srl (andi (c.setWidth 12) r2) r1 = srl r2 r1 := by
+  replace h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64 := h
   simp only [srl, andi, Reg.mk.injEq]
-  bv_decide
+  congr 1
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem sra_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64) :
+    (h : c &&& 63#64 = 63#64) :
     sra (andi (c.setWidth 12) r2) r1 = sra r2 r1 := by
+  replace h : c &&& (BitVec.allOnes 6).setWidth 64 = (BitVec.allOnes 6).setWidth 64 := h
   simp only [sra, andi, Reg.mk.injEq]
-  bv_decide
+  congr 1
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem sllw_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64) :
+    (h : c &&& 31#64 = 31#64) :
     sllw (andi (c.setWidth 12) r2) r1 = sllw r2 r1 := by
+  replace h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64 := h
   simp only [sllw, andi, Reg.mk.injEq]
-  bv_decide
+  congr 2
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem srlw_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64) :
+    (h : c &&& 31#64 = 31#64) :
     srlw (andi (c.setWidth 12) r2) r1 = srlw r2 r1 := by
+  replace h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64 := h
   simp only [srlw, andi, Reg.mk.injEq]
-  bv_decide
+  congr 2
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem sraw_andi_left (c : BitVec 64) (r2 r1 : Reg)
-    (h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64) :
+    (h : c &&& 31#64 = 31#64) :
     sraw (andi (c.setWidth 12) r2) r1 = sraw r2 r1 := by
+  replace h : c &&& (BitVec.allOnes 5).setWidth 64 = (BitVec.allOnes 5).setWidth 64 := h
   simp only [sraw, andi, Reg.mk.injEq]
-  bv_decide
+  congr 2
+  ext i hi
+  have := congrArg (·.getLsbD i) h
+  simp [-BitVec.reduceAllOnes, -BitVec.reduceSetWidth, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_allOnes] at this ⊢
+  grind
 
 @[veir_bv_normalize]
 theorem sll_zextw_left (r2 r1 : Reg) : sll (zextw r2) r1 = sll r2 r1 := by
@@ -668,9 +705,25 @@ theorem srliw_sraiw (c : BitVec 64) (shamt : BitVec 5) (r : Reg) (h : c.toInt = 
     srliw (c.setWidth 5) (sraiw shamt r) = srliw (c.setWidth 5) r := by
   obtain rfl : c = 31#64 := BitVec.eq_of_toInt_eq (by simpa using h)
   simp only [srliw, sraiw, Reg.mk.injEq]
-  bv_decide
+  ext i hi
+  simp [BitVec.getElem_signExtend, BitVec.getLsbD_signExtend, BitVec.getLsbD_sshiftRight]
+  by_cases hlt : 0 < i
+  · simp [show ¬ 31 + i < 32 by omega]
+  · simp only [show i = 0 by omega, Nat.zero_lt_succ, decide_true, Nat.add_zero, Nat.lt_add_one,
+    Nat.reduceLT, ↓reduceIte, Nat.reduceLeDiff, decide_false, Bool.not_false, Nat.le_zero_eq,
+    Bool.true_and, BitVec.getLsbD_eq_getElem]
+    split
+    · simp [show shamt.toNat = 0 by omega]
+    · simp [BitVec.getMsbD_eq_getElem]
 
 /-! ### zextw -/
+
+/-- `zextw` is the identity on a value that fits in 32 bits. -/
+theorem zextw_of_toNat_lt (r : Reg) (h : r.val.toNat < 2 ^ 32) : zextw r = r := by
+  simp only [zextw, adduw, li, val_inj]
+  apply BitVec.eq_of_toNat_eq
+  simp
+  omega
 
 @[veir_bv_normalize]
 theorem zextw_zextw (r : Reg) : zextw (zextw r) = zextw r := by
@@ -679,13 +732,14 @@ theorem zextw_zextw (r : Reg) : zextw (zextw r) = zextw r := by
 
 @[veir_bv_normalize]
 theorem zextw_li (c : BitVec 64) (h : c < 4294967296#64) : zextw (li c) = li c := by
-  simp only [zextw, li, adduw, Reg.mk.injEq]
-  bv_decide
+  exact zextw_of_toNat_lt _ (by simpa [li, BitVec.lt_def] using h)
 
 @[veir_bv_normalize]
 theorem zextw_zextb (r : Reg) : zextw (zextb r) = zextb r := by
-  simp only [zextw, zextb, adduw, li, andi, Reg.mk.injEq]
-  bv_decide
+  apply zextw_of_toNat_lt
+  have := Nat.and_le_right (n := r.val.toNat) (m := 255)
+  simp [zextb, andi]
+  omega
 
 @[veir_bv_normalize]
 theorem zextw_sextw (r : Reg) : zextw (sextw r) = zextw r := by
@@ -744,15 +798,16 @@ theorem zextb_zextb (r : Reg) : zextb (zextb r) = zextb r := by
 @[veir_bv_normalize]
 theorem zextb_li (c : BitVec 64) (h₁ : 0 ≤ c.toInt) (h₂ : c.toInt < 256) :
     zextb (li c) = li c := by
-  have h₁ : (0#64).sle c := by simpa [BitVec.sle_iff_toInt_le] using h₁
-  have h₂ : c.slt 256#64 := by simpa [BitVec.slt_iff_toInt_lt] using h₂
-  simp only [zextb, li, andi, Reg.mk.injEq]
-  bv_decide
+  have : c = (c.setWidth 8).setWidth 64 := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toInt_eq_toNat_bmod, Int.bmod_def] at *
+    omega
+  rw [this]
+  exact andi_mk_setWidth _
 
 @[veir_bv_normalize]
 theorem zextb_mk_setWidth (x : BitVec 8) : zextb ⟨x.setWidth 64⟩ = ⟨x.setWidth 64⟩ := by
-  simp only [zextb, andi, Reg.mk.injEq]
-  bv_decide
+  exact andi_mk_setWidth x
 
 @[veir_bv_normalize]
 theorem zextb_and_zextb_left (r2 r1 : Reg) :
@@ -788,10 +843,10 @@ theorem zexth_zexth (r : Reg) : zexth (zexth r) = zexth r := by
 @[veir_bv_normalize]
 theorem zexth_li (c : BitVec 64) (h₁ : 0 ≤ c.toInt) (h₂ : c.toInt < 65536) :
     zexth (li c) = li c := by
-  have h₁ : (0#64).sle c := by simpa [BitVec.sle_iff_toInt_le] using h₁
-  have h₂ : c.slt 65536#64 := by simpa [BitVec.slt_iff_toInt_lt] using h₂
   simp only [zexth, li, Reg.mk.injEq]
-  bv_decide
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toInt_eq_toNat_bmod, Int.bmod_def] at *
+  omega
 
 @[veir_bv_normalize]
 theorem zexth_and_zexth_left (r2 r1 : Reg) :
@@ -827,10 +882,11 @@ theorem sextb_sextb (r : Reg) : sextb (sextb r) = sextb r := by
 @[veir_bv_normalize]
 theorem sextb_li (c : BitVec 64) (h₁ : -128 ≤ c.toInt) (h₂ : c.toInt < 128) :
     sextb (li c) = li c := by
-  have h₁ : (-128#64).sle c := by simpa [BitVec.sle_iff_toInt_le] using h₁
-  have h₂ : c.slt 128#64 := by simpa [BitVec.slt_iff_toInt_lt] using h₂
   simp only [sextb, li, Reg.mk.injEq]
-  bv_decide
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_signExtend_of_le (by decide)]
+  simp [BitVec.toInt_eq_toNat_bmod, Int.bmod_def] at *
+  grind
 
 @[veir_bv_normalize]
 theorem sextb_and_sextb (r2 r1 : Reg) :
@@ -860,10 +916,11 @@ theorem sexth_sexth (r : Reg) : sexth (sexth r) = sexth r := by
 @[veir_bv_normalize]
 theorem sexth_li (c : BitVec 64) (h₁ : -32768 ≤ c.toInt) (h₂ : c.toInt < 32768) :
     sexth (li c) = li c := by
-  have h₁ : (-32768#64).sle c := by simpa [BitVec.sle_iff_toInt_le] using h₁
-  have h₂ : c.slt 32768#64 := by simpa [BitVec.slt_iff_toInt_lt] using h₂
   simp only [sexth, li, Reg.mk.injEq]
-  bv_decide
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_signExtend_of_le (by decide)]
+  simp [BitVec.toInt_eq_toNat_bmod, Int.bmod_def] at *
+  grind
 
 @[veir_bv_normalize]
 theorem sexth_and_sexth (r2 r1 : Reg) :
@@ -884,6 +941,14 @@ theorem sexth_xor_sexth (r2 r1 : Reg) :
   grind
 
 /-! ### sextw -/
+
+/-- `sextw` is the identity on a non-negative value that fits in 31 bits. -/
+theorem sextw_of_toNat_lt (r : Reg) (h : r.val.toNat < 2 ^ 31) : sextw r = r := by
+  simp only [sextw, addiw, val_inj]
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_signExtend_of_le (by decide)]
+  simp [BitVec.toInt_eq_toNat_bmod, Int.bmod_def]
+  grind
 
 @[veir_bv_normalize]
 theorem sextw_sextw (r : Reg) : sextw (sextw r) = sextw r := by
@@ -1049,33 +1114,49 @@ theorem sextw_lui (imm : BitVec 20) : sextw (lui imm) = lui imm := by
 
 @[veir_bv_normalize]
 theorem sextw_cpop (r : Reg) : sextw (cpop r) = cpop r := by
-  simp only [sextw, cpop, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.toNat_cpop_le r.val
+  simp only [cpop]
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_cpopw (r : Reg) : sextw (cpopw r) = cpopw r := by
-  simp only [sextw, cpopw, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.toNat_cpop_le (BitVec.extractLsb 31 0 r.val)
+  simp [cpopw]
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_clz (r : Reg) : sextw (clz r) = clz r := by
-  simp only [sextw, clz, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.clz_le (x := r.val)
+  simp only [clz]
+  simp [BitVec.le_def] at this
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_clzw (r : Reg) : sextw (clzw r) = clzw r := by
-  simp only [sextw, clzw, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.clz_le (x := BitVec.extractLsb 31 0 r.val)
+  simp [clzw]
+  simp [BitVec.le_def] at this
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_ctz (r : Reg) : sextw (ctz r) = ctz r := by
-  simp only [sextw, ctz, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.clz_le (x := r.val.reverse)
+  simp only [ctz, BitVec.ctz]
+  simp [BitVec.le_def] at this
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_ctzw (r : Reg) : sextw (ctzw r) = ctzw r := by
-  simp only [sextw, ctzw, addiw, Reg.mk.injEq]
-  bv_decide
+  apply sextw_of_toNat_lt
+  have := BitVec.clz_le (x := (BitVec.extractLsb 31 0 r.val).reverse)
+  simp [ctzw, BitVec.ctz]
+  simp [BitVec.le_def] at this
+  omega
 
 @[veir_bv_normalize]
 theorem sextw_slt (r2 r1 : Reg) : sextw (slt r2 r1) = slt r2 r1 := by
@@ -1155,15 +1236,41 @@ theorem sextw_ori (imm : BitVec 12) (r : Reg) (h : imm.msb = true) :
 
 The consumer reads only bits 31:0 of the operand, which `zextw` and `sextw` leave unchanged. -/
 
+theorem extractLsb'_val_zextw (r : Reg) :
+    BitVec.extractLsb' 0 32 (zextw r).val = BitVec.extractLsb' 0 32 r.val := by
+  simp [zextw, adduw, li]
+  grind
+
+theorem extractLsb'_val_sextw (r : Reg) :
+    BitVec.extractLsb' 0 32 (sextw r).val = BitVec.extractLsb' 0 32 r.val := by
+  simp only [sextw, addiw]
+  grind
+
+theorem extractLsb_val_zextw (r : Reg) :
+    BitVec.extractLsb 31 0 (zextw r).val = BitVec.extractLsb 31 0 r.val :=
+  extractLsb'_val_zextw r
+
+theorem extractLsb_val_sextw (r : Reg) :
+    BitVec.extractLsb 31 0 (sextw r).val = BitVec.extractLsb 31 0 r.val :=
+  extractLsb'_val_sextw r
+
+theorem extractLsb_4_0_val_sextw (r : Reg) :
+    BitVec.extractLsb 4 0 (sextw r).val = BitVec.extractLsb 4 0 r.val := by
+  simp only [sextw, addiw]
+  grind
+
+theorem setWidth_val_zextw (r : Reg) :
+    BitVec.setWidth 32 (zextw r).val = BitVec.setWidth 32 r.val := by
+  simp [zextw, adduw, li]
+  grind
+
 @[veir_bv_normalize]
 theorem addw_zextw_left (r2 r1 : Reg) : addw (zextw r2) r1 = addw r2 r1 := by
-  simp only [addw, zextw, adduw, li]
-  bv_decide
+  simp only [addw, extractLsb'_val_zextw]
 
 @[veir_bv_normalize]
 theorem addw_zextw_right (r2 r1 : Reg) : addw r2 (zextw r1) = addw r2 r1 := by
-  simp only [addw, zextw, adduw, li]
-  bv_decide
+  simp only [addw, extractLsb'_val_zextw]
 
 @[veir_bv_normalize]
 theorem addw_sextw_left (r2 r1 : Reg) : addw (sextw r2) r1 = addw r2 r1 := by
@@ -1177,13 +1284,11 @@ theorem addw_sextw_right (r2 r1 : Reg) : addw r2 (sextw r1) = addw r2 r1 := by
 
 @[veir_bv_normalize]
 theorem subw_zextw_left (r2 r1 : Reg) : subw (zextw r2) r1 = subw r2 r1 := by
-  simp only [subw, zextw, adduw, li]
-  bv_decide
+  simp only [subw, extractLsb'_val_zextw]
 
 @[veir_bv_normalize]
 theorem subw_zextw_right (r2 r1 : Reg) : subw r2 (zextw r1) = subw r2 r1 := by
-  simp only [subw, zextw, adduw, li]
-  bv_decide
+  simp only [subw, extractLsb'_val_zextw]
 
 @[veir_bv_normalize]
 theorem subw_sextw_left (r2 r1 : Reg) : subw (sextw r2) r1 = subw r2 r1 := by
@@ -1222,8 +1327,7 @@ theorem divw_zextw_left (r2 r1 : Reg) : divw (zextw r2) r1 = divw r2 r1 := by
 
 @[veir_bv_normalize]
 theorem divw_zextw_right (r2 r1 : Reg) : divw r2 (zextw r1) = divw r2 r1 := by
-  simp only [divw, zextw, adduw, li]
-  bv_decide
+  simp only [divw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem divw_sextw_left (r2 r1 : Reg) : divw (sextw r2) r1 = divw r2 r1 := by
@@ -1232,8 +1336,7 @@ theorem divw_sextw_left (r2 r1 : Reg) : divw (sextw r2) r1 = divw r2 r1 := by
 
 @[veir_bv_normalize]
 theorem divw_sextw_right (r2 r1 : Reg) : divw r2 (sextw r1) = divw r2 r1 := by
-  simp only [divw, sextw, addiw]
-  bv_decide
+  simp only [divw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem divuw_zextw_left (r2 r1 : Reg) : divuw (zextw r2) r1 = divuw r2 r1 := by
@@ -1257,23 +1360,19 @@ theorem divuw_sextw_right (r2 r1 : Reg) : divuw r2 (sextw r1) = divuw r2 r1 := b
 
 @[veir_bv_normalize]
 theorem remw_zextw_left (r2 r1 : Reg) : remw (zextw r2) r1 = remw r2 r1 := by
-  simp only [remw, zextw, adduw, li]
-  bv_decide
+  simp only [remw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem remw_zextw_right (r2 r1 : Reg) : remw r2 (zextw r1) = remw r2 r1 := by
-  simp only [remw, zextw, adduw, li]
-  bv_decide
+  simp only [remw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem remw_sextw_left (r2 r1 : Reg) : remw (sextw r2) r1 = remw r2 r1 := by
-  simp only [remw, sextw, addiw]
-  bv_decide
+  simp only [remw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem remw_sextw_right (r2 r1 : Reg) : remw r2 (sextw r1) = remw r2 r1 := by
-  simp only [remw, sextw, addiw]
-  bv_decide
+  simp only [remw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem remuw_zextw_left (r2 r1 : Reg) : remuw (zextw r2) r1 = remuw r2 r1 := by
@@ -1358,18 +1457,15 @@ theorem rolw_zextw_left (r2 r1 : Reg) : rolw (zextw r2) r1 = rolw r2 r1 := by
 
 @[veir_bv_normalize]
 theorem rolw_zextw_right (r2 r1 : Reg) : rolw r2 (zextw r1) = rolw r2 r1 := by
-  simp only [rolw, zextw, adduw, li]
-  bv_decide
+  simp only [rolw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem rolw_sextw_left (r2 r1 : Reg) : rolw (sextw r2) r1 = rolw r2 r1 := by
-  simp only [rolw, sextw, addiw, Reg.mk.injEq]
-  bv_decide
+  simp only [rolw, extractLsb_4_0_val_sextw]
 
 @[veir_bv_normalize]
 theorem rolw_sextw_right (r2 r1 : Reg) : rolw r2 (sextw r1) = rolw r2 r1 := by
-  simp only [rolw, sextw, addiw]
-  bv_decide
+  simp only [rolw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem rorw_zextw_left (r2 r1 : Reg) : rorw (zextw r2) r1 = rorw r2 r1 := by
@@ -1377,23 +1473,19 @@ theorem rorw_zextw_left (r2 r1 : Reg) : rorw (zextw r2) r1 = rorw r2 r1 := by
 
 @[veir_bv_normalize]
 theorem rorw_zextw_right (r2 r1 : Reg) : rorw r2 (zextw r1) = rorw r2 r1 := by
-  simp only [rorw, zextw, adduw, li]
-  bv_decide
+  simp only [rorw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem rorw_sextw_left (r2 r1 : Reg) : rorw (sextw r2) r1 = rorw r2 r1 := by
-  simp only [rorw, sextw, addiw, Reg.mk.injEq]
-  bv_decide
+  simp only [rorw, extractLsb_4_0_val_sextw]
 
 @[veir_bv_normalize]
 theorem rorw_sextw_right (r2 r1 : Reg) : rorw r2 (sextw r1) = rorw r2 r1 := by
-  simp only [rorw, sextw, addiw]
-  bv_decide
+  simp only [rorw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem addiw_zextw (imm : BitVec 12) (r : Reg) : addiw imm (zextw r) = addiw imm r := by
-  simp only [addiw, zextw, adduw, li]
-  bv_decide
+  simp only [addiw, BitVec.setWidth_add _ _ (show 32 ≤ 64 by decide), setWidth_val_zextw]
 
 @[veir_bv_normalize]
 theorem addiw_sextw (imm : BitVec 12) (r : Reg) : addiw imm (sextw r) = addiw imm r := by
@@ -1402,13 +1494,11 @@ theorem addiw_sextw (imm : BitVec 12) (r : Reg) : addiw imm (sextw r) = addiw im
 
 @[veir_bv_normalize]
 theorem roriw_zextw (shamt : BitVec 5) (r : Reg) : roriw shamt (zextw r) = roriw shamt r := by
-  simp only [roriw, zextw, adduw, li]
-  bv_decide
+  simp only [roriw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem roriw_sextw (shamt : BitVec 5) (r : Reg) : roriw shamt (sextw r) = roriw shamt r := by
-  simp only [roriw, sextw, addiw]
-  bv_decide
+  simp only [roriw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem srliw_zextw (shamt : BitVec 5) (r : Reg) : srliw shamt (zextw r) = srliw shamt r := by
@@ -1444,30 +1534,24 @@ theorem slliuw_sextw (shamt : BitVec 6) (r : Reg) :
 
 @[veir_bv_normalize]
 theorem clzw_zextw (r : Reg) : clzw (zextw r) = clzw r := by
-  simp only [clzw, zextw, adduw, li]
-  bv_decide
+  simp only [clzw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem clzw_sextw (r : Reg) : clzw (sextw r) = clzw r := by
-  simp only [clzw, sextw, addiw]
-  bv_decide
+  simp only [clzw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem ctzw_zextw (r : Reg) : ctzw (zextw r) = ctzw r := by
-  simp only [ctzw, zextw, adduw, li]
-  bv_decide
+  simp only [ctzw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem ctzw_sextw (r : Reg) : ctzw (sextw r) = ctzw r := by
-  simp only [ctzw, sextw, addiw]
-  bv_decide
+  simp only [ctzw, extractLsb_val_sextw]
 
 @[veir_bv_normalize]
 theorem cpopw_zextw (r : Reg) : cpopw (zextw r) = cpopw r := by
-  simp only [cpopw, zextw, adduw, li]
-  bv_decide
+  simp only [cpopw, extractLsb_val_zextw]
 
 @[veir_bv_normalize]
 theorem cpopw_sextw (r : Reg) : cpopw (sextw r) = cpopw r := by
-  simp only [cpopw, sextw, addiw]
-  bv_decide
+  simp only [cpopw, extractLsb_val_sextw]

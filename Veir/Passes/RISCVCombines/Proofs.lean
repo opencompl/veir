@@ -29,13 +29,15 @@ attribute [local riscv_combine]
 
 
 /-- Prove the validity of a combine pattern: unfold it, discharge the structural obligations,
-normalize the semantics to register equalities under the matcher's guards, and bit-blast them.
-The simp call is contextual, so that each guard rewrites the conclusion it guards. -/
+normalize the semantics to register equalities under the matcher's guards, and close them with the
+`veir_bv_normalize` register lemmas. The simp calls are contextual, so that each guard rewrites the
+conclusion it guards and discharges the hypotheses of the conditional register lemmas. -/
 macro "proveCombineValid" : tactic => `(tactic| (
   simp only [riscv_pattern]
   simpPuddleValid
   simp +contextual [puddle, riscv_combine]
-  all_goals veir_bv_normalize))
+  all_goals simp +contextual only [veir_bv_normalize, Nat.reduceSub, Int.reducePow, Int.reduceNeg,
+    Int.reduceLE, Int.reduceLT]))
 
 /-! ## Identities, booleans and immediates -/
 
