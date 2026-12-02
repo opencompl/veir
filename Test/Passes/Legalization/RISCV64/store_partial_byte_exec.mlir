@@ -1,5 +1,5 @@
 // RUN: veir-interpret %s | filecheck %s --check-prefix=SRC
-// RUN: veir-opt %s -p=legalize-riscv64 > %t && veir-interpret %t | filecheck %s
+// RUN: veir-opt %s --print-op-generic -p=legalize-riscv64 > %t && veir-interpret %t | filecheck %s
 // RUN: filecheck %s --check-prefix=IR --input-file=%t
 
 // A partial-byte store truncates to its memory size even when the operand is
