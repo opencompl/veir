@@ -59,13 +59,13 @@ instance : IsOpCode LLZK.Include where
 
 def LLZK.Include.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Include] (opType : LLZK.Include) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .from => do
-    op.verifyPlainOpCounts ctx opIn 0 0
-    match op.getParentOp! ctx.raw with
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
+    match op.getParentOp ctx.raw with
     | some parent =>
-      if IsOpCode.name (parent.getOpType! ctx.raw) ≠ "builtin.module".toUTF8 then
+      if IsOpCode.name (parent.val.getOpType ctx.raw parent.property) ≠ "builtin.module".toUTF8 then
         throw "include.from: Expected the parent operation to be a builtin.module"
     | none => throw "include.from: Expected the parent operation to be a builtin.module"
 

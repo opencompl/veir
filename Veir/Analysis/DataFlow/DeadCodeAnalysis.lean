@@ -10,43 +10,59 @@ public section
 
 namespace Veir
 
+variable {bounds : LatticeAnchor → Prop}
+
 namespace LivenessFact
 
 def mkDefault : LivenessFact :=
   { payload := { latticeElement := .dead } }
 
 def propagate (state : LivenessFact) (anchor : LatticeAnchor)
-  (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  let mut dfCtx := { dfCtx with workList := state.enqueueDependents dfCtx.workList }
-  match anchor with
+    (dfCtx : DataFlowContext bounds) (irCtx : WfIRContext OpCode)
+    (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw) (hanchor : bounds anchor)
+    (hdeps : Fact.DependentsIn (fun point => bounds (.InsertPoint point)) state) :
+    DataFlowContext bounds := Id.run do
+  let mut dfCtx := { dfCtx with workList := state.enqueueDependents dfCtx.workList hdeps }
+  have hanchorIR := (hbounds anchor).mp hanchor
+  match hkind : anchor with
   | .InsertPoint point =>
-    -- Only deal with block start insertion points!
-    if point.prev! irCtx.raw ≠ none then
+    have hp : point.InBounds irCtx.raw := by simpa [hkind, LatticeAnchor.InBounds] using hanchorIR
+    if point.prev irCtx.raw hp ≠ none then
       panic! "Dead code propagate called on non block start insertion point"
-
-    -- Reinvoke the analyses on the block itself
     for analysisKind in state.subscribers do
-      dfCtx := dfCtx.enqueue (point, analysisKind)
-
-    let some block := point.block! irCtx.raw
+      dfCtx := dfCtx.enqueue (point, analysisKind) ((hbounds _).mpr hp)
+    rlet some block := point.block irCtx.raw hp
       | panic! "Dead Code propagate: block start insertion point without block"
-
-    -- Reinvoke analyses on all operations in the block
+    have hb : block.InBounds irCtx.raw := by grind
     for analysisKind in state.subscribers do
-      let mut maybeOp := block.getFirstOp! irCtx.raw
-      while h : maybeOp.isSome do
-        let op := maybeOp.get h
-        let some point := InsertPoint.after? op irCtx.raw
+      let mut next : {op : Option OperationPtr // op.maybe OperationPtr.InBounds irCtx.raw} :=
+        ⟨block.getFirstOp irCtx.raw hb, by grind⟩
+      while hn : next.val.isSome do
+        let op := next.val.get hn
+        have hop : op.InBounds irCtx.raw := by grind
+        rlet some after := InsertPoint.after? op irCtx.raw hop
           | panic! "Dead Code propagate: block operation without insertion point"
-        dfCtx := dfCtx.enqueue (point, analysisKind)
-        maybeOp := op.getNextOp! irCtx.raw
+        dfCtx := dfCtx.enqueue (after, analysisKind) ((hbounds _).mpr (by grind))
+        next := ⟨op.getNextOp irCtx.raw hop, by grind⟩
   | .CFGEdge edge =>
-    let target := edge.terminator.getSuccessor! irCtx.raw edge.successorIndex
+    have hedge : ∃ hop : edge.terminator.InBounds irCtx.raw,
+        edge.successorIndex < edge.terminator.getNumSuccessors irCtx.raw hop := by
+      simpa [hkind, LatticeAnchor.InBounds] using hanchorIR
+    have hop : edge.terminator.InBounds irCtx.raw := by
+      rcases hedge with ⟨hop, _⟩
+      exact hop
+    have hi : edge.successorIndex < edge.terminator.getNumSuccessors irCtx.raw hop := by
+      rcases hedge with ⟨_, hi⟩
+      exact hi
+    let target := edge.terminator.getSuccessor irCtx.raw edge.successorIndex hop hi
+    have ht : target.InBounds irCtx.raw :=
+      OperationPtr.getSuccessors_inBounds (by grind) hop
+        (OperationPtr.getSuccessors.mem_getSuccessor hop hi)
+    let point := InsertPoint.atStart target irCtx.raw ht
     for analysisKind in state.subscribers do
-      dfCtx := dfCtx.enqueue (InsertPoint.atStart! target irCtx.raw, analysisKind)
-  | _ =>
-    pure ()
-  dfCtx
+      dfCtx := dfCtx.enqueue (point, analysisKind) ((hbounds _).mpr (by grind))
+  | _ => pure ()
+  return dfCtx
 
 instance : FactSpec .liveness where
   mkDefault := LivenessFact.mkDefault
@@ -58,216 +74,152 @@ namespace DeadCodeAnalysis
 
 variable [FactSpec .liveness]
 
-def kind : AnalysisKind :=
-  .deadCode
+def kind : AnalysisKind := .deadCode
 
-/--
-Mark the specified successor slot as live.
-This also marks the destination block entry point as live.
--/
-def markEdgeLive
-    (terminator : OperationPtr)
-    (successorIndex : Nat)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+/-- Mark a certified CFG edge and its destination block entry live. -/
+def markEdgeLive (terminator : OperationPtr) (successorIndex : Nat)
+    (dfCtx : DataFlowContext bounds) (irCtx : WfIRContext OpCode)
+    (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw) (hop : terminator.InBounds irCtx.raw)
+    (hi : successorIndex < terminator.getNumSuccessors irCtx.raw hop) : DataFlowContext bounds := Id.run do
+  let dst := terminator.getSuccessor irCtx.raw successorIndex hop hi
+  have hdst : dst.InBounds irCtx.raw :=
+    OperationPtr.getSuccessors_inBounds (by grind) hop
+      (OperationPtr.getSuccessors.mem_getSuccessor hop hi)
+  let point := InsertPoint.atStart dst irCtx.raw hdst
+  have hpoint : bounds (.InsertPoint point) := (hbounds _).mpr (by grind)
+  let dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point)
+    (fun fact => (fact.setToLive, !fact.live)) irCtx hbounds hpoint
+  let edge : CFGEdge := { terminator, successorIndex }
+  have hedge : bounds (.CFGEdge edge) := (hbounds _).mpr ⟨hop, hi⟩
+  return dfCtx.modifyFactAndPropagate .liveness (.CFGEdge edge)
+    (fun fact => (fact.setToLive, !fact.live)) irCtx hbounds hedge
+
+/-- Mark the entry blocks of the certified operation's regions live. -/
+def markEntryBlocksLive (op : OperationPtr) (dfCtx : DataFlowContext bounds)
+    (irCtx : WfIRContext OpCode) (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw)
+    (hop : op.InBounds irCtx.raw) : DataFlowContext bounds := Id.run do
   let mut dfCtx := dfCtx
-  let dst := terminator.getSuccessor! irCtx.raw successorIndex
-  let point := InsertPoint.atStart! dst irCtx.raw
-  dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point) (fun fact =>
-    (fact.setToLive, !fact.live)) irCtx
-  dfCtx := dfCtx.modifyFactAndPropagate .liveness (.CFGEdge { terminator, successorIndex }) (fun fact =>
-    (fact.setToLive, !fact.live)) irCtx
-  dfCtx
+  for region in (op.getRegions irCtx.raw hop).attach do
+    have hr := OperationPtr.getRegions_inBounds irCtx.wellFormed.inBounds hop region.property
+    match hfirst : region.val.getFirstBlock irCtx.raw hr with
+    | none => pure ()
+    | some block =>
+      have hb : block.InBounds irCtx.raw := by grind
+      let point := InsertPoint.atStart block irCtx.raw hb
+      dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point)
+        (fun fact => (fact.setToLive, !fact.live)) irCtx hbounds ((hbounds _).mpr (by grind))
+  return dfCtx
 
-/-- Mark the entry blocks of all regions attached to `op` as live. -/
-def markEntryBlocksLive
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  let mut dfCtx := dfCtx
-  for region in op.getRegions! irCtx.raw do
-    if let some block := region.getFirstBlock! irCtx.raw then
-      let point := InsertPoint.atStart! block irCtx.raw
-      dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point) (fun fact =>
-        (fact.setToLive, !fact.live)) irCtx
-  dfCtx
-
-/--
-Get the known constant values of the operands of an operation.
-If sparse constant propagation is absent, unknown non-literal operands are treated
-as `none` so dead code analysis acts conservative instead of marking all branches
-as dead. When sparse constant propagation is registered but has not yet produced
-lattice facts for at least one of the operands, the outer `Option` is `none` to
-indicate that dead code analysis should bail out until sparse constant propagation
-changes the facts.
-When sparse constant propagation is registered, this function also subscribes dead
-code analysis to the operand lattice facts so the branch is revisited when those
-facts change.
--/
-private def getOperandValues
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) :
-    DataFlowContext × Option (Array (Option RuntimeValue)) := Id.run do
+/-- Read constant operands, subscribing to sparse facts when that analysis is registered. -/
+private def getOperandValues (op : OperationPtr) (dfCtx : DataFlowContext bounds)
+    (irCtx : WfIRContext OpCode) (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw)
+    (hop : op.InBounds irCtx.raw) :
+    DataFlowContext bounds × Option (Array (Option RuntimeValue)) := Id.run do
   let mut dfCtx := dfCtx
   let mut operands : Array (Option RuntimeValue) := #[]
-  for operand in op.getOperands! irCtx.raw do
-    match operand.constantValue irCtx.raw with
-    | some literal =>
-        operands := operands.push (some literal)
+  for certified in (op.getOperands irCtx.raw hop).attach do
+    let operand := certified.val
+    have hoperand := OperationPtr.getOperands_inBounds irCtx.wellFormed.inBounds hop certified.property
+    match operand.constantValue irCtx.raw hoperand with
+    | some literal => operands := operands.push (some literal)
     | none =>
       if !dfCtx.hasAnalysis .sparseConstantPropagation then
         operands := operands.push none
       else
-        dfCtx := dfCtx.modifyFact .sparseConstant (.ValuePtr operand) (fun fact =>
-          fact.subscribe kind)
-        let latticeElement :=
-          SparseFact.getElement .sparseConstant operand dfCtx
-        match latticeElement with
-        | .bottom =>
-          return (dfCtx, none)
-        | .top =>
-          operands := operands.push none
-        | .constant value =>
-          operands := operands.push (some value)
-  (dfCtx, some operands)
+        dfCtx := dfCtx.modifyFact .sparseConstant (.ValuePtr operand)
+          (fun fact => fact.subscribe kind) ((hbounds _).mpr hoperand)
+        match SparseFact.getElement .sparseConstant operand dfCtx with
+        | .bottom => return (dfCtx, none)
+        | .top => operands := operands.push none
+        | .constant value => operands := operands.push (some value)
+  return (dfCtx, some operands)
 
-/--
-Mark the selected successor slot live when operands determine it;
-otherwise mark all successor slots live.
--/
-def visitBranchOperation
-    (branch : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  -- Try to deduce a single successor for the branch.
-  let (dfCtx, operands?) := getOperandValues branch dfCtx irCtx
-  let some operands := operands?
-    | return dfCtx
-
-  match BranchOpInterface.getSuccessorIndexForOperands? branch operands irCtx.raw with
+/-- Select a known successor or conservatively mark every successor live. -/
+def visitBranchOperation (branch : OperationPtr) (dfCtx : DataFlowContext bounds)
+    (irCtx : WfIRContext OpCode) (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw)
+    (hop : branch.InBounds irCtx.raw) : DataFlowContext bounds := Id.run do
+  let (dfCtx, operands?) := getOperandValues branch dfCtx irCtx hbounds hop
+  let some operands := operands? | return dfCtx
+  match hselected : BranchOpInterface.getSuccessorIndexForOperands? branch operands irCtx.raw hop with
   | some index =>
-    markEdgeLive branch index dfCtx irCtx
+    return markEdgeLive branch index dfCtx irCtx hbounds hop
+      (BranchOpInterface.getSuccessorIndexForOperands?_lt hselected)
   | none =>
-    -- Otherwise, mark all successors as executable and outgoing edges.
     let mut dfCtx := dfCtx
-    for index in [0:branch.getNumSuccessors! irCtx.raw] do
-      dfCtx := markEdgeLive branch index dfCtx irCtx
-    dfCtx
-/--
-Visit an operation and deduce which of its successors are live.
--/
-private def visitOp
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  -- If the parent block is not live, there is nothing to do.
-  if hParent : (op.getParent! irCtx.raw).isSome then
-    let parentBlock := (op.getParent! irCtx.raw).get hParent
-    let blockPoint := InsertPoint.atStart! parentBlock irCtx.raw
-    match dfCtx.getFact? .liveness (.InsertPoint blockPoint) with
-    | some liveFact =>
-      -- If parent block not live, skip op.
-      if !liveFact.live then
-        return dfCtx
-    -- Liveness is false by default, so also return here as the parent block is
-    -- not live.
-    | none =>
-      return dfCtx
+    for hi : index in [0:branch.getNumSuccessors irCtx.raw hop] do
+      dfCtx := markEdgeLive branch index dfCtx irCtx hbounds hop hi.2.1
+    return dfCtx
 
+private def visitOp (op : OperationPtr) (dfCtx : DataFlowContext bounds)
+    (irCtx : WfIRContext OpCode) (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw)
+    (hop : op.InBounds irCtx.raw) : DataFlowContext bounds := Id.run do
+  match hparent : op.getParent irCtx.raw hop with
+  | some parent =>
+    have hp : parent.InBounds irCtx.raw := by grind
+    let point := InsertPoint.atStart parent irCtx.raw hp
+    match dfCtx.getFact? .liveness (.InsertPoint point) with
+    | some fact => if !fact.live then return dfCtx
+    | none => return dfCtx
+  | none => pure ()
   let mut dfCtx := dfCtx
-
-  -- TODO: If we have a live call op, add this as a live predecessor of the callee.
-
-  if op.getNumRegions! irCtx.raw ≠ 0 then
-    -- TODO: Check if we can reason about region control-flow.
-
-    -- TODO: Check if this is a callable operation and use callsite information
-    -- to decide whether to mark the callable live.
-
-    -- else:
-    dfCtx := markEntryBlocksLive op dfCtx irCtx
-
-  -- TODO: If `op` is a region or callable return, visit the corresponding
-  -- terminator semantics once VeIR has the necessary interfaces.
-
-  -- TODO: Handle standalone operations with successors if VeIR ever models them.
-  if op.getNumSuccessors! irCtx.raw ≠ 0 && (op.getParent! irCtx.raw).isSome then
-    -- Check if we can reason about the control-flow.
-    if op.isBranchLike irCtx.raw then
-      dfCtx := visitBranchOperation op dfCtx irCtx
+  if op.getNumRegions irCtx.raw hop ≠ 0 then
+    dfCtx := markEntryBlocksLive op dfCtx irCtx hbounds hop
+  if op.getNumSuccessors irCtx.raw hop ≠ 0 && (op.getParent irCtx.raw hop).isSome then
+    if op.isBranchLike irCtx.raw hop then
+      dfCtx := visitBranchOperation op dfCtx irCtx hbounds hop
     else
-      -- Conservatively mark all successors as live.
-      for index in [0:op.getNumSuccessors! irCtx.raw] do
-        dfCtx := markEdgeLive op index dfCtx irCtx
+      for hi : index in [0:op.getNumSuccessors irCtx.raw hop] do
+        dfCtx := markEdgeLive op index dfCtx irCtx hbounds hop hi.2.1
+  return dfCtx
 
-  dfCtx
+def visit (point : InsertPoint) (dfCtx : DataFlowContext bounds) (irCtx : WfIRContext OpCode)
+    (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw) (hpoint : point.InBounds irCtx.raw) :
+    DataFlowContext bounds := Id.run do
+  match hprev : point.prev irCtx.raw hpoint with
+  | none => return dfCtx
+  | some op => return visitOp op dfCtx irCtx hbounds (by grind)
 
-def visit
-    (point : InsertPoint)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  match point.prev! irCtx.raw with
-  | none => dfCtx
-  | some op => visitOp op dfCtx irCtx
-
-/--
-Recursively initialize the analysis on nested regions.
-Visit operations that may affect control-flow, subscribe them to parent-block
-liveness, then recurse into nested regions.
--/
-partial def initializeRecursively
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+/-- Initialize every original nested operation using certificates from the parent links. -/
+partial def initializeRecursively (op : OperationPtr) (dfCtx : DataFlowContext bounds)
+    (irCtx : WfIRContext OpCode) (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw)
+    (hop : op.InBounds irCtx.raw) : DataFlowContext bounds := Id.run do
   let mut dfCtx := dfCtx
+  if op.getNumRegions irCtx.raw hop ≠ 0 || op.getNumSuccessors irCtx.raw hop ≠ 0 then
+    match hparent : op.getParent irCtx.raw hop with
+    | none => pure ()
+    | some parent =>
+      have hp : parent.InBounds irCtx.raw := by grind
+      let point := InsertPoint.atStart parent irCtx.raw hp
+      dfCtx := dfCtx.modifyFact .liveness (.InsertPoint point)
+        (fun fact => fact.subscribe kind) ((hbounds _).mpr (by grind))
+    dfCtx := visitOp op dfCtx irCtx hbounds hop
+  for region in (op.getRegions irCtx.raw hop).attach do
+    have hr := OperationPtr.getRegions_inBounds irCtx.wellFormed.inBounds hop region.property
+    let mut nextBlock : {ptr : Option BlockPtr // ptr.maybe BlockPtr.InBounds irCtx.raw} :=
+      ⟨region.val.getFirstBlock irCtx.raw hr, by grind⟩
+    while hb : nextBlock.val.isSome do
+      let block := nextBlock.val.get hb
+      have hblock : block.InBounds irCtx.raw := by grind
+      let mut nextOp : {ptr : Option OperationPtr // ptr.maybe OperationPtr.InBounds irCtx.raw} :=
+        ⟨block.getFirstOp irCtx.raw hblock, by grind⟩
+      while ho : nextOp.val.isSome do
+        let nested := nextOp.val.get ho
+        have hnested : nested.InBounds irCtx.raw := by grind
+        dfCtx := initializeRecursively nested dfCtx irCtx hbounds hnested
+        nextOp := ⟨nested.getNextOp irCtx.raw hnested, by grind⟩
+      nextBlock := ⟨block.getNextBlock irCtx.raw hblock, by grind⟩
+  return dfCtx
 
-  -- Initialize the analysis by visiting every op with control-flow semantics.
-  if op.getNumRegions! irCtx.raw ≠ 0 || op.getNumSuccessors! irCtx.raw ≠ 0 then
-    -- TODO: || isRegionOrCallableReturn op || isACallOpInterface op
-
-    -- When the liveness of the parent block changes, make sure to re-invoke
-    -- the analysis on the op.
-    if h : (op.getParent! irCtx.raw).isSome then
-      let parentBlock := (op.getParent! irCtx.raw).get h
-      let blockPoint := InsertPoint.atStart! parentBlock irCtx.raw
-      dfCtx := dfCtx.modifyFact .liveness (.InsertPoint blockPoint) (fun fact =>
-        fact.subscribe kind)
-
-    -- Visit the op.
-    dfCtx := visitOp op dfCtx irCtx
-
-  -- Recurse on nested operations.
-  for region in op.getRegions! irCtx.raw do
-    -- TODO: If we haven't seen a symbol table yet, check if the current
-    -- operation has one. If so, update the flag to allow for resolving
-    -- callables in nested regions.
-    let mut maybeBlock := region.getFirstBlock! irCtx.raw
-    while let some block := maybeBlock do
-      let mut maybeOp := block.getFirstOp! irCtx.raw
-      while let some nestedOp := maybeOp do
-        dfCtx := initializeRecursively nestedOp dfCtx irCtx
-        maybeOp := nestedOp.getNextOp! irCtx.raw
-      maybeBlock := block.getNextBlock! irCtx.raw
-  dfCtx
-
-def init
-    (top : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  -- Mark the top level blocks as live.
-  let dfCtx := markEntryBlocksLive top dfCtx irCtx
-
-  -- TODO: Mark as overdefined the predecessors of symbol callables with
-  -- potentially unknown predecessors.
-
-  initializeRecursively top dfCtx irCtx
+def init (top : OperationPtr) (dfCtx : DataFlowContext bounds) (irCtx : WfIRContext OpCode)
+    (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw) (htop : top.InBounds irCtx.raw) :
+    DataFlowContext bounds :=
+  initializeRecursively top (markEntryBlocksLive top dfCtx irCtx hbounds htop) irCtx hbounds htop
 
 end DeadCodeAnalysis
 
 private def printer : DataFlowPrinter :=
   { name := "liveness"
-    format? := fun anchor dfCtx _ =>
+    format? := fun anchor dfCtx _ _ =>
       match anchor with
       | .InsertPoint _ | .CFGEdge _ =>
         some (toString (dfCtx.getOrMkFact .liveness anchor).latticeElement)

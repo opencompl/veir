@@ -44,6 +44,16 @@ inductive LatticeAnchor
   | CFGEdge (edge : CFGEdge)
 deriving BEq, Hashable, DecidableEq
 
+/-- Certificates for facts and scheduled program points; no allocation decisions are needed. -/
+@[expose, grind]
+def LatticeAnchor.InBounds (anchor : LatticeAnchor) (ctx : IRContext OpCode) : Prop :=
+  match anchor with
+  | .InsertPoint point => point.InBounds ctx
+  | .BlockPtr block => block.InBounds ctx
+  | .ValuePtr value => value.InBounds ctx
+  | .CFGEdge edge => ∃ hop : edge.terminator.InBounds ctx,
+      edge.successorIndex < edge.terminator.getNumSuccessors ctx hop
+
 instance : Coe InsertPoint LatticeAnchor where
   coe := .InsertPoint
 
@@ -102,34 +112,43 @@ abbrev WorkItem := InsertPoint × AnalysisKind
 /--
 A FIFO worklist that keeps at most one pending copy of each work item.
 -/
-structure WorkList where
-  queue : Queue WorkItem
+structure WorkList (pointIn : InsertPoint → Prop := fun _ => True) where
+  queue : Queue {item : WorkItem // pointIn item.1}
   pending : HashSet WorkItem
 
 namespace WorkList
 
+variable {pointIn : InsertPoint → Prop}
+
 /-- An empty worklist. -/
-def empty : WorkList :=
+def empty : WorkList pointIn :=
   { queue := .empty
     pending := ∅ }
 
 /-- Enqueue `workItem` unless it is already pending. -/
-def enqueue (workList : WorkList) (workItem : WorkItem) : WorkList :=
+def enqueue (workList : WorkList pointIn) (workItem : WorkItem)
+    (hin : pointIn workItem.1 := by grind) : WorkList pointIn :=
   if workList.pending.contains workItem then
     workList
   else
-    { queue := workList.queue.enqueue workItem
+    { queue := workList.queue.enqueue ⟨workItem, hin⟩
       pending := workList.pending.insert workItem }
 
 /--
 Remove and return the oldest pending work item, if any.
 The worklist is returned in both cases, so that callers can keep it unshared.
 -/
-def dequeue? (workList : WorkList) : Option WorkItem × WorkList :=
+def dequeueCertified? (workList : WorkList pointIn) :
+    Option {item : WorkItem // pointIn item.1} × WorkList pointIn :=
   match workList.queue.dequeue? with
   | none => (none, workList)
   | some (workItem, queue) =>
-    (some workItem, { queue, pending := workList.pending.erase workItem })
+    (some workItem, { queue, pending := workList.pending.erase workItem.val })
+
+/-- Compatibility projection for clients which do not inspect the certificate. -/
+def dequeue? (workList : WorkList pointIn) : Option WorkItem × WorkList pointIn :=
+  let (item, rest) := workList.dequeueCertified?
+  (item.map (·.val), rest)
 
 end WorkList
 
@@ -177,6 +196,11 @@ structure Fact (kind : FactKind) where
 
 namespace Fact
 
+/-- Every dependent scheduled by this fact has a program-point certificate. -/
+@[expose]
+def DependentsIn (pointIn : InsertPoint → Prop) (fact : Fact kind) : Prop :=
+  ∀ item ∈ fact.dependents, pointIn item.1
+
 /--
 Set the fact's dependents.
 -/
@@ -205,11 +229,12 @@ def subscribe (fact : Fact kind) (analysisKind : AnalysisKind) : Fact kind :=
 /--
 Enqueue all dependents of this fact.
 -/
-def enqueueDependents (fact : Fact kind) (workList : WorkList) : WorkList :=
+def enqueueDependents {pointIn : InsertPoint → Prop} (fact : Fact kind)
+    (workList : WorkList pointIn) (hdeps : DependentsIn pointIn fact := by grind [Fact.DependentsIn]) : WorkList pointIn :=
   Id.run do
     let mut workList := workList
-    for workItem in fact.dependents do
-      workList := workList.enqueue workItem
+    for workItem in fact.dependents.attach do
+      workList := workList.enqueue workItem.val (hdeps workItem.val workItem.property)
     workList
 
 def iDom (fact : Fact .dominator) : Option BlockPtr :=
@@ -236,6 +261,47 @@ def latticeElement (fact : Fact .liveness) : Liveness :=
 
 def setToLive (fact : Fact .liveness) : Fact .liveness :=
   { fact with payload := { fact.payload with latticeElement := .live } }
+
+@[simp, grind =]
+theorem dependentsIn_subscribe (pointIn : InsertPoint → Prop) (fact : Fact kind) (analysis : AnalysisKind) :
+    DependentsIn pointIn (fact.subscribe analysis) ↔ DependentsIn pointIn fact := by
+  unfold subscribe
+  split <;> rfl
+
+@[grind →]
+theorem dependentsIn_addDependent {pointIn : InsertPoint → Prop} {fact : Fact kind}
+    (hfact : DependentsIn pointIn fact) {item : WorkItem} (hin : pointIn item.1) :
+    DependentsIn pointIn (fact.addDependent item) := by
+  intro dependent hmem
+  simp only [addDependent, setDependents, Array.mem_push] at hmem
+  rcases hmem with hmem | rfl
+  · exact hfact dependent hmem
+  · exact hin
+
+@[grind →]
+theorem dependentsIn_addDependentOnce {pointIn : InsertPoint → Prop} {fact : Fact kind}
+    (hfact : DependentsIn pointIn fact) {item : WorkItem} (hin : pointIn item.1) :
+    DependentsIn pointIn (fact.addDependentOnce item) := by
+  unfold addDependentOnce
+  split
+  · exact hfact
+  · exact dependentsIn_addDependent hfact hin
+
+@[simp, grind =]
+theorem dependentsIn_setIDom (pointIn : InsertPoint → Prop) (fact : Fact .dominator) (block : BlockPtr) :
+    DependentsIn pointIn (fact.setIDom block) ↔ DependentsIn pointIn fact := by
+  rfl
+
+@[simp, grind =]
+theorem dependentsIn_setNextInReversePostOrder (pointIn : InsertPoint → Prop)
+    (fact : Fact .dominator) (block : Option BlockPtr) :
+    DependentsIn pointIn (fact.setNextInReversePostOrder block) ↔ DependentsIn pointIn fact := by
+  rfl
+
+@[simp, grind =]
+theorem dependentsIn_setToLive (pointIn : InsertPoint → Prop) (fact : Fact .liveness) :
+    DependentsIn pointIn fact.setToLive ↔ DependentsIn pointIn fact := by
+  rfl
 
 end Fact
 

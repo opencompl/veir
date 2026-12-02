@@ -2,6 +2,7 @@ module
 
 public import Veir.IR.OpCode
 public import Veir.IR.WellFormed
+public import Veir.IR.InBounds
 public import Veir.FoldDecision
 
 namespace Veir
@@ -97,6 +98,13 @@ structure BranchOpInterface (Properties : Type) where
   /-- Return the operands passed to the indexed successor. -/
   getSuccessorOperandsImpl? :
     Properties → Array ValuePtr → Nat → Option SuccessorOperands
+  /-- A branch interface may forward only operands of the branch itself. -/
+  successorOperands_subset : ∀ properties operands index result,
+    getSuccessorOperandsImpl? properties operands index = some result →
+    ∀ value ∈ result.forwardedOperands, value ∈ operands := by
+      intros properties operands index result h
+      try simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff] at h
+      grind
   /-- Return the index of the successor selected by the known constant operands. -/
   getSuccessorIndexForOperandsImpl? :
     Properties → Array (Option RuntimeValue) → Option Nat :=
@@ -112,8 +120,9 @@ class HasOpInfo (opCode: Type)
   -/
   verifyLocalInvariants :
     (opType : opCode) → (op : OperationPtr) → (ctx : WfIRContext opCode) →
-    (opIn : op.InBounds ctx.raw) → Except String PUnit :=
-      fun _ _ _ _ => pure ()
+    (opIn : op.InBounds ctx.raw) →
+    (op.getOpType ctx.raw opIn = opType) → Except String PUnit :=
+      fun _ _ _ _ _ => pure ()
   /--
   Apply this opcode set's dialect-local fold table. The input array contains
   the known constant value of each operand, or `none` for a nonconstant
@@ -248,17 +257,20 @@ variable {OpInfo : Type} [HasOpInfo OpInfo]
 @[inline]
 abbrev OperationPtr.verifyLocalInvariants (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit :=
-  HasOpInfo.verifyLocalInvariants (op.getOpType ctx.raw opIn) op ctx opIn
+  HasOpInfo.verifyLocalInvariants (op.getOpType ctx.raw opIn) op ctx opIn rfl
 
 /--
   Whether this region is exempt from the requirement that each of its blocks
   ends in a terminator.
 -/
 @[expose, inline]
-public def RegionPtr.hasNoTerminator (region : RegionPtr) (ctx : WfIRContext OpInfo) : Bool :=
-  match region.getParent! ctx.raw with
+public def RegionPtr.hasNoTerminator (region : RegionPtr) (ctx : WfIRContext OpInfo)
+    (hregion : region.InBounds ctx.raw := by grind) : Bool :=
+  match hparent : region.getParent ctx.raw with
   | some parentOp =>
-    HasOpInfo.hasNoTerminator (parentOp.getOpType! ctx.raw) ((parentOp.getRegions! ctx.raw).idxOf region)
+    have hop : parentOp.InBounds ctx.raw := by grind
+    HasOpInfo.hasNoTerminator (parentOp.getOpType ctx.raw hop)
+      ((parentOp.getRegions ctx.raw hop).idxOf region)
   | none => false
 
 /--

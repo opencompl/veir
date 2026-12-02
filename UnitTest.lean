@@ -12,6 +12,7 @@ import UnitTest.Verifier
 import UnitTest.FP
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
+import UnitTest.DominatorForest
 import UnitTest.DataFlowFramework.DeadCodeAnalysis
 import UnitTest.DataFlowFramework.EntryState
 import UnitTest.DataFlowFramework.ModArithRangeAnalysis
@@ -20,6 +21,8 @@ import UnitTest.Evaluate
 import UnitTest.Interp
 import UnitTest.RuntimeValueSimp
 import UnitTest.FoldDecision
+import UnitTest.BoundsCertificates
+import UnitTest.RewriteScheduling
 import UnitTest.SideEffectInterfaces
 import UnitTest.RegionKindInterfaces
 import UnitTest.SymbolInterfaces

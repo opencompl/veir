@@ -7,8 +7,11 @@ open Veir
 open Veir.Input
 
 private def constantValueOf (text : String) : Except String (Option RuntimeValue) := do
-  let (ctx, op, _) ← parseSourceString text.toUTF8
-  return (op.getResult 0 : ValuePtr).constantValue ctx.raw
+  let parsed ← parseSourceStringWithBounds text.toUTF8
+  if hcount : 0 < parsed.op.getNumResults parsed.ctx.raw parsed.opIn then
+    have hv : (parsed.op.getResult 0 : ValuePtr).InBounds parsed.ctx.raw := by grind
+    return (parsed.op.getResult 0 : ValuePtr).constantValue parsed.ctx.raw hv
+  else throw "constant-like operation has no result"
 
 private def testArithConstant : String := Id.run do
   let .ok (some (.int 8 (.val value))) :=

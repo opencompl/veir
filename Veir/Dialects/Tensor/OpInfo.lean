@@ -58,33 +58,33 @@ instance : IsOpCode Tensor where
 /-- Verify the local invariants of a `tensor` operation. -/
 def Tensor.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Tensor] (opType : Tensor) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
   let instrName := String.fromUTF8! (Tensor.name opType)
-  let operandType (i : Nat) := (op.getOperand! ctx.raw i).getType! ctx.raw
-  let resultType (i : Nat) := (op.getResult i).getType! ctx.raw
+  let operandType (i : Nat) (hi : i < op.getNumOperands ctx.raw opIn) := (op.getOperand ctx.raw i opIn hi).getType ctx.raw
+  let resultType (i : Nat) (hi : i < op.getNumResults ctx.raw opIn) := (op.getResult i).getType ctx.raw
   let numOperands := op.getNumOperands ctx.raw opIn
-  match opType with
+  match hType : opType with
   | .empty => do
     -- Tensor types are always statically shaped, so there are no dynamic size operands.
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let _ ← (resultType 0).verifyTensorType s!"{instrName}: Expected result to be a tensor"
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let _ ← (resultType 0 (by grind)).verifyTensorType s!"{instrName}: Expected result to be a tensor"
   | .extract => do
-    if numOperands = 0 then
-      throw s!"{instrName}: Expected a tensor operand"
-    let source ← (operandType 0).verifyTensorType s!"{instrName}: Expected operand 0 to be a tensor"
-    op.verifyPlainOpCounts ctx opIn (1 + source.shape.size) 1
+    rlet false := decide (numOperands = 0) | throw s!"{instrName}: Expected a tensor operand"
+    pure ()
+    let source ← (operandType 0 (by grind)).verifyTensorType s!"{instrName}: Expected operand 0 to be a tensor"
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn (1 + source.shape.size) 1).withSuccessProof
     op.verifyIndexOperands ctx 1 source.shape.size instrName
-    if (resultType 0).val ≠ source.elementType then
+    if (resultType 0 (by grind)).val ≠ source.elementType then
       throw s!"{instrName}: Expected result type to match the tensor element type"
   | .insert => do
-    if numOperands < 2 then
-      throw s!"{instrName}: Expected a scalar and a destination operand"
-    let dest ← (operandType 1).verifyTensorType s!"{instrName}: Expected operand 1 to be a tensor"
-    op.verifyPlainOpCounts ctx opIn (2 + dest.shape.size) 1
+    rlet false := decide (numOperands < 2) | throw s!"{instrName}: Expected a scalar and a destination operand"
+    pure ()
+    let dest ← (operandType 1 (by grind)).verifyTensorType s!"{instrName}: Expected operand 1 to be a tensor"
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn (2 + dest.shape.size) 1).withSuccessProof
     op.verifyIndexOperands ctx 2 dest.shape.size instrName
-    if (operandType 0).val ≠ dest.elementType then
+    if (operandType 0 (by grind)).val ≠ dest.elementType then
       throw s!"{instrName}: Expected scalar type to match the tensor element type"
-    op.verifyResultTypeMatches ctx (operandType 1)
+    op.verifyResultTypeMatches ctx (operandType 1 (by grind))
       s!"{instrName}: Expected result type to match the destination type"
 
 instance : HasOpInfo Tensor where

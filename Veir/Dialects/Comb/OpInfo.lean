@@ -100,8 +100,8 @@ containing the `comb` dialect.
 -/
 def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Comb] (opType : Comb) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .add | .and | .mul | .or | .xor => do
     if op.getNumOperands ctx.raw opIn < 1 then
       throw "Expected 1 or more operands"
@@ -121,13 +121,13 @@ def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "Expected 0 successors"
     pure ()
   | .divs | .divu | .icmp | .mods | .modu | .shl | .shrs | .shru | .sub => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .extract | .parity | .replicate | .reverse => do
-    op.verifyPlainOpCounts ctx opIn 1 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
     pure ()
   | .mux => do
-    op.verifyPlainOpCounts ctx opIn 3 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 3 1).withSuccessProof
     pure ()
 
 def Comb.interpretOp' (opType : Veir.Comb) (properties : propertiesOf opType)

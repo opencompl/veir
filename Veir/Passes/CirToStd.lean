@@ -2,6 +2,7 @@ module
 
 public import Veir.Pass
 public import Veir.PatternRewriter.Basic
+public import Veir.Rewriter.ContextExtension
 import Veir.Passes.Matching
 
 namespace Veir
@@ -46,48 +47,57 @@ def cirIsSigned (t : TypeAttr) : Bool :=
 /-! ## Casts and helpers -/
 
 /-- Emit `unrealized_conversion_cast v : !cir.* → builtin`. -/
-def castToStd (rewriter : PatternRewriter OpCode) (v : ValuePtr) (ip : InsertPoint) :
-    Option (PatternRewriter OpCode × ValuePtr) := do
-  let stdType ← cirTypeToStd (v.getType! rewriter.ctx.raw)
-  let (rewriter, castOp) ← rewriter.createOp! (.builtin .unrealized_conversion_cast)
+def castToStd (rewriter : PatternRewriter OpCode) (v : ValuePtr) (ip : InsertPoint) 
+    (hVIn : v.InBounds rewriter.ctx.raw := by grind)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) :
+    Option (PatternRewriter.ValueResult rewriter) := do
+  rlet! stdType ← cirTypeToStd (v.getType rewriter.ctx.raw)
+  rlet! (rewriter, castOp) ← rewriter.createOp (.builtin .unrealized_conversion_cast)
     #[stdType] #[v] #[] #[] () (some ip)
-  return (rewriter, (castOp.getResult 0 : ValuePtr))
+  return { rewriter, value := (castOp.getResult 0 : ValuePtr) }
 
 /-- Emit `unrealized_conversion_cast x : builtin → ty`, where `ty` is a `cir` type. -/
 def castToCir (rewriter : PatternRewriter OpCode) (x : ValuePtr) (ty : TypeAttr)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
-  let (rewriter, castOp) ← rewriter.createOp! (.builtin .unrealized_conversion_cast)
+    (ip : InsertPoint) 
+    (hXIn : x.InBounds rewriter.ctx.raw := by grind)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  rlet! (rewriter, castOp) ← rewriter.createOp (.builtin .unrealized_conversion_cast)
     #[ty] #[x] #[] #[] () (some ip)
-  return (rewriter, (castOp.getResult 0 : ValuePtr))
+  return { rewriter, value := (castOp.getResult 0 : ValuePtr) }
 
 /-- Emit `arith.constant c : i<width>`. -/
 def emitStdConstant (rewriter : PatternRewriter OpCode) (c : Int) (width : Nat)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
+    (ip : InsertPoint) 
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
   let ty : TypeAttr := IntegerType.signless width
   let props : ArithConstantProperties := .int (IntegerAttr.ofInt c (IntegerType.signless width))
-  let (rewriter, c) ← rewriter.createOp! (.arith .constant) #[ty] #[] #[] #[] props (some ip)
-  return (rewriter, (c.getResult 0 : ValuePtr))
+  rlet! (rewriter, c) ← rewriter.createOp (.arith .constant) #[ty] #[] #[] #[] props (some ip)
+  return { rewriter, value := (c.getResult 0 : ValuePtr) }
 
 /-- Emit an `arith` operation `arithOp` with result type `ty` on `operands`. -/
 def emitArith (rewriter : PatternRewriter OpCode) (arithOp : Arith)
     (props : Arith.propertiesOf arithOp) (ty : TypeAttr) (operands : Array ValuePtr)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
-  let (rewriter, r) ← rewriter.createOp! (.arith arithOp) #[ty] operands #[] #[] props (some ip)
-  return (rewriter, (r.getResult 0 : ValuePtr))
+    (ip : InsertPoint) 
+    (hOperandsIn : ∀ ptr ∈ operands, ptr.InBounds rewriter.ctx.raw := by grind)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  rlet! (rewriter, r) ← rewriter.createOp (.arith arithOp) #[ty] operands #[] #[] props (some ip)
+  return { rewriter, value := (r.getResult 0 : ValuePtr) }
 
 def noOverflow : ArithIntegerOverflowFlagsProperties := { attr := { nsw := false, nuw := false } }
 
 /-- Bring an integer value to `width` bits, zero-extending or truncating as needed. -/
 def resizeUnsigned (rewriter : PatternRewriter OpCode) (v : ValuePtr) (width : Nat)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
-  let .integerType vt := (v.getType! rewriter.ctx.raw).val | none
+    (ip : InsertPoint) 
+    (hVIn : v.InBounds rewriter.ctx.raw := by grind)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  let .integerType vt := (v.getType rewriter.ctx.raw).val | none
   let ty : TypeAttr := IntegerType.signless width
   if vt.bitwidth < width then
     emitArith rewriter .extui { nneg := false } ty #[v] ip
   else if vt.bitwidth > width then
     emitArith rewriter .trunci noOverflow ty #[v] ip
   else
-    return (rewriter, v)
+    return { rewriter, value := v }
 
 /-! ## Value operations
 
@@ -96,10 +106,37 @@ A `StdBuilder` receives the operands already cast to their builtin types, the or
 computation.
 -/
 
-abbrev StdBuilder :=
+abbrev StdBuilder (arity : Nat) :=
   (rewriter : PatternRewriter OpCode) → (operands : Array ValuePtr) →
   (cirOperandTypes : Array TypeAttr) → (resultType : TypeAttr) → (ip : InsertPoint) →
-  Option (PatternRewriter OpCode × ValuePtr)
+  (∀ v ∈ operands, v.InBounds rewriter.ctx.raw) → operands.size = arity →
+  cirOperandTypes.size = arity → ip.InBounds rewriter.ctx.raw → Option (PatternRewriter.ValueResult rewriter)
+
+private def castStdOperands (rewriter : PatternRewriter OpCode) (operands : List ValuePtr)
+    (ip : InsertPoint) (hoper : ∀ v ∈ operands, v.InBounds rewriter.ctx.raw)
+    (hip : ip.InBounds rewriter.ctx.raw) :
+    Option (PatternRewriter.ValuesResult rewriter operands.length) := do
+  match hlist : operands with
+  | [] => return { rewriter, values := #[], size := by simp [hlist] }
+  | v :: vs =>
+    have hhead : v.InBounds rewriter.ctx.raw := hoper v (by simp [hlist])
+    have htail : ∀ value ∈ vs, value.InBounds rewriter.ctx.raw := by
+      intro value hv
+      exact hoper value (by simp [hlist, hv])
+    let ⟨rewriter, v, hPreserves, hValue⟩ ← castToStd rewriter v ip
+    let ⟨rewriter, rest, hPreserves, hValues, hsize⟩ ← castStdOperands rewriter vs ip
+      (by intro value hv; have h := htail value hv; bounds) (by bounds)
+    return {
+      rewriter
+      values := #[v] ++ rest
+      preserves := by intro ptr hp; bounds
+      valuesIn := by
+        intro value hmem
+        simp only [Array.mem_append, Array.mem_singleton] at hmem
+        rcases hmem with rfl | hmem
+        · bounds
+        · exact hValues value hmem
+      size := by simp [hlist, hsize, Nat.add_comm] }
 
 /--
   Lower a single-result `cir` operation `cirOp` with `numOperands` operands: cast the operands
@@ -110,35 +147,36 @@ abbrev StdBuilder :=
   pass.
 -/
 def lowerValueOpIf (cirOp : Cir) (numOperands : Nat)
-    (supported : Cir.propertiesOf cirOp → Bool) (build : Cir.propertiesOf cirOp → StdBuilder)
+    (supported : Cir.propertiesOf cirOp → Bool) (build : Cir.propertiesOf cirOp → StdBuilder numOperands)
     (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  let some (operands, props) := matchOp op rewriter.ctx.raw cirOp numOperands
+  rlet some (operands, props) := matchOp op rewriter.ctx.raw cirOp numOperands
     | return rewriter
   if !supported props then return rewriter
   let ip := InsertPoint.before op
-  let cirResultType := (op.getResult 0 : ValuePtr).getType! rewriter.ctx.raw
-  let some stdResultType := cirTypeToStd cirResultType | return rewriter
-  let cirOperandTypes := operands.map (·.getType! rewriter.ctx.raw)
+  let cirResultType := (op.getResult 0 : ValuePtr).getType rewriter.ctx.raw
+  rlet some stdResultType := cirTypeToStd cirResultType | return rewriter
+  have hoper : ∀ v ∈ operands, v.InBounds rewriter.ctx.raw := by grind
+  let cirOperandTypes := operands.attach.map fun v =>
+    v.val.getType rewriter.ctx.raw (hoper v.val v.property)
   if cirOperandTypes.any (fun t => (cirTypeToStd t).isNone) then return rewriter
-  let mut rw := rewriter
-  let mut stdOperands : Array ValuePtr := #[]
-  for v in operands do
-    let (rw', s) ← castToStd rw v ip
-    rw := rw'
-    stdOperands := stdOperands.push s
-  let (rewriter, result) ← build props rw stdOperands cirOperandTypes stdResultType ip
-  let (rewriter, back) ← castToCir rewriter result cirResultType ip
-  let rewriter := rewriter.replaceValue! (op.getResult 0) back
-  return rewriter.eraseOp! op
+  have hsize : operands.size = numOperands := by grind
+  let ⟨rewriter, stdOperands, hPreserves, hValues, hStdSize⟩ ←
+    castStdOperands rewriter operands.toList ip (by simpa using hoper) (by bounds)
+  let ⟨rewriter, result, hPreserves, hValue⟩ ←
+    build props rewriter stdOperands cirOperandTypes stdResultType ip hValues
+      (by simpa using hStdSize.trans (by simpa using hsize))
+      (by simpa [cirOperandTypes] using hsize) (by bounds)
+  let ⟨rewriter, back, hPreserves, hValue⟩ ← castToCir rewriter result cirResultType ip
+  return ← rewriter.replaceOpWithValues op #[back] (by bounds) (by bounds)
 
 /-- `lowerValueOpIf` for operations whose every property variant is supported. -/
-def lowerValueOp (cirOp : Cir) (numOperands : Nat) (build : Cir.propertiesOf cirOp → StdBuilder) :=
+def lowerValueOp (cirOp : Cir) (numOperands : Nat) (build : Cir.propertiesOf cirOp → StdBuilder numOperands) :=
   lowerValueOpIf cirOp numOperands (fun _ => true) build
 
 /-- `cir.const` → `arith.constant`; unmodelled constant values are left in place. -/
 def lowerConst := lowerValueOpIf .const 0 (fun props => props.value matches .int _ | .bool _)
-    fun props rewriter _ _ resultType ip => do
+    fun props rewriter _ _ resultType ip hoper hsize _hctypes hip => do
   let .integerType rt := resultType.val | none
   match props.value with
   | .int attr => emitStdConstant rewriter attr.value rt.bitwidth ip
@@ -147,17 +185,17 @@ def lowerConst := lowerValueOpIf .const 0 (fun props => props.value matches .int
 
 /-- `cir.add` → `arith.addi`; the saturating form is left in place. -/
 def lowerAdd := lowerValueOpIf .add 2 (fun props => !props.flagSet "saturated")
-    fun _ rewriter operands _ resultType ip =>
+    fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip =>
   emitArith rewriter .addi noOverflow resultType operands ip
 
 /-- `cir.sub` → `arith.subi`; the saturating form is left in place. -/
 def lowerSub := lowerValueOpIf .sub 2 (fun props => !props.flagSet "saturated")
-    fun _ rewriter operands _ resultType ip =>
+    fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip =>
   emitArith rewriter .subi noOverflow resultType operands ip
 
 /-- A binary operation whose `arith` counterpart does not depend on signedness. -/
 def lowerBinOp (cirOp : Cir) (arithOp : Arith) (props : Arith.propertiesOf arithOp) :=
-  lowerValueOp cirOp 2 fun _ rewriter operands _ resultType ip =>
+  lowerValueOp cirOp 2 fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip =>
     emitArith rewriter arithOp props resultType operands ip
 
 def lowerMul := lowerBinOp .mul .muli noOverflow
@@ -168,8 +206,8 @@ def lowerXor := lowerBinOp .xor .xori ()
 /-- A binary operation whose `arith` counterpart is chosen by the operands' signedness. -/
 def lowerSignedBinOp (cirOp : Cir) (signedOp unsignedOp : Arith)
     (signedProps : Arith.propertiesOf signedOp) (unsignedProps : Arith.propertiesOf unsignedOp) :=
-  lowerValueOp cirOp 2 fun _ rewriter operands cirTypes resultType ip =>
-    if cirIsSigned cirTypes[0]! then
+  lowerValueOp cirOp 2 fun _ rewriter operands cirTypes resultType ip hoper hsize _hctypes hip =>
+    if cirIsSigned (cirTypes[0]'(by grind)) then
       emitArith rewriter signedOp signedProps resultType operands ip
     else
       emitArith rewriter unsignedOp unsignedProps resultType operands ip
@@ -180,28 +218,32 @@ def lowerMin := lowerSignedBinOp .min .minsi .minui () ()
 def lowerMax := lowerSignedBinOp .max .maxsi .maxui () ()
 
 /-- `cir.shift` → `arith.shli`, or `shrsi`/`shrui` by the value's signedness. -/
-def lowerShift := lowerValueOp .shift 2 fun props rewriter operands cirTypes resultType ip => do
+def lowerShift := lowerValueOp .shift 2 fun props rewriter operands cirTypes resultType ip hoper hsize _hctypes hip => do
   let .integerType rt := resultType.val | none
-  let (rewriter, amount) ← resizeUnsigned rewriter operands[1]! rt.bitwidth ip
-  let operands := #[operands[0]!, amount]
-  if props.isShiftleft then
-    emitArith rewriter .shli noOverflow resultType operands ip
-  else if cirIsSigned cirTypes[0]! then
-    emitArith rewriter .shrsi { exact := false } resultType operands ip
-  else
-    emitArith rewriter .shrui { exact := false } resultType operands ip
+  let ⟨rewriter, amount, hPreserves, hValue⟩ ← resizeUnsigned rewriter (operands[1]'(by grind)) rt.bitwidth ip
+  let operands := #[(operands[0]'(by grind)), amount]
+  let ⟨rewriter, value, hPreserves, hValue⟩ ←
+    if props.isShiftleft then
+      emitArith rewriter .shli noOverflow resultType operands ip
+    else if cirIsSigned (cirTypes[0]'(by grind)) then
+      emitArith rewriter .shrsi { exact := false } resultType operands ip
+    else
+      emitArith rewriter .shrui { exact := false } resultType operands ip
+  return { rewriter, value }
 
 /-- `cir.not` → `arith.xori` with all ones. -/
-def lowerNot := lowerValueOp .not 1 fun _ rewriter operands _ resultType ip => do
+def lowerNot := lowerValueOp .not 1 fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip => do
   let .integerType rt := resultType.val | none
-  let (rewriter, ones) ← emitStdConstant rewriter (-1) rt.bitwidth ip
-  emitArith rewriter .xori () resultType #[operands[0]!, ones] ip
+  let ⟨rewriter, ones, hPreserves, hValue⟩ ← emitStdConstant rewriter (-1) rt.bitwidth ip
+  let ⟨rewriter, value, hPreserves, hValue⟩ ← emitArith rewriter .xori () resultType #[(operands[0]'(by grind)), ones] ip
+  return { rewriter, value }
 
 /-- `cir.minus` → `arith.subi` from zero. -/
-def lowerMinus := lowerValueOp .minus 1 fun _ rewriter operands _ resultType ip => do
+def lowerMinus := lowerValueOp .minus 1 fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip => do
   let .integerType rt := resultType.val | none
-  let (rewriter, zero) ← emitStdConstant rewriter 0 rt.bitwidth ip
-  emitArith rewriter .subi noOverflow resultType #[zero, operands[0]!] ip
+  let ⟨rewriter, zero, hPreserves, hValue⟩ ← emitStdConstant rewriter 0 rt.bitwidth ip
+  let ⟨rewriter, value, hPreserves, hValue⟩ ← emitArith rewriter .subi noOverflow resultType #[zero, (operands[0]'(by grind))] ip
+  return { rewriter, value }
 
 /-- The `arith.cmpi` predicate for a `cir.cmp` kind on operands of the given signedness. -/
 def cmpPredicate (kind : CirCmpKind) (signed : Bool) : Data.LLVM.IntPred :=
@@ -218,35 +260,36 @@ def cmpPredicate (kind : CirCmpKind) (signed : Bool) : Data.LLVM.IntPred :=
   | .ge, false => .uge
 
 /-- `cir.cmp` → `arith.cmpi`. -/
-def lowerCmp := lowerValueOp .cmp 2 fun props rewriter operands cirTypes resultType ip =>
-  emitArith rewriter .cmpi { predicate := cmpPredicate props.kind (cirIsSigned cirTypes[0]!) }
+def lowerCmp := lowerValueOp .cmp 2 fun props rewriter operands cirTypes resultType ip hoper hsize _hctypes hip =>
+  emitArith rewriter .cmpi { predicate := cmpPredicate props.kind (cirIsSigned (cirTypes[0]'(by grind))) }
     resultType operands ip
 
 /-- `cir.select` → `arith.select`. -/
-def lowerSelect := lowerValueOp .select 3 fun _ rewriter operands _ resultType ip =>
+def lowerSelect := lowerValueOp .select 3 fun _ rewriter operands _ resultType ip hoper hsize _hctypes hip =>
   emitArith rewriter .select () resultType operands ip
 
 /-- `cir.cast` for the integral, int_to_bool and bool_to_int kinds; other kinds are left in place. -/
 def lowerCast := lowerValueOpIf .cast 1
     (fun props => props.kind matches .integral | .int_to_bool | .bool_to_int)
-    fun props rewriter operands cirTypes resultType ip => do
-  let src := operands[0]!
-  let .integerType st := (src.getType! rewriter.ctx.raw).val | none
+    fun props rewriter operands cirTypes resultType ip hoper hsize _hctypes hip => do
+  let src := (operands[0]'(by grind))
+  let .integerType st := (src.getType rewriter.ctx.raw).val | none
   let .integerType rt := resultType.val | none
   match props.kind with
   | .integral | .bool_to_int =>
     if st.bitwidth = rt.bitwidth then
-      return (rewriter, src)
+      return { rewriter, value := src }
     else if st.bitwidth < rt.bitwidth then
-      if cirIsSigned cirTypes[0]! then
+      if cirIsSigned (cirTypes[0]'(by grind)) then
         emitArith rewriter .extsi () resultType #[src] ip
       else
         emitArith rewriter .extui { nneg := false } resultType #[src] ip
     else
       emitArith rewriter .trunci noOverflow resultType #[src] ip
   | .int_to_bool =>
-    let (rewriter, zero) ← emitStdConstant rewriter 0 st.bitwidth ip
-    emitArith rewriter .cmpi { predicate := .ne } resultType #[src, zero] ip
+    let ⟨rewriter, zero, hPreserves, hValue⟩ ← emitStdConstant rewriter 0 st.bitwidth ip
+    let ⟨rewriter, value, hPreserves, hValue⟩ ← emitArith rewriter .cmpi { predicate := .ne } resultType #[src, zero] ip
+    return { rewriter, value }
   | .other _ => none
 
 /-! ## Terminators -/
@@ -254,34 +297,37 @@ def lowerCast := lowerValueOpIf .cast 1
 /-- `cir.br` → `cf.br`, forwarding the operands unchanged. -/
 def lowerBr (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  if op.getOpType! rewriter.ctx.raw ≠ .cir .br then return rewriter
-  let (rewriter, _) ← rewriter.createOp! (.cf .br) #[] (op.getOperands! rewriter.ctx.raw)
-    (op.getSuccessors! rewriter.ctx.raw) #[] () (some (InsertPoint.before op))
-  return rewriter.eraseOp! op
+  if op.getOpType rewriter.ctx.raw ≠ .cir .br then return rewriter
+  rlet! (rewriter, _) ← rewriter.createOp (.cf .br) #[] (op.getOperands rewriter.ctx.raw)
+    (op.getSuccessors rewriter.ctx.raw) #[] () (some (InsertPoint.before op))
+  return ← rewriter.tryEraseOp op
 
 /-- `cir.brcond` → `cf.cond_br`, casting only the condition. -/
 def lowerBrCond (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  if op.getOpType! rewriter.ctx.raw ≠ .cir .brcond then return rewriter
-  let props : CirBrCondProperties := op.getProperties! rewriter.ctx.raw Cir.brcond
-  let operands := op.getOperands! rewriter.ctx.raw
-  let ip := InsertPoint.before op
-  let (rewriter, cond) ← castToStd rewriter operands[0]! ip
-  let cfProps : CondBrProperties :=
-    { branch_weights := { elementType := { bitwidth := 32 }, values := #[] }
-      operandSegmentSizes := props.operandSegmentSizes }
-  let (rewriter, _) ← rewriter.createOp! (.cf .cond_br) #[]
-    (#[cond] ++ operands.extract 1 operands.size) (op.getSuccessors! rewriter.ctx.raw) #[]
-    cfProps (some ip)
-  return rewriter.eraseOp! op
+  rlet .cir .brcond := op.getOpType rewriter.ctx.raw | return rewriter
+  let props : CirBrCondProperties := op.getProperties rewriter.ctx.raw (OpCode.cir .brcond)
+  let operands := op.getOperands rewriter.ctx.raw
+  if hcount : 0 < operands.size then
+    have hcond : (operands[0]'(by grind)).InBounds rewriter.ctx.raw := by grind
+    let ip := InsertPoint.before op
+    let ⟨rewriter, cond, hPreserves, hValue⟩ ← castToStd rewriter (operands[0]'(by grind)) ip
+    let cfProps : CondBrProperties :=
+      { branch_weights := { elementType := { bitwidth := 32 }, values := #[] }
+        operandSegmentSizes := props.operandSegmentSizes }
+    rlet! (rewriter, _) ← rewriter.createOp (.cf .cond_br) #[]
+      (#[cond] ++ operands.extract 1 operands.size) (op.getSuccessors rewriter.ctx.raw) #[]
+      cfProps (some ip)
+    return ← rewriter.tryEraseOp op
+  else return rewriter
 
 /-- `cir.unreachable` → `llvm.unreachable`. -/
 def lowerUnreachable (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  if op.getOpType! rewriter.ctx.raw ≠ .cir .unreachable then return rewriter
-  let (rewriter, _) ← rewriter.createOp! (.llvm .unreachable) #[] #[] #[] #[] ()
+  if op.getOpType rewriter.ctx.raw ≠ .cir .unreachable then return rewriter
+  rlet! (rewriter, _) ← rewriter.createOp (.llvm .unreachable) #[] #[] #[] #[] ()
     (some (InsertPoint.before op))
-  return rewriter.eraseOp! op
+  return ← rewriter.tryEraseOp op
 
 /-! ## Block arguments -/
 
@@ -292,48 +338,65 @@ def lowerUnreachable (rewriter : PatternRewriter OpCode) (op : OperationPtr)
   predecessors and are left to `coerce-cir-function-boundaries`.
 -/
 def convertCirBlock (ctx : WfIRContext OpCode) (block : BlockPtr)
-    : Except String (WfIRContext OpCode) := do
-  let mut ctx := ctx
-  if !block.hasPredecessor! ctx.raw then return ctx
-  let coercible := (List.range (block.getNumArguments! ctx.raw)).any fun i =>
-    (cirTypeToStd ((ValuePtr.blockArgument { block, index := i }).getType! ctx.raw)).isSome
-  if !coercible then return ctx
-  -- Collect the predecessors first: rewriting them mutates the use chain.
-  let mut predOps : Array OperationPtr := #[]
-  let mut currentPredUse := block.getFirstUse! ctx.raw
-  while let some blockop := currentPredUse do
-    currentPredUse := blockop.getNextUse! ctx.raw
-    let owner := blockop.getOwner! ctx.raw
-    if !predOps.contains owner then
-      predOps := predOps.push owner
-  for predOp in predOps do
-    for j in List.range (predOp.getNumOperands! ctx.raw) do
-      let opVal := predOp.getOperand! ctx.raw j
-      match cirTypeToStd (opVal.getType! ctx.raw) with
+    (hblock : block.InBounds ctx.raw) : Except String (ContextExtension ctx) := do
+  let mut extension := ContextExtension.refl ctx
+  if !block.hasPredecessor ctx.raw then return extension
+  let arguments := block.argumentPtrs ctx.raw hblock
+  if !arguments.any (fun v => (cirTypeToStd (v.val.getType ctx.raw)).isSome) then
+    return extension
+  -- Snapshot the certified use chain before rewriting any predecessor.
+  let mut predOps : Array {op : OperationPtr // op.InBounds ctx.raw} := #[]
+  let mut current : {use : Option BlockOperandPtr // use.maybe BlockOperandPtr.InBounds ctx.raw} :=
+    ⟨block.getFirstUse ctx.raw, by grind⟩
+  while h : current.val.isSome do
+    let blockop := current.val.get h
+    have huse : blockop.InBounds ctx.raw := by grind
+    current := ⟨blockop.getNextUse ctx.raw, by grind⟩
+    let owner := blockop.getOwner ctx.raw
+    have howner : owner.InBounds ctx.raw := by grind
+    if !predOps.any (fun op => op.val == owner) then
+      predOps := predOps.push ⟨owner, howner⟩
+  let predecessorOperands := predOps.map fun pred => (pred, pred.val.operandPtrs ctx.raw pred.property)
+  for (pred, operands) in predecessorOperands do
+    for operand in operands do
+      have hoperand := extension.operand_inBounds operand.property
+      let opVal : ValuePtr := operand.val.getValue extension.ctx.raw hoperand
+      have hvalue : opVal.InBounds extension.ctx.raw := by grind
+      match cirTypeToStd (opVal.getType extension.ctx.raw) with
       | some newType =>
-        let some (ctx', cast) := WfRewriter.createOp! ctx
+        have hpred := extension.operation_inBounds pred.property
+        rlet some (next, cast) := extension.createOp
           (OpCode.builtin .unrealized_conversion_cast) #[newType] #[opVal] #[] #[] ()
-          (some (InsertPoint.before predOp))
+          (some (InsertPoint.before pred.val))
           | throw "cir-to-std: cannot cast an operand forwarded to a block"
-        ctx := WfRewriter.replaceOperand! ctx' ⟨predOp, j⟩ (cast.getResult 0)
+        have hcast := ContextExtension.createOp_result_inBounds
+          (extension := extension) (result := next) (op := cast) (types := #[newType])
+          (index := 0) (by assumption) (by simp)
+        extension := next.replaceOperand operand.val (cast.getResult 0) (by grind) hcast
       | none => pure ()
-  for i in List.range (block.getNumArguments! ctx.raw) do
-    let bap : BlockArgumentPtr := { block, index := i }
-    let origType := (ValuePtr.blockArgument bap).getType! ctx.raw
+  for argument in arguments do
+    have harg := extension.value_inBounds argument.property
+    let origType := argument.val.getType extension.ctx.raw
     let some newType := cirTypeToStd origType | continue
-    ctx := WfRewriter.setType! ctx bap newType
-    let ip := InsertPoint.atStart! block ctx.raw
-    let some (ctx', cast) := WfRewriter.createOp! ctx (OpCode.builtin .unrealized_conversion_cast)
+    extension := extension.setType argument.val newType harg
+    have hblockNow : block.InBounds extension.ctx.raw := by
+      have h := extension.preserves (.block block) (by simpa using hblock)
+      simpa using h
+    let ip := InsertPoint.atStart block extension.ctx.raw (by grind)
+    rlet some (next, cast) := extension.createOp (OpCode.builtin .unrealized_conversion_cast)
       #[origType] #[] #[] #[] () (some ip)
       | throw "cir-to-std: cannot cast a block argument back to its type"
-    let ctx' := WfRewriter.replaceValue! ctx' bap (cast.getResult 0)
-    ctx := WfRewriter.pushOperand! ctx' cast bap
-  return ctx
+    have hargNow := next.value_inBounds argument.property
+    rlet some replaced := next.replaceValue argument.val (cast.getResult 0) hargNow (by grind)
+      | throw "CIR block argument cast must define a distinct value"
+    extension := replaced
+    extension := extension.pushOperand cast argument.val (by grind) (by grind)
+  return extension
 
 /-! ## Pass implementation -/
 
 def CirToStdPass.impl (strict : Bool) (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+    (hop : op.InBounds ctx.raw) : ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   let lowering := RewritePattern.GreedyRewritePattern #[
     lowerConst, lowerAdd, lowerSub, lowerMul, lowerDiv, lowerRem,
     lowerAnd, lowerOr, lowerXor, lowerShift, lowerNot, lowerMinus,
@@ -343,18 +406,24 @@ def CirToStdPass.impl (strict : Bool) (ctx : WfIRContext OpCode) (op : Operation
   let some lowered := RewritePattern.applyInContext lowering ctx op
     | throw "cir-to-std: internal rewriter failure"
   -- The lowered branches still forward `cir` values: retype the blocks they target.
-  let mut converted := lowered
-  for block in converted.raw.blocks.keys do
-    converted ← match convertCirBlock converted block with
-      | .ok ctx => pure ctx
+  let mut converted := ContextExtension.refl lowered.val
+  for block in lowered.val.raw.blockPtrs do
+    have hblock : block.val.InBounds converted.ctx.raw := by
+      have h := converted.preserves (.block block.val) (by simpa using block.property)
+      simpa using h
+    let next ← match convertCirBlock converted.ctx block.val hblock with
+      | .ok result => pure result
       | .error message => throw message
+    converted := converted.trans next
   -- In strict mode, nothing but the function shell may remain.
   if strict then
-    for o in converted.raw.operations.keys do
-      if let .cir cirOp := o.getOpType! converted.raw then
+    for o in converted.ctx.raw.operationPtrs do
+      if let .cir cirOp := o.val.getOpType converted.ctx.raw o.property then
         if cirOp ≠ .func && cirOp ≠ .return then
           throw s!"cir-to-std: operation '{String.fromUTF8! (IsOpCode.name cirOp)}' was not lowered"
-  return converted
+  return ⟨converted.ctx, by
+    have h := converted.preserves (.operation op) (by simpa using lowered.property)
+    simpa using h⟩
 
 public def CirToStdPass : Pass OpCode :=
   { name := "cir-to-std"

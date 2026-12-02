@@ -24,21 +24,6 @@ def OpOperandPtr.removeFromCurrent (ctx: IRContext OpInfo) (operandPtr: OpOperan
   | none => ctx
   | some nextPtr => nextPtr.setBack ctx back
 
-@[irreducible]
-def OpOperandPtr.removeFromCurrent! (ctx : IRContext OpInfo) (operandPtr : OpOperandPtr) : IRContext OpInfo :=
-  let back := operandPtr.getBack! ctx
-  let nextUse := operandPtr.getNextUse! ctx
-  let ctx := back.set! ctx nextUse
-  match nextUse with
-  | none => ctx
-  | some nextPtr => nextPtr.setBack! ctx back
-
-@[grind _=_, eq_bang ←]
-theorem OpOperandPtr.removeFromCurrent!_eq_removeFromCurrent
-    (operandIn : operandPtr.InBounds ctx) (ctxIn : ctx.FieldsInBounds) :
-    removeFromCurrent! ctx operandPtr = removeFromCurrent ctx operandPtr operandIn ctxIn := by
-  grind [removeFromCurrent, removeFromCurrent!]
-
 @[grind .]
 theorem OpOperandPtr.removeFromCurrent_fieldsInBounds :
     (removeFromCurrent ctx operandPtr h₁ h₂).FieldsInBounds := by
@@ -60,23 +45,6 @@ def OpOperandPtr.insertIntoCurrent (ctx: IRContext OpInfo) (operandPtr: OpOperan
   match hNextUse: newNextUse with
   | none => ctx
   | some nextUse => nextUse.setBack ctx (OpOperandPtrPtr.operandNextUse operandPtr)
-
-@[irreducible]
-def OpOperandPtr.insertIntoCurrent! (ctx : IRContext OpInfo) (operandPtr : OpOperandPtr) : IRContext OpInfo :=
-  let value := operandPtr.getValue! ctx
-  let ctx := operandPtr.setBack! ctx (OpOperandPtrPtr.valueFirstUse value)
-  let newNextUse := value.getFirstUse! ctx
-  let ctx := operandPtr.setNextUse! ctx newNextUse
-  let ctx := value.setFirstUse! ctx operandPtr
-  match newNextUse with
-  | none => ctx
-  | some nextUse => nextUse.setBack! ctx (OpOperandPtrPtr.operandNextUse operandPtr)
-
-@[grind _=_, eq_bang ←]
-theorem OpOperandPtr.insertIntoCurrent!_eq_insertIntoCurrent
-    (operandIn : operandPtr.InBounds ctx) (ctxIn : ctx.FieldsInBounds) :
-    insertIntoCurrent! ctx operandPtr = insertIntoCurrent ctx operandPtr operandIn ctxIn := by
-  grind [insertIntoCurrent, insertIntoCurrent!]
 
 @[grind .]
 theorem OpOperandPtr.insertIntoCurrent_fieldsInBounds :
@@ -103,22 +71,6 @@ def BlockOperandPtr.removeFromCurrent (ctx: IRContext OpInfo) (operandPtr: Block
   | none => ctx
   | some nextPtr => nextPtr.setBack ctx back
 
-@[irreducible]
-def BlockOperandPtr.removeFromCurrent! (ctx : IRContext OpInfo) (operandPtr : BlockOperandPtr) :
-    IRContext OpInfo :=
-  let back := operandPtr.getBack! ctx
-  let nextUse := operandPtr.getNextUse! ctx
-  let ctx := back.set! ctx nextUse
-  match nextUse with
-  | none => ctx
-  | some nextPtr => nextPtr.setBack! ctx back
-
-@[grind _=_, eq_bang ←]
-theorem BlockOperandPtr.removeFromCurrent!_eq_removeFromCurrent
-    (operandIn : operandPtr.InBounds ctx) (ctxIn : ctx.FieldsInBounds) :
-    removeFromCurrent! ctx operandPtr = removeFromCurrent ctx operandPtr operandIn ctxIn := by
-  grind [removeFromCurrent, removeFromCurrent!]
-
 @[grind .]
 theorem BlockOperandPtr.removeFromCurrent_fieldsInBounds :
     (removeFromCurrent ctx operandPtr h₁ h₂).FieldsInBounds := by
@@ -140,23 +92,6 @@ def BlockOperandPtr.insertIntoCurrent (ctx: IRContext OpInfo) (operandPtr: Block
   match hNextUse: newNextUse with
   | none => ctx
   | some nextUse => nextUse.setBack ctx (BlockOperandPtrPtr.blockOperandNextUse operandPtr) (by grind)
-
-@[irreducible]
-def BlockOperandPtr.insertIntoCurrent! (ctx : IRContext OpInfo) (operandPtr : BlockOperandPtr) : IRContext OpInfo :=
-  let block := operandPtr.getValue! ctx
-  let ctx := operandPtr.setBack! ctx (BlockOperandPtrPtr.blockFirstUse block)
-  let newNextUse := block.getFirstUse! ctx
-  let ctx := operandPtr.setNextUse! ctx newNextUse
-  let ctx := block.setFirstUse! ctx operandPtr
-  match newNextUse with
-  | none => ctx
-  | some nextUse => nextUse.setBack! ctx (BlockOperandPtrPtr.blockOperandNextUse operandPtr)
-
-@[grind _=_, eq_bang ←]
-theorem BlockOperandPtr.insertIntoCurrent!_eq_insertIntoCurrent
-    (operandIn : operandPtr.InBounds ctx) (ctxIn : ctx.FieldsInBounds) :
-    insertIntoCurrent! ctx operandPtr = insertIntoCurrent ctx operandPtr operandIn ctxIn := by
-  grind [insertIntoCurrent, insertIntoCurrent!]
 
 @[grind .]
 theorem BlockOperandPtr.insertIntoCurrent_fieldsInBounds :
@@ -190,29 +125,6 @@ def OperationPtr.linkBetween (self: OperationPtr) (ctx: IRContext OpInfo)
       | none => ctx
       | some nextOp => nextOp.setPrevOp ctx (some self)
 
-def OperationPtr.linkBetween! (self : OperationPtr) (ctx : IRContext OpInfo)
-    (prevOp : Option OperationPtr) (nextOp : Option OperationPtr) : IRContext OpInfo :=
-  let ctx := self.setPrevOp! ctx prevOp
-  let ctx := self.setNextOp! ctx nextOp
-  match prevOp with
-  | none =>
-    match nextOp with
-    | none => ctx
-    | some nextOp => nextOp.setPrevOp! ctx (some self)
-  | some prevOp =>
-    let ctx := prevOp.setNextOp! ctx (some self)
-    match nextOp with
-    | none => ctx
-    | some nextOp => nextOp.setPrevOp! ctx (some self)
-
-@[grind _=_, eq_bang ←]
-theorem OperationPtr.linkBetween!_eq_linkBetween
-    (selfIn : self.InBounds ctx)
-    (prevIn : ∀ prev, prevOp = some prev → prev.InBounds ctx)
-    (nextIn : ∀ next, nextOp = some next → next.InBounds ctx) :
-    linkBetween! self ctx prevOp nextOp = linkBetween self ctx prevOp nextOp selfIn prevIn nextIn := by
-  unfold linkBetween linkBetween!; grind
-
 @[grind =]
 theorem OperationPtr.linkBetween_inBounds (ptr : GenericPtr) :
     ptr.InBounds (linkBetween self ctx prevOp nextOp h₁ h₂ h₃) ↔ ptr.InBounds ctx := by
@@ -234,19 +146,6 @@ def OperationPtr.setParentWithCheck (self: OperationPtr) (ctx: IRContext OpInfo)
   match (self.getParent ctx (by grind)) with
   | some _ => none
   | none => self.setParent ctx (some parent)
-
-@[irreducible]
-def OperationPtr.setParentWithCheck! (self : OperationPtr) (ctx : IRContext OpInfo) (parent : BlockPtr) :
-    Option (IRContext OpInfo)  :=
-  match self.getParent! ctx with
-  | some _ => none
-  | none => self.setParent! ctx (some parent)
-
-@[grind _=_, eq_bang ←]
-theorem OperationPtr.setParentWithCheck!_eq_setParentWithCheck
-    (selfIn : self.InBounds ctx) :
-    setParentWithCheck! self ctx parent = setParentWithCheck self ctx parent selfIn := by
-  grind [setParentWithCheck, setParentWithCheck!]
 
 @[grind .]
 theorem OperationPtr.setParentWithCheck_fieldsInBounds
@@ -289,33 +188,6 @@ def OperationPtr.linkBetweenWithParent (self: OperationPtr) (ctx: IRContext OpIn
       | none => parent.setLastOp ctx (some self)
       | some nextOp => ctx
 
-@[irreducible]
-def OperationPtr.linkBetweenWithParent! (self : OperationPtr) (ctx : IRContext OpInfo)
-    (prevOp : Option OperationPtr) (nextOp : Option OperationPtr)
-    (parent : BlockPtr) : Option (IRContext OpInfo) :=
-  let ctx := self.linkBetween! ctx prevOp nextOp
-  rlet ctx ← self.setParentWithCheck! ctx parent
-  match prevOp with
-  | none =>
-    let ctx := parent.setFirstOp! ctx (some self)
-    match nextOp with
-    | none => parent.setLastOp! ctx (some self)
-    | some _ => ctx
-  | some _ =>
-    match nextOp with
-    | none => parent.setLastOp! ctx (some self)
-    | some _ => ctx
-
-@[grind _=_, eq_bang ←]
-theorem OperationPtr.linkBetweenWithParent!_eq_linkBetweenWithParent
-    (selfIn : self.InBounds ctx)
-    (prevIn : ∀ prev, prevOp = some prev → prev.InBounds ctx)
-    (nextIn : ∀ next, nextOp = some next → next.InBounds ctx)
-    (parentIn : parent.InBounds ctx) :
-    linkBetweenWithParent! self ctx prevOp nextOp parent =
-    linkBetweenWithParent self ctx prevOp nextOp parent selfIn prevIn nextIn parentIn := by
-  grind [linkBetweenWithParent, linkBetweenWithParent!]
-
 @[grind .]
 theorem OperationPtr.linkBetweenWithParent_inBounds (ptr : GenericPtr)
     (heq : linkBetweenWithParent self ctx prevOp nextOp parent h₁ h₂ h₃ h₄ = some newCtx) :
@@ -352,29 +224,6 @@ def BlockPtr.linkBetween (self: BlockPtr) (ctx: IRContext OpInfo)
     | none => ctx
     | some nextBlock => nextBlock.setPrevBlock ctx (some self)
 
-def BlockPtr.linkBetween! (self : BlockPtr) (ctx : IRContext OpInfo)
-    (prevBlock : Option BlockPtr) (nextBlock : Option BlockPtr) : IRContext OpInfo :=
-  let ctx := self.setPrevBlock! ctx prevBlock
-  let ctx := self.setNextBlock! ctx nextBlock
-  match prevBlock with
-  | none =>
-    match nextBlock with
-    | none => ctx
-    | some nextBlock => nextBlock.setPrevBlock! ctx (some self)
-  | some prevBlock =>
-    let ctx := prevBlock.setNextBlock! ctx (some self)
-    match nextBlock with
-    | none => ctx
-    | some nextBlock => nextBlock.setPrevBlock! ctx (some self)
-
-@[grind _=_, eq_bang ←]
-theorem BlockPtr.linkBetween!_eq_linkBetween
-    (selfIn : self.InBounds ctx)
-    (prevIn : ∀ prev, prevBlock = some prev → prev.InBounds ctx)
-    (nextIn : ∀ next, nextBlock = some next → next.InBounds ctx) :
-    linkBetween! self ctx prevBlock nextBlock = linkBetween self ctx prevBlock nextBlock selfIn prevIn nextIn := by
-  unfold linkBetween linkBetween!; grind
-
 @[grind =]
 theorem BlockPtr.linkBetween_inBounds (ptr : GenericPtr) :
     ptr.InBounds (linkBetween self ctx prevBlock nextBlock h₁ h₂ h₃) ↔ ptr.InBounds ctx := by
@@ -396,19 +245,6 @@ def BlockPtr.setParentWithCheck (self: BlockPtr) (ctx: IRContext OpInfo) (parent
   match (self.getParent ctx (by grind)) with
   | some _ => none
   | none => self.setParent ctx (some parent)
-
-@[irreducible]
-def BlockPtr.setParentWithCheck! (self : BlockPtr) (ctx : IRContext OpInfo) (parent : RegionPtr) :
-    Option (IRContext OpInfo) :=
-  match self.getParent! ctx with
-  | some _ => none
-  | none => self.setParent! ctx (some parent)
-
-@[grind _=_, eq_bang ←]
-theorem BlockPtr.setParentWithCheck!_eq_setParentWithCheck
-    (selfIn : self.InBounds ctx) :
-    setParentWithCheck! self ctx parent = setParentWithCheck self ctx parent selfIn := by
-  grind [setParentWithCheck, setParentWithCheck!]
 
 @[grind .]
 theorem BlockPtr.setParentWithCheck_fieldsInBounds
@@ -450,33 +286,6 @@ def BlockPtr.linkBetweenWithParent (self: BlockPtr) (ctx: IRContext OpInfo)
       match _ : nextBlock with
       | none => parent.setLastBlock ctx (some self)
       | some nextBlock => ctx
-
-@[irreducible]
-def BlockPtr.linkBetweenWithParent! (self : BlockPtr) (ctx : IRContext OpInfo)
-    (prevBlock : Option BlockPtr) (nextBlock : Option BlockPtr)
-    (parent : RegionPtr) : Option (IRContext OpInfo) :=
-  let ctx := self.linkBetween! ctx prevBlock nextBlock
-  rlet ctx ← self.setParentWithCheck! ctx parent
-  match prevBlock with
-  | none =>
-    let ctx := parent.setFirstBlock! ctx (some self)
-    match nextBlock with
-    | none => parent.setLastBlock! ctx (some self)
-    | some _ => ctx
-  | some _ =>
-    match nextBlock with
-    | none => parent.setLastBlock! ctx (some self)
-    | some _ => ctx
-
-@[grind _=_, eq_bang ←]
-theorem BlockPtr.linkBetweenWithParent!_eq_linkBetweenWithParent
-    (selfIn : self.InBounds ctx)
-    (prevIn : ∀ prev, prevBlock = some prev → prev.InBounds ctx)
-    (nextIn : ∀ next, nextBlock = some next → next.InBounds ctx)
-    (parentIn : parent.InBounds ctx) :
-    linkBetweenWithParent! self ctx prevBlock nextBlock parent =
-    linkBetweenWithParent self ctx prevBlock nextBlock parent selfIn prevIn nextIn parentIn := by
-  grind [linkBetweenWithParent, linkBetweenWithParent!]
 
 @[grind .]
 theorem BlockPtr.linkBetweenWithParent_inBounds (ptr : GenericPtr)

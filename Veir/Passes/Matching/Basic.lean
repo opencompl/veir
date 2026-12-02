@@ -5,35 +5,47 @@ public import Veir.IR.Basic
 
 public section
 
-/-! This file contains helper functions to match operations when defining a rewrite. -/
+/-! Proof-carrying helpers for matching operations when defining a rewrite. -/
 
 namespace Veir
 
 variable {OpCode Dialect : Type} [HasOpInfo OpCode] [HasOpInfo Dialect] [HasDialect OpCode Dialect]
 
-/--
-  Match an operation that has a single result, a specific opcode,
-  and a specific number of operands.
-  Returns the operands and the properties of the operation if it matches, or `none` otherwise.
--/
+/-- Match a single-result operation with the given opcode and operand count. -/
 def matchOp (op : OperationPtr) (ctx : IRContext OpCode) (opType : Dialect)
-    (numOperands : Nat) : Option (Array ValuePtr × propertiesOf opType) := do
-  guard (op.getOpType! ctx = opType)
-  guard (op.getNumOperands! ctx = numOperands)
-  guard (op.getNumResults! ctx = 1)
-  let operands := op.getOperands! ctx
-  some (operands, op.getProperties! ctx opType)
+    (numOperands : Nat) (hop : op.InBounds ctx := by grind) :
+    Option (Array ValuePtr × propertiesOf opType) := do
+  if hcode : op.getOpType ctx hop = opType then
+    guard (op.getNumOperands ctx hop = numOperands)
+    guard (op.getNumResults ctx hop = 1)
+    return (op.getOperands ctx hop, op.getProperties ctx opType hop hcode)
+  else none
 
-/-- What the generic `matchOp` helper syntactically guarantees. -/
+/-- Matching certifies the shape, including the opcode needed to read properties. -/
 @[grind →]
 theorem matchOp_implies {op : OperationPtr} {ctx : IRContext OpCode}
-    {opType : Dialect} {numOperands operands props} :
-    matchOp op ctx opType numOperands = some (operands, props) →
-    op.getOpType! ctx = opType ∧
-    op.getNumOperands! ctx = numOperands ∧
-    op.getNumResults! ctx = 1 ∧
-    operands = op.getOperands! ctx ∧
-    props = op.getProperties! ctx opType := by
+    {opType : Dialect} {numOperands operands props} {hop : op.InBounds ctx} :
+    matchOp op ctx opType numOperands hop = some (operands, props) →
+    ∃ hcode : op.getOpType ctx hop = opType,
+      op.getNumOperands ctx hop = numOperands ∧
+      op.getNumResults ctx hop = 1 ∧
+      operands = op.getOperands ctx hop ∧
+      props = op.getProperties ctx opType hop hcode := by
   intro hmatch
   simp only [matchOp, bind, pure, Option.bind, guard, failure] at hmatch
+  split at hmatch <;> grind
+
+/-- A successful match supplies both the array index and operand validity. -/
+@[grind .]
+theorem matchOp_operand_inBounds {op : OperationPtr} {ctx : IRContext OpCode}
+    {opType : Dialect} {operands : Array ValuePtr} {props : propertiesOf opType}
+    {hop : op.InBounds ctx} (hctx : ctx.FieldsInBounds)
+    (hmatch : matchOp op ctx opType n hop = some (operands, props)) (hi : i < n) :
+    (operands[i]'(by have h := matchOp_implies hmatch; grind)).InBounds ctx := by
+  have h := matchOp_implies hmatch
+  have hsize : operands.size = n := by grind
+  apply OperationPtr.getOperands_inBounds (operation := op) hctx hop
+  have hmem : operands[i]'(by grind) ∈ operands := Array.getElem_mem (by grind)
   grind
+
+end Veir

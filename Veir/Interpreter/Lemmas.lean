@@ -16,6 +16,7 @@ variable {ctx ctx' : WfIRContext OpInfo}
 variable {varState varState' : VariableState ctx}
 variable {state state' : InterpreterState ctx}
 variable {op op' : OperationPtr}
+variable {opAllocated : op.InBounds ctx.raw} {op'Allocated : op'.InBounds ctx.raw}
 
 /-- The value stored for `var` conforms to `var`'s type. -/
 theorem VariableState.getVar?_conforms {ctx : WfIRContext OpInfo} {state : VariableState ctx}
@@ -42,7 +43,7 @@ theorem VariableState.setVar?_eq_some_setVar (h : val.Conforms (var.getType! ctx
 theorem RuntimeValue.Conforms_iff_setVar?_eq_some :
     val.Conforms (var.getType! ctx.raw) ↔
     (∃ varState', varState.setVar? var val inBounds = some varState') := by
-  simp only [VariableState.setVar?]
+  simp only [VariableState.setVar?, ← ValuePtr.getType!_eq_getType inBounds]
   constructor
   · intro h; simp [h]
   · grind
@@ -71,7 +72,7 @@ theorem VariableState.setResultValues?_loop_eq_none_iff_of_varState
 theorem VariableState.setResultValues?_eq_none_iff_of_varState
     (varState₂ : VariableState ctx) :
     varState.setResultValues? op resValues inBounds = none ↔
-    varState₂.setResultValues? op resValues = none := by
+    varState₂.setResultValues? op resValues inBounds = none := by
   simp only [setResultValues?]
   grind [VariableState.setResultValues?_loop_eq_none_iff_of_varState]
 
@@ -84,16 +85,16 @@ theorem VariableState.setVar?_eq_some_of_varState
 theorem VariableState.setResultValues?_loop_eq_some_of_varState
     (varState₂ : VariableState ctx) :
     varState.setResultValues?_loop op resValues idx inBounds hi hsize = some varStateA →
-    ∃ varStateB, varState₂.setResultValues?_loop op resValues idx = some varStateB := by
-  cases hc : varState₂.setResultValues?_loop op resValues idx
+    ∃ varStateB, varState₂.setResultValues?_loop op resValues idx inBounds hi hsize = some varStateB := by
+  cases hc : varState₂.setResultValues?_loop op resValues idx inBounds hi hsize
   · grind [VariableState.setResultValues?_loop_eq_none_iff_of_varState]
   · grind
 
 theorem VariableState.setResultValues?_eq_some_of_varState
     (varState₂ : VariableState ctx) :
     varState.setResultValues? op resValues inBounds = some varStateA →
-    ∃ varStateB, varState₂.setResultValues? op resValues = some varStateB := by
-  rcases hc : varState₂.setResultValues? op resValues
+    ∃ varStateB, varState₂.setResultValues? op resValues inBounds = some varStateB := by
+  rcases hc : varState₂.setResultValues? op resValues inBounds
   · grind [VariableState.setResultValues?_eq_none_iff_of_varState]
   · grind
 
@@ -269,7 +270,8 @@ theorem VariableState.setArgumentValues?_isSome_iff_conforms (varState : Variabl
     (∀ j, j < block.getNumArguments! ctx.raw →
       (values[j]!).Conforms ((block.getArgument j : ValuePtr).getType! ctx.raw)) ↔
     (∃ v, varState.setArgumentValues? block values blockInBounds = some v) := by
-  simp only [VariableState.setArgumentValues?, hsize, ↓reduceIte]
+  simp only [VariableState.setArgumentValues?,
+    ← BlockPtr.getNumArguments!_eq_getNumArguments blockInBounds, hsize, ↓reduceIte]
   exact VariableState.setArgumentValues?_loop_isSome_iff
 
 /--
@@ -421,7 +423,7 @@ theorem VariableState.setResultValues?_setArgumentValues?_comm :
 theorem VariableState.getVar?_setResultValues?_operand_of_dominates
     (ctxDom : ctx.Dom root) (op'Rooted : op'.RootedAt root ctx) (hdom : op'.Dominates op ctx false)
     (opRegion : op.getParentRegion! ctx.raw = some region)
-    (opRegionSSA : region.hasSSADominance ctx)
+    (opRegionSSA : region.hasSSADominance! ctx)
     (opReachable : op.HierarchicallyReachable ctx) :
     value ∈ op'.getOperands! ctx.raw →
     varState.setResultValues? op resValues inBounds = some varState' →
@@ -444,12 +446,12 @@ theorem VariableState.getVar?_setResultValues?_operand_of_dominates
 theorem VariableState.getOperandValues_setResultValues?_of_dominates
     (ctxDom : ctx.Dom root) (op'Rooted : op'.RootedAt root ctx) (hdom : op'.Dominates op ctx false)
     (opRegion : op.getParentRegion! ctx.raw = some region)
-    (opRegionSSA : region.hasSSADominance ctx)
+    (opRegionSSA : region.hasSSADominance! ctx)
     (opReachable : op.HierarchicallyReachable ctx) :
     varState.setResultValues? op resValues inBounds = some varState' →
     varState'.getOperandValues op' = varState.getOperandValues op' := by
   intro h
-  apply VariableState.getOperandValues_eq_of_getVar?_eq
+  apply VariableState.getOperandValues_eq_of_getVar?_eq (opAllocated := op'Allocated)
   grind [VariableState.getVar?_setResultValues?_operand_of_dominates]
 
 @[grind =>]
@@ -457,12 +459,12 @@ theorem VariableState.getOperandValues_setResultValues?_self
     (ctxDom : ctx.Dom root) (opRooted : op.RootedAt root ctx)
     (opRegion : op.getParentRegion! ctx.raw = some region)
     (opReachable : op.LocallyReachable region ctx)
-    (opRegionSSA : region.hasSSADominance ctx) :
+    (opRegionSSA : region.hasSSADominance! ctx) :
     (varState.setResultValues? op resValues inBounds) = varState' →
     varState'.getOperandValues op = varState.getOperandValues op := by
   intro h
   have hNotDom := OperationPtr.not_properlyDominates_self opRooted opRegion opRegionSSA
-  apply VariableState.getOperandValues_eq_of_getVar?_eq
+  apply VariableState.getOperandValues_eq_of_getVar?_eq (opAllocated := opAllocated)
   grind [WfIRContext.Dom.not_mem_results_of_mem_operands,
     VariableState.getVar?_setResultValues?_of_notMem_getResults!]
 
@@ -705,15 +707,6 @@ axiom interpretOp'_results_conform {ctx : WfIRContext OpCode}
 
 /--
 A branch control-flow action returned by interpreting an operation always targets one of the
-provided successor blocks.
--/
-axiom interpretOp'_branch_dest_mem
-    (h : interpretOp' opType properties resultTypes operands blockOperands mem
-      = .ok (vals, mem', some (.branch res dest))) :
-    dest ∈ blockOperands
-
-/--
-A branch control-flow action returned by interpreting an operation always targets one of the
 operation successors.
 -/
 theorem interpretOp_branch_dest_mem_getSuccessors!
@@ -723,4 +716,7 @@ theorem interpretOp_branch_dest_mem_getSuccessors!
     dest ∈ op.getSuccessors! ctx.raw := by
   obtain ⟨operandValues, resValues, mem', varState', hOperand, hInterp', hSetRes, hStateEq⟩ :=
     interpretOp_some_iff.mp h
-  exact interpretOp'_branch_dest_mem hInterp'
+  have hmem : dest ∈ op.getSuccessors ctx.raw inBounds := by
+    apply interpretOp'_branch_dest_mem
+    simpa only [OperationPtr.interpret] using hInterp'
+  simpa only [OperationPtr.getSuccessors!_eq_getSuccessors inBounds] using hmem

@@ -1,96 +1,76 @@
 module
 
-/-
-# Custom printing for the `func` dialect
-
-Hand-written custom printers for `func` operations whose syntax cannot be
-expressed declaratively (mirroring MLIR's `hasCustomAssemblyFormat`), plus the
-`HasCustomPrinting` instance registering them.
--/
-
 public import Veir.Printer.CustomPrinting
 public import Veir.Dialects.Func.OpInfo
 
 namespace Veir
-
 open Printer.OpPrinter
-
 public section
 
 variable {GlobalOpCode : Type} [IsOpCode GlobalOpCode] [HasDialect GlobalOpCode Func]
 
-/--
-Custom printer for `func.func`, mirroring MLIR's `hasCustomAssemblyFormat`.
-The dispatcher prints the `func.func` op name; this printer handles everything
-after it: ` @name(%args) -> results attributes { body }`.
--/
-def Func.printFuncFunc : Printer.CustomPrinter GlobalOpCode := fun op => do
-  let ctx ← getContext
-  let props : FuncFuncProperties := op.getProperties! ctx Func.func
-  let funcType : FunctionType := props.function_type
-  -- ` @name` with optional visibility, like MLIR's `printFunctionOp` does
-  -- `visibility` is stored in `extra` if present (e.g. `"private"`).
+/-- `func.func` custom syntax, with allocation and opcode certificates from dispatch. -/
+def Func.printFuncFunc : Printer.CustomPrinter (ofDialect GlobalOpCode Func.func) :=
+    fun ctx op hop hOpcode => do
+  let props : FuncFuncProperties := op.getProperties ctx.raw Func.func hop hOpcode
+  let functionType := props.function_type
+  let regions := (op.getRegions ctx.raw hop).attach
+  let some body := regions[0]?
+    | throw (IO.userError "func.func: expected a body region")
+  have hr := OperationPtr.getRegions_inBounds ctx.wellFormed.inBounds hop body.property
+  let entry := body.val.getFirstBlock ctx.raw hr
   let visibility? := props.extra.entries.find? fun (k, _) => k == "sym_visibility".toUTF8
   let extraWithoutVisibility := DictionaryAttr.fromArray (props.extra.entries.filter fun (k, value) =>
     k != "sym_visibility".toUTF8 || !value.isa StringAttr)
-  let operationAttrs := op.getAttributes! ctx
+  let operationAttrs := op.getAttributes ctx.raw hop
   printString " "
-  if let some (_, .stringAttr vis) := visibility? then
-    unless vis.value == "public".toUTF8 do
-      printString s!"{String.fromUTF8! vis.value} "
+  if let some (_, .stringAttr visibility) := visibility? then
+    unless visibility.value == "public".toUTF8 do
+      printString s!"{String.fromUTF8! visibility.value} "
   printSymbolName props.sym_name.value
   printString "("
-  let region := op.getRegion! ctx 0
-  let isExternal := (region.getFirstBlock! ctx).isNone
-  -- Print argument list: for defined functions use entry block args (SSA names),
-  -- for external use types only, like MLIR's `printFunctionSignature`.
-  if !isExternal then
-    let entryPtr := (region.getFirstBlock! ctx).get!
-    let nargs := entryPtr.getNumArguments! ctx
-    for i in List.range nargs do
-      if i != 0 then printString ", "
-      let argPtr := entryPtr.getArgument i
-      printRegionArgument argPtr
-      printString s!": {(argPtr.getType! ctx)}"
-    if funcType.isVarArg then
-      if nargs > 0 then printString ", "
+  match hEntry : entry with
+  | some block =>
+    have hb : block.InBounds ctx.raw := by grind
+    let args := block.argumentPtrs ctx.raw hb
+    for (argument, index) in args.zipIdx do
+      if index != 0 then printString ", "
+      printRegionArgument argument.val argument.property
+      printString s!": {argument.val.getType ctx.raw argument.property}"
+    if functionType.isVarArg then
+      if !args.isEmpty then printString ", "
       printString "..."
-  else
-    let inputs := funcType.inputs
-    for i in List.range inputs.size do
-      if i != 0 then printString ", "
-      printType inputs[i]!
-    if funcType.isVarArg then
-      if !inputs.isEmpty then printString ", "
+  | none =>
+    for (type, index) in functionType.inputs.zipIdx do
+      if index != 0 then printString ", "
+      printType type
+    if functionType.isVarArg then
+      if !functionType.inputs.isEmpty then printString ", "
       printString "..."
   printString ")"
-  -- Results
-  let outs := funcType.outputs
-  if outs.size == 1 then
-    match outs[0]! with
-    | .functionType _ => printString s!" -> ({outs[0]!})"
-    | _ => printString s!" -> {outs[0]!}"
-  else if outs.size > 1 then
+  let outputs := functionType.outputs
+  if hsingle : outputs.size = 1 then
+    let type := outputs[0]'(by omega)
+    match type with
+    | .functionType _ => printString s!" -> ({type})"
+    | _ => printString s!" -> {type}"
+  else if outputs.size > 1 then
     printString " -> ("
-    printString s!"{outs[0]!}"
-    for i in List.range (outs.size - 1) do
-      printString s!", {outs[i + 1]!}"
+    for (type, index) in outputs.zipIdx do
+      if index != 0 then printString ", "
+      printString s!"{type}"
     printString ")"
-  -- Property attributes and operation attributes use separate dictionaries in VeIR.
   printOptionalAttrDictWithKeyword extraWithoutVisibility
-  printOptionalAttrDictWithKeyword operationAttrs
-    #["sym_name", "sym_visibility", "function_type"]
-  -- Body if not external, like MLIR's `if (!body.empty()) p.printRegion(body, false)`
-  if !isExternal then
+  printOptionalAttrDictWithKeyword operationAttrs #["sym_name", "sym_visibility", "function_type"]
+  if entry.isSome then
     printString " "
-    printRegion region
+    printRegion body.val false hr
 
-instance {GlobalOpCode : Type} [IsOpCode GlobalOpCode]
-    [HasDialect GlobalOpCode Func] : HasCustomPrinting Func GlobalOpCode where
+instance {GlobalOpCode : Type} [IsOpCode GlobalOpCode] [HasDialect GlobalOpCode Func] :
+    HasCustomPrinting Func GlobalOpCode where
   customPrinter?
     | .func => some (Func.printFuncFunc (GlobalOpCode := GlobalOpCode))
     | _ => none
 
 end
-
 end Veir

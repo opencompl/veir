@@ -897,8 +897,8 @@ theorem RegionPtr.BlockChain_array_injective
       grind [RegionPtr.BlockChain]
 
 @[grind .]
-theorem IRContext.empty_wellFormed [IsOpCode opInfo] :
-    (IRContext.empty opInfo).WellFormed := by
+theorem IRContext.empty_wellFormed [IsOpCode opInfo] (operationCapacity : Nat := 8) :
+    (IRContext.empty opInfo operationCapacity).WellFormed := by
   grind [IRContext.WellFormed]
 
 theorem BlockPtr.OpChain_unchanged
@@ -1694,12 +1694,30 @@ instance instWfIRContextInhabited {OpInfo} [IsOpCode OpInfo] :
 /-- Marks the maps of `ctx` as linear, which is a no-op logically. With `LEAN_ABORT_ON_NONLINEAR`
     set, any later copy of them panics, so it catches every place that modifies a shared context. -/
 def WfIRContext.markLinear (ctx : WfIRContext OpInfo) : WfIRContext OpInfo :=
-  let ⟨⟨operations, blocks, regions, nextID⟩, wellFormed⟩ := ctx
-  ⟨⟨operations.markLinear, blocks.markLinear, regions.markLinear, nextID⟩,
+  let ⟨⟨operations, blocks, regions, nextID, idsLt⟩, wellFormed⟩ := ctx
+  ⟨⟨operations.markLinear, blocks.markLinear, regions.markLinear, nextID, idsLt⟩,
     by simpa using wellFormed⟩
 
 @[simp, grind =]
 theorem WfIRContext.markLinear_eq (ctx : WfIRContext OpInfo) : ctx.markLinear = ctx := by
   simp [WfIRContext.markLinear]
+
+
+theorem BlockPtr.OpChain.prev_mem_of_mem
+    (hChain : BlockPtr.OpChain block ctx array) (hMem : op ∈ array)
+    (hPrev : op.getPrevOp! ctx = some prevOp) :
+    prevOp ∈ array := by
+  obtain ⟨i, hi, heq⟩ := Array.getElem_of_mem hMem
+  cases i with
+  | zero =>
+    have hFirst := hChain.first
+    simp only [Array.getElem?_eq_getElem hi, heq] at hFirst
+    have hNone := hChain.prevFirst hFirst
+    grind
+  | succ k =>
+    have hLink := hChain.prev (k + 1) (by omega) hi
+    have hk : k < array.size := by omega
+    have hMember := Array.getElem_mem (xs := array) (i := k) hk
+    grind
 
 end Veir

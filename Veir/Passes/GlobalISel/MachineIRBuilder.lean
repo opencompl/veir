@@ -54,7 +54,7 @@ def createSextInReg (x : Handle OpCode .value) (srcType type : Handle OpCode .ty
 def createNot (type : Handle OpCode .type) (c : Handle OpCode .value) :
     CreateProg.Builder CreatedOpHandle := do
   let ones ← createConstant type (-1)
-  CreateProg.operation (.gmir .g_xor) #[c, ones.res[0]!] #[type]
+  CreateProg.operation (.gmir .g_xor) #[c, (ones.res[0]'(by grind))] #[type]
 
 /-- `k` when the constant is `2^k`, read as an unsigned integer. -/
 def createLog2 (type : Handle OpCode .type) (c : Handle OpCode (.prop (.gmir .g_constant))) :

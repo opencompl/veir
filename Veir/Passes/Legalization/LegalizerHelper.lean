@@ -2,6 +2,7 @@ module
 
 public import Veir.PatternRewriter.Puddle.Definitions
 public import Veir.PatternRewriter.Basic
+public import Veir.Rewriter.ContextExtension
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
 import Veir.Interfaces.ControlFlowInterfaces
@@ -42,7 +43,7 @@ def widenTypeGroup (opcode : GMIR) (typeIdx : TypeGroup) (extOpcode : GMIR) (wid
       let wideOperands ← (info.inOperandList.zip operands).mapM fun (group, operand) => do
         if group ≠ typeIdx then return operand
         let ext ← CreateProg.operation (.gmir extOpcode) #[operand] #[wideType]
-        return ext.res[0]!
+        return (ext.res[0]'(by grind))
       let wideResultTypes := (info.outOperandList.zip resultTypes).map fun (group, type) =>
         if group = typeIdx then wideType else type
       let wideProps ← CreateProg.applyNative props (some <| updateProps ·)
@@ -50,7 +51,7 @@ def widenTypeGroup (opcode : GMIR) (typeIdx : TypeGroup) (extOpcode : GMIR) (wid
       (info.outOperandList.zip (resultTypes.zip wide.res)).mapM fun (group, type, result) => do
         if group ≠ typeIdx then return result
         let trunc ← CreateProg.operation (.gmir .g_trunc) #[result] #[type]
-        return trunc.res[0]!)
+        return (trunc.res[0]'(by grind)))
     (fun results => results)
 
 /-- Clears the no-wrap flags, which no longer hold once the high bits are unconstrained. -/
@@ -75,7 +76,7 @@ def widenConstant (width : Nat) : Pattern OpCode :=
         let value := if w % 8 = 0 then value else (BitVec.ofInt w value).toNat
         some (GMIRConstantProperties.mk (.ofInt value (.signless width)))
       let wide ← CreateProg.operation (.gmir .g_constant) #[] #[wideType] (.inr props)
-      CreateProg.operation (.gmir .g_trunc) #[wide.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_trunc) #[(wide.res[0]'(by grind))] #[type])
     (fun trunc => trunc)
 
 /-- Matches the unary `opcode` with an operand of type `srcType` and a result of type `resType`,
@@ -99,11 +100,11 @@ def widenCtlzSrc (width : Nat) : Pattern OpCode :=
     (matchUnary .g_ctlz (· < width) (· = width))
     (fun (srcType, resType, src) => do
       let ext ← CreateProg.operation (.gmir .g_zext) #[src] #[resType]
-      let ctlz ← CreateProg.operation (.gmir .g_ctlz) #[ext.res[0]!] #[resType]
+      let ctlz ← CreateProg.operation (.gmir .g_ctlz) #[(ext.res[0]'(by grind))] #[resType]
       let diff ← widthConstant srcType resType (width - ·)
       -- The count of the wide operand is at least `diff`, so the subtraction does not wrap.
       let subProps ← CreateProg.property (.gmir .g_sub) (NswNuwProperties.mk false true)
-      CreateProg.operation (.gmir .g_sub) #[ctlz.res[0]!, diff.res[0]!] #[resType] subProps)
+      CreateProg.operation (.gmir .g_sub) #[(ctlz.res[0]'(by grind)), (diff.res[0]'(by grind))] #[resType] subProps)
     (fun op => op)
 
 /--
@@ -118,8 +119,8 @@ def widenCttzSrc (width : Nat) : Pattern OpCode :=
     (fun (srcType, resType, src) => do
       let ext ← CreateProg.operation (.gmir .g_anyext) #[src] #[resType]
       let topBit ← widthConstant srcType resType (2 ^ ·)
-      let wideSrc ← CreateProg.operation (.gmir .g_or) #[ext.res[0]!, topBit.res[0]!] #[resType]
-      CreateProg.operation (.gmir .g_cttz_zero_poison) #[wideSrc.res[0]!] #[resType])
+      let wideSrc ← CreateProg.operation (.gmir .g_or) #[(ext.res[0]'(by grind)), (topBit.res[0]'(by grind))] #[resType]
+      CreateProg.operation (.gmir .g_cttz_zero_poison) #[(wideSrc.res[0]'(by grind))] #[resType])
     (fun op => op)
 
 /--
@@ -136,10 +137,10 @@ def widenReverse (opcode : GMIR) (width : Nat) : Pattern OpCode :=
     (fun (type, src) => do
       let wideType ← CreateProg.type (IntegerType.signless width)
       let ext ← CreateProg.operation (.gmir .g_anyext) #[src] #[wideType]
-      let wide ← CreateProg.operation (.gmir opcode) #[ext.res[0]!] #[wideType]
+      let wide ← CreateProg.operation (.gmir opcode) #[(ext.res[0]'(by grind))] #[wideType]
       let diff ← widthConstant type wideType (width - ·)
-      let shift ← CreateProg.operation (.gmir .g_lshr) #[wide.res[0]!, diff.res[0]!] #[wideType]
-      CreateProg.operation (.gmir .g_trunc) #[shift.res[0]!] #[type])
+      let shift ← CreateProg.operation (.gmir .g_lshr) #[(wide.res[0]'(by grind)), (diff.res[0]'(by grind))] #[wideType]
+      CreateProg.operation (.gmir .g_trunc) #[(shift.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- Lowers the count `opcode`, whose zero input is poison, to the count `defined`, which is defined
@@ -158,7 +159,7 @@ def lowerSext : Pattern OpCode :=
     (fun (srcType, resType, src) => do
       let extProps ← CreateProg.property (.gmir .g_anyext) default
       let ext ← CreateProg.operation (.gmir .g_anyext) #[src] #[resType] extProps
-      createSextInReg ext.res[0]! srcType resType)
+      createSextInReg (ext.res[0]'(by grind)) srcType resType)
     (fun op => op)
 
 /-- Lowers `g_zext` to a `g_anyext` followed by a `g_and` with the mask of the source width, which
@@ -169,8 +170,18 @@ def lowerZext : Pattern OpCode :=
     (fun (srcType, resType, src) => do
       let ext ← CreateProg.operation (.gmir .g_anyext) #[src] #[resType]
       let mask ← widthConstant srcType resType (2 ^ · - 1)
-      CreateProg.operation (.gmir .g_and) #[ext.res[0]!, mask.res[0]!] #[resType])
+      CreateProg.operation (.gmir .g_and) #[(ext.res[0]'(by grind)), (mask.res[0]'(by grind))] #[resType])
     (fun op => op)
+
+/-- Materialize all original branch metadata before the first context mutation. -/
+@[noinline]
+private def brcondSnapshot (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (hop : op.InBounds ctx.raw) (hcode : op.getOpType ctx.raw hop = .gmir .g_brcond) :
+    {values : Array ValuePtr // ∀ v ∈ values, v.InBounds ctx.raw} ×
+      {blocks : Array BlockPtr // ∀ b ∈ blocks, b.InBounds ctx.raw} × GMIRBrCondProperties :=
+  (⟨op.getOperands ctx.raw hop, fun _ hv => OperationPtr.getOperands_inBounds (by grind) hop hv⟩,
+   ⟨op.getSuccessors ctx.raw hop, fun _ hb => OperationPtr.getSuccessors_inBounds (by grind) hop hb⟩,
+   op.getProperties ctx.raw (OpCode.gmir .g_brcond) hop (by grind))
 
 /--
 Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is what LLVM's
@@ -178,18 +189,27 @@ Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is wha
 `g_brcond` forwards a variable number of operands to its successors, which a Puddle pattern cannot
 match, so this is a local rewrite.
 -/
-def widenBrcondCondition (width : Nat) : LocalRewritePattern OpCode := fun ctx op => do
-  -- Read `ctx` before creating operations: any later read makes the first one copy the context.
-  let operands := op.getOperands! ctx.raw
-  let successors := op.getSuccessors! ctx.raw
-  let props := op.getProperties! ctx.raw GMIR.g_brcond
-  let .integerType type := (operands[0]!.getType! ctx.raw).val | return (ctx, none)
-  if width ≤ type.bitwidth then return (ctx, none)
-  let (ctx, ext) ← WfRewriter.createOp! ctx GMIR.g_zext #[IntegerType.signless width]
-    #[operands[0]!] #[] #[] (NnegProperties.mk false) none
-  let (ctx, branch) ← WfRewriter.createOp! ctx GMIR.g_brcond #[]
+def widenBrcondCondition (width : Nat) : LocalRewritePattern OpCode := fun ctx op hop => do
+  rlet .gmir .g_brcond := op.getOpType ctx.raw hop
+    | return { ctx, replacements := none }
+  let (operandSnapshot, successorSnapshot, props) := brcondSnapshot ctx op hop (by grind)
+  let operands := operandSnapshot.val
+  let successors := successorSnapshot.val
+  have hoper := operandSnapshot.property
+  have hextract : ∀ value ∈ operands.extract 1, value.InBounds ctx.raw := by
+    intro value hmem
+    obtain ⟨i, hi, heq⟩ := Array.mem_extract_iff_getElem.mp hmem
+    grind
+  have hsucc := successorSnapshot.property
+  rlet some condition := operands[0]? | return { ctx := ctx, replacements := none }
+  have hcondition : condition.InBounds ctx.raw := by grind
+  let .integerType type := (condition.getType ctx.raw).val | return { ctx := ctx, replacements := none }
+  if width ≤ type.bitwidth then return { ctx := ctx, replacements := none }
+  rlet! (ctx, ext) ← WfRewriter.createOp ctx GMIR.g_zext #[IntegerType.signless width]
+    #[condition] #[] #[] (NnegProperties.mk false) none
+  rlet! (ctx, branch) ← WfRewriter.createOp ctx GMIR.g_brcond #[]
     (#[ValuePtr.opResult (ext.getResult 0)] ++ operands.extract 1) successors #[] props none
-  return (ctx, some (#[ext, branch], #[]))
+  return { ctx := ctx, replacements := some (#[ext, branch], #[]) }
 
 /--
 Lowers the `w`-bit funnel shift `g_fshl` (`isLeft`) or `g_fshr` to shifts, as the generic case of
@@ -217,20 +237,20 @@ def lowerFunnelShift (isLeft : Bool) : Pattern OpCode :=
       let width ← widthConstant type amtType (·)
       let widthMinusOne ← widthConstant type amtType (· - 1)
       let one ← createConstant amtType 1
-      let amt ← CreateProg.operation (.gmir .g_urem) #[z, width.res[0]!] #[amtType]
+      let amt ← CreateProg.operation (.gmir .g_urem) #[z, (width.res[0]'(by grind))] #[amtType]
       let invAmt ← CreateProg.operation (.gmir .g_sub)
-        #[widthMinusOne.res[0]!, amt.res[0]!] #[amtType]
+        #[(widthMinusOne.res[0]'(by grind)), (amt.res[0]'(by grind))] #[amtType]
       let (shX, shY) ← if isLeft then do
-          let shX ← CreateProg.operation (.gmir .g_shl) #[x, amt.res[0]!] #[type]
-          let y1 ← CreateProg.operation (.gmir .g_lshr) #[y, one.res[0]!] #[type]
-          let shY ← CreateProg.operation (.gmir .g_lshr) #[y1.res[0]!, invAmt.res[0]!] #[type]
+          let shX ← CreateProg.operation (.gmir .g_shl) #[x, (amt.res[0]'(by grind))] #[type]
+          let y1 ← CreateProg.operation (.gmir .g_lshr) #[y, (one.res[0]'(by grind))] #[type]
+          let shY ← CreateProg.operation (.gmir .g_lshr) #[(y1.res[0]'(by grind)), (invAmt.res[0]'(by grind))] #[type]
           pure (shX, shY)
         else do
-          let x1 ← CreateProg.operation (.gmir .g_shl) #[x, one.res[0]!] #[type]
-          let shX ← CreateProg.operation (.gmir .g_shl) #[x1.res[0]!, invAmt.res[0]!] #[type]
-          let shY ← CreateProg.operation (.gmir .g_lshr) #[y, amt.res[0]!] #[type]
+          let x1 ← CreateProg.operation (.gmir .g_shl) #[x, (one.res[0]'(by grind))] #[type]
+          let shX ← CreateProg.operation (.gmir .g_shl) #[(x1.res[0]'(by grind)), (invAmt.res[0]'(by grind))] #[type]
+          let shY ← CreateProg.operation (.gmir .g_lshr) #[y, (amt.res[0]'(by grind))] #[type]
           pure (shX, shY)
-      CreateProg.operation (.gmir .g_or) #[shX.res[0]!, shY.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_or) #[(shX.res[0]'(by grind)), (shY.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /--
@@ -259,29 +279,29 @@ def lowerAddSubSatToMinMax (opcode : GMIR) (isSigned isAdd : Bool) : Pattern OpC
         let minVal ← widthConstant type type fun w => -2 ^ (w - 1)
         let (lo, hi) ← if isAdd then do
             let zero ← createConstant type 0
-            let smax ← CreateProg.operation (.gmir .g_smax) #[lhs, zero.res[0]!] #[type]
-            let hi ← CreateProg.operation (.gmir .g_sub) #[maxVal.res[0]!, smax.res[0]!] #[type]
-            let smin ← CreateProg.operation (.gmir .g_smin) #[lhs, zero.res[0]!] #[type]
-            let lo ← CreateProg.operation (.gmir .g_sub) #[minVal.res[0]!, smin.res[0]!] #[type]
+            let smax ← CreateProg.operation (.gmir .g_smax) #[lhs, (zero.res[0]'(by grind))] #[type]
+            let hi ← CreateProg.operation (.gmir .g_sub) #[(maxVal.res[0]'(by grind)), (smax.res[0]'(by grind))] #[type]
+            let smin ← CreateProg.operation (.gmir .g_smin) #[lhs, (zero.res[0]'(by grind))] #[type]
+            let lo ← CreateProg.operation (.gmir .g_sub) #[(minVal.res[0]'(by grind)), (smin.res[0]'(by grind))] #[type]
             pure (lo, hi)
           else do
             let negOne ← createConstant type (-1)
-            let smax ← CreateProg.operation (.gmir .g_smax) #[lhs, negOne.res[0]!] #[type]
-            let lo ← CreateProg.operation (.gmir .g_sub) #[smax.res[0]!, maxVal.res[0]!] #[type]
-            let smin ← CreateProg.operation (.gmir .g_smin) #[lhs, negOne.res[0]!] #[type]
-            let hi ← CreateProg.operation (.gmir .g_sub) #[smin.res[0]!, minVal.res[0]!] #[type]
+            let smax ← CreateProg.operation (.gmir .g_smax) #[lhs, (negOne.res[0]'(by grind))] #[type]
+            let lo ← CreateProg.operation (.gmir .g_sub) #[(smax.res[0]'(by grind)), (maxVal.res[0]'(by grind))] #[type]
+            let smin ← CreateProg.operation (.gmir .g_smin) #[lhs, (negOne.res[0]'(by grind))] #[type]
+            let hi ← CreateProg.operation (.gmir .g_sub) #[(smin.res[0]'(by grind)), (minVal.res[0]'(by grind))] #[type]
             pure (lo, hi)
-        let clamp ← CreateProg.operation (.gmir .g_smax) #[lo.res[0]!, rhs] #[type]
-        let rhsClamped ← CreateProg.operation (.gmir .g_smin) #[clamp.res[0]!, hi.res[0]!] #[type]
-        CreateProg.operation (.gmir baseOp) #[lhs, rhsClamped.res[0]!] #[type]
+        let clamp ← CreateProg.operation (.gmir .g_smax) #[(lo.res[0]'(by grind)), rhs] #[type]
+        let rhsClamped ← CreateProg.operation (.gmir .g_smin) #[(clamp.res[0]'(by grind)), (hi.res[0]'(by grind))] #[type]
+        CreateProg.operation (.gmir baseOp) #[lhs, (rhsClamped.res[0]'(by grind))] #[type]
       else
         let notLhs ← if isAdd then do
             let allOnes ← createConstant type (-1)
-            let not ← CreateProg.operation (.gmir .g_xor) #[lhs, allOnes.res[0]!] #[type]
-            pure not.res[0]!
+            let not ← CreateProg.operation (.gmir .g_xor) #[lhs, (allOnes.res[0]'(by grind))] #[type]
+            pure (not.res[0]'(by grind))
           else pure lhs
         let min ← CreateProg.operation (.gmir .g_umin) #[notLhs, rhs] #[type]
-        CreateProg.operation (.gmir baseOp) #[lhs, min.res[0]!] #[type])
+        CreateProg.operation (.gmir baseOp) #[lhs, (min.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- Matches the overflowing `opcode`, returning its result type, overflow type and operands. -/
@@ -308,12 +328,12 @@ def lowerUAddSubO (isAdd : Bool) : Pattern OpCode :=
       let ultProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ult }
       if isAdd then
         let sum ← CreateProg.operation (.gmir .g_add) #[lhs, rhs] #[type]
-        let carry ← CreateProg.operation (.gmir .g_icmp) #[sum.res[0]!, rhs] #[ovType] ultProps
-        return #[sum.res[0]!, carry.res[0]!]
+        let carry ← CreateProg.operation (.gmir .g_icmp) #[(sum.res[0]'(by grind)), rhs] #[ovType] ultProps
+        return #[(sum.res[0]'(by grind)), (carry.res[0]'(by grind))]
       else
         let diff ← CreateProg.operation (.gmir .g_sub) #[lhs, rhs] #[type]
         let borrow ← CreateProg.operation (.gmir .g_icmp) #[lhs, rhs] #[ovType] ultProps
-        return #[diff.res[0]!, borrow.res[0]!])
+        return #[(diff.res[0]'(by grind)), (borrow.res[0]'(by grind))])
     (fun results => results)
 
 /--
@@ -335,17 +355,17 @@ def lowerSAddSubO (isAdd : Bool) : Pattern OpCode :=
       let sltProps ← CreateProg.property (.gmir .g_icmp) { predicate := .slt }
       let (cmp0, cmp1) ← if isAdd then do
           let resultLowerThanLhs ← CreateProg.operation (.gmir .g_icmp)
-            #[res.res[0]!, lhs] #[ovType] sltProps
+            #[(res.res[0]'(by grind)), lhs] #[ovType] sltProps
           let rhsNegative ← CreateProg.operation (.gmir .g_icmp)
-            #[rhs, zero.res[0]!] #[ovType] sltProps
+            #[rhs, (zero.res[0]'(by grind))] #[ovType] sltProps
           pure (rhsNegative, resultLowerThanLhs)
         else do
           let lhsLessThanRhs ← CreateProg.operation (.gmir .g_icmp) #[lhs, rhs] #[ovType] sltProps
           let resultNegative ← CreateProg.operation (.gmir .g_icmp)
-            #[res.res[0]!, zero.res[0]!] #[ovType] sltProps
+            #[(res.res[0]'(by grind)), (zero.res[0]'(by grind))] #[ovType] sltProps
           pure (lhsLessThanRhs, resultNegative)
-      let ov ← CreateProg.operation (.gmir .g_xor) #[cmp0.res[0]!, cmp1.res[0]!] #[ovType]
-      return #[res.res[0]!, ov.res[0]!])
+      let ov ← CreateProg.operation (.gmir .g_xor) #[(cmp0.res[0]'(by grind)), (cmp1.res[0]'(by grind))] #[ovType]
+      return #[(res.res[0]'(by grind)), (ov.res[0]'(by grind))])
     (fun results => results)
 
 /--
@@ -377,13 +397,13 @@ def widenScalarAddSubOverflow (opcode : GMIR) (width : Nat) : Pattern OpCode :=
       let lhsExt ← CreateProg.operation (.gmir extOp) #[lhs] #[wideType]
       let rhsExt ← CreateProg.operation (.gmir extOp) #[rhs] #[wideType]
       let newOp ← CreateProg.operation (.gmir baseOp)
-        #[lhsExt.res[0]!, rhsExt.res[0]!] #[wideType]
-      let trunc ← CreateProg.operation (.gmir .g_trunc) #[newOp.res[0]!] #[type]
-      let ext ← CreateProg.operation (.gmir extOp) #[trunc.res[0]!] #[wideType]
+        #[(lhsExt.res[0]'(by grind)), (rhsExt.res[0]'(by grind))] #[wideType]
+      let trunc ← CreateProg.operation (.gmir .g_trunc) #[(newOp.res[0]'(by grind))] #[type]
+      let ext ← CreateProg.operation (.gmir extOp) #[(trunc.res[0]'(by grind))] #[wideType]
       let neProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
       let ov ← CreateProg.operation (.gmir .g_icmp)
-        #[newOp.res[0]!, ext.res[0]!] #[ovType] neProps
-      return #[trunc.res[0]!, ov.res[0]!])
+        #[(newOp.res[0]'(by grind)), (ext.res[0]'(by grind))] #[ovType] neProps
+      return #[(trunc.res[0]'(by grind)), (ov.res[0]'(by grind))])
     (fun results => results)
 
 /--
@@ -413,17 +433,17 @@ def lowerAddSubE (isAdd : Bool) : Pattern OpCode :=
       return (type, flagType, lhs, rhs, flagIn))
     (fun (type, flagType, lhs, rhs, flagIn) => do
       let tmp ← CreateProg.operation (.gmir arithOpcode) #[lhs, rhs] #[type]
-      let flag ← CreateProg.operation (.gmir .g_icmp) #[tmp.res[0]!, lhs] #[flagType]
+      let flag ← CreateProg.operation (.gmir .g_icmp) #[(tmp.res[0]'(by grind)), lhs] #[flagType]
         (.inl { predicate })
       let ext ← CreateProg.operation (.gmir .g_zext) #[flagIn] #[type]
-      let result ← CreateProg.operation (.gmir arithOpcode) #[tmp.res[0]!, ext.res[0]!] #[type]
+      let result ← CreateProg.operation (.gmir arithOpcode) #[(tmp.res[0]'(by grind)), (ext.res[0]'(by grind))] #[type]
       let zero ← createConstant type 0
-      let zeroOperand := if isAdd then result.res[0]! else tmp.res[0]!
-      let isZero ← CreateProg.operation (.gmir .g_icmp) #[zeroOperand, zero.res[0]!] #[flagType]
+      let zeroOperand := if isAdd then (result.res[0]'(by grind)) else (tmp.res[0]'(by grind))
+      let isZero ← CreateProg.operation (.gmir .g_icmp) #[zeroOperand, (zero.res[0]'(by grind))] #[flagType]
         (.inl { predicate := .eq })
-      let flag2 ← CreateProg.operation (.gmir .g_and) #[isZero.res[0]!, flagIn] #[flagType]
-      let flagOut ← CreateProg.operation (.gmir .g_or) #[flag.res[0]!, flag2.res[0]!] #[flagType]
-      return #[result.res[0]!, flagOut.res[0]!])
+      let flag2 ← CreateProg.operation (.gmir .g_and) #[(isZero.res[0]'(by grind)), flagIn] #[flagType]
+      let flagOut ← CreateProg.operation (.gmir .g_or) #[(flag.res[0]'(by grind)), (flag2.res[0]'(by grind))] #[flagType]
+      return #[(result.res[0]'(by grind)), (flagOut.res[0]'(by grind))])
     (fun results => results)
 
 /--
@@ -446,11 +466,11 @@ def narrowAddSub (isAdd : Bool) (width : Nat) : Pattern OpCode :=
       let carryType ← CreateProg.type (IntegerType.signless 1)
       let lhsHalves ← CreateProg.operation (.gmir .g_unmerge_values) #[lhs] #[halfType, halfType]
       let rhsHalves ← CreateProg.operation (.gmir .g_unmerge_values) #[rhs] #[halfType, halfType]
-      let lo ← CreateProg.operation (.gmir loOpcode) #[lhsHalves.res[0]!, rhsHalves.res[0]!]
+      let lo ← CreateProg.operation (.gmir loOpcode) #[(lhsHalves.res[0]'(by grind)), (rhsHalves.res[0]'(by grind))]
         #[halfType, carryType]
       let hi ← CreateProg.operation (.gmir hiOpcode)
-        #[lhsHalves.res[1]!, rhsHalves.res[1]!, lo.res[1]!] #[halfType, carryType]
-      CreateProg.operation (.gmir .g_merge_values) #[lo.res[0]!, hi.res[0]!] #[type])
+        #[(lhsHalves.res[1]'(by grind)), (rhsHalves.res[1]'(by grind)), (lo.res[1]'(by grind))] #[halfType, carryType]
+      CreateProg.operation (.gmir .g_merge_values) #[(lo.res[0]'(by grind)), (hi.res[0]'(by grind))] #[type])
     (fun merge => merge)
 
 public section
@@ -488,15 +508,15 @@ def lowerAddSubSatToAddoSubo (opcode : GMIR) (isSigned isAdd : Bool) : Pattern O
     (fun (type, lhs, rhs) => do
       let boolType ← CreateProg.type (IntegerType.signless 1)
       let overflowRes ← CreateProg.operation (.gmir overflowOp) #[lhs, rhs] #[type, boolType]
-      let tmp := overflowRes.res[0]!
-      let ov := overflowRes.res[1]!
+      let tmp := (overflowRes.res[0]'(by grind))
+      let ov := (overflowRes.res[1]'(by grind))
       let clamp ← if isSigned then do
           let shiftAmount ← widthConstant type type (· - 1)
-          let sign ← CreateProg.operation (.gmir .g_ashr) #[tmp, shiftAmount.res[0]!] #[type]
+          let sign ← CreateProg.operation (.gmir .g_ashr) #[tmp, (shiftAmount.res[0]'(by grind))] #[type]
           let minVal ← widthConstant type type fun w => -2 ^ (w - 1)
-          CreateProg.operation (.gmir .g_add) #[sign.res[0]!, minVal.res[0]!] #[type]
+          CreateProg.operation (.gmir .g_add) #[(sign.res[0]'(by grind)), (minVal.res[0]'(by grind))] #[type]
         else createConstant type (if isAdd then -1 else 0)
-      CreateProg.operation (.gmir .g_select) #[ov, clamp.res[0]!, tmp] #[type])
+      CreateProg.operation (.gmir .g_select) #[ov, (clamp.res[0]'(by grind)), tmp] #[type])
     (fun op => op)
 
 /--
@@ -523,20 +543,20 @@ def lowerShlSat (isSigned : Bool) : Pattern OpCode :=
     (fun (type, lhs, rhs) => do
       let boolType ← CreateProg.type (IntegerType.signless 1)
       let result ← CreateProg.operation (.gmir .g_shl) #[lhs, rhs] #[type]
-      let orig ← CreateProg.operation (.gmir shiftBack) #[result.res[0]!, rhs] #[type]
+      let orig ← CreateProg.operation (.gmir shiftBack) #[(result.res[0]'(by grind)), rhs] #[type]
       let satVal ← if isSigned then do
           let satMin ← widthConstant type type fun w => -2 ^ (w - 1)
           let satMax ← widthConstant type type fun w => 2 ^ (w - 1) - 1
           let zero ← createConstant type 0
           let cmpProps ← CreateProg.property (.gmir .g_icmp) { predicate := .slt }
-          let cmp ← CreateProg.operation (.gmir .g_icmp) #[lhs, zero.res[0]!] #[boolType] cmpProps
+          let cmp ← CreateProg.operation (.gmir .g_icmp) #[lhs, (zero.res[0]'(by grind))] #[boolType] cmpProps
           CreateProg.operation (.gmir .g_select)
-            #[cmp.res[0]!, satMin.res[0]!, satMax.res[0]!] #[type]
+            #[(cmp.res[0]'(by grind)), (satMin.res[0]'(by grind)), (satMax.res[0]'(by grind))] #[type]
         else createConstant type (-1)
       let ovProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
-      let ov ← CreateProg.operation (.gmir .g_icmp) #[lhs, orig.res[0]!] #[boolType] ovProps
+      let ov ← CreateProg.operation (.gmir .g_icmp) #[lhs, (orig.res[0]'(by grind))] #[boolType] ovProps
       CreateProg.operation (.gmir .g_select)
-        #[ov.res[0]!, satVal.res[0]!, result.res[0]!] #[type])
+        #[(ov.res[0]'(by grind)), (satVal.res[0]'(by grind)), (result.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /--
@@ -566,9 +586,9 @@ def lowerThreewayCompare (signed : Bool) : Pattern OpCode :=
         { predicate := if signed then .slt else .ult }
       let isGT ← CreateProg.operation (.gmir .g_icmp) #[lhs, rhs] #[boolType] gtProps
       let isLT ← CreateProg.operation (.gmir .g_icmp) #[lhs, rhs] #[boolType] ltProps
-      let isGT ← CreateProg.operation (.gmir .g_zext) #[isGT.res[0]!] #[resultType]
-      let isLT ← CreateProg.operation (.gmir .g_zext) #[isLT.res[0]!] #[resultType]
-      CreateProg.operation (.gmir .g_sub) #[isGT.res[0]!, isLT.res[0]!] #[resultType])
+      let isGT ← CreateProg.operation (.gmir .g_zext) #[(isGT.res[0]'(by grind))] #[resultType]
+      let isLT ← CreateProg.operation (.gmir .g_zext) #[(isLT.res[0]'(by grind))] #[resultType]
+      CreateProg.operation (.gmir .g_sub) #[(isGT.res[0]'(by grind)), (isLT.res[0]'(by grind))] #[resultType])
     (fun op => op)
 
 /--
@@ -593,15 +613,15 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
       let lhsExt ← CreateProg.operation (.gmir extOp) #[lhs] #[wideType]
       let rhsExt ← CreateProg.operation (.gmir extOp) #[rhs] #[wideType]
       let product ← CreateProg.operation (.gmir .g_mul)
-        #[lhsExt.res[0]!, rhsExt.res[0]!] #[wideType]
+        #[(lhsExt.res[0]'(by grind)), (rhsExt.res[0]'(by grind))] #[wideType]
       -- The fallback width is unreachable: the root was matched at an `IntegerType`.
       let amount ← createConstantWith wideType type fun narrow =>
         match narrow.val with
         | .integerType narrow => (narrow.bitwidth : Int)
         | _ => 0
       let shifted ← CreateProg.operation (.gmir (if signed then .g_ashr else .g_lshr))
-        #[product.res[0]!, amount.res[0]!] #[wideType]
-      CreateProg.operation (.gmir .g_trunc) #[shifted.res[0]!] #[type])
+        #[(product.res[0]'(by grind)), (amount.res[0]'(by grind))] #[wideType]
+      CreateProg.operation (.gmir .g_trunc) #[(shifted.res[0]'(by grind))] #[type])
     (fun trunc => trunc)
 
 /-- The pattern that lowers `opcode`, if it can be lowered. -/
@@ -721,13 +741,17 @@ def narrowScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) → Option 
   so these are local rewrites. -/
 
 /-- The uses of `block` as a successor, one for each edge into it. -/
-private def incomingEdges (ctx : IRContext OpCode) (block : BlockPtr) : List BlockOperandPtr :=
+private def incomingEdges (ctx : WfIRContext OpCode) (block : BlockPtr)
+    (hblock : block.InBounds ctx.raw) : List {edge : BlockOperandPtr // edge.InBounds ctx.raw} :=
   Id.run do
     let mut edges := []
-    let mut use? := block.getFirstUse! ctx
-    while let some use := use? do
-      edges := use :: edges
-      use? := use.getNextUse! ctx
+    let mut next : {p : Option BlockOperandPtr // p.maybe BlockOperandPtr.InBounds ctx.raw} :=
+      ⟨block.getFirstUse ctx.raw hblock, by grind⟩
+    while hn : next.val.isSome do
+      let edge := next.val.get hn
+      have hedge : edge.InBounds ctx.raw := by grind
+      edges := ⟨edge, hedge⟩ :: edges
+      next := ⟨edge.getNextUse ctx.raw hedge, by grind⟩
     return edges.reverse
 
 /--
@@ -736,25 +760,42 @@ Widens argument `i` of `block` to `width` bits for each `(i, width)` in `args`, 
 Returns `none` if a predecessor is not a branch.
 -/
 def widenBlockArguments (block : BlockPtr) (args : List (Nat × Nat))
-    (ctx : WfIRContext OpCode) : Option (WfIRContext OpCode) := do
-  let edges ← (incomingEdges ctx.raw block).mapM fun edge =>
-    return (edge.op, ← BranchOpInterface.getSuccessorOperands? edge.op edge.index ctx.raw)
-  -- The `g_trunc`s go first: a branch from the block back to itself passes a `g_anyext` of one.
-  let start := InsertPoint.atStart! block ctx.raw
-  let ctx ← args.foldlM (init := ctx) fun ctx (i, width) => do
-    let arg : BlockArgumentPtr := { block := block, index := i }
-    let type := (ValuePtr.blockArgument arg).getType! ctx.raw
-    let ctx := WfRewriter.setType! ctx arg (IntegerType.signless width)
-    let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[type] #[] #[] #[]
-      (({ nsw := false, nuw := false } : NswNuwProperties) : propertiesOf GMIR.g_trunc) start
-    let ctx := WfRewriter.replaceValue! ctx arg (trunc.getResult 0)
-    return WfRewriter.pushOperand! ctx trunc arg
-  edges.foldlM (init := ctx) fun ctx (branch, operands) => args.foldlM (init := ctx)
-    fun ctx (i, width) => do
-      let operand : OpOperandPtr := { op := branch, index := operands.getOperandIndex i }
-      let (ctx, ext) ← WfRewriter.createOp! ctx GMIR.g_anyext #[IntegerType.signless width]
-        #[branch.getOperand! ctx.raw operand.index] #[] #[] () (InsertPoint.before branch)
-      return WfRewriter.replaceOperand! ctx operand (ext.getResult 0)
+    (ctx : WfIRContext OpCode)
+    (hblock : block.InBounds ctx.raw := by grind) : Option (ContextExtension ctx) := do
+  let arguments ← args.mapM fun (i, width) => do
+    let argument ← (block.argumentPtrs ctx.raw hblock)[i]?
+    return (argument, width)
+  let uses ← (incomingEdges ctx block hblock).mapM fun (edge : {e : BlockOperandPtr // e.InBounds ctx.raw}) => do
+    have hbranch : edge.val.op.InBounds ctx.raw := by grind [edge.property]
+    let forwarded ← BranchOpInterface.getSuccessorOperands? edge.val.op edge.val.index ctx.raw
+    args.mapM fun (i, width) => do
+      let operand ← (edge.val.op.operandPtrs ctx.raw hbranch)[forwarded.getOperandIndex i]?
+      return (operand, width)
+  let start := InsertPoint.atStart block ctx.raw hblock
+  have hstart : start.InBounds ctx.raw := by grind
+  -- Restore the original argument type at block entry before extending incoming edges.
+  let extension ← arguments.foldlM (init := ContextExtension.refl ctx) fun extension (argument, width) => do
+    have harg := extension.value_inBounds argument.property
+    let type := argument.val.getType extension.ctx.raw harg
+    let extension := extension.setType argument.val (IntegerType.signless width) harg
+    rlet! (extension, trunc) ← extension.createOp (.gmir .g_trunc) #[type] #[] #[] #[]
+      ({ nsw := false, nuw := false } : NswNuwProperties) (some start)
+      (by grind) (by grind) (by grind) (by grind)
+    have harg := extension.value_inBounds argument.property
+    have htrunc : (ValuePtr.opResult (trunc.getResult 0)).InBounds extension.ctx.raw := by grind
+    rlet! extension ← extension.replaceValue argument.val (trunc.getResult 0) harg htrunc
+    return extension.pushOperand trunc argument.val (by grind) (extension.value_inBounds argument.property)
+  uses.flatten.foldlM (init := extension) fun extension (operand, width) => do
+    have hoperand := extension.operand_inBounds operand.property
+    let input := operand.val.getValue extension.ctx.raw hoperand
+    have hinput : input.InBounds extension.ctx.raw := by grind
+    have hip : (InsertPoint.before operand.val.op).InBounds extension.ctx.raw := by grind
+    rlet! (extension, ext) ← extension.createOp (.gmir .g_anyext) #[IntegerType.signless width]
+      #[input] #[] #[] () (some (.before operand.val.op))
+      (by grind) (by grind) (by grind) (by grind)
+    return extension.replaceOperand operand.val (ext.getResult 0)
+      (extension.operand_inBounds operand.property)
+      (by apply ContextExtension.createOp_result_inBounds; assumption; simp)
 
 end
 

@@ -97,18 +97,22 @@ def TypeAttr.verifyIoAddressType
 
 /-- Operands `base` and `base + 1` must be a `!llvm.ptr` and an integer byte count, respectively. -/
 def Io.verifyBufferOperands {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) (base : Nat) (instrName : String) :
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (base : Nat) (instrName : String)
+    (hop : op.InBounds ctx.raw := by grind)
+    (hrange : base + 1 < op.getNumOperands ctx.raw hop := by grind) :
     Except String PUnit := do
-  ((op.getOperand! ctx.raw base).getType! ctx.raw).verifyLlvmPointerType
+  ((op.getOperand ctx.raw base).getType ctx.raw).verifyLlvmPointerType
     s!"{instrName}: Expected operand {base} to have !llvm.ptr type"
-  ((op.getOperand! ctx.raw (base + 1)).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw (base + 1)).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand {base + 1} to have integer type"
 
 /-- Result 0 must be the `i64` status. -/
 def Io.verifyStatusResult {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) (instrName : String) :
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (instrName : String)
+    (hop : op.InBounds ctx.raw := by grind)
+    (hresult : 0 < op.getNumResults ctx.raw hop := by grind) :
     Except String PUnit :=
-  ((op.getResult 0).getType! ctx.raw).verifyI64
+  ((op.getResult 0).getType ctx.raw).verifyI64
     s!"{instrName}: Expected result 0 to have i64 type"
 
 /--
@@ -119,28 +123,28 @@ their result 0 is an `i64` status, with `recv` adding an `!io.address`.
 @[expose]
 def Io.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Io]
     (opType : Io) (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   op.checkIsNonNullIntegerType ctx opIn
-  match opType with
+  match hType : opType with
   | .self =>
-    op.verifyPlainOpCounts ctx opIn 0 1
-    ((op.getResult 0).getType! ctx.raw).verifyIoAddressType
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    ((op.getResult 0).getType ctx.raw).verifyIoAddressType
       s!"{instrName}: Expected result 0 to have !io.address type"
   | .send =>
-    op.verifyPlainOpCounts ctx opIn 3 1
-    ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIoAddressType
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 3 1).withSuccessProof
+    ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIoAddressType
       s!"{instrName}: Expected operand 0 to have !io.address type"
     Io.verifyBufferOperands op ctx 1 instrName
     Io.verifyStatusResult op ctx instrName
   | .recv =>
-    op.verifyPlainOpCounts ctx opIn 2 2
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 2).withSuccessProof
     Io.verifyBufferOperands op ctx 0 instrName
     Io.verifyStatusResult op ctx instrName
-    ((op.getResult 1).getType! ctx.raw).verifyIoAddressType
+    ((op.getResult 1).getType ctx.raw).verifyIoAddressType
       s!"{instrName}: Expected result 1 to have !io.address type"
   | .rand =>
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     Io.verifyBufferOperands op ctx 0 instrName
     Io.verifyStatusResult op ctx instrName
 

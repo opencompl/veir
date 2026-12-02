@@ -43,6 +43,34 @@ public section
 
 namespace Veir.MIRPrinter
 
+/-- Snapshot a sibling chain without losing its allocation certificates. -/
+def collectCertifiedOps (ctx : IRContext OpCode) (first : Option OperationPtr)
+    (hfirst : first.maybe OperationPtr.InBounds ctx) (hctx : ctx.FieldsInBounds) :
+    Array {op : OperationPtr // op.InBounds ctx} := Id.run do
+  let mut result := #[]
+  let mut current : {next : Option OperationPtr // next.maybe OperationPtr.InBounds ctx} :=
+    ⟨first, hfirst⟩
+  while hc : current.val.isSome do
+    let op := current.val.get hc
+    have hop : op.InBounds ctx := by grind
+    result := result.push ⟨op, hop⟩
+    current := ⟨op.getNextOp ctx hop, by grind⟩
+  return result
+
+/-- Snapshot a block chain while retaining the allocation evidence of its links. -/
+def collectCertifiedBlocks (ctx : IRContext OpCode) (first : Option BlockPtr)
+    (hfirst : first.maybe BlockPtr.InBounds ctx) (hctx : ctx.FieldsInBounds) :
+    Array {block : BlockPtr // block.InBounds ctx} := Id.run do
+  let mut result := #[]
+  let mut current : {next : Option BlockPtr // next.maybe BlockPtr.InBounds ctx} :=
+    ⟨first, hfirst⟩
+  while hc : current.val.isSome do
+    let block := current.val.get hc
+    have hb : block.InBounds ctx := by grind
+    result := result.push ⟨block, hb⟩
+    current := ⟨block.getNextBlock ctx hb, by grind⟩
+  return result
+
 /-- A conservative subset of names that need no quoting in LLVM IR or YAML. -/
 private def isBareName (name : String) : Bool :=
   let isInitial := fun c : Char =>
@@ -102,25 +130,23 @@ def resultVreg (opId i : Nat) : String :=
 
 /-- Virtual-register name for a value: `resultVreg` for op results,
     `%arg<blockId>_<i>` for block arguments. -/
-def vreg (ctx : IRContext OpCode) (v : ValuePtr) : String :=
+def vreg (_ctx : IRContext OpCode) (v : ValuePtr) : String :=
   match v with
-  | .opResult rp =>
-    resultVreg (rp.getOwner! ctx).id (rp.getIndex! ctx)
-  | .blockArgument bp =>
-    s!"%arg{(bp.getOwner! ctx).id}_{bp.getIndex! ctx}"
+  | .opResult rp => resultVreg rp.op.id rp.index
+  | .blockArgument bp => s!"%arg{bp.block.id}_{bp.index}"
 
 /-- The integer `value` property of an op (immediate operations), if present. -/
-def immValue? (ctx : IRContext OpCode) (op : OperationPtr) : Option Int :=
-  let opType := op.getOpType! ctx
-  let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
+def immValue? (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : Option Int :=
+  let opType := op.getOpType ctx
+  let d := Properties.toAttrDict opType (op.getProperties ctx opType)
   match d["value".toUTF8]? with
   | some (.integerAttr a) => some a.value
   | _ => none
 
 /-- Whether an op carries the optional `volatile_` unit property. -/
-def isVolatile (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
-  let opType := op.getOpType! ctx
-  let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
+def isVolatile (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : Bool :=
+  let opType := op.getOpType ctx
+  let d := Properties.toAttrDict opType (op.getProperties ctx opType)
   match d["volatile_".toUTF8]? with
   | some (.unitAttr _) => true
   | _ => false
@@ -134,44 +160,48 @@ def volatileMemOperandSuffix (isLoad : Bool) (bitwidth : Nat) (volatile_ : Bool)
     ""
 
 /-- The `operandSegmentSizes` property of a branch op, if present. -/
-def segments? (ctx : IRContext OpCode) (op : OperationPtr) : Option (Array Int) :=
-  let opType := op.getOpType! ctx
-  let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
+def segments? (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : Option (Array Int) :=
+  let opType := op.getOpType ctx
+  let d := Properties.toAttrDict opType (op.getProperties ctx opType)
   match d["operandSegmentSizes".toUTF8]? with
   | some (.denseArrayAttr a) => some a.values
   | _ => none
 
 /-- All operands of `op` as an array. -/
-def getOperands (ctx : IRContext OpCode) (op : OperationPtr) : Array ValuePtr := Id.run do
-  let mut a := #[]
-  for i in 0...(op.getNumOperands! ctx) do
-    a := a.push (op.getOperand! ctx i)
-  return a
+def getOperands (ctx : IRContext OpCode) (op : OperationPtr)
+    (hop : op.InBounds ctx := by grind) : Array ValuePtr :=
+  op.getOperands ctx hop
 
 /-- The terminator (last op) of a block, given its first op. -/
-partial def lastOp (ctx : IRContext OpCode) (op : OperationPtr) : OperationPtr :=
-  match op.getNextOp! ctx with
-  | some n => lastOp ctx n
-  | none => op
-
-/-- Blocks of a region, in order. -/
-partial def collectBlocks (ctx : IRContext OpCode) (b : Option BlockPtr)
-    (acc : Array BlockPtr := #[]) : Array BlockPtr :=
-  match b with
-  | none => acc
-  | some bp => collectBlocks ctx (bp.getNextBlock! ctx) (acc.push bp)
+def lastOp (ctx : IRContext OpCode) (op : OperationPtr)
+    (hop : op.InBounds ctx) (hctx : ctx.FieldsInBounds) :
+    {last : OperationPtr // last.InBounds ctx} :=
+  letI : Inhabited {last : OperationPtr // last.InBounds ctx} := ⟨⟨op, hop⟩⟩
+  Id.run do
+    let mut current : {last : OperationPtr // last.InBounds ctx} := ⟨op, hop⟩
+    while hn : (current.val.getNextOp ctx current.property).isSome do
+      let next := (current.val.getNextOp ctx current.property).get hn
+      current := ⟨next, by grind⟩
+    return current
 
 /-- Operations of a block, in order. -/
-partial def collectOps (ctx : IRContext OpCode) (op : Option OperationPtr)
-    (acc : Array OperationPtr := #[]) : Array OperationPtr :=
-  match op with
-  | none => acc
-  | some o => collectOps ctx (o.getNextOp! ctx) (acc.push o)
+def collectOps (ctx : IRContext OpCode) (op : Option OperationPtr)
+    (hop : op.maybe OperationPtr.InBounds ctx) (hctx : ctx.FieldsInBounds) : Array OperationPtr :=
+  (collectCertifiedOps ctx op hop hctx).map Subtype.val
+
+@[grind →]
+theorem collectOps_inBounds {ctx : IRContext OpCode} {first : Option OperationPtr}
+    {hfirst : first.maybe OperationPtr.InBounds ctx} {hctx : ctx.FieldsInBounds}
+    (hmem : op ∈ collectOps ctx first hfirst hctx) : op.InBounds ctx := by
+  simp only [collectOps, Array.mem_map] at hmem
+  obtain ⟨certified, _, rfl⟩ := hmem
+  exact certified.property
+
 
 /-- The `(size, alignment)` in bytes of a `riscv_stack.alloca`, if `op` is one. -/
-def allocaShape? (ctx : IRContext OpCode) (op : OperationPtr) : Option (Int × Int) :=
-  let opType := op.getOpType! ctx
-  let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
+def allocaShape? (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : Option (Int × Int) :=
+  let opType := op.getOpType ctx
+  let d := Properties.toAttrDict opType (op.getProperties ctx opType)
   match opType, d["size".toUTF8]?, d["alignment".toUTF8]? with
   | .riscv_stack .alloca, some (.integerAttr size), some (.integerAttr align) =>
     some (size.value, align.value)
@@ -209,22 +239,28 @@ structure Frame where
 
 /-- Assign a frame index to every alloca in `blocks` and decide which of them
     fold into their accesses. -/
-def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.run do
+def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) (hctx : ctx.FieldsInBounds) : Frame := Id.run do
   let mut fi : Std.HashMap Nat Nat := {}
   let mut objects : Array (Int × Int) := #[]
   let mut escaped : List Nat := []
-  for b in blocks do
-    for op in collectOps ctx (b.getFirstOp! ctx) do
+  for hmem : b in blocks do
+    have hb := hblocks b hmem
+    for hmemOp : op in collectOps ctx (b.getFirstOp ctx hb) (by grind) hctx do
+      have hop : op.InBounds ctx := collectOps_inBounds hmemOp
       match allocaShape? ctx op with
       | some shape =>
         fi := fi.insert op.id objects.size
         objects := objects.push shape
       | none => pure ()
-      let opType := op.getOpType! ctx
-      for i in 0...(op.getNumOperands! ctx) do
-        match op.getOperand! ctx i with
+      let opType := op.getOpType ctx
+      for hi : i in 0...(op.getNumOperands ctx hop) do
+        have hindex : i < op.getNumOperands ctx hop := by grind
+        let operand := op.getOperand ctx i hop hindex
+        have hoperand : operand.InBounds ctx := OperationPtr.getOperand_inBounds hctx hop hindex
+        match hvalue : operand with
         | .opResult rp =>
-          let owner := rp.getOwner! ctx
+          let owner := rp.op
           if !isFrameBaseOperand opType i && (allocaShape? ctx owner).isSome then
             escaped := owner.id :: escaped
         | _ => pure ()
@@ -239,7 +275,7 @@ def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.r
 def operandOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
   match v with
   | .opResult rp =>
-    let owner := rp.getOwner! ctx
+    let owner := rp.op
     if fr.folded.contains owner.id then s!"%stack.{fr.fi[owner.id]!}" else vreg ctx v
   | _ => vreg ctx v
 
@@ -250,21 +286,28 @@ def bbOf (blocks : Array BlockPtr) (id : Nat) : Nat := Id.run do
   return 0
 
 /-- Successor block ids of a block (via its terminator). -/
-def succIds (ctx : IRContext OpCode) (b : BlockPtr) : List Nat :=
-  match b.getFirstOp! ctx with
+def succIds (ctx : IRContext OpCode) (b : BlockPtr)
+    (hb : b.InBounds ctx) (hctx : ctx.FieldsInBounds) : List Nat :=
+  match hfirst : b.getFirstOp ctx hb with
   | none => []
   | some f =>
-    let term := lastOp ctx f
-    (List.range (term.getNumSuccessors! ctx)).map (fun k => (term.getSuccessor! ctx k).id)
+    let ⟨term, hterm⟩ := lastOp ctx f (by grind) hctx
+    (term.getSuccessors ctx hterm).toList.map (·.id)
 
 /-- Block ids reachable from the entry, via a worklist over successors. -/
 partial def reachable (ctx : IRContext OpCode) (blocks : Array BlockPtr)
-    (work : List Nat) (seen : List Nat := []) : List Nat :=
+    (work : List Nat) (hblocks : ∀ b ∈ blocks, b.InBounds ctx)
+    (hctx : ctx.FieldsInBounds) (seen : List Nat := []) : List Nat :=
   match work with
   | [] => seen
   | id :: rest =>
-    if seen.contains id then reachable ctx blocks rest seen
-    else reachable ctx blocks (succIds ctx (blocks[bbOf blocks id]!) ++ rest) (id :: seen)
+    if seen.contains id then reachable ctx blocks rest hblocks hctx seen
+    else
+      match hlookup : blocks[bbOf blocks id]? with
+      | none => reachable ctx blocks rest hblocks hctx (id :: seen)
+      | some b =>
+        reachable ctx blocks (succIds ctx b (by grind) hctx ++ rest)
+          hblocks hctx (id :: seen)
 
 /-- Reg-reg mnemonic for a riscv opcode. -/
 def regRegMnem : Riscv → Option String
@@ -307,8 +350,8 @@ def unaryMnem : Riscv → Option String
   | _ => none
 
 /-- The block-argument values passed to each successor of a terminator. -/
-def succArgs (ctx : IRContext OpCode) (term : OperationPtr) : Array (Array ValuePtr) := Id.run do
-  let nsucc := term.getNumSuccessors! ctx
+def succArgs (ctx : IRContext OpCode) (term : OperationPtr) (hop : term.InBounds ctx := by grind) : Array (Array ValuePtr) := Id.run do
+  let nsucc := term.getNumSuccessors ctx
   let ops := getOperands ctx term
   let segs := segments? ctx term
   -- leading segments (one per comparison operand) are not block args
@@ -341,7 +384,8 @@ structure EdgePlan where
   /-- trampolines to emit, as (trampolineIndex, targetBlockIndex), in index order. -/
   tramps : Array (Nat × Nat)
 
-def planEdges (ctx : IRContext OpCode) (blocks : Array BlockPtr) : EdgePlan := Id.run do
+def planEdges (ctx : IRContext OpCode) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) (hctx : ctx.FieldsInBounds) : EdgePlan := Id.run do
   let n := blocks.size
   -- Pass 1: assign trampoline indices to degenerate branches with differing args.
   let mut split : Array (Option (Nat × Nat)) := #[]
@@ -350,40 +394,44 @@ def planEdges (ctx : IRContext OpCode) (blocks : Array BlockPtr) : EdgePlan := I
   let mut tramps : Array (Nat × Nat) := #[]
   let mut trampEdges : Array (Nat × Nat × Array ValuePtr) := #[]
   let mut nextIdx := n
-  for bi in 0...n do
-    match blocks[bi]!.getFirstOp! ctx with
+  for hbi : bi in 0...n do
+    have hi : bi < blocks.size := by grind
+    have hb := hblocks blocks[bi] (Array.getElem_mem hi)
+    match hfirst : blocks[bi].getFirstOp ctx hb with
     | none => pure ()
     | some f =>
-      let term := lastOp ctx f
-      if term.getNumSuccessors! ctx == 2 &&
-         (term.getSuccessor! ctx 0).id == (term.getSuccessor! ctx 1).id then
-        let a := succArgs ctx term
-        if (a[0]!).map (vreg ctx) != (a[1]!).map (vreg ctx) then
-          let s := bbOf blocks (term.getSuccessor! ctx 0).id
-          let t0 := nextIdx
-          let t1 := nextIdx + 1
-          nextIdx := nextIdx + 2
-          split := split.set! bi (some (t0, t1))
-          tramps := (tramps.push (t0, s)).push (t1, s)
-          trampEdges := (trampEdges.push (t0, s, a[0]!)).push (t1, s, a[1]!)
+      let ⟨term, hterm⟩ := lastOp ctx f (by grind) hctx
+      if hArity : term.getNumSuccessors ctx hterm = 2 then
+        if (term.getSuccessor ctx 0).id == (term.getSuccessor ctx 1).id then
+          let a := succArgs ctx term
+          if (a[0]!).map (vreg ctx) != (a[1]!).map (vreg ctx) then
+            let s := bbOf blocks (term.getSuccessor ctx 0).id
+            let t0 := nextIdx
+            let t1 := nextIdx + 1
+            nextIdx := nextIdx + 2
+            split := split.set! bi (some (t0, t1))
+            tramps := (tramps.push (t0, s)).push (t1, s)
+            trampEdges := (trampEdges.push (t0, s, a[0]!)).push (t1, s, a[1]!)
   let total := nextIdx
   -- Pass 2: predecessors for every block (real blocks + trampolines).
   let mut preds : Array (Array (Nat × Array ValuePtr)) := #[]
   for _ in 0...total do
     preds := preds.push #[]
-  for bi in 0...n do
-    match blocks[bi]!.getFirstOp! ctx with
+  for hbi : bi in 0...n do
+    have hi : bi < blocks.size := by grind
+    have hb := hblocks blocks[bi] (Array.getElem_mem hi)
+    match hfirst : blocks[bi].getFirstOp ctx hb with
     | none => pure ()
     | some f =>
       match split[bi]! with
       | some _ => pure ()  -- this block's edges flow through its trampolines
       | none =>
-        let term := lastOp ctx f
+        let ⟨term, hterm⟩ := lastOp ctx f (by grind) hctx
         let args := succArgs ctx term
         -- Each target's PHIs need only one input from this predecessor.
         let mut seenTargets : List Nat := []
-        for k in 0...term.getNumSuccessors! ctx do
-          let tid := (term.getSuccessor! ctx k).id
+        for hk : k in 0...term.getNumSuccessors ctx do
+          let tid := (term.getSuccessor ctx k).id
           if !seenTargets.contains tid then
             seenTargets := tid :: seenTargets
             let ti := bbOf blocks tid
@@ -394,9 +442,9 @@ def planEdges (ctx : IRContext OpCode) (blocks : Array BlockPtr) : EdgePlan := I
 
 /-- The decoded callee symbol name of a direct `riscv_cf.call`;
     `none` when indirect. -/
-def callee? (ctx : IRContext OpCode) (op : OperationPtr) : Option String :=
-  let opType := op.getOpType! ctx
-  let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
+def callee? (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : Option String :=
+  let opType := op.getOpType ctx
+  let d := Properties.toAttrDict opType (op.getProperties ctx opType)
   match d["callee".toUTF8]? with
   | some (.flatSymbolRefAttr c) => some (symbolName c)
   | _ => none
@@ -409,11 +457,11 @@ def maxRegArgs : Nat := 8
 def maxRegResults : Nat := 2
 
 /-- The MLIR name of `op`'s operation, such as `llvm.call`. -/
-def opName (ctx : IRContext OpCode) (op : OperationPtr) : String :=
-  String.fromUTF8! (IsOpCode.name (op.getOpType! ctx))
+def opName (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : String :=
+  String.fromUTF8! (IsOpCode.name (op.getOpType ctx))
 
 /-- The error for an operation the printer has no translation for. -/
-def unhandled (op : OperationPtr) (ctx : IRContext OpCode) : IO.Error :=
+def unhandled (op : OperationPtr) (ctx : IRContext OpCode) (hop : op.InBounds ctx := by grind) : IO.Error :=
   IO.userError s!"'{opName ctx op}' cannot be printed as MIR"
 
 /-- The alignment of the incoming stack argument slot `k`, at offset `8 * k`
@@ -432,12 +480,12 @@ def stackArgAlignSuffix (k : Nat) : String :=
     results out of a0... Direct targets carry the call relocation flag needed
     by LLVM's object emitter. An indirect target goes through a `gprjalrnonx7`
     copy -- the register class `PseudoCALLIndirect` requires. -/
-def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
+def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) (hop : op.InBounds ctx := by grind) : IO Unit := do
   let ops := getOperands ctx op
   let callee := callee? ctx op
   -- An indirect call's first operand is the target; the rest are arguments.
   let args := if callee.isSome then ops else ops.extract 1 ops.size
-  let nres := op.getNumResults! ctx
+  let nres := op.getNumResults ctx
   if args.size > maxRegArgs || nres > maxRegResults then
     throw (IO.userError
       s!"riscv_cf.call with {args.size} arguments and {nres} results is not supported")
@@ -468,16 +516,17 @@ def emitReturn (ctx : IRContext OpCode) (fr : Frame) (ops : Array ValuePtr) : IO
   IO.println ("    PseudoRET" ++ String.intercalate "," uses)
 
 /-- Emit a single non-terminator operation. -/
-def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
-  let opType := op.getOpType! ctx
+def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr)
+    (hop : op.InBounds ctx := by grind) : IO Unit := do
+  let opType := op.getOpType ctx
   let ops := getOperands ctx op
   let res := s!"%v{op.id}:gpr"
   let v := fun (i : Nat) => operandOf ctx fr (ops[i]!)
   let imm := (immValue? ctx op).getD 0
   let volatile_ := isVolatile ctx op
-  match opType with
+  match hType : opType with
   | .riscv rop =>
-    match rop with
+    match hRiscv : rop with
     | .li => IO.println s!"    {res} = PseudoLI {imm}"
     -- pseudo-instructions that expand to a specific real instruction form
     | .mv => IO.println s!"    {res} = COPY {v 0}"
@@ -492,7 +541,7 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
     | .zextw => IO.println s!"    {res} = ADD_UW {v 0}, $x0"
     | .zextb => IO.println s!"    {res} = ANDI {v 0}, 255"
     | .la =>
-      let props := op.getProperties! ctx Riscv.la
+      let props := op.getProperties ctx Riscv.la
       IO.println s!"    {res} = PseudoLLA {llvmSymbol (symbolName props.symbol)}"
     -- memory: loads (result ← mem[base + imm])
     | .ld  => IO.println s!"    {res} = LD {v 0}, {imm}{volatileMemOperandSuffix true 64 volatile_}"
@@ -522,7 +571,7 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
   -- operands, which may not be physical registers -- is valid MIR; the register
   -- allocator coalesces the copy away, leaving a direct `$x0` use in assembly.
   | .rv64 .get_register =>
-    match (op.getResultTypes! ctx)[0]?.bind (physRegName? ·.val) with
+    match (op.getResultTypes ctx)[0]?.bind (physRegName? ·.val) with
     | some name => IO.println s!"    {res} = COPY {name}"
     | none => throw (unhandled op ctx)
   -- A stack object is declared in the `stack` section, not by an instruction.
@@ -537,8 +586,8 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
 /-- Emit a terminator operation (branch / return).  `lsuccs` gives the lowered
     successor block index for each successor position (trampolines when split). -/
 def emitTerminator (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr)
-    (lsuccs : Array Nat) : IO Unit := do
-  let opType := op.getOpType! ctx
+    (lsuccs : Array Nat) (hop : op.InBounds ctx := by grind) : IO Unit := do
+  let opType := op.getOpType ctx
   let ops := getOperands ctx op
   let v := fun (i : Nat) => operandOf ctx fr (ops[i]!)
   let succ := fun (k : Nat) => lsuccs[k]!
@@ -579,48 +628,52 @@ def emitTerminator (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr)
 
 /-- Emit the op list of a block, treating the last op as the terminator. -/
 partial def emitOps (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr)
-    (lsuccs : Array Nat) : IO Unit := do
-  match op.getNextOp! ctx with
+    (lsuccs : Array Nat) (hctx : ctx.FieldsInBounds)
+    (hop : op.InBounds ctx := by grind) : IO Unit := do
+  match hnext : op.getNextOp ctx hop with
   | some n =>
-    emitRegular ctx fr op
-    emitOps ctx fr n lsuccs
+    emitRegular ctx fr op hop
+    emitOps ctx fr n lsuccs hctx (by grind)
   | none =>
     emitTerminator ctx fr op lsuccs
 
 /-- The lowered successor block indices for a real block, in successor order
     (the trampoline pair when the block's branch is edge-split). -/
 def loweredSuccs (ctx : IRContext OpCode) (blocks : Array BlockPtr)
-    (split : Array (Option (Nat × Nat))) (bi : Nat) (term : OperationPtr) : Array Nat :=
+    (split : Array (Option (Nat × Nat))) (bi : Nat) (term : OperationPtr) (hop : term.InBounds ctx := by grind) : Array Nat :=
   match split[bi]! with
   | some (t0, t1) => #[t0, t1]
   | none => Id.run do
     let mut r := #[]
-    for k in 0...term.getNumSuccessors! ctx do
-      r := r.push (bbOf blocks (term.getSuccessor! ctx k).id)
+    for hk : k in 0...term.getNumSuccessors ctx do
+      r := r.push (bbOf blocks (term.getSuccessor ctx k).id)
     return r
 
 /-- Emit one real basic block: label, successors, PHIs, then instructions. -/
 def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
     (split : Array (Option (Nat × Nat)))
-    (preds : Array (Array (Nat × Array ValuePtr))) (bi : Nat) : IO Unit := do
-  let b := blocks[bi]!
+    (preds : Array (Array (Nat × Array ValuePtr))) (bi : Nat)
+    (hbi : bi < blocks.size) (hblocks : ∀ b ∈ blocks, b.InBounds ctx)
+    (hctx : ctx.FieldsInBounds) : IO Unit := do
+  let b := blocks[bi]
+  have hb : b.InBounds ctx := hblocks b (Array.getElem_mem hbi)
   IO.println s!"  bb.{bi}:"
-  match b.getFirstOp! ctx with
+  match hfirst : b.getFirstOp ctx hb with
   | none => pure ()
   | some f =>
-    let term := lastOp ctx f
+    let ⟨term, hterm⟩ := lastOp ctx f (by grind) hctx
     let lsuccs := loweredSuccs ctx blocks split bi term
     -- Successors line: distinct lowered successor indices, in order. UNIMP
     -- is not an LLVM barrier, so its empty list must be explicit to prevent
     -- the MIR parser from inferring a fallthrough edge to the next block.
-    if !lsuccs.isEmpty || term.getOpType! ctx == .riscv_cf .unreachable then
+    if !lsuccs.isEmpty || term.getOpType ctx == .riscv_cf .unreachable then
       let mut sis : List Nat := []
       for si in lsuccs do
         if !sis.contains si then sis := sis ++ [si]
       let parts := sis.map (fun si => s!"%bb.{si}")
       IO.println s!"    successors: {String.intercalate ", " parts}"
     -- Non-entry block arguments become PHIs.
-    let np := b.getNumArguments! ctx
+    let np := b.getNumArguments ctx
     if np != 0 then
       let plist := preds[bi]!
       -- A block with no predecessors is the entry block, so its arguments are
@@ -643,7 +696,7 @@ def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
           let parts := plist.toList.map
             (fun (pbi, vals) => s!"{operandOf ctx fr (vals[ai]!)}, %bb.{pbi}")
           IO.println s!"    {name}:gpr = PHI {String.intercalate ", " parts}"
-    emitOps ctx fr f lsuccs
+    emitOps ctx fr f lsuccs hctx (by grind)
 
 /-- Emit a trampoline block: an unconditional jump to its target. -/
 def emitTrampoline (t : Nat) (s : Nat) : IO Unit := do
@@ -654,40 +707,55 @@ def emitTrampoline (t : Nat) (s : Nat) : IO Unit := do
 /-- The blocks of a function body reachable from its entry, in order.  A real
     codegen prunes the unreachable ones, and they break MIR liveness (their
     values aren't dominated by any real path). -/
-def reachableBlocks (ctx : IRContext OpCode) {op : OperationPtr} (funcOp : FunctionOp ctx op) :
-    Array BlockPtr :=
-  let allBlocks := collectBlocks ctx funcOp.getEntryBlock?
+def reachableBlocks (ctx : IRContext OpCode) {op : OperationPtr} (funcOp : FunctionOp ctx op)
+    (hctx : ctx.FieldsInBounds := by grind) :
+    {blocks : Array BlockPtr // ∀ b ∈ blocks, b.InBounds ctx} :=
+  let all := collectCertifiedBlocks ctx (funcOp.getEntryBlock? hctx)
+    (by
+      simp only [Option.maybe_def]
+      intro block hentry
+      exact funcOp.getEntryBlock?_inBounds hctx funcOp.inBounds hentry) hctx
+  let allBlocks := all.map Subtype.val
   let reach :=
     if allBlocks.isEmpty then []
-    else reachable ctx allBlocks [(allBlocks[0]!).id]
-  allBlocks.filter (fun b => reach.contains b.id)
+    else reachable ctx allBlocks [(allBlocks[0]!).id] (by grind) hctx
+  let result := all.filter (fun b => reach.contains b.val.id)
+  ⟨result.map Subtype.val, by
+    intro b hb
+    obtain ⟨block, _, rfl⟩ := Array.mem_map.mp hb
+    exact block.property⟩
 
 /-- Whether `op` is a function-like op with a body (as opposed to declaring an
     external function). -/
-def hasBody (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
-  match FunctionOp.of? op ctx with
+def hasBody (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx)
+    (hctx : ctx.FieldsInBounds) : Bool :=
+  match FunctionOp.of? op ctx hop with
   | some funcOp => !funcOp.isExternal
   | none => false
 
 /-- The `riscv_cf.call` ops in `blocks`. -/
-def calls (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Array OperationPtr :=
-  blocks.flatMap fun b =>
-    (collectOps ctx (b.getFirstOp! ctx)).filter (·.getOpType! ctx == .riscv_cf .call)
+def calls (ctx : IRContext OpCode) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) (hctx : ctx.FieldsInBounds) :
+    Array {op : OperationPtr // op.InBounds ctx} :=
+  blocks.attach.flatMap fun ⟨b, hmem⟩ =>
+    (collectCertifiedOps ctx (b.getFirstOp ctx (hblocks b hmem)) (by grind) hctx).filter
+      (fun op => op.val.getOpType ctx op.property == .riscv_cf .call)
 
 /-- The decoded symbols named by the `riscv.la` ops in `blocks`. -/
-def laSymbols (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Array String :=
-  blocks.flatMap fun b =>
-    (collectOps ctx (b.getFirstOp! ctx)).filterMap fun op =>
-      if op.getOpType! ctx == .riscv .la then
-        some (symbolName (op.getProperties! ctx Riscv.la).symbol)
-      else
-        none
+def laSymbols (ctx : IRContext OpCode) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) (hctx : ctx.FieldsInBounds) : Array String :=
+  blocks.attach.flatMap fun ⟨b, hmem⟩ =>
+    (collectCertifiedOps ctx (b.getFirstOp ctx (hblocks b hmem)) (by grind) hctx).filterMap fun op =>
+      if hCode : op.val.getOpType ctx op.property = .riscv .la then
+        some (symbolName (op.val.getProperties ctx Riscv.la).symbol)
+      else none
 
 /-- The number of arguments of the function whose reachable blocks are `blocks`:
     its entry block's arguments. -/
-def numArgs (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Nat :=
-  match blocks[0]? with
-  | some b => b.getNumArguments! ctx
+def numArgs (ctx : IRContext OpCode) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) : Nat :=
+  match hb : blocks[0]? with
+  | some b => b.getNumArguments ctx (by grind)
   | none => 0
 
 /-- Whether a value of type `t` lives in a RISC-V register, as every lowered value does. -/
@@ -703,31 +771,36 @@ def isRegType (t : Attribute) : Bool :=
   blocks, so only its kind is checked: its LLVM types merely name an external symbol.
 -/
 def checkFunction (ctx : IRContext OpCode) {op : OperationPtr} (funcOp : FunctionOp ctx op)
-    (blocks : Array BlockPtr) : Except String Unit := do
-  let opType := op.getOpType! ctx
+    (blocks : Array BlockPtr) (hctx : ctx.FieldsInBounds := by grind)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx := by grind) : Except String Unit := do
+  let opType := op.getOpType ctx funcOp.inBounds
   if opType != .llvm .func && opType != .riscv_cf .func then
-    throw s!"'{opName ctx op}' is not supported; functions must be llvm.func or riscv_cf.func"
+    throw s!"'{opName ctx op funcOp.inBounds}' is not supported; functions must be llvm.func or riscv_cf.func"
   if funcOp.isExternal then return
   for t in funcOp.getArgumentTypes do
     if !isRegType t then throw s!"argument of unlowered type {t}"
   for t in funcOp.getResultTypes do
     if !isRegType t && !(t matches .llvmVoidType _) then
       throw s!"result of unlowered type {t}"
-  for b in blocks do
-    for o in collectOps ctx (b.getFirstOp! ctx) do
-      match o.getOpType! ctx with
+  for hmem : b in blocks do
+    have hb := hblocks b hmem
+    for certified in collectCertifiedOps ctx (b.getFirstOp ctx hb) (by grind) hctx do
+      let o := certified.val
+      have ho := certified.property
+      match o.getOpType ctx ho with
       | .riscv _ | .riscv_cf _ | .rv64 _ | .riscv_stack _ => pure ()
       | _ => throw s!"unlowered operation '{opName ctx o}'"
 
 /-- Print the MIR document for one function. -/
-def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array BlockPtr) :
+def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array BlockPtr)
+    (hblocks : ∀ b ∈ blocks, b.InBounds ctx) (hctx : ctx.FieldsInBounds) :
     IO Unit := do
-  let plan := planEdges ctx blocks
-  let frame := planFrame ctx blocks
+  let plan := planEdges ctx blocks hblocks hctx
+  let frame := planFrame ctx blocks hblocks hctx
   -- Entry-block arguments are the function arguments; the first `maxRegArgs`
   -- live in the RISC-V integer argument registers a0-a7 (x10-x17). Declare
   -- them as MIR liveins so the register allocator keeps them there.
-  let nargs := numArgs ctx blocks
+  let nargs := numArgs ctx blocks hblocks
   IO.println "---"
   IO.println s!"name:            {yamlName name}"
   IO.println "tracksRegLiveness: true"
@@ -738,7 +811,7 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   -- A call's `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` must be announced here: the
   -- machine verifier rejects them otherwise, and prologue/epilogue insertion
   -- relies on `hasCalls` to save and restore `ra`.
-  if !(calls ctx blocks).isEmpty then
+  if !(calls ctx blocks hblocks hctx).isEmpty then
     IO.println "frameInfo:"
     IO.println "  adjustsStack:    true"
     IO.println "  hasCalls:        true"
@@ -757,9 +830,9 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
       let (size, alignment) := frame.objects[k]!
       IO.println s!"  - \{ id: {k}, size: {size}, alignment: {alignment} }"
   IO.println "body:             |"
-  for bi in 0...blocks.size do
+  for hbi : bi in 0...blocks.size do
     if bi != 0 then IO.println ""
-    emitBlock ctx frame blocks plan.split plan.preds bi
+    emitBlock ctx frame blocks plan.split plan.preds bi (by grind) hblocks hctx
   for tr in plan.tramps do
     IO.println ""
     emitTrampoline tr.1 tr.2
@@ -932,11 +1005,12 @@ private def InitializerConstant.insert (c replacement : InitializerConstant) :
 /-- Emit LLVM constant expressions where they exist; only aggregate operations need
     evaluation here. LLVM's parser and data emitter handle folding, layout and relocations. -/
 private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
-    (args : Array InitializerConstant) (resultType : Attribute) (symbols : Array String) :
+    (args : Array InitializerConstant) (resultType : Attribute) (symbols : Array String)
+    (hop : op.InBounds ctx := by grind) :
     Except String InitializerValue := do
-  match op.getOpType! ctx, args.toList with
+  match hType : op.getOpType ctx, args.toList with
   | .llvm .mlir__constant, [] =>
-    let attrs := Llvm.toAttrDict .mlir__constant (op.getProperties! ctx Llvm.mlir__constant)
+    let attrs := Llvm.toAttrDict .mlir__constant (op.getProperties ctx Llvm.mlir__constant)
     let some value := attributeInitializer? attrs["value".toUTF8]! resultType
       | throw s!"unsupported initializer value for type {resultType}"
     return value
@@ -945,11 +1019,11 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
   | .llvm .mlir__poison, [] => return .atom "poison"
   | .llvm .mlir__addressof, [] =>
     let .llvmPointerType _ := resultType | throw "expected pointer type"
-    let name := symbolName (op.getProperties! ctx Llvm.mlir__addressof).global_name
+    let name := symbolName (op.getProperties ctx Llvm.mlir__addressof).global_name
     if !symbols.contains name then throw s!"unknown symbol {llvmSymbol name}"
     return .atom (llvmSymbol name)
   | .llvm .getelementptr, base :: _ =>
-    let props := op.getProperties! ctx Llvm.getelementptr
+    let props := op.getProperties ctx Llvm.getelementptr
     let some elemType := llvmType? props.elem_type.val
       | throw s!"unsupported GEP element type {props.elem_type.val}"
     let mut operands := #[← base.typed]
@@ -970,16 +1044,16 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
     return .atom s!"getelementptr{nowrap} ({elemType}, {String.intercalate ", " operands.toList})"
   | .llvm .ptrtoint, [arg] | .llvm .inttoptr, [arg] | .llvm .bitcast, [arg]
   | .llvm .trunc, [arg] =>
-    if op.getOpType! ctx == .llvm .trunc then
-      let flags := op.getProperties! ctx Llvm.trunc
+    if hTrunc : op.getOpType ctx = .llvm .trunc then
+      let flags := op.getProperties ctx Llvm.trunc
       if flags.nsw || flags.nuw then throw "trunc constant expressions cannot carry overflow flags"
     let some type := llvmType? resultType | throw s!"unsupported cast type {resultType}"
     let name := ((opName ctx op).drop 5).toString
     return .atom s!"{name} ({← arg.typed} to {type})"
   | .llvm .add, [lhs, rhs] | .llvm .sub, [lhs, rhs] | .llvm .xor, [lhs, rhs] =>
-    let flags := match op.getOpType! ctx with
-      | .llvm .add => some (op.getProperties! ctx Llvm.add)
-      | .llvm .sub => some (op.getProperties! ctx Llvm.sub)
+    let flags := match hFlag : op.getOpType ctx with
+      | .llvm .add => some (op.getProperties ctx Llvm.add)
+      | .llvm .sub => some (op.getProperties ctx Llvm.sub)
       | _ => none
     let nowrap := match flags with
       | some f => (if f.nuw then " nuw" else "") ++ (if f.nsw then " nsw" else "")
@@ -987,10 +1061,10 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
     let name := ((opName ctx op).drop 5).toString
     return .atom s!"{name}{nowrap} ({← lhs.typed}, {← rhs.typed})"
   | .llvm .insertvalue, [container, value] =>
-    let position := (op.getProperties! ctx Llvm.insertvalue).position.values.toList
+    let position := (op.getProperties ctx Llvm.insertvalue).position.values.toList
     return (← container.insert value position).value
   | .llvm .extractvalue, [container] =>
-    let position := (op.getProperties! ctx Llvm.extractvalue).position.values.toList
+    let position := (op.getProperties ctx Llvm.extractvalue).position.values.toList
     let result ← container.extract position
     if result.type != resultType then throw "extractvalue result type mismatch"
     return result.value
@@ -999,28 +1073,41 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
 /-- Translate a single-block initializer to a constant. Symbol addresses refer to the
     module inventory, never to the referenced global's initializer. -/
 private def regionInitializer (ctx : IRContext OpCode) (global : OperationPtr)
-    (type : Attribute) (symbols : Array String) : Except String (Option String) := do
-  let some block := (global.getRegion! ctx 0).getFirstBlock! ctx | return none
-  if (block.getNextBlock! ctx).isSome || block.getNumArguments! ctx != 0 then
+    (type : Attribute) (symbols : Array String) (hglobal : global.InBounds ctx)
+    (hctx : ctx.FieldsInBounds) : Except String (Option String) := do
+  let some certifiedRegion := (global.getRegions ctx hglobal).attach[0]? | return none
+  let region := certifiedRegion.val
+  have hregion : region.InBounds ctx :=
+    OperationPtr.getRegions_inBounds hctx hglobal certifiedRegion.property
+  let some certifiedBlock := (region.getFirstBlock ctx hregion).attach | return none
+  let block := certifiedBlock.val
+  have hblock : block.InBounds ctx := by
+    have hfirst := certifiedBlock.property
+    grind [Option.mem_def]
+  if (block.getNextBlock ctx).isSome || block.getNumArguments ctx != 0 then
     throw "initializer must have one block with no arguments"
   let mut values : Std.HashMap ValuePtr InitializerConstant := {}
-  for op in collectOps ctx (block.getFirstOp! ctx) do
-    let opcode := op.getOpType! ctx
+  for certified in collectCertifiedOps ctx (block.getFirstOp ctx hblock) (by grind) hctx do
+    let op := certified.val
+    have hop := certified.property
+    let opcode := op.getOpType ctx
     if opcode == .llvm .return then
-      if (op.getNextOp! ctx).isSome || op.getNumOperands! ctx != 1 then
+      rlet false := (op.getNextOp ctx).isSome || op.getNumOperands ctx != 1 |
         throw "initializer must end with llvm.return of one constant"
-      let some value := values[op.getOperand! ctx 0]?
+      let some value := values[op.getOperand ctx 0]?
         | throw "llvm.return: expected an initializer constant"
       if value.type != type then
         throw s!"llvm.return: initializer type {value.type} does not match global type {type}"
       let some text := value.value.render? type | throw "cannot print initializer constant"
       return some text
-    if op.getNumResults! ctx != 1 then
+    if hresults : op.getNumResults ctx hop ≠ 1 then
       throw s!"{opName ctx op}: expected one initializer result"
-    let resultType := ((op.getResultTypes! ctx)[0]!).val
+    let some resultTypeAttr := (op.getResultTypes ctx hop)[0]?
+      | throw s!"{opName ctx op}: expected one initializer result"
+    let resultType := resultTypeAttr.val
     if (llvmType? resultType).isNone then
       throw s!"{opName ctx op}: unsupported initializer type {resultType}"
-    let args ← (op.getOperands! ctx).mapM fun operand =>
+    let args ← (op.getOperands ctx).mapM fun operand =>
       match values[operand]? with
       | some value => pure value
       | none => throw s!"{opName ctx op}: expected an initializer constant operand"
@@ -1031,9 +1118,11 @@ private def regionInitializer (ctx : IRContext OpCode) (global : OperationPtr)
 
 /-- Print a global in the embedded IR module, leaving data emission to LLVM.
     Unsupported initializers are errors, so definitions cannot silently disappear. -/
-def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array String) :
-    IO Unit := do
-  let props := op.getProperties! ctx Llvm.mlir__global
+def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array String)
+    (hop : op.InBounds ctx) (hctx : ctx.FieldsInBounds) : IO Unit := do
+  rlet .llvm .mlir__global := op.getOpType ctx hop
+    | throw (IO.userError "expected an llvm.mlir.global operation")
+  let props := op.getProperties ctx Llvm.mlir__global
   let name := llvmSymbol (String.fromUTF8! props.sym_name.value)
   if props.isThreadLocal then
     throw (IO.userError s!"global {name}: thread-local globals are unsupported")
@@ -1049,7 +1138,7 @@ def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array St
         | throw (IO.userError s!"global {name}: cannot print initializer constant")
       pure (some text)
     | none =>
-      match regionInitializer ctx op props.global_type.val symbols with
+      match regionInitializer ctx op props.global_type.val symbols hop hctx with
       | .ok init => pure init
       | .error e => throw (IO.userError s!"global {name}: {e}")
   let kind := if props.constant then "constant" else "global"
@@ -1069,38 +1158,41 @@ def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array St
     target defined nowhere else, since the MIR parser resolves each `@sym`
     against the IR module. Every function is checked with `checkFunction` before
     anything is printed; a failed check or an untranslatable operation throws. -/
-def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
-    IO Unit := do
+def printMIR (ctx : IRContext OpCode)
+    (funcOps globalOps : Array {op : OperationPtr // op.InBounds ctx})
+    (hctx : ctx.FieldsInBounds) : IO Unit := do
   for op in funcOps do
-    let some funcOp := FunctionOp.of? op ctx | continue
+    let some funcOp := FunctionOp.of? op.val ctx op.property | continue
     if let .error e := checkFunction ctx funcOp (reachableBlocks ctx funcOp) then
       throw (IO.userError s!"function {llvmSymbol (String.fromUTF8! funcOp.getSymName.value)}: {e}")
   let funcs := funcOps.filterMap fun op => do
-    let funcOp ← FunctionOp.of? op ctx
+    let funcOp ← FunctionOp.of? op.val ctx op.property
     if funcOp.isExternal then
       none
     else
       pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
-  let globals := globalOps.map fun op =>
-    String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
+  let globals ← globalOps.mapM fun op => do
+    rlet .llvm .mlir__global := op.val.getOpType ctx op.property
+      | throw (IO.userError "expected an llvm.mlir.global operation")
+    pure (String.fromUTF8! (op.val.getProperties ctx Llvm.mlir__global).sym_name.value)
   let defined := funcs.map (·.1) ++ globals
   -- Keep declarations even when their only use is in an initializer. As with
   -- direct callees, these need only a stub signature: references are opaque pointers.
   let mut externs := funcOps.filterMap fun op => do
-    let funcOp ← FunctionOp.of? op ctx
+    let funcOp ← FunctionOp.of? op.val ctx op.property
     if funcOp.isExternal then some (String.fromUTF8! funcOp.getSymName.value) else none
   let symbols := defined ++ externs
   for (_, blocks) in funcs do
-    for c in (calls ctx blocks).filterMap (callee? ctx) ++ laSymbols ctx blocks do
+    for c in (calls ctx blocks blocks.property hctx).filterMap (fun op => callee? ctx op.val op.property) ++ laSymbols ctx blocks blocks.property hctx do
       if !defined.contains c && !externs.contains c then
         externs := externs.push c
   IO.println "--- |"
   IO.println "  target triple = \"riscv64-unknown-linux-gnu\""
   for op in globalOps do
-    printGlobal ctx op symbols
+    printGlobal ctx op.val symbols op.property hctx
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
-      ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
+      ((List.range (numArgs ctx blocks blocks.property)).map (fun i => s!"i64 %a{i}"))
     IO.println s!"  define i64 {llvmSymbol name}({params}) #0 \{"
     IO.println "    ret i64 0"
     IO.println "  }"
@@ -1111,7 +1203,7 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   IO.println "  !0 = !{i32 1, !\"target-abi\", !\"lp64d\"}"
   IO.println "..."
   for (name, blocks) in funcs do
-    try printFunction ctx name blocks
+    try printFunction ctx name blocks.val blocks.property hctx
     catch e => throw (IO.userError s!"function {llvmSymbol name}: {e}")
 
 end Veir.MIRPrinter

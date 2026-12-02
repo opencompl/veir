@@ -2,11 +2,38 @@ module
 
 public section
 
+/-- Retain a successful `Except` equation as erased evidence, preserving every error. -/
+@[expose, inline]
+def Except.withSuccessProof (result : Except ε α) :
+    Except ε {value : α // result = .ok value} :=
+  match result with
+  | .error err => .error err
+  | .ok value => .ok ⟨value, rfl⟩
+
+@[simp]
+theorem Except.bind_withSuccessProof (result : Except ε α) (f : α → Except ε β) :
+    (result.withSuccessProof >>= fun value => f value.val) = (result >>= f) := by
+  cases result <;> rfl
+
+/-- Recover the successful check from a bind that retains its erased success equation. -/
+theorem Except.punit_ok_of_bind_withSuccessProof_ok {result : Except ε PUnit}
+    {f : {value // result = .ok value} → Except ε α}
+    (h : result.withSuccessProof >>= f = .ok output) : result = .ok () := by
+  cases result with
+  | error err => simp [Except.withSuccessProof, bind, Except.bind] at h
+  | ok value => cases value; rfl
+
 /-- Like `let pat := expr | fallback` in a `do` block, retaining the match equation. -/
 macro "rlet" pat:term ":=" expr:term " | " fallback:doSeq rest:doSeq : doElem =>
   `(doElem| match _ : $expr with
     | $pat => $rest
     | _ => $fallback)
+
+/-- Bind an optional result in a `do` block while retaining its equation for proofs. -/
+macro "rlet!" pat:term "←" expr:term rest:doSeq : doElem =>
+  `(doElem| match _ : $expr with
+    | none => none
+    | some $pat => $rest)
 
 macro:50 "rlet" pat:term ":=" expr:term rest:term : term =>
   `(match _ : $expr:term with

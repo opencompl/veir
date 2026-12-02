@@ -45,16 +45,14 @@ def UInt8.toHexDigit (n : UInt8) : Char :=
 def UInt16.toByteArrayLE (u : UInt16) : ByteArray :=
   ByteArray.mk (Array.mk [
     u.toUInt8,
-    (u >>> 0x08).toUInt8,
-  ])
+    (u >>> 0x08).toUInt8])
 
 def UInt32.toByteArrayLE (u : UInt32) : ByteArray :=
   ByteArray.mk (Array.mk [
     u.toUInt8,
     (u >>> 0x08).toUInt8,
     (u >>> 0x10).toUInt8,
-    (u >>> 0x18).toUInt8,
-  ])
+    (u >>> 0x18).toUInt8])
 
 def UInt64.toByteArrayLE (u : UInt64) : ByteArray :=
   ByteArray.mk (Array.mk [
@@ -65,8 +63,7 @@ def UInt64.toByteArrayLE (u : UInt64) : ByteArray :=
     (u >>> 0x20).toUInt8,
     (u >>> 0x28).toUInt8,
     (u >>> 0x30).toUInt8,
-    (u >>> 0x38).toUInt8,
-  ])
+    (u >>> 0x38).toUInt8])
 
 @[simp, grind =]
 theorem UInt64.toByteArrayLE_size (u : UInt64) :
@@ -196,6 +193,12 @@ theorem List.mapM_option_isSome {f : α → Option β} {l : List α}
   | cons a t ih =>
     obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (h a (by simp))
     grind [ih (fun x hx => h x (by grind))]
+
+@[grind →]
+theorem Array.mem_of_mem_extract {array : Array α} {value : α}
+    (h : value ∈ array.extract start stop) : value ∈ array := by
+  obtain ⟨i, hi, hvalue⟩ := Array.mem_extract_iff_getElem.mp h
+  grind
 
 @[grind →]
 theorem Array.size_eq_of_mapM_eq_some (h : Array.mapM f l = some res) :

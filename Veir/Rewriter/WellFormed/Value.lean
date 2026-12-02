@@ -163,6 +163,14 @@ theorem Rewriter.replaceUse_WellFormed (ctx: IRContext OpInfo) (use : OpOperandP
 
 /-! ## Rewriter.replaceValue? -/
 
+@[grind →]
+theorem OperationPtr.getOpType!_replaceValue? {operation : OperationPtr}
+    (hop : operation.InBounds ctx)
+    (hresult : Rewriter.replaceValue? ctx oldValue newValue oldIn newIn ctxIn depth = some newCtx) :
+    operation.getOpType! newCtx = operation.getOpType! ctx := by
+  induction depth generalizing ctx <;>
+    simp only [Rewriter.replaceValue?] at hresult <;> grind
+
 theorem Rewriter.replaceValue?_WellFormed (ctx: IRContext OpInfo) (oldValue: ValuePtr) (newValue: ValuePtr)
     (oldIn: oldValue.InBounds ctx)
     (newIn: newValue.InBounds ctx)

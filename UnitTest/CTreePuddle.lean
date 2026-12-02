@@ -52,12 +52,12 @@ private def freezeAdd : Pattern OpCode :=
       let y ← MatchProg.value ty
       let add ← MatchProg.operation (.llvm .add) #[x, y] #[ty]
         (fun properties => properties == { nsw := false, nuw := false })
-      let root ← MatchProg.root (.llvm .freeze) #[add.res[0]!] #[ty]
+      let root ← MatchProg.root (.llvm .freeze) #[(add.res[0]'(by grind))] #[ty]
       return (ty, x, y, add.properties, root.properties))
     (fun (ty, x, y, addProp, freezeProp) => do
       let fx ← CreateProg.operation (.llvm .freeze) #[x] #[ty] freezeProp
       let fy ← CreateProg.operation (.llvm .freeze) #[y] #[ty] freezeProp
-      CreateProg.operation (.llvm .add) #[fx.res[0]!, fy.res[0]!] #[ty] addProp)
+      CreateProg.operation (.llvm .add) #[(fx.res[0]'(by grind)), (fy.res[0]'(by grind))] #[ty] addProp)
     (fun result => result)
 
 set_option warn.sorry false in

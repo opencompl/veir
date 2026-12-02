@@ -133,7 +133,7 @@ private def Seq.firMemPortOperands (opName : String) (required : Array Bool)
   let mut indices : Array (Option Nat) := #[]
   let mut next := 0
   for (size, isRequired) in sizes.zip required do
-    if size = 0 then
+    if hShapeGuard : size = 0 then
       if isRequired then
         throw s!"{opName}: operand #{indices.size} is required, but its segment size is 0"
       indices := indices.push none
@@ -149,8 +149,11 @@ private def Seq.firMemPortOperands (opName : String) (required : Array Bool)
 
 /-- The signless integer width of the type of operand `index`. -/
 private def Seq.firMemOperandWidth {OpInfo : Type} [IsOpCode OpInfo] (opName what : String)
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) (index : Nat) : Except String Nat := do
-  let .integerType ty := ((op.getOperand! ctx.raw index).getType! ctx.raw).val
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (index : Nat)
+    (hop : op.InBounds ctx.raw := by grind) : Except String Nat := do
+  let some operandType := (op.getOperandTypes ctx.raw hop)[index]?
+    | throw s!"{opName}: expected {what} to be a signless integer"
+  let .integerType ty := operandType.val
     | throw s!"{opName}: expected {what} to be a signless integer"
   return ty.bitwidth
 
@@ -162,28 +165,33 @@ so the caller can go on to check its own data and mask operands.
 private def Seq.verifyFirMemPort {OpInfo : Type} [IsOpCode OpInfo] (opName : String)
     (required : Array Bool) (sizes : Array Int) (results : Nat) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) :
-    Except String (Seq.FirMemType × Array (Option Nat)) := do
-  op.verifyNonOperandCounts ctx opIn results 0 0
+    Except String {port : Seq.FirMemType × Array (Option Nat) // op.getNumResults ctx.raw opIn = results} := do
+  let ⟨_, hShape⟩ ← (op.verifyNonOperandCounts ctx opIn results 0 0).withSuccessProof
   let indices ← Seq.firMemPortOperands opName required sizes (op.getNumOperands ctx.raw opIn)
-  let .seqFirMemType memType := ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
+  let operandTypes := op.getOperandTypes ctx.raw opIn
+  let some memoryType := operandTypes[0]?
+    | throw s!"{opName}: expected the memory operand to be a '!seq.firmem'"
+  let .seqFirMemType memType := memoryType.val
     | throw s!"{opName}: expected the memory operand to be a '!seq.firmem'"
   let addressWidth ← Seq.firMemOperandWidth opName "the address" op ctx 1
   let expected := Seq.firMemAddressWidth memType.depth
   if addressWidth ≠ expected then
     throw s!"{opName}: a memory of depth {memType.depth} takes an i{expected} address, \
       but got i{addressWidth}"
-  let .seqClockType _ := ((op.getOperand! ctx.raw 2).getType! ctx.raw).val
+  let some clockType := operandTypes[2]?
+    | throw s!"{opName}: expected the clock operand to be a '!seq.clock'"
+  let .seqClockType _ := clockType.val
     | throw s!"{opName}: expected the clock operand to be a '!seq.clock'"
   if let some enable := indices[3]! then
     let enableWidth ← Seq.firMemOperandWidth opName "the enable" op ctx enable
     if enableWidth ≠ 1 then
       throw s!"{opName}: expected the enable to be an i1, but got i{enableWidth}"
-  return (memType, indices)
+  return ⟨(memType, indices), by grind⟩
 
 /-- Verify a `seq.firmem` port's optional mask against the memory's mask granularity. -/
 private def Seq.verifyFirMemMask {OpInfo : Type} [IsOpCode OpInfo] (opName : String)
     (memType : Seq.FirMemType) (mask : Option Nat) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) : Except String PUnit := do
+    (ctx : WfIRContext OpInfo) (hop : op.InBounds ctx.raw := by grind) : Except String PUnit := do
   match memType.maskWidth, mask with
   | none, none => pure ()
   | none, some _ => throw s!"{opName}: the memory is unmasked, so it takes no mask operand"
@@ -199,10 +207,10 @@ containing the `seq` dialect.
 -/
 def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Seq] (opType : Seq) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .to_clock => do
-    op.verifyPlainOpCounts ctx opIn 1 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
   | .firreg => do
     let numOps := op.getNumOperands ctx.raw opIn
     if ¬(numOps >= 2 ∧ numOps ≤ 4) then
@@ -214,10 +222,10 @@ def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if op.getNumSuccessors ctx.raw opIn ≠ 0 then
       throw "Expected 0 successors"
   | .firmem => do
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let .seqFirMemType _ := ((op.getResult 0).getType! ctx.raw).val
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let .seqFirMemType _ := ((op.getResult 0).getType ctx.raw).val
       | throw "seq.firmem: expected the result to be a '!seq.firmem'"
-    let props := op.getProperties! ctx.raw Seq.firmem
+    let props := op.getProperties ctx.raw Seq.firmem
     if props.ruw.value < 0 ∨ props.ruw.value > 2 then
       throw s!"seq.firmem: 'ruw' is 0 undefined, 1 old or 2 new, but got {props.ruw.value}"
     if props.wuw.value < 0 ∨ props.wuw.value > 1 then
@@ -233,17 +241,17 @@ def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if numOps < 3 ∨ numOps > 4 then
       throw s!"{opName}: Expected 3 or 4 operands"
     let sizes := if numOps = 3 then #[1, 1, 1, 0] else #[1, 1, 1, 1]
-    let (memType, _) ←
+    let ⟨(memType, _), hResults⟩ ←
       Seq.verifyFirMemPort opName #[true, true, true, false] sizes 1 op ctx opIn
-    let .integerType dataType := ((op.getResult 0).getType! ctx.raw).val
+    let .integerType dataType := ((op.getResult 0).getType ctx.raw).val
       | throw s!"{opName}: expected the result to be a signless integer"
     if dataType.bitwidth ≠ memType.width then
       throw s!"{opName}: a memory of width {memType.width} reads i{memType.width}, \
         but the result is i{dataType.bitwidth}"
   | .firmem__write_port => do
     let opName := "seq.firmem.write_port"
-    let sizes := (op.getProperties! ctx.raw Seq.firmem__write_port).operandSegmentSizes.values
-    let (memType, indices) ←
+    let sizes := (op.getProperties ctx.raw Seq.firmem__write_port).operandSegmentSizes.values
+    let ⟨(memType, indices), hResults⟩ ←
       Seq.verifyFirMemPort opName #[true, true, true, false, true, false] sizes 0 op ctx opIn
     let dataWidth ← Seq.firMemOperandWidth opName "the data" op ctx indices[4]!.get!
     if dataWidth ≠ memType.width then
@@ -253,8 +261,8 @@ def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .firmem__read_write_port => do
     let opName := "seq.firmem.read_write_port"
     let sizes :=
-      (op.getProperties! ctx.raw Seq.firmem__read_write_port).operandSegmentSizes.values
-    let (memType, indices) ←
+      (op.getProperties ctx.raw Seq.firmem__read_write_port).operandSegmentSizes.values
+    let ⟨(memType, indices), hResults⟩ ←
       Seq.verifyFirMemPort opName #[true, true, true, false, true, true, false] sizes 1 op ctx opIn
     let dataWidth ← Seq.firMemOperandWidth opName "the write data" op ctx indices[4]!.get!
     if dataWidth ≠ memType.width then
@@ -263,7 +271,7 @@ def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     let modeWidth ← Seq.firMemOperandWidth opName "the mode" op ctx indices[5]!.get!
     if modeWidth ≠ 1 then
       throw s!"{opName}: expected the mode to be an i1, but got i{modeWidth}"
-    let .integerType readType := ((op.getResult 0).getType! ctx.raw).val
+    let .integerType readType := ((op.getResult 0).getType ctx.raw).val
       | throw s!"{opName}: expected the result to be a signless integer"
     if readType.bitwidth ≠ memType.width then
       throw s!"{opName}: a memory of width {memType.width} reads i{memType.width}, \

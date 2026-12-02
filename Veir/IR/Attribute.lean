@@ -1469,14 +1469,6 @@ This is equivalent to `mlir::dyn_cast<Attr>(attr)` in MLIR.
 def cast? (attr : Attribute) (Attr : Type) [IsAttr Attr] : Option Attr :=
   IsAttr.project attr
 
-/-- Try to cast an attribute to a concrete attribute type, and throw an error if the cast fails. -/
-@[inline]
-def cast! (attr : Attribute) (Attr : Type) [IsAttr Attr] : Attr :=
-  match cast? attr Attr with
-  | some specificAttr => specificAttr
-  | none =>
-    panic! s!"Attribute.cast!: attribute {attr} is not of the expected type {IsAttr.name Attr}."
-
 /--
 Check if an attribute is of a specific type.
 
@@ -1537,11 +1529,6 @@ grind_pattern cast?_eq_some_iff =>
 theorem isa_of (specificAttr : Attr) :
     (Attribute.of Attr specificAttr).isa Attr := by
   simp [Attribute.isa]
-
-@[simp, grind =]
-theorem cast!_of (specificAttr : Attr) :
-    (Attribute.of Attr specificAttr).cast! Attr = specificAttr := by
-  simp [Attribute.cast!]
 
 @[simp, grind =]
 theorem cast_of (specificAttr : Attr)
@@ -2205,12 +2192,6 @@ This is equivalent to `mlir::dyn_cast<Attr>(attr)` in MLIR.
 def cast? (attr : TypeAttr) (Attr : Type) [IsTypeAttr Attr] : Option Attr :=
   attr.val.cast? Attr
 
-/-- Try to cast a type attribute to a concrete attribute type, and throw an error if the cast
-fails. -/
-@[inline]
-def cast! (attr : TypeAttr) (Attr : Type) [IsTypeAttr Attr] [Inhabited Attr] : Attr :=
-  (cast? attr Attr).get!
-
 /--
 Check if a type attribute is of a specific type.
 
@@ -2307,11 +2288,6 @@ grind_pattern cast?_eq_some_iff =>
 theorem isa_of (specificAttr : Attr) :
     (TypeAttr.of Attr specificAttr).isa Attr := by
   simp [TypeAttr.isa]
-
-@[simp, grind =]
-theorem cast!_of [Inhabited Attr] (specificAttr : Attr) :
-    (TypeAttr.of Attr specificAttr).cast! Attr = specificAttr := by
-  simp [TypeAttr.cast!]
 
 @[simp, grind =]
 theorem cast_of [Inhabited Attr] (specificAttr : Attr)

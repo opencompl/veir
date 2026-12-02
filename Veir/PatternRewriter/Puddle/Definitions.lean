@@ -1,6 +1,7 @@
 module
 
 public import Veir.GlobalOpInfo
+public import Veir.IR.WellFormed
 
 /-!
 # Puddle DSL
@@ -225,7 +226,8 @@ model of the patterns. So, the soundness of a pattern must not depend on the val
 -/
 | inspectOperation {Outputs : Type} [IsMetadataTuple OpInfo Outputs]
     (operation : Handle OpInfo .op)
-    (inspect : IRContext OpInfo → OperationPtr → Option (MetadataValues OpInfo Outputs))
+    (inspect : (ctx : WfIRContext OpInfo) → (operation : OperationPtr) →
+      operation.InBounds ctx.raw → Option (MetadataValues OpInfo Outputs))
     (outputs : Outputs)
 /-- Identify an operation from the already-bound `result` or `results` handle, check every result
 handle against that operation, require the given opcode, operands, result types, and properties,

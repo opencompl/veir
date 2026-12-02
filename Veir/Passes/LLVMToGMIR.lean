@@ -6,6 +6,7 @@ import Veir.DataLayout.RISCV64
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.InstructionSelection.LocalEmission
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
 import Veir.Passes.Matching
@@ -255,36 +256,36 @@ def g_trunc := (lowerIntegerCast .trunc .g_trunc).compile
   and truncate wider ones before scaling them. Rewrite a dynamic index that is a
   constant as an `i64` constant instead. Preserve constant indices and GEP flags. Plain truncation may refine poison from a violated GEP no-wrap flag.
 -/
-private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
-  let some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw | return (ctx, none)
-  let mut ctx := ctx
-  let mut ops := #[]
-  let mut operands := #[ptr]
-  for index in indices do
-    if let .integerType type := (index.getType! ctx.raw).val then
+private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op hop => do
+  rlet some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw | return { ctx := ctx, replacements := none }
+  if op.getNumResults ctx.raw ≠ 1 then return { ctx := ctx, replacements := none }
+  have hptr : ptr.InBounds ctx.raw := by grind
+  let (initialState, resultType) := LocalConstruction.startWithResultType ctx op
+  let mut state := initialState
+  state := state.append (LocalValueResult.refl state.ctx ptr (state.original_value_inBounds hptr))
+  for index in indices.attach do
+    have hindex : index.val.InBounds ctx.raw := by grind
+    if let .integerType type := (index.val.getType state.ctx.raw).val then
       if type.bitwidth ≠ 0 && type.bitwidth ≠ 64 then
-        /- Fold a constant index into an `i64` `g_constant`, so that load/store selection can
-           still fold it into the access's immediate offset. -/
-        let constant := matchConstantIntVal index ctx.raw <|> matchGConstantIntVal index ctx.raw
-        let (ctx', castOp) ← if let some value := constant then
-            WfRewriter.createOp! ctx GMIR.g_constant #[IntegerType.signless 64] #[] #[] #[]
-                (GMIRConstantProperties.mk (.ofInt (BitVec.ofInt 64 value).toInt (.signless 64)))
-                none
+        state ← LocalConstructionOf.appendM state fun ctx _ _ preserves => do
+          let constant := matchConstantIntVal index.val ctx.raw <|> matchGConstantIntVal index.val ctx.raw
+          have hi : index.val.InBounds ctx.raw := by
+            have h := preserves (.value index.val) (by simpa using hindex)
+            simpa using h
+          if let some value := constant then
+            createDetachedValue ctx (.gmir .g_constant) (IntegerType.signless 64) #[]
+              (GMIRConstantProperties.mk (.ofInt (BitVec.ofInt 64 value).toInt (.signless 64)))
           else if type.bitwidth < 64 then
-            WfRewriter.createOp! ctx GMIR.g_sext #[IntegerType.signless 64]
-                #[index] #[] #[] () none
+            createDetachedValue ctx (.gmir .g_sext) (IntegerType.signless 64) #[index.val] () (by grind)
           else
-            WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless 64]
-                #[index] #[] #[] (NswNuwProperties.mk false false) none
-        ctx := ctx'
-        ops := ops.push castOp
-        operands := operands.push (castOp.getResult 0)
+            createDetachedValue ctx (.gmir .g_trunc) (IntegerType.signless 64) #[index.val]
+              (NswNuwProperties.mk false false) (by grind)
         continue
-    operands := operands.push index
-  if ops.isEmpty then return (ctx, none)
-  let (ctx', gep) ← WfRewriter.createOp! ctx Llvm.getelementptr (op.getResultTypes! ctx.raw)
-      operands #[] #[] props none
-  return (ctx', some (ops.push gep, #[gep.getResult 0]))
+    state := state.append (LocalValueResult.refl state.ctx index.val (state.original_value_inBounds hindex))
+  if state.ops.isEmpty then return { ctx := state.ctx, replacements := none, preserves := state.preserves }
+  let gep ← LocalConstructionOf.buildValueM state fun ctx values hvalues _ =>
+    createDetachedValue ctx (.llvm .getelementptr) resultType values props hvalues
+  return gep.finish
 
 /--
   The properties of the fixed RISC-V stack object for the `llvm.alloca` `op`, or `none` if it is
@@ -292,14 +293,20 @@ private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
   does not fit the object. The checks on its own opcode, operand and result counts, `inalloca`,
   and result type are made by `lowerStaticAlloca_pattern`.
 -/
-private def staticAllocaProperties? (ctx : IRContext OpCode) (op : OperationPtr) :
+private def staticAllocaProperties? (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (_hop : op.InBounds ctx.raw) :
     Option RISCVStackAllocaProperties := do
-  let properties := op.getProperties! ctx Llvm.alloca
-  let some parentOp := op.getParentOp! ctx | none
-  let some funcOp := FunctionOp.of? parentOp ctx | none
+  rlet .llvm .alloca := op.getOpType ctx.raw _hop | none
+  let properties := op.getProperties ctx.raw (OpCode.llvm .alloca)
+  let some parentOp := op.getParentOp ctx.raw _hop (by grind) | none
+  let some funcOp := FunctionOp.of? parentOp.val ctx.raw | none
   let some entry := funcOp.getEntryBlock? | none
-  if (op.getParent! ctx) != some entry then none
-  let some (.int _ (.val count)) := (op.getOperands! ctx)[0]!.constantValue ctx | none
+  if (op.getParent ctx.raw) != some entry then none
+  rlet some operand := (op.getOperands ctx.raw)[0]? | none
+  have hoperand : operand.InBounds ctx.raw := by
+    apply OperationPtr.getOperands_inBounds (by grind) _hop
+    grind [Array.mem_of_getElem?]
+  let some (.int _ (.val count)) := operand.constantValue ctx.raw | none
   let some layout := DataLayout.riscv64.query properties.elem_type.val | none
   let size := count.toNat * layout.allocSize
   /- Do not silently wrap the fixed object's size to a signed 64-bit value. -/
@@ -333,7 +340,7 @@ private def lowerStaticAlloca_pattern : Puddle.Pattern OpCode :=
       let regType ← Puddle.CreateProg.type (RegisterType.mk .int none)
       let stackOp ← Puddle.CreateProg.operation (.riscv_stack .alloca) #[] #[regType] (.inr props)
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[stackOp.res[0]!] #[resultType])
+          #[(stackOp.res[0]'(by grind))] #[resultType])
     (fun castBackOp => castBackOp)
 
 private def lowerStaticAlloca := lowerStaticAlloca_pattern.compile
@@ -547,9 +554,9 @@ def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
       let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[operand] #[intOperandType]
       let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!]
+      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[(castOp.res[0]'(by grind))]
           #[intResultType] (.inr props)
-      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
+      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[(newOp.res[0]'(by grind))]
           #[resultType])
     (fun castBackOp => castBackOp)
 
@@ -568,7 +575,7 @@ def lowerBytePoison : Puddle.Pattern OpCode :=
       let intType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
           resultType TypeAttr.intOfByte?
       let poison ← Puddle.CreateProg.operation (.gmir .g_poison) #[] #[intType]
-      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[poison.res[0]!]
+      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[(poison.res[0]'(by grind))]
           #[resultType])
     (fun castOp => castOp)
 
@@ -597,9 +604,9 @@ def lowerByteShift (lOp : Llvm) (gOp : GMIR)
       let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[value] #[intType]
       let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!, amount]
+      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[(castOp.res[0]'(by grind)), amount]
           #[intType] (.inr props)
-      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
+      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[(newOp.res[0]'(by grind))]
           #[byteType])
     (fun castBackOp => castBackOp)
 
@@ -647,11 +654,11 @@ def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 /-! ## Pass implementation -/
 
 def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+    (hop : op.InBounds ctx.raw) : ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   -- Switches become chains of gMIR tests first.
-  let ctx ← ExceptT.mk (pure (convertLLVMSwitches ctx))
+  let switches ← ExceptT.mk (pure (convertLLVMSwitches ctx op hop))
   -- Branches are translated by a separate step, which is proved to refine the module.
-  let ctx ← ExceptT.mk (pure (convertLLVMBranches ctx))
+  let branches ← ExceptT.mk (pure (convertLLVMBranches switches.val op switches.property))
   let pattern := RewritePattern.GreedyRewritePattern #[
     g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
     g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
@@ -666,11 +673,12 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_ptrtoint.run, g_inttoptr.run,
     intToByteRoundTrip.run
   ]
-  match RewritePattern.applyToFunctions pattern ctx op with
+  match RewritePattern.applyToFunctions pattern branches.val op (hroot := branches.property) with
   | none => throw "Error while applying llvm-to-gmir translation"
   | some ctx =>
     -- A local rewrite may only erase the matched cast, so the folded first cast is left dead.
-    match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx op with
+    match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx.val op
+        (hroot := ctx.property) with
     | none => throw "Error while applying DCE after llvm-to-gmir translation"
     | some ctx => pure ctx
 

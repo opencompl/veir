@@ -17,9 +17,10 @@ namespace Veir
   returning the updated context and the register-typed cast operation. The
   caller is responsible for inserting the returned operation.
 -/
-def castToRegLocal (ctx : WfIRContext OpCode) (v : ValuePtr) :
+def castToRegLocal (ctx : WfIRContext OpCode) (v : ValuePtr) 
+    (hVIn : v.InBounds ctx.raw := by grind) :
     Option (WfIRContext OpCode × OperationPtr) :=
-  WfRewriter.createOp! ctx Builtin.unrealized_conversion_cast
+  WfRewriter.createOp ctx Builtin.unrealized_conversion_cast
       #[RegisterType.mk] #[v] #[] #[] () none
 
 /--
@@ -30,10 +31,13 @@ def castToRegLocal (ctx : WfIRContext OpCode) (v : ValuePtr) :
   responsible for inserting the returned operation and replacing `op`'s result
   with its result.
 -/
-def replaceWithRegLocal (ctx : WfIRContext OpCode) (op : OperationPtr) (reg : ValuePtr) :
+def replaceWithRegLocal (ctx : WfIRContext OpCode) (op : OperationPtr) (reg : ValuePtr) 
+    (hOpIn : op.InBounds ctx.raw := by grind)
+    (hRegIn : reg.InBounds ctx.raw := by grind)
+    (hresult : (op.getResult 0).InBounds ctx.raw := by grind) :
     Option (WfIRContext OpCode × OperationPtr) :=
-  let type := (op.getResult 0).getType! ctx.raw
-  WfRewriter.createOp! ctx Builtin.unrealized_conversion_cast
+  let type := (op.getResult 0).getType ctx.raw hresult
+  WfRewriter.createOp ctx Builtin.unrealized_conversion_cast
       #[type] #[reg] #[] #[] () none
 
 /-- Immediate properties holding `value` as a 64-bit immediate. -/
@@ -43,17 +47,21 @@ def mkRISCVImm (value : Int) : RISCVImmediateProperties :=
 /-- Create a detached register-result `dst` op with immediate `value`. -/
 def createRISCVImmLocal (ctx : WfIRContext OpCode)
     (dst : Riscv) (h : Riscv.propertiesOf dst = RISCVImmediateProperties)
-    (operands : Array ValuePtr) (value : Int) :
+    (operands : Array ValuePtr) (value : Int) 
+    (hOperandsIn : ∀ ptr ∈ operands, ptr.InBounds ctx.raw := by grind) :
     Option (WfIRContext OpCode × OperationPtr) :=
-  WfRewriter.createOp! ctx dst #[RegisterType.mk] operands #[] #[]
+  WfRewriter.createOp ctx dst #[RegisterType.mk] operands #[] #[]
       (cast h.symm (mkRISCVImm value)) none
 
 /-- Create a detached register-result `dst` op without properties. -/
 def createRISCVUnitLocal (ctx : WfIRContext OpCode)
-    (dst : Riscv) (h : Riscv.propertiesOf dst = Unit) (operands : Array ValuePtr) :
+    (dst : Riscv) (h : Riscv.propertiesOf dst = Unit) (operands : Array ValuePtr) 
+    (hOperandsIn : ∀ ptr ∈ operands, ptr.InBounds ctx.raw := by grind) :
     Option (WfIRContext OpCode × OperationPtr) :=
-  WfRewriter.createOp! ctx dst #[RegisterType.mk] operands #[] #[]
+  WfRewriter.createOp ctx dst #[RegisterType.mk] operands #[] #[]
       (cast h.symm ()) none
+
+attribute [grind] castToRegLocal replaceWithRegLocal createRISCVImmLocal createRISCVUnitLocal
 
 /-! ## Puddle lowering patterns -/
 
@@ -82,9 +90,9 @@ def lowerUnary (srcOp : OpCode) (bw : Nat) (riscvOp : Riscv)
       let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[x] #[regType]
       let riscvResOp ← CreateProg.operation (.riscv riscvOp)
-          #[castOp.res[0]!] #[regType] riscvProps
+          #[(castOp.res[0]'(by grind))] #[regType] riscvProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[riscvResOp.res[0]!] #[resType]
+          #[(riscvResOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -116,14 +124,14 @@ def lowerBinary (srcOp : OpCode) (typeMatcher : IntegerType → Bool) (riscvOp :
           #[rhs] #[regType]
       let (lval, rval) ← match extend with
         | some ⟨extOp, extProps⟩ => do
-          let lextOp ← CreateProg.operation (.riscv extOp) #[lcastOp.res[0]!] #[regType] extProps
-          let rextOp ← CreateProg.operation (.riscv extOp) #[rcastOp.res[0]!] #[regType] extProps
-          pure (lextOp.res[0]!, rextOp.res[0]!)
-        | none => pure (lcastOp.res[0]!, rcastOp.res[0]!)
+          let lextOp ← CreateProg.operation (.riscv extOp) #[(lcastOp.res[0]'(by grind))] #[regType] extProps
+          let rextOp ← CreateProg.operation (.riscv extOp) #[(rcastOp.res[0]'(by grind))] #[regType] extProps
+          pure ((lextOp.res[0]'(by grind)), (rextOp.res[0]'(by grind)))
+        | none => pure ((lcastOp.res[0]'(by grind)), (rcastOp.res[0]'(by grind)))
       let riscvResOp ← CreateProg.operation (.riscv riscvOp)
           #[lval, rval] #[regType] riscvProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[riscvResOp.res[0]!] #[opType]
+          #[(riscvResOp.res[0]'(by grind))] #[opType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 

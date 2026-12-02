@@ -154,8 +154,7 @@ meta def getMaskedExprFromProp (g : MVarId) (prop : WidthProp) (proof : Expr)
           .fvar wInfo.hypWidthLeBoundNote,
           .fvar vInfo.widthMaskHypFvar,
           .fvar wInfo.widthMaskHypFvar,
-          proof,
-        ]
+          proof]
     return (g, expr)
   -- Recurse over the prop structure
   match prop with

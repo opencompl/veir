@@ -44,15 +44,17 @@ def OperationPtr.verifyOperandIsolation
     (op : OperationPtr) (ctx : WfIRContext OpCode)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   if op.getNumOperands ctx.raw opIn == 0 then return
-  let some useRegion := op.getParentRegion! ctx.raw | return
-  let escaping := (op.getOperands ctx.raw opIn).filter
-    (·.getParentRegion! ctx.raw != some useRegion)
+  let some useRegion := op.getParentRegion ctx.raw opIn (by grind) | return
+  let escaping := (op.getOperands ctx.raw opIn).attach.filter fun value =>
+    let hv := OperationPtr.getOperands_inBounds (by grind) opIn value.property
+    (value.val.getParentRegion ctx.raw hv (by grind)).map (·.val) != some useRegion.val
   if escaping.isEmpty then return
-  let some isolatedScope := useRegion.nearestIsolatedScope? ctx.raw | return
+  let some isolatedScope := useRegion.val.nearestIsolatedScope? ctx.raw useRegion.property (by grind) | return
   for value in escaping do
-    let some defRegion := value.getParentRegion! ctx.raw
+    let hv := OperationPtr.getOperands_inBounds (by grind) opIn value.property
+    let some defRegion := value.val.getParentRegion ctx.raw hv (by grind)
       | throw "operand is unlinked from any region"
-    if !isolatedScope.isAncestorOf defRegion ctx then
+    if !isolatedScope.val.isAncestorOf defRegion.val ctx then
       throw "operand uses a value defined outside the isolated region that encloses its use"
 
 /--
@@ -61,12 +63,12 @@ def OperationPtr.verifyOperandIsolation
 -/
 def BlockPtr.mayBeValidWithoutTerminator (block : BlockPtr) (ctx : WfIRContext OpCode)
     (blockIn : block.InBounds ctx.raw) : Bool :=
-  match block.getParent ctx.raw blockIn with
+  match hparent : block.getParent ctx.raw blockIn with
   | none => true
   | some region =>
-    region.getFirstBlock! ctx.raw = some block &&
+    region.getFirstBlock ctx.raw = some block &&
     (block.getNextBlock ctx.raw blockIn).isNone &&
-    match region.getParent! ctx.raw with
+    match region.getParent ctx.raw with
     | none => true
     | some _ => region.hasNoTerminator ctx
 
@@ -80,16 +82,16 @@ def BlockPtr.verifyTerminator (block : BlockPtr) (ctx : WfIRContext OpCode)
   if block.mayBeValidWithoutTerminator ctx blockIn then
     return
   let named (msg : String) : String :=
-    match block.getParent ctx.raw blockIn with
+    match hparent : block.getParent ctx.raw blockIn with
     | some region =>
-      match region.getParent! ctx.raw with
-      | some parentOp => s!"{String.fromUTF8! (parentOp.getOpType! ctx.raw).name}: {msg}"
+      match howner : region.getParent ctx.raw with
+      | some parentOp => s!"{String.fromUTF8! (parentOp.getOpType ctx.raw).name}: {msg}"
       | none => msg
     | none => msg
-  match block.getLastOp ctx.raw blockIn with
+  match hlast : block.getLastOp ctx.raw blockIn with
   | none => throw (named "Expected the block to end in a terminator, but the block is empty")
   | some lastOp =>
-    if !(lastOp.getOpType! ctx.raw).isTerminator then
+    if !(lastOp.getOpType ctx.raw).isTerminator then
       throw (named "Expected the last operation of a block to be a terminator")
 
 /--
@@ -100,8 +102,8 @@ def BlockPtr.verifyTerminator (block : BlockPtr) (ctx : WfIRContext OpCode)
 -/
 def BlockPtr.verifyNoEntryBlockPredecessors (block : BlockPtr) (ctx : WfIRContext OpCode)
     (blockIn : block.InBounds ctx.raw) : Except String PUnit := do
-  let some parent := block.getParent ctx.raw blockIn | return
-  if parent.getFirstBlock! ctx.raw ≠ some block then return
+  rlet some parent := block.getParent ctx.raw blockIn | return
+  if parent.getFirstBlock ctx.raw ≠ some block then return
   if block.hasPredecessor ctx.raw blockIn then
     throw "entry block of region may not have predecessors"
 
@@ -115,12 +117,12 @@ def BlockPtr.verifyBlock (block : BlockPtr) (ctx : WfIRContext OpCode)
 /-- Check that a graph region contains at most one block. An unregistered
     operation makes no promise about its regions, so it is exempt. -/
 private def WfIRContext.graphRegionsHaveAtMostOneBlock (ctx : WfIRContext OpCode) : Bool :=
-  ctx.raw.regions.keys.all fun region =>
-    let isUnregistered := match region.getParent! ctx.raw with
+  ctx.raw.regionPtrs.all fun ⟨region, hregion⟩ =>
+    let isUnregistered := match hparent : region.getParent ctx.raw with
       | none => false
-      | some parent => parent.getOpType! ctx.raw = .builtin .unregistered
+      | some parent => parent.getOpType ctx.raw = .builtin .unregistered
     if region.getRegionKind ctx = .Graph && !isUnregistered then
-      region.getFirstBlock! ctx.raw = region.getLastBlock! ctx.raw
+      region.getFirstBlock ctx.raw = region.getLastBlock ctx.raw
     else
       true
 
@@ -164,34 +166,40 @@ private def WfIRContext.verifyLLVMGlobalSymbols (ctx : WfIRContext OpCode) :
     Except String Unit := do
   let mut globals : Std.HashMap ByteArray OperationPtr := Std.HashMap.emptyWithCapacity
   let mut functions : Std.HashSet ByteArray := Std.HashSet.emptyWithCapacity
-  for op in ctx.raw.operations.keys do
-    if op.getOpType! ctx.raw = .llvm .mlir__global then
-      let props := op.getProperties! ctx.raw Llvm.mlir__global
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    if hCode : op.getOpType ctx.raw = .llvm .mlir__global then
+      let props := op.getProperties ctx.raw Llvm.mlir__global
       let symbolName := "@".toUTF8 ++ props.sym_name.value
       if globals.contains symbolName then
         let displayName := String.fromUTF8? symbolName |>.getD "<non-UTF8 global symbol>"
         throw s!"llvm.mlir.global: duplicate global symbol '{displayName}'"
       globals := globals.insert symbolName op
-    if op.getOpType! ctx.raw = .llvm .func then
-      let props := op.getProperties! ctx.raw Llvm.func
+    if hCode : op.getOpType ctx.raw = .llvm .func then
+      let props := op.getProperties ctx.raw Llvm.func
       functions := functions.insert ("@".toUTF8 ++ props.sym_name.value)
-    if op.getOpType! ctx.raw = .riscv_cf .func then
-      let props := op.getProperties! ctx.raw Riscv_Cf.func
+    if hCode : op.getOpType ctx.raw = .riscv_cf .func then
+      let props := op.getProperties ctx.raw Riscv_Cf.func
       functions := functions.insert ("@".toUTF8 ++ props.sym_name.value)
   /- Aliases share the symbol table with globals and functions; check them
      after both are known so the order of traversal does not matter. -/
   let mut aliases : Std.HashSet ByteArray := Std.HashSet.emptyWithCapacity
-  for op in ctx.raw.operations.keys do
-    if op.getOpType! ctx.raw = .llvm .mlir__alias then
-      let props := op.getProperties! ctx.raw Llvm.mlir__alias
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    if hCode : op.getOpType ctx.raw = .llvm .mlir__alias then
+      let props := op.getProperties ctx.raw Llvm.mlir__alias
       let symbolName := "@".toUTF8 ++ props.sym_name.value
       if globals.contains symbolName || functions.contains symbolName || aliases.contains symbolName then
         let displayName := String.fromUTF8? props.sym_name.value |>.getD "<non-UTF8 symbol>"
         throw s!"llvm.mlir.alias: redefinition of symbol named '{displayName}'"
       aliases := aliases.insert symbolName
-  for op in ctx.raw.operations.keys do
-    if op.getOpType! ctx.raw = .llvm .mlir__addressof then
-      let props := op.getProperties! ctx.raw Llvm.mlir__addressof
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    if hCode : op.getOpType ctx.raw = .llvm .mlir__addressof then
+      let props := op.getProperties ctx.raw Llvm.mlir__addressof
       let symbolName := (symbolRefBytes props.global_name.value).getD ByteArray.empty
       if !globals.contains symbolName && !functions.contains symbolName
           && !aliases.contains symbolName then
@@ -200,10 +208,11 @@ private def WfIRContext.verifyLLVMGlobalSymbols (ctx : WfIRContext OpCode) :
 
 private def WfIRContext.verifyLLVMAliasInitializers (ctx : WfIRContext OpCode) :
     Except String Unit := do
-  for op in ctx.raw.operations.keys do
-    match op.getParentOp! ctx.raw with
+  for op in ctx.raw.operationPtrs do
+    match op.val.getParentOp ctx.raw op.property (by grind) with
     | some parent =>
-      if parent.getOpType! ctx.raw = .llvm .mlir__alias && !op.isMemoryIndependent ctx.raw then
+      if parent.val.getOpType ctx.raw parent.property = .llvm .mlir__alias &&
+          !op.val.isMemoryIndependent ctx.raw op.property then
         throw "llvm.mlir.alias: ops with side effects are not allowed in alias initializers"
     | none => pure ()
 
@@ -226,28 +235,35 @@ private def symbolRefAttrBytes : Attribute → Option ByteArray
 private def WfIRContext.verifyLLVMComdats (ctx : WfIRContext OpCode) :
     Except String Unit := do
   let mut selectors : Std.HashSet ByteArray := Std.HashSet.emptyWithCapacity
-  for op in ctx.raw.operations.keys do
-    let parent? := op.getParentOp! ctx.raw
-    let comdatParent? := parent?.filter (fun parent => parent.getOpType! ctx.raw = .llvm .comdat)
-    if comdatParent?.isSome && op.getOpType! ctx.raw ≠ .llvm .comdat_selector then
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    let parent? := op.getParentOp ctx.raw
+    let comdatParent? := parent?.filter (fun parent => parent.val.getOpType ctx.raw parent.property = .llvm .comdat)
+    if comdatParent?.isSome && op.getOpType ctx.raw opIn ≠ .llvm .comdat_selector then
       throw "llvm.comdat: only comdat selector symbols can appear in a comdat region"
-    if op.getOpType! ctx.raw = .llvm .comdat_selector then
-      let props := op.getProperties! ctx.raw Llvm.comdat_selector
+    if hSelector : op.getOpType ctx.raw opIn = .llvm .comdat_selector then
+      let props := op.getProperties ctx.raw (OpCode.llvm .comdat_selector) opIn (by grind)
       let name := "@".toUTF8 ++ props.sym_name.value
-      let key := match comdatParent? with
+      let key := match hParent : comdatParent? with
         | some parent =>
-          "@".toUTF8 ++ (parent.getProperties! ctx.raw Llvm.comdat).sym_name.value ++ "::".toUTF8 ++ name
+          "@".toUTF8 ++ (parent.val.getProperties ctx.raw (OpCode.llvm .comdat) parent.property
+            (by
+              have hp := Option.filter_eq_some_iff.mp hParent
+              simpa using hp.2)).sym_name.value ++ "::".toUTF8 ++ name
         | none => name
       if selectors.contains key then
         throw s!"llvm.comdat_selector: redefinition of symbol named \
           '{String.fromUTF8? props.sym_name.value |>.getD "<non-UTF8 symbol>"}'"
       selectors := selectors.insert key
-  for op in ctx.raw.operations.keys do
-    let opType := op.getOpType! ctx.raw
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    let opType := op.getOpType ctx.raw
     let extra? : Option DictionaryAttr :=
-      if opType = .llvm .func then some (op.getProperties! ctx.raw Llvm.func).extra
-      else if opType = .riscv_cf .func then some (op.getProperties! ctx.raw Riscv_Cf.func).extra
-      else if opType = .llvm .mlir__global then some (op.getProperties! ctx.raw Llvm.mlir__global).extra
+      if hCode : opType = .llvm .func then some (op.getProperties ctx.raw Llvm.func).extra
+      else if hCode : opType = .riscv_cf .func then some (op.getProperties ctx.raw Riscv_Cf.func).extra
+      else if hCode : opType = .llvm .mlir__global then some (op.getProperties ctx.raw Llvm.mlir__global).extra
       else none
     let some extra := extra? | continue
     let some (_, attr) := extra.entries.find? (fun (k, _) => k == "comdat".toUTF8) | continue
@@ -265,21 +281,25 @@ private def WfIRContext.verifyLLVMComdats (ctx : WfIRContext OpCode) :
 private def WfIRContext.verifyPDLPatternBodies (ctx : WfIRContext OpCode) :
     Except String Unit := do
   let mut patternHasOperation : Std.HashMap OperationPtr Bool := Std.HashMap.emptyWithCapacity
-  for op in ctx.raw.operations.keys do
-    if op.getOpType! ctx.raw = .pdl .pattern then
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    if hCode : op.getOpType ctx.raw = .pdl .pattern then
       patternHasOperation := patternHasOperation.insert op false
-  for op in ctx.raw.operations.keys do
-    match op.getParentOp! ctx.raw with
+  for opSlot in ctx.raw.operationPtrs do
+    let op := opSlot.val
+    have opIn := opSlot.property
+    match op.getParentOp ctx.raw with
     | some parent =>
       /- The body of a `pdl.pattern` and the body of the `pdl.rewrite` that
          terminates it both belong to the pattern. -/
-      let parentType := parent.getOpType! ctx.raw
+      let parentType := parent.val.getOpType ctx.raw parent.property
       if parentType = .pdl .pattern || parentType = .pdl .rewrite then
-        let opType := op.getOpType! ctx.raw
+        let opType := op.getOpType ctx.raw
         let .pdl pdlOp := opType
           | throw s!"pdl.pattern: expected only `pdl` operations within the pattern body, but got '{String.fromUTF8! opType.name}'"
         if pdlOp = .operation && parentType = .pdl .pattern then
-          patternHasOperation := patternHasOperation.insert parent true
+          patternHasOperation := patternHasOperation.insert parent.val true
     | none => pure ()
   for (_, hasOperation) in patternHasOperation.toArray do
     if !hasOperation then
@@ -294,14 +314,19 @@ private def WfIRContext.verifyPDLPatternBodies (ctx : WfIRContext OpCode) :
   relation. Nested regions of a skipped operation are still checked.
 -/
 private def WfIRContext.verifyDominance
-    (ctx : WfIRContext OpCode) (root : OperationPtr) : Except String Unit := do
-  let dfCtx := DominanceAnalysis root .empty ctx
+    (ctx : WfIRContext OpCode) (root : OperationPtr) (hroot : root.InBounds ctx.raw) : Except String Unit := do
+  let dfCtx := DominanceAnalysis (bounds := fun anchor => anchor.InBounds ctx.raw)
+    root .empty ctx hroot (fun _ hb => hb)
   let positions := ctx.opPositions
   ctx.raw.forOpsDepM fun op opIn => do
     let some block := op.getParent ctx.raw opIn | return
     if !block.isReachable dfCtx then return
-    for (value, index) in (op.getOperands ctx.raw opIn).zipIdx do
-      if !value.properlyDominatesUse op dfCtx positions ctx then
+    for (operand, index) in (op.getOperands ctx.raw opIn).attach.zipIdx do
+      let value := operand.val
+      have hvalue : value.InBounds ctx.raw := by
+        have hmem := operand.property
+        grind
+      if !value.properlyDominatesUse op dfCtx positions ctx hvalue opIn then
         let opName := String.fromUTF8! (op.getOpType ctx.raw opIn).name
         throw s!"{opName}: operand #{index} does not dominate this use"
 
@@ -312,7 +337,8 @@ Verify the structural invariants of the IR context, the local invariants of all
 its operations, and SSA dominance in the operation tree rooted at `root`.
 -/
 def WfIRContext.verify
-    (ctx : WfIRContext OpCode) (root : OperationPtr) : Except String Unit := do
+    (ctx : WfIRContext OpCode) (root : OperationPtr)
+    (hroot : root.InBounds ctx.raw := by grind) : Except String Unit := do
   if !ctx.successorsHaveSameParent then
     throw "Block successors must belong to the same region as their predecessor"
   if !ctx.graphRegionsHaveAtMostOneBlock then
@@ -335,7 +361,7 @@ def WfIRContext.verify
   ctx.verifyLLVMComdats
   ctx.verifyLLVMAliasInitializers
   ctx.verifyPDLPatternBodies
-  ctx.verifyDominance root
+  ctx.verifyDominance root hroot
 
 attribute [simp] OpCode.verifyLocalInvariants HasOpInfo.verifyLocalInvariants
   OperationPtr.verifyLocalInvariants
@@ -345,7 +371,18 @@ attribute [simp] OpCode.verifyLocalInvariants HasOpInfo.verifyLocalInvariants
 Assert that the IR context verifies successfully with `root` as the root operation.
 -/
 def WfIRContext.Verified (ctx : WfIRContext OpCode) (root : OperationPtr) : Prop :=
-  ctx.verify root = .ok ()
+  ∃ hroot : root.InBounds ctx.raw, ctx.verify root hroot = .ok ()
+
+@[grind →]
+theorem WfIRContext.Verified.rootIn {ctx : WfIRContext OpCode} {root : OperationPtr}
+    (verified : ctx.Verified root) : root.InBounds ctx.raw := by
+  obtain ⟨hroot, _⟩ := verified
+  exact hroot
+
+theorem WfIRContext.Verified.check {ctx : WfIRContext OpCode} {root : OperationPtr}
+    (verified : ctx.Verified root) : ctx.verify root verified.rootIn = .ok () := by
+  obtain ⟨_, hcheck⟩ := verified
+  exact hcheck
 
 /-- Soundness of the executable verifier's dominance analysis. -/
 axiom WfIRContext.Verified.dominance
@@ -357,7 +394,8 @@ axiom WfIRContext.Verified.dominance
 private theorem WfIRContext.Verified.successorsHaveSameParent
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root) :
     ctx.successorsHaveSameParent := by
-  simp only [WfIRContext.Verified, WfIRContext.verify] at ctxVerified
+  have ctxVerified := ctxVerified.check
+  simp only [WfIRContext.verify] at ctxVerified
   split at ctxVerified
   · trivial
   · grind
@@ -367,18 +405,28 @@ private theorem WfIRContext.Verified.successorsHaveSameParent
 theorem WfIRContext.Verified.successor_parent
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root)
     {source : BlockPtr} (sourceIn : source.InBounds ctx.raw)
-    (hsourceParent : source.getParent! ctx.raw = some region)
-    (hsuccessor : successor ∈ source.getSuccessors! ctx.raw) :
-    successor.getParent! ctx.raw = some region := by
+    (hsourceParent : source.getParent ctx.raw = some region)
+    (hsuccessor : source.IsSuccessor successor ctx.raw) :
+    successor.getParent ctx.raw (by grind [BlockPtr.IsSuccessor]) = some region := by
+  obtain ⟨hsource, term, hlast, hterm, hsuccessor⟩ := hsuccessor
   have hcheck := ctxVerified.successorsHaveSameParent
-  have hsourceKeys : source ∈ ctx.raw.blocks.keys := by grind [source.inBounds_def]
-  grind [Array.getElem_of_mem hsuccessor, (List.all_eq_true.mp hcheck) source hsourceKeys]
+  simp only [WfIRContext.successorsHaveSameParent, Array.all_eq_true'] at hcheck
+  have hsourceCheck := hcheck ⟨source, hsource⟩ (ctx.raw.mem_blockPtrs source hsource)
+  split at hsourceCheck
+  · grind
+  · rename_i term' hlast'
+    have heq : term' = term := by grind
+    subst term'
+    have htargetCheck := (Array.all_eq_true_iff_forall_mem.mp hsourceCheck)
+      ⟨successor, hsuccessor⟩ (by simp)
+    grind
 
 /-- A verified context satisfies the single-block graph-region check. -/
 private theorem WfIRContext.Verified.graphRegionsHaveAtMostOneBlock
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root) :
     ctx.graphRegionsHaveAtMostOneBlock := by
-  simp only [WfIRContext.Verified, WfIRContext.verify] at ctxVerified
+  have ctxVerified := ctxVerified.check
+  simp only [WfIRContext.verify] at ctxVerified
   split at ctxVerified
   · trivial
   · split at ctxVerified
@@ -390,21 +438,22 @@ private theorem WfIRContext.Verified.graphRegionsHaveAtMostOneBlock
 theorem WfIRContext.Verified.graph_region_firstBlock_eq_lastBlock
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root)
     {region : RegionPtr} (regionIn : region.InBounds ctx.raw)
-    {parent : OperationPtr} (hregionParent : region.getParent! ctx.raw = some parent)
-    (hparentRegistered : parent.getOpType! ctx.raw ≠ .builtin .unregistered)
+    {parent : OperationPtr} (hregionParent : region.getParent ctx.raw = some parent)
+    (hparentRegistered : parent.getOpType ctx.raw ≠ .builtin .unregistered)
     (hregionKind : region.getRegionKind ctx = .Graph) :
-    region.getFirstBlock! ctx.raw = region.getLastBlock! ctx.raw := by
+    region.getFirstBlock ctx.raw = region.getLastBlock ctx.raw := by
   have hcheck := ctxVerified.graphRegionsHaveAtMostOneBlock
-  have hregionKeys : region ∈ ctx.raw.regions.keys := by grind [region.inBounds_def]
-  have hregionCheck := (List.all_eq_true.mp hcheck) region hregionKeys
-  grind [WfIRContext.graphRegionsHaveAtMostOneBlock]
+  simp only [WfIRContext.graphRegionsHaveAtMostOneBlock, Array.all_eq_true'] at hcheck
+  have hregionCheck := hcheck ⟨region, regionIn⟩ (ctx.raw.mem_regionPtrs region regionIn)
+  grind
 
 /-- A verified context passes the checks that `verify` runs on every block. -/
 private theorem WfIRContext.Verified.verifyBlock_eq_ok
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root)
     {block : BlockPtr} (blockIn : block.InBounds ctx.raw) :
     block.verifyBlock ctx blockIn = .ok () := by
-  simp only [WfIRContext.Verified, WfIRContext.verify] at ctxVerified
+  have ctxVerified := ctxVerified.check
+  simp only [WfIRContext.verify] at ctxVerified
   split at ctxVerified
   · cases ctxVerified
   split at ctxVerified
@@ -437,18 +486,14 @@ private theorem WfIRContext.Verified.verifyNoEntryBlockPredecessors_eq_ok
 theorem WfIRContext.Verified.entryBlock_hasNoPredecessor
     {ctx : WfIRContext OpCode} {root : OperationPtr} (ctxVerified : ctx.Verified root)
     {block : BlockPtr} (blockIn : block.InBounds ctx.raw) {region : RegionPtr}
-    (hParent : block.getParent! ctx.raw = some region)
-    (hFirstBlock : region.getFirstBlock! ctx.raw = some block) :
-    block.hasPredecessor! ctx.raw = false := by
+    (hParent : block.getParent ctx.raw = some region)
+    (hFirstBlock : region.getFirstBlock ctx.raw = some block) :
+    block.hasPredecessor ctx.raw blockIn = false := by
   have hCheck := ctxVerified.verifyNoEntryBlockPredecessors_eq_ok blockIn
   have hParent' : block.getParent ctx.raw blockIn = some region := by grind
-  simp only [BlockPtr.verifyNoEntryBlockPredecessors, hParent', hFirstBlock, ne_eq,
-    not_true_eq_false, ↓reduceIte] at hCheck
-  split at hCheck
-  · cases hCheck
-  · rename_i hUse
-    rw [BlockPtr.hasPredecessor!_eq_hasPredecessor blockIn]
-    simpa using hUse
+  simp only [BlockPtr.verifyNoEntryBlockPredecessors, pure, Except.pure,
+    throw, throwThe, MonadExceptOf.throw] at hCheck
+  split at hCheck <;> grind
 
 /--
 Assert that a given operation satisfies its local invariants.
@@ -462,10 +507,10 @@ def IsFromVerifiedOp (opcode : OpCode) (operandTypes resultTypes : Array TypeAtt
     (properties : propertiesOf opcode) : Prop :=
   ∃ (ctx : WfIRContext OpCode) (op : OperationPtr) (hin : op.InBounds ctx.raw),
     op.Verified ctx hin ∧
-    op.getOpType! ctx.raw = opcode ∧
-    op.getOperandTypes! ctx.raw = operandTypes ∧
-    op.getResultTypes! ctx.raw = resultTypes ∧
-    op.getProperties! ctx.raw opcode = properties
+    ∃ hCode : op.getOpType ctx.raw hin = opcode,
+    op.getOperandTypes ctx.raw = operandTypes ∧
+    op.getResultTypes ctx.raw = resultTypes ∧
+    op.getProperties ctx.raw opcode = properties
 
 /--
 If the context satisfies the invariants of all operations, any operation in bounds is verified.
@@ -475,7 +520,8 @@ theorem OperationPtr.satisfyInvariants_of_IRContext_satisfyOpInvariants {ctx : W
     {op root : OperationPtr} (ctxVerify : ctx.Verified root)
     (opInBounds : op.InBounds ctx.raw := by grind) :
     op.Verified ctx opInBounds := by
-  simp only [WfIRContext.Verified, WfIRContext.verify] at ctxVerify
+  have ctxVerify := ctxVerify.check
+  simp only [WfIRContext.verify] at ctxVerify
   split at ctxVerify
   · cases ctxVerify
   split at ctxVerify
@@ -512,16 +558,18 @@ private theorem OperationPtr.verifyIntegerBinop_ok_of_Verified {op : OperationPt
   | error e => rw [hb] at opVerify; simp [bind, Except.bind] at opVerify
 
 theorem OperationPtr.Verified.arith_constant {op : OperationPtr} {opInBounds} {attr : IntegerAttr}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .constant)
-    (hProp : op.getProperties! ctx.raw Arith.constant = .int attr) :
-    op.getNumResults! ctx.raw = 1 ∧
-    op.getNumOperands! ctx.raw = 0 ∧
-    op.getNumSuccessors! ctx.raw = 0 ∧
-    op.getNumRegions! ctx.raw = 0 ∧
-    (op.getResult 0).getType! ctx.raw = .of IntegerType attr.type := by
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .constant)
+    (hProp : op.getProperties ctx.raw Arith.constant = .int attr) :
+    ∃ hResults : op.getNumResults ctx.raw = 1,
+    ∃ hOperands : op.getNumOperands ctx.raw = 0,
+    op.getNumSuccessors ctx.raw = 0 ∧
+    op.getNumRegions ctx.raw = 0 ∧
+    (op.getResult 0).getType ctx.raw = .of IntegerType attr.type := by
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [Verified, verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
     OpCode.verifyLocalInvariants, Arith.verifyLocalInvariants, verifyPlainOpCounts, verifyOpCounts,
-    verifyNonOperandCounts, ← getOpType!_eq_getOpType, opType, hProp, ne_eq, bind, Except.bind,
+    verifyNonOperandCounts, opType, hProp, ne_eq, bind, Except.bind, Except.withSuccessProof,
     throw, throwThe, MonadExceptOf.throw, pure, Except.pure, ite_not] at opVerify
   simp only [TypeAttr.inj]
   grind
@@ -530,21 +578,23 @@ theorem OperationPtr.Verified.arith_constant {op : OperationPtr} {opInBounds} {a
 theorem OperationPtr.Verified.llvm_mlir__constant_resultType {op : OperationPtr} {opInBounds}
     {intAttr : IntegerAttr}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .mlir__constant)
-    (hProp : (op.getProperties! ctx.raw Llvm.mlir__constant).value = .integer intAttr) :
-    ∃ intTy : IntegerType, ((op.getResult 0).getType! ctx.raw).val = Attribute.of IntegerType intTy := by
-  rw [Verified] at opVerify
+    (opType : op.getOpType ctx.raw = .llvm .mlir__constant)
+    (hProp : (op.getProperties ctx.raw Llvm.mlir__constant).value = .integer intAttr) :
+    ∃ hresult : (op.getResult 0).InBounds ctx.raw,
+      ∃ intTy : IntegerType, ((op.getResult 0).getType ctx.raw hresult).val = Attribute.of IntegerType intTy := by
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
     OpCode.verifyLocalInvariants, Llvm.verifyLocalInvariants,
-    ← getOpType!_eq_getOpType, opType] at opVerify
+    opType] at opVerify
   replace opVerify := Except.ok_of_bind_ok opVerify
   simp only [verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts, hProp, ne_eq, bind,
-    Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at opVerify
-  cases hty : ((op.getResult 0).getType! ctx.raw).val with
-  | integerType intTy => exact ⟨intTy, by grind⟩
-  | _ =>
-    rw [hty] at opVerify
-    split at opVerify <;> simp_all [reduceCtorEq]
+    Except.bind, Except.withSuccessProof, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at opVerify
+  have hresult : (op.getResult 0).InBounds ctx.raw := by grind
+  refine ⟨hresult, ?_⟩
+  split at opVerify
+  · contradiction
+  · split at opVerify <;> grind
 
 /--
   The structural facts shared by every verified `llvm.icmp`: exactly 2 operands and 1 result, no
@@ -552,15 +602,16 @@ theorem OperationPtr.Verified.llvm_mlir__constant_resultType {op : OperationPtr}
   `IsVerifiedIntegerBinop`, the operands need not be integers (`llvm.icmp` also compares pointers),
   so only their mutual equality is recorded.
 -/
-def OperationPtr.IsVerifiedIcmp (op : OperationPtr) (ctx : WfIRContext OpCode) : Prop :=
-  op.getNumResults! ctx.raw = 1 ∧
-  op.getNumOperands! ctx.raw = 2 ∧
-  op.getNumSuccessors! ctx.raw = 0 ∧
-  op.getNumRegions! ctx.raw = 0 ∧
+def OperationPtr.IsVerifiedIcmp (op : OperationPtr) (ctx : WfIRContext OpCode)
+    (hop : op.InBounds ctx.raw := by grind) : Prop :=
+  ∃ hResults : op.getNumResults ctx.raw = 1,
+  ∃ hOperands : op.getNumOperands ctx.raw = 2,
+  op.getNumSuccessors ctx.raw = 0 ∧
+  op.getNumRegions ctx.raw = 0 ∧
   (∃ i1ty : IntegerType,
-    ((op.getResult 0).getType! ctx.raw).val = Attribute.of IntegerType i1ty ∧ i1ty.bitwidth = 1) ∧
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
-    = ((op.getOperand! ctx.raw 1).getType! ctx.raw).val
+    ((op.getResult 0).getType ctx.raw).val = Attribute.of IntegerType i1ty ∧ i1ty.bitwidth = 1) ∧
+  ((op.getOperand ctx.raw 0).getType ctx.raw).val
+    = ((op.getOperand ctx.raw 1).getType ctx.raw).val
 
 /-- Structural facts extracted from a successful `verifyLLVMICmp` check. -/
 private theorem OperationPtr.verifyLLVMICmp_eq_ok {ctx : WfIRContext OpCode} {op : OperationPtr}
@@ -568,7 +619,7 @@ private theorem OperationPtr.verifyLLVMICmp_eq_ok {ctx : WfIRContext OpCode} {op
     op.IsVerifiedIcmp ctx := by
   simp only [IsVerifiedIcmp, verifyLLVMICmp, verifyPlainOpCounts, verifyOpCounts,
     verifyNonOperandCounts, verifyOperandTypesMatch, TypeAttr.verifyIntegerOrPointerType,
-    TypeAttr.verifyI1, ne_eq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw, pure,
+    TypeAttr.verifyI1, ne_eq, bind, Except.bind, Except.withSuccessProof, throw, throwThe, MonadExceptOf.throw, pure,
     Except.pure] at h ⊢
   split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;> grind
 
@@ -586,10 +637,11 @@ private theorem OperationPtr.verifyLLVMICmp_ok_of_Verified {op : OperationPtr} {
 
 /-- Structural facts from the verifier for a verified `llvm.icmp`. -/
 theorem OperationPtr.Verified.llvm_icmp {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .icmp) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .icmp) :
     op.IsVerifiedIcmp ctx :=
   op.verifyLLVMICmp_eq_ok <| op.verifyLLVMICmp_ok_of_Verified opVerify <| by
-    simp [OperationPtr.verifyLocalInvariants, ← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
 
 /--
   Every integer binary operation's `Verified.*` lemma: given that the operation is verified and
@@ -618,10 +670,11 @@ private theorem OperationPtr.verifySelectTypes_ok_of_Verified {op : OperationPtr
   | error e => rw [hb] at opVerify; simp [bind, Except.bind] at opVerify
 
 theorem OperationPtr.Verified.llvm_select {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .select) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .select) :
     op.IsVerifiedSelect ctx :=
   op.verifySelectTypes_eq_ok <| op.verifySelectTypes_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
 
 /--
   Structural facts guaranteed by a successful `verifyLLVMShift` check. Unlike `IsVerifiedIntegerBinop`
@@ -630,11 +683,12 @@ theorem OperationPtr.Verified.llvm_select {op : OperationPtr} {opInBounds}
   a byte). The equality of the two operand widths is a *dynamic* fact recovered from a successful
   interpretation, not a static one.
 -/
-def OperationPtr.IsVerifiedLLVMShift (op : OperationPtr) (ctx : WfIRContext OpCode) : Prop :=
-  op.getNumResults! ctx.raw = 1 ∧
-  op.getNumOperands! ctx.raw = 2 ∧
-  ((op.getResult 0).getType! ctx.raw).val = ((op.getOperand! ctx.raw 0).getType! ctx.raw).val ∧
-  ∃ intType, ((op.getOperand! ctx.raw 1).getType! ctx.raw).val = .of IntegerType intType
+def OperationPtr.IsVerifiedLLVMShift (op : OperationPtr) (ctx : WfIRContext OpCode)
+    (hop : op.InBounds ctx.raw := by grind) : Prop :=
+  ∃ hResults : op.getNumResults ctx.raw = 1,
+  ∃ hOperands : op.getNumOperands ctx.raw = 2,
+  ((op.getResult 0).getType ctx.raw).val = ((op.getOperand ctx.raw 0).getType ctx.raw).val ∧
+  ∃ intType, ((op.getOperand ctx.raw 1).getType ctx.raw).val = .of IntegerType intType
 
 private theorem OperationPtr.verifyLLVMShift_eq_ok {ctx : WfIRContext OpCode} {op : OperationPtr}
     {opInBounds : op.InBounds ctx.raw} (h : op.verifyLLVMShift ctx opInBounds = .ok ()) :
@@ -642,8 +696,8 @@ private theorem OperationPtr.verifyLLVMShift_eq_ok {ctx : WfIRContext OpCode} {o
   simp only [IsVerifiedLLVMShift] at ⊢
   simp [verifyLLVMShift, verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts,
     verifyResultTypeMatches, TypeAttr.verifyIntegerType, TypeAttr.verifyIntegerOrByteType, bind,
-    Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at h
-  grind [getNumOperands!_eq_getNumOperands, getNumResults!_eq_getNumResults]
+    Except.bind, Except.withSuccessProof, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at h
+  grind (splits := 15)
 
 private theorem OperationPtr.verifyLLVMShift_ok_of_Verified {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
@@ -666,129 +720,154 @@ private theorem OperationPtr.Verified.llvmShift {op : OperationPtr} {opInBounds}
   op.verifyLLVMShift_eq_ok <| op.verifyLLVMShift_ok_of_Verified opVerify armReduces
 
 theorem OperationPtr.Verified.llvm_shl {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .shl) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .shl) :
     op.IsVerifiedLLVMShift ctx := OperationPtr.Verified.llvmShift opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_lshr {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .lshr) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .lshr) :
     op.IsVerifiedLLVMShift ctx := OperationPtr.Verified.llvmShift opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_addi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .addi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_andi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .andi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .andi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_ceildivsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .ceildivsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .ceildivsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_ceildivui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .ceildivui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .ceildivui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_divsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .divsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .divsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_divui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .divui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .divui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_floordivsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .floordivsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .floordivsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_maxsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .maxsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .maxsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_maxui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .maxui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .maxui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_minsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .minsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .minsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_minui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .minui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .minui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_muli {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .muli) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .muli) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_ori {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .ori) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .ori) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_remsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .remsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .remsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_remui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .remui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .remui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_shli {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .shli) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .shli) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_shrsi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .shrsi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .shrsi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_shrui {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .shrui) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .shrui) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_subi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .subi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .subi) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.arith_xori {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .xori) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .arith .xori) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_and {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .and) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .and) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_or {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .or) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .or) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_xor {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .xor) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .xor) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /--
   Structural facts guaranteed by the verifier for `llvm.mlir.constant`: no operands, one
@@ -796,72 +875,84 @@ theorem OperationPtr.Verified.llvm_xor {op : OperationPtr} {opInBounds}
 -/
 theorem OperationPtr.Verified.llvm_mlir__constant {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .mlir__constant) :
-    op.getNumResults! ctx.raw = 1 ∧
-    op.getNumOperands! ctx.raw = 0 ∧
-    op.getNumSuccessors! ctx.raw = 0 ∧
-    op.getNumRegions! ctx.raw = 0 := by
+    (opType : op.getOpType ctx.raw = .llvm .mlir__constant) :
+    ∃ hResults : op.getNumResults ctx.raw = 1,
+    ∃ hOperands : op.getNumOperands ctx.raw = 0,
+    op.getNumSuccessors ctx.raw = 0 ∧
+    op.getNumRegions ctx.raw = 0 := by
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [Verified, verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
-    OpCode.verifyLocalInvariants, Llvm.verifyLocalInvariants, ← getOpType!_eq_getOpType, opType,
-    verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts, ne_eq, bind, Except.bind, throw,
+    OpCode.verifyLocalInvariants, Llvm.verifyLocalInvariants, opType,
+    verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts, ne_eq, bind, Except.bind, Except.withSuccessProof, throw,
     throwThe, MonadExceptOf.throw, pure, Except.pure] at opVerify
   grind
 
 theorem OperationPtr.Verified.llvm_intr__smax {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__smax) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__smax) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__smin {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__smin) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__smin) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__umax {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__umax) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__umax) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__umin {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__umin) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__umin) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__usub__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__usub__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__usub__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__uadd__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__uadd__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__uadd__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__sadd__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__sadd__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__sadd__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__ssub__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__ssub__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__ssub__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__sshl__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__sshl__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__sshl__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__ushl__sat {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__ushl__sat) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__ushl__sat) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /--
   Reduce a verified integer unary operation to a successful `verifyIntegerUnop` check.
@@ -885,34 +976,38 @@ private theorem OperationPtr.verifyIntegerUnop_ok_of_Verified {op : OperationPtr
     the shared `verifyIntegerUnop >>= pure` shape, so it reduces like `ctlz`/`cttz`/`ctpop`. -/
 theorem OperationPtr.Verified.llvm_intr__bitreverse {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__bitreverse) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__bitreverse) :
     op.IsVerifiedIntegerUnop ctx := by
   obtain ⟨ty, hty⟩ := op.verifyIntegerUnop_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
   exact op.verifyIntegerUnop_eq_ok hty
 
 /-- Structural facts from the verifier for a verified `llvm.intr.ctlz`. -/
 theorem OperationPtr.Verified.llvm_intr__ctlz {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__ctlz) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__ctlz) :
     op.IsVerifiedIntegerUnop ctx := by
   obtain ⟨ty, hty⟩ := op.verifyIntegerUnop_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
   exact op.verifyIntegerUnop_eq_ok hty
 
 /-- Structural facts from the verifier for a verified `llvm.intr.cttz`. -/
 theorem OperationPtr.Verified.llvm_intr__cttz {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__cttz) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__cttz) :
     op.IsVerifiedIntegerUnop ctx := by
   obtain ⟨ty, hty⟩ := op.verifyIntegerUnop_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
   exact op.verifyIntegerUnop_eq_ok hty
 
 /-- Structural facts from the verifier for a verified `llvm.intr.ctpop`. -/
 theorem OperationPtr.Verified.llvm_intr__ctpop {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__ctpop) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__ctpop) :
     op.IsVerifiedIntegerUnop ctx := by
   obtain ⟨ty, hty⟩ := op.verifyIntegerUnop_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
   exact op.verifyIntegerUnop_eq_ok hty
 
 
@@ -920,10 +1015,11 @@ theorem OperationPtr.Verified.llvm_intr__ctpop {op : OperationPtr} {opInBounds}
     the shared `verifyIntegerUnop >>= pure` shape (the `is_int_min_poison` property is not checked
     structurally), so it reduces like the `ctlz`/`cttz`/`ctpop` lemmas. -/
 theorem OperationPtr.Verified.llvm_intr__abs {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__abs) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__abs) :
     op.IsVerifiedIntegerUnop ctx := by
   obtain ⟨ty, hty⟩ := op.verifyIntegerUnop_ok_of_Verified opVerify <| by
-    simp [← getOpType!_eq_getOpType, opType]
+    simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+      simp only [opType] <;> simp
   exact op.verifyIntegerUnop_eq_ok hty
 
 
@@ -932,11 +1028,12 @@ theorem OperationPtr.Verified.llvm_intr__abs {op : OperationPtr} {opInBounds}
     `verifyIntegerUnop`, so it is not exactly the `verifyIntegerUnop >>= pure` shape; we extract
     the successful `verifyIntegerUnop` by hand from the leading bind. -/
 theorem OperationPtr.Verified.llvm_intr__bswap {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__bswap) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__bswap) :
     op.IsVerifiedIntegerUnop ctx := by
-  rw [Verified] at opVerify
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [verifyLocalInvariants, HasOpInfo.verifyLocalInvariants, OpCode.verifyLocalInvariants,
-    Llvm.verifyLocalInvariants, ← getOpType!_eq_getOpType, opType] at opVerify
+    Llvm.verifyLocalInvariants, opType] at opVerify
   replace opVerify := Except.ok_of_bind_ok opVerify
   simp only [bind, Except.bind] at opVerify
   obtain ⟨ty, hty⟩ : ∃ ty, op.verifyIntegerUnop ctx opInBounds = .ok ty := by
@@ -977,15 +1074,17 @@ private theorem OperationPtr.Verified.integerTernop {op : OperationPtr} {opInBou
 
 /-- Structural facts from the verifier for a verified `llvm.intr.fshl`. -/
 theorem OperationPtr.Verified.llvm_intr__fshl {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__fshl) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__fshl) :
     op.IsVerifiedIntegerTernop ctx := OperationPtr.Verified.integerTernop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /-- Structural facts from the verifier for a verified `llvm.intr.fshr`. -/
 theorem OperationPtr.Verified.llvm_intr__fshr {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .intr__fshr) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .intr__fshr) :
     op.IsVerifiedIntegerTernop ctx := OperationPtr.Verified.integerTernop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /--
   Reduce a verified integer extension operation to a successful `verifyIntegerExtTypes` check.
@@ -1019,81 +1118,94 @@ private theorem OperationPtr.Verified.integerExtop {op : OperationPtr} {opInBoun
 
 /-- Structural facts from the verifier for a verified `llvm.sext`. -/
 theorem OperationPtr.Verified.llvm_sext {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .sext) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .sext) :
     op.IsVerifiedIntegerExtop ctx := OperationPtr.Verified.integerExtop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /-- Structural facts from the verifier for a verified `llvm.zext`. -/
 theorem OperationPtr.Verified.llvm_zext {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .zext) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .zext) :
     op.IsVerifiedIntegerExtop ctx := OperationPtr.Verified.integerExtop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_add {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .add) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .add) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_sub {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .sub) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .sub) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_ashr {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .ashr) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .ashr) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_mul {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .mul) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .mul) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__smulh {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__smulh) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__smulh) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_intr__umulh {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .llvm .intr__umulh) :
+    (opType : op.getOpType ctx.raw = .llvm .intr__umulh) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_sdiv {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .sdiv) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .sdiv) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_udiv {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .udiv) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .udiv) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_srem {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .srem) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .srem) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.llvm_urem {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .llvm .urem) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .llvm .urem) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 /- Verified ModArith Op Lemmas -/
 
-def OperationPtr.IsVerifiedModArithBinop (op : OperationPtr) (ctx : WfIRContext OpCode) : Prop :=
-  op.getNumResults! ctx.raw = 1 ∧
-  op.getNumOperands! ctx.raw = 2 ∧
-  op.getNumSuccessors! ctx.raw = 0 ∧
-  op.getNumRegions! ctx.raw = 0 ∧
+def OperationPtr.IsVerifiedModArithBinop (op : OperationPtr) (ctx : WfIRContext OpCode)
+    (hop : op.InBounds ctx.raw := by grind) : Prop :=
+  ∃ hResults : op.getNumResults ctx.raw = 1,
+  ∃ hOperands : op.getNumOperands ctx.raw = 2,
+  op.getNumSuccessors ctx.raw = 0 ∧
+  op.getNumRegions ctx.raw = 0 ∧
   ∃ modArithType,
     modArithType.modulus.value > 0 ∧
     modArithType.modulus.value < 2 ^ modArithType.modulus.type.bitwidth ∧
-    (op.getResult 0).getType! ctx.raw = .of ModArithType modArithType ∧
-    ((op.getOperand! ctx.raw 0).getType! ctx.raw) = .of ModArithType modArithType ∧
-    ((op.getOperand! ctx.raw 1).getType! ctx.raw) = .of ModArithType modArithType
+    (op.getResult 0).getType ctx.raw = .of ModArithType modArithType ∧
+    ((op.getOperand ctx.raw 0).getType ctx.raw) = .of ModArithType modArithType ∧
+    ((op.getOperand ctx.raw 1).getType ctx.raw) = .of ModArithType modArithType
 
 
 private theorem OperationPtr.verifyModArithBinOp_eq_ok {ctx : WfIRContext OpCode} {op : OperationPtr}
@@ -1103,9 +1215,10 @@ private theorem OperationPtr.verifyModArithBinOp_eq_ok {ctx : WfIRContext OpCode
   simp only [verifyModArithBinOp, verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts,
              verifyOperandTypesMatch, verifyResultTypeMatches, TypeAttr.verifyModArithType,
              Except.bind_eq_ok, exists_punit] at h
-  obtain ⟨hPlainOpCounts, operandType, hOperandTypesMatch,
+  obtain ⟨hCountResult, hCountChecked, operandType, hOperandTypesMatch,
           hResultTypeMatches, modArithType, hModArithType, _⟩ := h
-  simp only [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
+  have hPlainOpCounts := hCountResult.property
+  simp only [bind, Except.bind, Except.withSuccessProof, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
     at hPlainOpCounts hOperandTypesMatch hResultTypeMatches hModArithType
   grind
 
@@ -1122,41 +1235,48 @@ private theorem OperationPtr.Verified.modArithBinop {op : OperationPtr} {opInBou
   exact op.verifyModArithBinOp_eq_ok h
 
 theorem OperationPtr.Verified.mod_arith_add {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .mod_arith .add) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .mod_arith .add) :
     op.IsVerifiedModArithBinop ctx := OperationPtr.Verified.modArithBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.mod_arith_mul {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .mod_arith .mul) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .mod_arith .mul) :
     op.IsVerifiedModArithBinop ctx := OperationPtr.Verified.modArithBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
 theorem OperationPtr.Verified.mod_arith_sub {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .mod_arith .sub) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .mod_arith .sub) :
     op.IsVerifiedModArithBinop ctx := OperationPtr.Verified.modArithBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp only [OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] <;>
+    simp only [opType] <;> simp
 
-def OperationPtr.IsVerifiedModArithConstant (op : OperationPtr) (ctx : WfIRContext OpCode) : Prop :=
-  op.getNumOperands! ctx.raw = 0 ∧
-  op.getNumResults! ctx.raw = 1 ∧
-  op.getNumSuccessors! ctx.raw = 0 ∧
-  op.getNumRegions! ctx.raw = 0 ∧
+def OperationPtr.IsVerifiedModArithConstant (op : OperationPtr) (ctx : WfIRContext OpCode)
+    (hop : op.InBounds ctx.raw := by grind)
+    (hCode : op.getOpType ctx.raw hop = .mod_arith .constant := by grind) : Prop :=
+  ∃ hOperands : op.getNumOperands ctx.raw = 0,
+  ∃ hResults : op.getNumResults ctx.raw = 1,
+  op.getNumSuccessors ctx.raw = 0 ∧
+  op.getNumRegions ctx.raw = 0 ∧
   ∃ modArithType,
-    (op.getResult 0).getType! ctx.raw = .of ModArithType modArithType ∧
+    (op.getResult 0).getType ctx.raw = .of ModArithType modArithType ∧
     modArithType.modulus.value > 0 ∧
     modArithType.modulus.value < 2 ^ modArithType.modulus.type.bitwidth ∧
     -(2 ^ (modArithType.modulus.type.bitwidth - 1) : Int)
-        ≤ (op.getProperties! ctx.raw Mod_Arith.constant).value.value ∧
-    (op.getProperties! ctx.raw Mod_Arith.constant).value.value
+        ≤ (op.getProperties ctx.raw Mod_Arith.constant).value.value ∧
+    (op.getProperties ctx.raw Mod_Arith.constant).value.value
         < 2 ^ modArithType.modulus.type.bitwidth
 
 theorem OperationPtr.Verified.mod_arith_constant {op : OperationPtr} {opInBounds}
     (opVerify : op.Verified ctx opInBounds)
-    (opType : op.getOpType! ctx.raw = .mod_arith .constant) :
+    (opType : op.getOpType ctx.raw = .mod_arith .constant) :
     op.IsVerifiedModArithConstant ctx := by
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [Verified, verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
     OpCode.verifyLocalInvariants, Mod_Arith.verifyLocalInvariants,
-    ← getOpType!_eq_getOpType, opType] at opVerify
+    opType] at opVerify
   have h : op.verifyModArithConstantOp ctx opInBounds = .ok () := by
     cases hb : op.verifyModArithConstantOp ctx opInBounds with
     | ok _ => rfl
@@ -1166,21 +1286,23 @@ theorem OperationPtr.Verified.mod_arith_constant {op : OperationPtr} {opInBounds
             TypeAttr.verifyModArithType,
             Except.bind_eq_ok, exists_punit] at h
   obtain ⟨hPlainOpCounts, modArithType, hModArithType, hAttr⟩ := h
-  simp only [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
+  simp only [bind, Except.bind, Except.withSuccessProof, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
     at hPlainOpCounts hModArithType hAttr
   grind
 
 /-- Structural facts guaranteed for a verified `func.func`: it has no operands, results, or
 successors, and exactly one region (its body). -/
 theorem OperationPtr.Verified.func_func {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .func .func) :
-    op.getNumOperands! ctx.raw = 0 ∧
-    op.getNumResults! ctx.raw = 0 ∧
-    op.getNumSuccessors! ctx.raw = 0 ∧
-    op.getNumRegions! ctx.raw = 1 := by
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType ctx.raw = .func .func) :
+    op.getNumOperands ctx.raw = 0 ∧
+    op.getNumResults ctx.raw = 0 ∧
+    op.getNumSuccessors ctx.raw = 0 ∧
+    op.getNumRegions ctx.raw = 1 := by
+  simp only [Verified, OperationPtr.verifyLocalInvariants, HasOpInfo.verifyLocalInvariants] at opVerify
+  simp only [opType] at opVerify
   simp only [Verified, verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
     OpCode.verifyLocalInvariants, Func.verifyLocalInvariants, verifyOpCounts,
-    verifyNonOperandCounts, ← getOpType!_eq_getOpType, opType, ne_eq, bind, Except.bind, throw,
+    verifyNonOperandCounts, opType, ne_eq, bind, Except.bind, Except.withSuccessProof, throw,
     throwThe, MonadExceptOf.throw, pure, Except.pure, ite_not] at opVerify
   grind
 

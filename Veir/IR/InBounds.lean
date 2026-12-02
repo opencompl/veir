@@ -19,8 +19,8 @@ attribute [local grind] BlockOperandPtrPtr.InBounds BlockOperandPtr.InBounds Ope
   BlockArgumentPtr.InBounds
 
 @[grind .]
-theorem IRContext.empty_not_inBounds (ptr : GenericPtr)  :
-    ¬ ptr.InBounds (empty OpInfo) := by
+theorem IRContext.empty_not_inBounds (ptr : GenericPtr) (operationCapacity : Nat := 8) :
+    ¬ ptr.InBounds (empty OpInfo operationCapacity) := by
   grind
 
 variable {ctx ctx' : IRContext OpInfo}

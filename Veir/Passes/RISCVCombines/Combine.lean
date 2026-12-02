@@ -38,7 +38,7 @@ def right_identity_zero_add_pattern : Puddle.Pattern OpCode :=
         (fun ty => ty.index.isNone)
       let x ← Puddle.MatchProg.value unallocatedRegType
       let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[unallocatedRegType] (fun props => props.value == 0#64)
-      let li_res := li.res[0]!
+      let li_res := (li.res[0]'(by grind))
       let _ ← Puddle.MatchProg.root (.riscv .add) #[x, li_res] #[unallocatedRegType]
       return x
   ) pure (fun x => x)
@@ -69,7 +69,7 @@ def srl_sra_signbitGen_pattern (srlDst : Riscv)
       let sraType ← Puddle.MatchProg.type (Attr := RegisterType)
       let sra ← Puddle.MatchProg.operation (.riscv sraDst) #[x] #[sraType]
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let root ← Puddle.MatchProg.root (.riscv srlDst) #[sra.res[0]!] #[resultType]
+      let root ← Puddle.MatchProg.root (.riscv srlDst) #[(sra.res[0]'(by grind))] #[resultType]
         (fun props => (cast hSrl props : RISCVImmediateProperties).value.toInt = (width : Int) - 1)
       return (x, root.properties))
     (fun (x, props) => do
@@ -111,12 +111,12 @@ def drop_slli_srli_boolGen_pattern (boolDst : Riscv) (arity : Nat) : Puddle.Patt
       let boolType ← Puddle.MatchProg.type (Attr := RegisterType)
       let boolOp ← Puddle.MatchProg.operation (.riscv boolDst) operands #[boolType]
       let slliType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let slli ← Puddle.MatchProg.operation (.riscv .slli) #[boolOp.res[0]!] #[slliType]
+      let slli ← Puddle.MatchProg.operation (.riscv .slli) #[(boolOp.res[0]'(by grind))] #[slliType]
         (fun props => props.value = 63#64)
       let srliType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv .srli) #[slli.res[0]!] #[srliType]
+      let _ ← Puddle.MatchProg.root (.riscv .srli) #[(slli.res[0]'(by grind))] #[srliType]
         (fun props => props.value = 63#64)
-      return boolOp.res[0]!)
+      return (boolOp.res[0]'(by grind)))
     pure
     (fun boolResult => boolResult)
 
@@ -138,9 +138,9 @@ def drop_andi_one_srli_pattern : Puddle.Pattern OpCode :=
       let srliType ← Puddle.MatchProg.type (Attr := RegisterType)
       let srli ← Puddle.MatchProg.operation (.riscv .srli) #[x] #[srliType]
         (fun props => props.value = 63#64)
-      let _ ← Puddle.MatchProg.root (.riscv .andi) #[srli.res[0]!] #[srliType]
+      let _ ← Puddle.MatchProg.root (.riscv .andi) #[(srli.res[0]'(by grind))] #[srliType]
         (fun props => props.value = 1#64)
-      return srli.res[0]!)
+      return (srli.res[0]'(by grind)))
     pure
     (fun srli => srli)
 
@@ -190,8 +190,8 @@ def drop_redundant_ext_pattern (ext : Riscv) : Puddle.Pattern OpCode :=
       let innerType ← Puddle.MatchProg.type (Attr := RegisterType)
       let inner ← Puddle.MatchProg.operation (.riscv ext) #[x] #[innerType]
       let outerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[inner.res[0]!] #[outerType]
-      return inner.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv ext) #[(inner.res[0]'(by grind))] #[outerType]
+      return (inner.res[0]'(by grind)))
     pure
     (fun inner => inner)
 
@@ -226,8 +226,8 @@ def zextw_zextb_pattern : Puddle.Pattern OpCode :=
       let x ← Puddle.MatchProg.value xType
       let zextbType ← Puddle.MatchProg.type (Attr := RegisterType)
       let zextb ← Puddle.MatchProg.operation (.riscv .zextb) #[x] #[zextbType]
-      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[zextb.res[0]!] #[zextbType]
-      return zextb.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[(zextb.res[0]'(by grind))] #[zextbType]
+      return (zextb.res[0]'(by grind)))
     pure
     (fun zextb => zextb)
 
@@ -250,8 +250,8 @@ def zextb_lbu_pattern : Puddle.Pattern OpCode :=
       let addr ← Puddle.MatchProg.value addrType
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-      let _ ← Puddle.MatchProg.root (.riscv .zextb) #[lbu.res[0]!] #[resultType]
-      return lbu.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv .zextb) #[(lbu.res[0]'(by grind))] #[resultType]
+      return (lbu.res[0]'(by grind)))
     pure
     (fun lbu => lbu)
 
@@ -274,9 +274,9 @@ def andi_255_lbu_pattern : Puddle.Pattern OpCode :=
       let addr ← Puddle.MatchProg.value addrType
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-      let _ ← Puddle.MatchProg.root (.riscv .andi) #[lbu.res[0]!] #[resultType]
+      let _ ← Puddle.MatchProg.root (.riscv .andi) #[(lbu.res[0]'(by grind))] #[resultType]
         (fun props => props.value = 255#64)
-      return lbu.res[0]!)
+      return (lbu.res[0]'(by grind)))
     pure
     (fun lbu => lbu)
 
@@ -306,14 +306,14 @@ def add_li_to_addi_pattern (liFirst : Bool) : Puddle.Pattern OpCode :=
       let liType ← Puddle.MatchProg.type (Attr := RegisterType)
       let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[liType] liFitsSImm12
       let _ ← Puddle.MatchProg.root (.riscv .add)
-        (if liFirst then #[li.res[0]!, x] else #[x, li.res[0]!]) #[regType]
+        (if liFirst then #[(li.res[0]'(by grind)), x] else #[x, (li.res[0]'(by grind))]) #[regType]
       return (x, regType, li.properties))
     (fun (x, regType, liProps) => do
       let addiProps ← Puddle.CreateProg.applyNative
           (Outputs := Puddle.Handle OpCode (.prop (.riscv .addi))) liProps
           fun (props : RISCVImmediateProperties) => some props
       Puddle.CreateProg.operation (.riscv .addi) #[x] #[regType] (.inr addiProps))
-    (fun op => op.res[0]!)
+    (fun (op : Puddle.CreatedOpHandle 1) => (op.res[0]'(by grind)))
 
 def add_li_to_addi : Puddle.CompiledPattern OpCode :=
   (add_li_to_addi_pattern false).compile
@@ -338,7 +338,7 @@ def and_li_to_zextw_pattern (liFirst : Bool) : Puddle.Pattern OpCode :=
         (fun props => props.value == 0xffffffff#64)
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let _ ← Puddle.MatchProg.root (.riscv .and)
-        (if liFirst then #[li.res[0]!, x] else #[x, li.res[0]!]) #[resultType]
+        (if liFirst then #[(li.res[0]'(by grind)), x] else #[x, (li.res[0]'(by grind))]) #[resultType]
       return (x, resultType))
     (fun (x, resultType) =>
       Puddle.CreateProg.operation (.riscv .zextw) #[x] #[resultType] (.inl ()))
@@ -405,8 +405,8 @@ def sextw_signExtendingOpW_pattern (producer : Riscv) (arity : Nat)
         Puddle.MatchProg.value operandType
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let inner ← Puddle.MatchProg.operation (.riscv producer) operands #[resultType] property
-      let _ ← Puddle.MatchProg.root (.riscv .sextw) #[inner.res[0]!] #[resultType]
-      return inner.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv .sextw) #[(inner.res[0]'(by grind))] #[resultType]
+      return (inner.res[0]'(by grind)))
     pure
     (fun inner => inner)
 
@@ -517,11 +517,11 @@ def zextw_slliw_lbu_pattern (shamt : BitVec 64) : Puddle.Pattern OpCode :=
       let lbuType ← Puddle.MatchProg.type (Attr := RegisterType)
       let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[lbuType]
       let slliwType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let slliw ← Puddle.MatchProg.operation (.riscv .slliw) #[lbu.res[0]!] #[slliwType]
+      let slliw ← Puddle.MatchProg.operation (.riscv .slliw) #[(lbu.res[0]'(by grind))] #[slliwType]
         (fun properties => properties.value == shamt)
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[slliw.res[0]!] #[resultType]
-      return (lbu.res[0]!, resultType))
+      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[(slliw.res[0]'(by grind))] #[resultType]
+      return ((lbu.res[0]'(by grind)), resultType))
     (fun (lbu, resultType) => do
       let slli ← Puddle.CreateProg.operation (.riscv .slli) #[lbu] #[resultType] (.inl $ .mk shamt)
       return slli)
@@ -536,7 +536,7 @@ def matchLbu : Puddle.MatchProg.Builder (Puddle.Handle OpCode .value) := do
   let addr ← Puddle.MatchProg.value addrType
   let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
   let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-  return lbu.res[0]!
+  return (lbu.res[0]'(by grind))
 
 /-- `or (lbu lo) (slli (lbu hi), 8) -> packh lo hi`.
 
@@ -557,9 +557,9 @@ def packh_low_bytes_pattern (commuted : Bool) :
         (fun properties => properties.value == 8#64)
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let _ ← if commuted then
-        Puddle.MatchProg.root (.riscv .or) #[shifted.res[0]!, lo] #[resultType]
+        Puddle.MatchProg.root (.riscv .or) #[(shifted.res[0]'(by grind)), lo] #[resultType]
       else
-        Puddle.MatchProg.root (.riscv .or) #[lo, shifted.res[0]!] #[resultType]
+        Puddle.MatchProg.root (.riscv .or) #[lo, (shifted.res[0]'(by grind))] #[resultType]
       return (lo, hi, resultType))
     (fun (lo, hi, resultType) => do
       let packh ← Puddle.CreateProg.operation (.riscv .packh) #[lo, hi] #[resultType]
@@ -590,13 +590,13 @@ def packh_high_bytes_pattern (commuted : Bool) :
         (fun properties => properties.value == 24#64)
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
       let _ ← if commuted then
-        Puddle.MatchProg.root (.riscv .or) #[b3Shifted.res[0]!, b2Shifted.res[0]!] #[resultType]
+        Puddle.MatchProg.root (.riscv .or) #[(b3Shifted.res[0]'(by grind)), (b2Shifted.res[0]'(by grind))] #[resultType]
       else
-        Puddle.MatchProg.root (.riscv .or) #[b2Shifted.res[0]!, b3Shifted.res[0]!] #[resultType]
+        Puddle.MatchProg.root (.riscv .or) #[(b2Shifted.res[0]'(by grind)), (b3Shifted.res[0]'(by grind))] #[resultType]
       return (b2, b3, resultType))
     (fun (b2, b3, resultType) => do
       let packh ← Puddle.CreateProg.operation (.riscv .packh) #[b2, b3] #[resultType]
-      let shifted ← Puddle.CreateProg.operation (.riscv .slli) #[packh.res[0]!] #[resultType]
+      let shifted ← Puddle.CreateProg.operation (.riscv .slli) #[(packh.res[0]'(by grind))] #[resultType]
         (.inl $ .mk 16#64)
       return shifted)
     (fun shifted => shifted)
@@ -675,7 +675,7 @@ def drop_unary_operand_pattern (srcOp dst : Riscv) (arity index : Nat)
       let producer ← Puddle.MatchProg.operation (.riscv srcOp) #[src] #[srcType] matchProperties
       let operands ← (Array.range arity).mapM fun i => do
         if i = index then
-          return producer.res[0]!
+          return (producer.res[0]'(by grind))
         let operandType ← Puddle.MatchProg.type (Attr := RegisterType)
         Puddle.MatchProg.value operandType
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
@@ -904,7 +904,7 @@ def matchBitwiseOperand (ext : Riscv) (guarded : Bool) :
   let srcType ← Puddle.MatchProg.type (Attr := RegisterType)
   let src ← Puddle.MatchProg.value srcType
   let extOp ← Puddle.MatchProg.operation (.riscv ext) #[src] #[type]
-  return extOp.res[0]!
+  return (extOp.res[0]'(by grind))
 
 /-- `riscv.<ext> (riscv.<dst> a b) -> riscv.<dst> a b`, where `a` (if `lhsGuarded`) and `b` (if
     `rhsGuarded`) are results of a `riscv.<ext>`. -/
@@ -918,8 +918,8 @@ def drop_ext_of_bitwise_pattern (ext dst : Riscv) (lhsGuarded rhsGuarded : Bool)
       let innerType ← Puddle.MatchProg.type (Attr := RegisterType)
       let inner ← Puddle.MatchProg.operation (.riscv dst) #[lhs, rhs] #[innerType]
       let outerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[inner.res[0]!] #[outerType]
-      return inner.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv ext) #[(inner.res[0]'(by grind))] #[outerType]
+      return (inner.res[0]'(by grind)))
     pure
     (fun inner => inner)
 
@@ -1030,7 +1030,7 @@ def drop_ext_store_pattern (ext store : Riscv) : Puddle.Pattern OpCode :=
       let extOp ← Puddle.MatchProg.operation (.riscv ext) #[val] #[extType]
       let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
       let addr ← Puddle.MatchProg.value addrType
-      let root ← Puddle.MatchProg.root (.riscv store) #[extOp.res[0]!, addr] #[]
+      let root ← Puddle.MatchProg.root (.riscv store) #[(extOp.res[0]'(by grind)), addr] #[]
       return (val, addr, root.properties))
     (fun (val, addr, props) => do
       let _ ← Puddle.CreateProg.operation (.riscv store) #[val, addr] #[] (.inr props)
@@ -1085,8 +1085,8 @@ def li_zero_to_x0_pattern : Puddle.Pattern OpCode :=
       let root ← Puddle.MatchProg.root (.riscv .li) #[] #[resultType]
         (fun props => props.value = 0#64)
       /- Nothing to do for a dead `li 0`; leave it for DCE and avoid creating a dead x0. -/
-      let () ← Puddle.MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op =>
-        guard (op.hasUses! ctx)
+      let () ← Puddle.MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op hop =>
+        guard (op.hasUses ctx.raw hop)
       return ())
     (fun () => do
       let x0Type ← Puddle.CreateProg.type (RegisterType.mk .int (some 0))
@@ -1138,8 +1138,8 @@ def ext_of_li_pattern (ext : Riscv) (redundant : RISCVImmediateProperties → Bo
       let liType ← Puddle.MatchProg.type (Attr := RegisterType)
       let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[liType] redundant
       let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[li.res[0]!] #[resultType]
-      return li.res[0]!)
+      let _ ← Puddle.MatchProg.root (.riscv ext) #[(li.res[0]'(by grind))] #[resultType]
+      return (li.res[0]'(by grind)))
     pure
     (fun li => li)
 
@@ -1363,13 +1363,14 @@ def combinePatterns : Array (Puddle.CompiledPattern OpCode) :=
 
 /-- The pass as a pure function: the greedy combination of the combines, applied everywhere
 below `op`. `none` reports a failed rewrite. Its soundness is `Combine.run_sound`. -/
-def Combine.run (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode) :=
+def Combine.run (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (hop : op.InBounds ctx.raw := by grind) :
+    Option {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} :=
   RewritePattern.applyInContext
     (RewritePattern.GreedyRewritePattern (combinePatterns.map (·.run))) ctx op
 
-public def Combine.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
+public def Combine.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   match Combine.run ctx op with
   | none => throw "Error while applying pattern rewrites"
   | some ctx => pure ctx

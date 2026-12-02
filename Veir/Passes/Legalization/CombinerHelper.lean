@@ -54,7 +54,7 @@ def sub_to_add_pattern (info : LegalizerInfo) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let constant ← matchConstant type
-      let root ← MatchProg.root (.gmir .g_sub) #[x, constant.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_sub) #[x, (constant.res[0]'(by grind))] #[type]
       MatchProg.matchNative (type, constant.properties) fun (ty, props) =>
         info.isLegal .g_add #[ty] { nsw := false, nuw := false } &&
           info.isLegal .g_constant #[ty] props.neg
@@ -68,7 +68,7 @@ def sub_to_add_pattern (info : LegalizerInfo) : Pattern OpCode :=
       let addProps ← CreateProg.applyNative
           (Outputs := Handle OpCode (.prop (.gmir .g_add))) (constantProps, subProps)
           fun (constant, sub) => some { nsw := sub.nsw && !constant.isMinSigned, nuw := false }
-      CreateProg.operation (.gmir .g_add) #[x, negOp.res[0]!] #[type] addProps)
+      CreateProg.operation (.gmir .g_add) #[x, (negOp.res[0]'(by grind))] #[type] addProps)
     (fun addOp => addOp)
 
 def sub_to_add (info : LegalizerInfo) : CompiledPattern OpCode := (sub_to_add_pattern info).compile
@@ -91,8 +91,8 @@ def redundant_and_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let icmp ← MatchProg.operation (.gmir .g_icmp) #[lhs, rhs] #[type]
       let constant ← matchConstant type (·.value.value % 2 = 1)
-      let _ ← MatchProg.root (.gmir .g_and) #[icmp.res[0]!, constant.res[0]!] #[type]
-      return icmp.res[0]!)
+      let _ ← MatchProg.root (.gmir .g_and) #[(icmp.res[0]'(by grind)), (constant.res[0]'(by grind))] #[type]
+      return (icmp.res[0]'(by grind)))
     pure (fun x => x)
 
 def redundant_and : CompiledPattern OpCode := redundant_and_pattern.compile
@@ -109,10 +109,10 @@ def matchBoolArm (type : Handle OpCode .type) : BoolArm → MatchProg.Builder (H
     let lhs ← MatchProg.value operandType
     let rhs ← MatchProg.value operandType
     let icmp ← MatchProg.operation (.gmir .g_icmp) #[lhs, rhs] #[type]
-    return icmp.res[0]!
+    return (icmp.res[0]'(by grind))
   | .constant => do
     let constant ← matchConstant type fun c => c.isZero || c.isOne
-    return constant.res[0]!
+    return (constant.res[0]'(by grind))
 
 /--
 `g_and (g_select c, t, f), C` becomes the `g_select` when the low bit of `C` is set and both arms
@@ -132,8 +132,8 @@ def redundant_and_select_pattern (tArm fArm : BoolArm) : Pattern OpCode :=
       let f ← matchBoolArm type fArm
       let select ← MatchProg.operation (.gmir .g_select) #[c, t, f] #[type]
       let constant ← matchConstant type (·.value.value % 2 = 1)
-      let _ ← MatchProg.root (.gmir .g_and) #[select.res[0]!, constant.res[0]!] #[type]
-      return select.res[0]!)
+      let _ ← MatchProg.root (.gmir .g_and) #[(select.res[0]'(by grind)), (constant.res[0]'(by grind))] #[type]
+      return (select.res[0]'(by grind)))
     pure (fun x => x)
 
 /-- The `redundant_and` combines of a `g_select` of booleans, one for each kind of arm. -/
@@ -151,7 +151,7 @@ def right_identity_zero_pattern (opcode : GMIR) : Pattern OpCode :=
       let rhsType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let zero ← matchConstant rhsType (·.bits = 0)
-      let _ ← MatchProg.root (.gmir opcode) #[x, zero.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir opcode) #[x, (zero.res[0]'(by grind))] #[type]
       return x)
     pure (fun x => x)
 
@@ -162,7 +162,7 @@ def right_identity_one_int_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let one ← matchConstant type (·.bits.toNat = 1)
-      let _ ← MatchProg.root (.gmir .g_mul) #[x, one.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_mul) #[x, (one.res[0]'(by grind))] #[type]
       return x)
     pure (fun x => x)
 
@@ -193,8 +193,8 @@ def binop_right_to_zero_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let zero ← matchConstant type (·.bits = 0)
-      let _ ← MatchProg.root (.gmir .g_mul) #[x, zero.res[0]!] #[type]
-      return zero.res[0]!)
+      let _ ← MatchProg.root (.gmir .g_mul) #[x, (zero.res[0]'(by grind))] #[type]
+      return (zero.res[0]'(by grind)))
     pure (fun zero => zero)
 
 /-- `0 op x` → `0`, for `op` ∈ {`g_shl`, `g_lshr`, `g_ashr`, `g_mul`}. -/
@@ -205,8 +205,8 @@ def binop_left_to_zero_pattern (opcode : GMIR) : Pattern OpCode :=
       let rhsType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value rhsType
       let zero ← matchConstant type (·.bits = 0)
-      let _ ← MatchProg.root (.gmir opcode) #[zero.res[0]!, x] #[type]
-      return zero.res[0]!)
+      let _ ← MatchProg.root (.gmir opcode) #[(zero.res[0]'(by grind)), x] #[type]
+      return (zero.res[0]'(by grind)))
     pure (fun zero => zero)
 
 /-- `x + (y - x)` → `y`. -/
@@ -217,7 +217,7 @@ def add_sub_reg_0_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let sub ← MatchProg.operation (.gmir .g_sub) #[y, x] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[x, sub.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[x, (sub.res[0]'(by grind))] #[type]
       return y)
     pure (fun y => y)
 
@@ -229,7 +229,7 @@ def add_sub_reg_1_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let sub ← MatchProg.operation (.gmir .g_sub) #[y, x] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[sub.res[0]!, x] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[(sub.res[0]'(by grind)), x] #[type]
       return y)
     pure (fun y => y)
 
@@ -243,7 +243,7 @@ def sub_add_reg_x_add_y_sub_y_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let add ← MatchProg.operation (.gmir .g_add) #[x, y] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[add.res[0]!, y] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[(add.res[0]'(by grind)), y] #[type]
       return x)
     pure (fun x => x)
 
@@ -255,7 +255,7 @@ def sub_add_reg_x_add_y_sub_x_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let add ← MatchProg.operation (.gmir .g_add) #[x, y] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[add.res[0]!, x] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[(add.res[0]'(by grind)), x] #[type]
       return y)
     pure (fun y => y)
 
@@ -267,11 +267,11 @@ def sub_add_reg_negate_pattern (xFirst : Bool) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let add ← MatchProg.operation (.gmir .g_add) (if xFirst then #[x, y] else #[y, x]) #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[x, add.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[x, (add.res[0]'(by grind))] #[type]
       return (type, y))
     (fun (type, y) => do
       let zero ← createConstant type 0
-      CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, y] #[type])
+      CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), y] #[type])
     (fun op => op)
 
 /-! ### integer_reassoc_combines
@@ -287,8 +287,8 @@ def sub_minus_one_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let allOnes ← matchConstant type (·.bits = -1)
-      let _ ← MatchProg.root (.gmir .g_sub) #[allOnes.res[0]!, x] #[type]
-      return (type, x, allOnes.res[0]!))
+      let _ ← MatchProg.root (.gmir .g_sub) #[(allOnes.res[0]'(by grind)), x] #[type]
+      return (type, x, (allOnes.res[0]'(by grind))))
     (fun (type, x, allOnes) => CreateProg.operation (.gmir .g_xor) #[x, allOnes] #[type])
     (fun op => op)
 
@@ -301,8 +301,8 @@ def APlusBMinusCMinusB_pattern : Pattern OpCode :=
       let b ← MatchProg.value type
       let c ← MatchProg.value type
       let sub ← MatchProg.operation (.gmir .g_sub) #[b, c] #[type]
-      let add ← MatchProg.operation (.gmir .g_add) #[a, sub.res[0]!] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[add.res[0]!, b] #[type]
+      let add ← MatchProg.operation (.gmir .g_add) #[a, (sub.res[0]'(by grind))] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[(add.res[0]'(by grind)), b] #[type]
       return (type, a, c))
     (fun (type, a, c) => CreateProg.operation (.gmir .g_sub) #[a, c] #[type])
     (fun op => op)
@@ -316,8 +316,8 @@ def AMinusBMinusCMinusC_pattern : Pattern OpCode :=
       let b ← MatchProg.value type
       let c ← MatchProg.value type
       let inner ← MatchProg.operation (.gmir .g_sub) #[b, c] #[type]
-      let outer ← MatchProg.operation (.gmir .g_sub) #[a, inner.res[0]!] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[outer.res[0]!, c] #[type]
+      let outer ← MatchProg.operation (.gmir .g_sub) #[a, (inner.res[0]'(by grind))] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[(outer.res[0]'(by grind)), c] #[type]
       return (type, a, b))
     (fun (type, a, b) => CreateProg.operation (.gmir .g_sub) #[a, b] #[type])
     (fun op => op)
@@ -330,8 +330,8 @@ def ZeroMinusAPlusB_pattern : Pattern OpCode :=
       let a ← MatchProg.value type
       let b ← MatchProg.value type
       let zero ← matchConstant type (·.bits = 0)
-      let neg ← MatchProg.operation (.gmir .g_sub) #[zero.res[0]!, a] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[neg.res[0]!, b] #[type]
+      let neg ← MatchProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), a] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[(neg.res[0]'(by grind)), b] #[type]
       return (type, a, b))
     (fun (type, a, b) => CreateProg.operation (.gmir .g_sub) #[b, a] #[type])
     (fun op => op)
@@ -344,8 +344,8 @@ def APlusZeroMinusB_pattern : Pattern OpCode :=
       let a ← MatchProg.value type
       let b ← MatchProg.value type
       let zero ← matchConstant type (·.bits = 0)
-      let neg ← MatchProg.operation (.gmir .g_sub) #[zero.res[0]!, b] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[a, neg.res[0]!] #[type]
+      let neg ← MatchProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), b] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[a, (neg.res[0]'(by grind))] #[type]
       return (type, a, b))
     (fun (type, a, b) => CreateProg.operation (.gmir .g_sub) #[a, b] #[type])
     (fun op => op)
@@ -360,7 +360,7 @@ def AMinusBPlusCMinusA_pattern : Pattern OpCode :=
       let c ← MatchProg.value type
       let lhs ← MatchProg.operation (.gmir .g_sub) #[a, b] #[type]
       let rhs ← MatchProg.operation (.gmir .g_sub) #[c, a] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[lhs.res[0]!, rhs.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[(lhs.res[0]'(by grind)), (rhs.res[0]'(by grind))] #[type]
       return (type, b, c))
     (fun (type, b, c) => CreateProg.operation (.gmir .g_sub) #[c, b] #[type])
     (fun op => op)
@@ -375,7 +375,7 @@ def AMinusBPlusBMinusC_pattern : Pattern OpCode :=
       let c ← MatchProg.value type
       let lhs ← MatchProg.operation (.gmir .g_sub) #[a, b] #[type]
       let rhs ← MatchProg.operation (.gmir .g_sub) #[b, c] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[lhs.res[0]!, rhs.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[(lhs.res[0]'(by grind)), (rhs.res[0]'(by grind))] #[type]
       return (type, a, c))
     (fun (type, a, c) => CreateProg.operation (.gmir .g_sub) #[a, c] #[type])
     (fun op => op)
@@ -390,8 +390,8 @@ def APlusBMinusAPlusC_pattern (aFirst : Bool) : Pattern OpCode :=
       let b ← MatchProg.value type
       let c ← MatchProg.value type
       let add ← MatchProg.operation (.gmir .g_add) (if aFirst then #[a, c] else #[c, a]) #[type]
-      let sub ← MatchProg.operation (.gmir .g_sub) #[b, add.res[0]!] #[type]
-      let _ ← MatchProg.root (.gmir .g_add) #[a, sub.res[0]!] #[type]
+      let sub ← MatchProg.operation (.gmir .g_sub) #[b, (add.res[0]'(by grind))] #[type]
+      let _ ← MatchProg.root (.gmir .g_add) #[a, (sub.res[0]'(by grind))] #[type]
       return (type, b, c))
     (fun (type, b, c) => CreateProg.operation (.gmir .g_sub) #[b, c] #[type])
     (fun op => op)
@@ -404,8 +404,8 @@ def AMinusZeroMinusB_pattern : Pattern OpCode :=
       let a ← MatchProg.value type
       let b ← MatchProg.value type
       let zero ← matchConstant type (·.bits = 0)
-      let neg ← MatchProg.operation (.gmir .g_sub) #[zero.res[0]!, b] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[a, neg.res[0]!] #[type]
+      let neg ← MatchProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), b] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[a, (neg.res[0]'(by grind))] #[type]
       return (type, a, b))
     (fun (type, a, b) => CreateProg.operation (.gmir .g_add) #[a, b] #[type])
     (fun op => op)
@@ -418,7 +418,7 @@ def AMinusBMinusA_pattern : Pattern OpCode :=
       let a ← MatchProg.value type
       let b ← MatchProg.value type
       let sub ← MatchProg.operation (.gmir .g_sub) #[a, b] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[a, sub.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[a, (sub.res[0]'(by grind))] #[type]
       return b)
     pure (fun b => b)
 
@@ -431,11 +431,11 @@ def AMinusBMinusC_pattern : Pattern OpCode :=
       let b ← MatchProg.value type
       let c ← MatchProg.value type
       let sub ← MatchProg.operation (.gmir .g_sub) #[b, c] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[a, sub.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[a, (sub.res[0]'(by grind))] #[type]
       return (type, a, b, c))
     (fun (type, a, b, c) => do
       let cMinusB ← CreateProg.operation (.gmir .g_sub) #[c, b] #[type]
-      CreateProg.operation (.gmir .g_add) #[a, cMinusB.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_add) #[a, (cMinusB.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- `(x - y) - 1` → `(y ^ -1) + x`. -/
@@ -447,12 +447,12 @@ def sub_one_from_sub_pattern : Pattern OpCode :=
       let y ← MatchProg.value type
       let one ← matchConstant type (·.bits.toInt = 1)
       let sub ← MatchProg.operation (.gmir .g_sub) #[x, y] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[sub.res[0]!, one.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[(sub.res[0]'(by grind)), (one.res[0]'(by grind))] #[type]
       return (type, x, y))
     (fun (type, x, y) => do
       let allOnes ← createConstant type (-1)
-      let not ← CreateProg.operation (.gmir .g_xor) #[y, allOnes.res[0]!] #[type]
-      CreateProg.operation (.gmir .g_add) #[not.res[0]!, x] #[type])
+      let not ← CreateProg.operation (.gmir .g_xor) #[y, (allOnes.res[0]'(by grind))] #[type]
+      CreateProg.operation (.gmir .g_add) #[(not.res[0]'(by grind)), x] #[type])
     (fun op => op)
 
 /--
@@ -470,16 +470,16 @@ def constant_reassoc_pattern (root inner result : GMIR) (constFirst constOuterLe
       let c₁ ← matchConstant type
       let c₂ ← matchConstant type
       let innerOp ← MatchProg.operation (.gmir inner)
-          (if constFirst then #[c₁.res[0]!, a] else #[a, c₁.res[0]!]) #[type]
+          (if constFirst then #[(c₁.res[0]'(by grind)), a] else #[a, (c₁.res[0]'(by grind))]) #[type]
       let _ ← MatchProg.root (.gmir root)
-          (if constOuterLeft then #[c₂.res[0]!, innerOp.res[0]!]
-            else #[innerOp.res[0]!, c₂.res[0]!]) #[type]
+          (if constOuterLeft then #[(c₂.res[0]'(by grind)), (innerOp.res[0]'(by grind))]
+            else #[(innerOp.res[0]'(by grind)), (c₂.res[0]'(by grind))]) #[type]
       return (type, a, c₁.properties, c₂.properties))
     (fun (type, a, c₁, c₂) => do
       let folded ← createConstantWith type (c₁, c₂) fun (c₁, c₂) =>
         fold c₁.bits.toInt c₂.bits.toInt
       CreateProg.operation (.gmir result)
-          (if constFirst != constOuterLeft then #[folded.res[0]!, a] else #[a, folded.res[0]!])
+          (if constFirst != constOuterLeft then #[(folded.res[0]'(by grind)), a] else #[a, (folded.res[0]'(by grind))])
           #[type])
     (fun op => op)
 
@@ -511,13 +511,13 @@ def sub_of_mul_const_pattern : Pattern OpCode :=
       let a ← MatchProg.value type
       let x ← MatchProg.value type
       let c ← matchConstant type
-      let mul ← MatchProg.operation (.gmir .g_mul) #[x, c.res[0]!] #[type]
-      let _ ← MatchProg.root (.gmir .g_sub) #[a, mul.res[0]!] #[type]
+      let mul ← MatchProg.operation (.gmir .g_mul) #[x, (c.res[0]'(by grind))] #[type]
+      let _ ← MatchProg.root (.gmir .g_sub) #[a, (mul.res[0]'(by grind))] #[type]
       return (type, a, x, c.properties))
     (fun (type, a, x, c) => do
       let negC ← createConstantWith type c fun c => -c.bits.toInt
-      let mul ← CreateProg.operation (.gmir .g_mul) #[x, negC.res[0]!] #[type]
-      CreateProg.operation (.gmir .g_add) #[a, mul.res[0]!] #[type])
+      let mul ← CreateProg.operation (.gmir .g_mul) #[x, (negC.res[0]'(by grind))] #[type]
+      CreateProg.operation (.gmir .g_add) #[a, (mul.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- `x * -1` → `0 - x`. `x * -1` overflows as a signed integer exactly when `0 - x` does, for
@@ -528,13 +528,13 @@ def mul_by_neg_one_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let allOnes ← matchConstant type (·.bits = -1)
-      let root ← MatchProg.root (.gmir .g_mul) #[x, allOnes.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_mul) #[x, (allOnes.res[0]'(by grind))] #[type]
       return (type, x, root.properties))
     (fun (type, x, mulProps) => do
       let zero ← createConstant type 0
       let subProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub)))
           mulProps fun props => some { nsw := props.nsw, nuw := false }
-      CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
+      CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), x] #[type] subProps)
     (fun op => op)
 
 /-- `a + ((0 - b) << c)` → `a - (b << c)`, and the same with the operands of the addition swapped
@@ -548,14 +548,14 @@ def add_shift_pattern (shiftFirst : Bool) : Pattern OpCode :=
       let b ← MatchProg.value type
       let c ← MatchProg.value amountType
       let zero ← matchConstant type (·.bits = 0)
-      let neg ← MatchProg.operation (.gmir .g_sub) #[zero.res[0]!, b] #[type]
-      let shl ← MatchProg.operation (.gmir .g_shl) #[neg.res[0]!, c] #[type]
+      let neg ← MatchProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), b] #[type]
+      let shl ← MatchProg.operation (.gmir .g_shl) #[(neg.res[0]'(by grind)), c] #[type]
       let _ ← MatchProg.root (.gmir .g_add)
-          (if shiftFirst then #[shl.res[0]!, a] else #[a, shl.res[0]!]) #[type]
+          (if shiftFirst then #[(shl.res[0]'(by grind)), a] else #[a, (shl.res[0]'(by grind))]) #[type]
       return (type, a, b, c))
     (fun (type, a, b, c) => do
       let shl ← CreateProg.operation (.gmir .g_shl) #[b, c] #[type]
-      CreateProg.operation (.gmir .g_sub) #[a, shl.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_sub) #[a, (shl.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- `(x + -1) ^ -1` → `0 - x`. The addition and the subtraction overflow in the same cases, so the
@@ -566,15 +566,15 @@ def NotAPlusNegOne_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let allOnes ← matchConstant type (·.bits = -1)
-      let add ← MatchProg.operation (.gmir .g_add) #[x, allOnes.res[0]!] #[type]
+      let add ← MatchProg.operation (.gmir .g_add) #[x, (allOnes.res[0]'(by grind))] #[type]
       let notOnes ← matchConstant type (·.bits = -1)
-      let _ ← MatchProg.root (.gmir .g_xor) #[add.res[0]!, notOnes.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_xor) #[(add.res[0]'(by grind)), (notOnes.res[0]'(by grind))] #[type]
       return (type, x, add.properties))
     (fun (type, x, addProps) => do
       let zero ← createConstant type 0
       let subProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub)))
           addProps fun props => some { nsw := props.nsw, nuw := props.nuw }
-      CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
+      CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), x] #[type] subProps)
     (fun op => op)
 
 /-! ### hoist_logic_op_with_same_opcode_hands
@@ -594,11 +594,11 @@ def hoist_logic_op_pattern (logic hand : GMIR) : Pattern OpCode :=
       let z ← MatchProg.value zType
       let lhs ← MatchProg.operation (.gmir hand) #[x, z] #[type]
       let rhs ← MatchProg.operation (.gmir hand) #[y, z] #[type]
-      let _ ← MatchProg.root (.gmir logic) #[lhs.res[0]!, rhs.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir logic) #[(lhs.res[0]'(by grind)), (rhs.res[0]'(by grind))] #[type]
       return (type, x, y, z))
     (fun (type, x, y, z) => do
       let inner ← CreateProg.operation (.gmir logic) #[x, y] #[type]
-      CreateProg.operation (.gmir hand) #[inner.res[0]!, z] #[type])
+      CreateProg.operation (.gmir hand) #[(inner.res[0]'(by grind)), z] #[type])
     (fun op => op)
 
 /-! ### Bitwise combines -/
@@ -611,12 +611,12 @@ def xor_of_and_with_same_reg_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let and ← MatchProg.operation (.gmir .g_and) #[x, y] #[type]
-      let _ ← MatchProg.root (.gmir .g_xor) #[and.res[0]!, y] #[type]
+      let _ ← MatchProg.root (.gmir .g_xor) #[(and.res[0]'(by grind)), y] #[type]
       return (type, x, y))
     (fun (type, x, y) => do
       let allOnes ← createConstant type (-1)
-      let not ← CreateProg.operation (.gmir .g_xor) #[x, allOnes.res[0]!] #[type]
-      CreateProg.operation (.gmir .g_and) #[not.res[0]!, y] #[type])
+      let not ← CreateProg.operation (.gmir .g_xor) #[x, (allOnes.res[0]'(by grind))] #[type]
+      CreateProg.operation (.gmir .g_and) #[(not.res[0]'(by grind)), y] #[type])
     (fun op => op)
 
 /-- `(x & (y ^ -1)) | y` → `x | y` for `(outer, inner)` = `(g_or, g_and)`, and
@@ -628,9 +628,9 @@ def or_and_xor_to_or_pattern (outer inner : GMIR) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let allOnes ← matchConstant type (·.bits = -1)
-      let not ← MatchProg.operation (.gmir .g_xor) #[y, allOnes.res[0]!] #[type]
-      let innerOp ← MatchProg.operation (.gmir inner) #[x, not.res[0]!] #[type]
-      let _ ← MatchProg.root (.gmir outer) #[innerOp.res[0]!, y] #[type]
+      let not ← MatchProg.operation (.gmir .g_xor) #[y, (allOnes.res[0]'(by grind))] #[type]
+      let innerOp ← MatchProg.operation (.gmir inner) #[x, (not.res[0]'(by grind))] #[type]
+      let _ ← MatchProg.root (.gmir outer) #[(innerOp.res[0]'(by grind)), y] #[type]
       return (type, x, y))
     (fun (type, x, y) => CreateProg.operation (.gmir outer) #[x, y] #[type])
     (fun op => op)
@@ -644,10 +644,10 @@ def or_and_xor_to_xor_or_pattern (outer inner : GMIR) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let allOnes ← matchConstant type (·.bits = -1)
-      let not ← MatchProg.operation (.gmir .g_xor) #[y, allOnes.res[0]!] #[type]
+      let not ← MatchProg.operation (.gmir .g_xor) #[y, (allOnes.res[0]'(by grind))] #[type]
       let innerOp ← MatchProg.operation (.gmir inner) #[x, y] #[type]
-      let _ ← MatchProg.root (.gmir outer) #[innerOp.res[0]!, not.res[0]!] #[type]
-      return (type, x, not.res[0]!))
+      let _ ← MatchProg.root (.gmir outer) #[(innerOp.res[0]'(by grind)), (not.res[0]'(by grind))] #[type]
+      return (type, x, (not.res[0]'(by grind))))
     (fun (type, x, not) => CreateProg.operation (.gmir outer) #[x, not] #[type])
     (fun op => op)
 
@@ -661,7 +661,7 @@ def combine_or_of_and_pattern (andLeft xFirst : Bool) : Pattern OpCode :=
       let y ← MatchProg.value type
       let and ← MatchProg.operation (.gmir .g_and) (if xFirst then #[x, y] else #[y, x]) #[type]
       let _ ← MatchProg.root (.gmir .g_or)
-          (if andLeft then #[and.res[0]!, x] else #[x, and.res[0]!]) #[type]
+          (if andLeft then #[(and.res[0]'(by grind)), x] else #[x, (and.res[0]'(by grind))]) #[type]
       return x)
     pure (fun x => x)
 
@@ -675,11 +675,11 @@ def simplify_neg_minmax_pattern (minmax opposite : GMIR) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let a ← MatchProg.value type
       let innerZero ← matchConstant type (·.bits = 0)
-      let neg ← MatchProg.operation (.gmir .g_sub) #[innerZero.res[0]!, a] #[type]
-      let minmaxOp ← MatchProg.operation (.gmir minmax) #[a, neg.res[0]!] #[type]
+      let neg ← MatchProg.operation (.gmir .g_sub) #[(innerZero.res[0]'(by grind)), a] #[type]
+      let minmaxOp ← MatchProg.operation (.gmir minmax) #[a, (neg.res[0]'(by grind))] #[type]
       let outerZero ← matchConstant type (·.bits = 0)
-      let _ ← MatchProg.root (.gmir .g_sub) #[outerZero.res[0]!, minmaxOp.res[0]!] #[type]
-      return (type, a, neg.res[0]!))
+      let _ ← MatchProg.root (.gmir .g_sub) #[(outerZero.res[0]'(by grind)), (minmaxOp.res[0]'(by grind))] #[type]
+      return (type, a, (neg.res[0]'(by grind))))
     (fun (type, a, neg) => CreateProg.operation (.gmir opposite) #[a, neg] #[type])
     (fun op => op)
 
@@ -699,10 +699,12 @@ def canonicalize_icmp_pattern : Pattern OpCode :=
       let resType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type
-      let root ← MatchProg.root (.gmir .g_icmp) #[c.res[0]!, x] #[resType]
-      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op =>
-        guard !((op.getOperands! ctx)[1]!.isConstantLike ctx)
-      return (resType, x, c.res[0]!, root.properties))
+      let root ← MatchProg.root (.gmir .g_icmp) #[(c.res[0]'(by grind)), x] #[resType]
+      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op hop => do
+        if hcount : 1 < op.getNumOperands ctx.raw hop then
+          guard !((op.getOperand ctx.raw 1 hop (by grind)).isConstantLike ctx.raw)
+        else none
+      return (resType, x, (c.res[0]'(by grind)), root.properties))
     (fun (resType, x, c, icmpProps) => do
       let swappedProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_icmp)))
           icmpProps fun props => some { predicate := swapIntPred props.predicate }
@@ -720,7 +722,7 @@ def not_cmp_fold_pattern (pred inverse : Data.LLVM.IntPred) : Pattern OpCode :=
       let y ← MatchProg.value opType
       let icmp ← MatchProg.operation (.gmir .g_icmp) #[x, y] #[type] (·.predicate = pred)
       let true_ ← matchConstant type (·.bits.toNat = 1)
-      let _ ← MatchProg.root (.gmir .g_xor) #[icmp.res[0]!, true_.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_xor) #[(icmp.res[0]'(by grind)), (true_.res[0]'(by grind))] #[type]
       return (type, x, y))
     (fun (type, x, y) => do
       let props ← CreateProg.property (.gmir .g_icmp) { predicate := inverse }
@@ -738,12 +740,12 @@ def redundant_binop_in_equality_pattern (opcode : GMIR) (pred : Data.LLVM.IntPre
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let binop ← MatchProg.operation (.gmir opcode) #[x, y] #[type]
-      let root ← MatchProg.root (.gmir .g_icmp) #[binop.res[0]!, x] #[resType]
+      let root ← MatchProg.root (.gmir .g_icmp) #[(binop.res[0]'(by grind)), x] #[resType]
           (·.predicate = pred)
       return (type, resType, y, root.properties))
     (fun (type, resType, y, icmpProps) => do
       let zero ← createConstant type 0
-      CreateProg.operation (.gmir .g_icmp) #[y, zero.res[0]!] #[resType] icmpProps)
+      CreateProg.operation (.gmir .g_icmp) #[y, (zero.res[0]'(by grind))] #[resType] icmpProps)
     (fun op => op)
 
 /-- `(x == 0) & (y == 0)` → `(x | y) == 0` for `(logic, pred)` = `(g_and, eq)`, and
@@ -757,15 +759,15 @@ def double_icmp_zero_pattern (logic : GMIR) (pred : Data.LLVM.IntPred) : Pattern
       let y ← MatchProg.value opType
       let zeroX ← matchConstant opType (·.bits = 0)
       let zeroY ← matchConstant opType (·.bits = 0)
-      let cmpX ← MatchProg.operation (.gmir .g_icmp) #[x, zeroX.res[0]!] #[type]
+      let cmpX ← MatchProg.operation (.gmir .g_icmp) #[x, (zeroX.res[0]'(by grind))] #[type]
           (·.predicate = pred)
-      let cmpY ← MatchProg.operation (.gmir .g_icmp) #[y, zeroY.res[0]!] #[type]
+      let cmpY ← MatchProg.operation (.gmir .g_icmp) #[y, (zeroY.res[0]'(by grind))] #[type]
           (·.predicate = pred)
-      let _ ← MatchProg.root (.gmir logic) #[cmpX.res[0]!, cmpY.res[0]!] #[type]
-      return (opType, type, x, y, zeroX.res[0]!, cmpX.properties))
+      let _ ← MatchProg.root (.gmir logic) #[(cmpX.res[0]'(by grind)), (cmpY.res[0]'(by grind))] #[type]
+      return (opType, type, x, y, (zeroX.res[0]'(by grind)), cmpX.properties))
     (fun (opType, type, x, y, zero, icmpProps) => do
       let or ← CreateProg.operation (.gmir .g_or) #[x, y] #[opType]
-      CreateProg.operation (.gmir .g_icmp) #[or.res[0]!, zero] #[type] icmpProps)
+      CreateProg.operation (.gmir .g_icmp) #[(or.res[0]'(by grind)), zero] #[type] icmpProps)
     (fun op => op)
 
 /-! ### cast_of_cast_combines -/
@@ -778,7 +780,7 @@ def trunc_of_ext_pattern (ext : GMIR) : Pattern OpCode :=
       let wideType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let extOp ← MatchProg.operation (.gmir ext) #[x] #[wideType]
-      let _ ← MatchProg.root (.gmir .g_trunc) #[extOp.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_trunc) #[(extOp.res[0]'(by grind))] #[type]
       return x)
     pure (fun x => x)
 
@@ -792,7 +794,7 @@ def ext_of_ext_pattern (ext : GMIR) : Pattern OpCode :=
       let resType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let inner ← MatchProg.operation (.gmir ext) #[x] #[midType]
-      let _ ← MatchProg.root (.gmir ext) #[inner.res[0]!] #[resType]
+      let _ ← MatchProg.root (.gmir ext) #[(inner.res[0]'(by grind))] #[resType]
       return (resType, x))
     (fun (resType, x) => CreateProg.operation (.gmir ext) #[x] #[resType])
     (fun op => op)
@@ -809,8 +811,8 @@ def bitreverse_shift_pattern (shift opposite : GMIR) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value amountType
       let inner ← MatchProg.operation (.gmir .g_bitreverse) #[x] #[type]
-      let shiftOp ← MatchProg.operation (.gmir shift) #[inner.res[0]!, y] #[type]
-      let _ ← MatchProg.root (.gmir .g_bitreverse) #[shiftOp.res[0]!] #[type]
+      let shiftOp ← MatchProg.operation (.gmir shift) #[(inner.res[0]'(by grind)), y] #[type]
+      let _ ← MatchProg.root (.gmir .g_bitreverse) #[(shiftOp.res[0]'(by grind))] #[type]
       return (type, x, y))
     (fun (type, x, y) => CreateProg.operation (.gmir opposite) #[x, y] #[type])
     (fun op => op)
@@ -828,7 +830,7 @@ def matchFunnelShiftConstAmt (fsh : GMIR) :
   let amtType ← MatchProg.type (Attr := TypeAttr)
   let amt ← matchConstant amtType
   let resultType ← MatchProg.type (Attr := TypeAttr)
-  let _ ← MatchProg.root (.gmir fsh) #[x, y, amt.res[0]!] #[resultType]
+  let _ ← MatchProg.root (.gmir fsh) #[x, y, (amt.res[0]'(by grind))] #[resultType]
   return (x, y, amtType, amt.properties, resultType)
 
 /-! ### funnel_shift_{right,left}_zero :  fshr x, y, 0 → y ,  fshl x, y, 0 → x -/
@@ -876,7 +878,7 @@ def funnel_shift_overshift_pattern (fsh : GMIR) : Pattern OpCode :=
           (Outputs := Handle OpCode (.prop (.gmir .g_constant))) (amtProps, resultType)
           fun (props, type) => overshiftAmount? props type
       let newAmt ← CreateProg.operation (.gmir .g_constant) #[] #[amtType] newAmtProps
-      CreateProg.operation (.gmir fsh) #[x, y, newAmt.res[0]!] #[resultType])
+      CreateProg.operation (.gmir fsh) #[x, y, (newAmt.res[0]'(by grind))] #[resultType])
     (fun op => op)
 
 def funnel_shift_overshift_l : CompiledPattern OpCode :=
@@ -912,9 +914,9 @@ def funnel_shift_or_shift_pattern (fsh shift : GMIR) (left fshFirst : Bool) :
       let shiftOp ← MatchProg.operation (.gmir shift) #[x, y] #[shiftType]
       let orType ← MatchProg.type (Attr := TypeAttr)
       let _ ← MatchProg.root (.gmir .g_or)
-        (if fshFirst then #[fshOp.res[0]!, shiftOp.res[0]!] else #[shiftOp.res[0]!, fshOp.res[0]!])
+        (if fshFirst then #[(fshOp.res[0]'(by grind)), (shiftOp.res[0]'(by grind))] else #[(shiftOp.res[0]'(by grind)), (fshOp.res[0]'(by grind))])
         #[orType]
-      return fshOp.res[0]!)
+      return (fshOp.res[0]'(by grind)))
     pure
     (fun kept => kept)
 
@@ -942,11 +944,11 @@ def udiv_by_pow2_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type (·.ulog2?.isSome)
-      let _ ← MatchProg.root (.gmir .g_udiv) #[x, c.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_udiv) #[x, (c.res[0]'(by grind))] #[type]
       return (type, x, c.properties))
     (fun (type, x, c) => do
       let k ← createConstantWith type c fun c => c.ulog2?.get!
-      CreateProg.operation (.gmir .g_lshr) #[x, k.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_lshr) #[x, (k.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /--
@@ -960,14 +962,14 @@ def sdiv_exact_by_pow2_pattern (negative : Bool) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type fun c => c.slog2?.any (·.2 == negative)
-      let _ ← MatchProg.root (.gmir .g_sdiv) #[x, c.res[0]!] #[type] (·.exact)
+      let _ ← MatchProg.root (.gmir .g_sdiv) #[x, (c.res[0]'(by grind))] #[type] (·.exact)
       return (type, x, c.properties))
     (fun (type, x, c) => do
       let k ← createConstantWith type c fun c => c.slog2?.get!.1
-      let quotient ← CreateProg.operation (.gmir .g_ashr) #[x, k.res[0]!] #[type]
+      let quotient ← CreateProg.operation (.gmir .g_ashr) #[x, (k.res[0]'(by grind))] #[type]
       if negative then
         let zero ← createConstant type 0
-        CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, quotient.res[0]!] #[type]
+        CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), (quotient.res[0]'(by grind))] #[type]
       else
         pure quotient)
     (fun op => op)
@@ -988,21 +990,21 @@ def sdiv_by_pow2_pattern (negative : Bool) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type fun c => c.slog2?.any fun (k, neg) => k ≠ 0 && neg == negative
-      let _ ← MatchProg.root (.gmir .g_sdiv) #[x, c.res[0]!] #[type] (!·.exact)
+      let _ ← MatchProg.root (.gmir .g_sdiv) #[x, (c.res[0]'(by grind))] #[type] (!·.exact)
       return (type, x, c.properties))
     (fun (type, x, c) => do
       let width (c : GMIRConstantProperties) : Int := c.value.type.bitwidth
       let log2 (c : GMIRConstantProperties) : Int := c.slog2?.get!.1
       let signAmount ← createConstantWith type c fun c => width c - 1
-      let sign ← CreateProg.operation (.gmir .g_ashr) #[x, signAmount.res[0]!] #[type]
+      let sign ← CreateProg.operation (.gmir .g_ashr) #[x, (signAmount.res[0]'(by grind))] #[type]
       let biasAmount ← createConstantWith type c fun c => width c - log2 c
-      let bias ← CreateProg.operation (.gmir .g_lshr) #[sign.res[0]!, biasAmount.res[0]!] #[type]
-      let biased ← CreateProg.operation (.gmir .g_add) #[x, bias.res[0]!] #[type]
+      let bias ← CreateProg.operation (.gmir .g_lshr) #[(sign.res[0]'(by grind)), (biasAmount.res[0]'(by grind))] #[type]
+      let biased ← CreateProg.operation (.gmir .g_add) #[x, (bias.res[0]'(by grind))] #[type]
       let k ← createConstantWith type c log2
-      let quotient ← CreateProg.operation (.gmir .g_ashr) #[biased.res[0]!, k.res[0]!] #[type]
+      let quotient ← CreateProg.operation (.gmir .g_ashr) #[(biased.res[0]'(by grind)), (k.res[0]'(by grind))] #[type]
       if negative then
         let zero ← createConstant type 0
-        CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, quotient.res[0]!] #[type]
+        CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), (quotient.res[0]'(by grind))] #[type]
       else
         pure quotient)
     (fun op => op)
@@ -1014,13 +1016,13 @@ def mul_to_shl_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type (·.log2?.isSome)
-      let root ← MatchProg.root (.gmir .g_mul) #[x, c.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_mul) #[x, (c.res[0]'(by grind))] #[type]
       return (type, x, c.properties, root.properties))
     (fun (type, x, c, mulProps) => do
       let k ← createConstantWith type c fun c => c.log2?.get!
       let shlProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_shl)))
           mulProps fun props => some { nsw := props.nsw, nuw := props.nuw }
-      CreateProg.operation (.gmir .g_shl) #[x, k.res[0]!] #[type] shlProps)
+      CreateProg.operation (.gmir .g_shl) #[x, (k.res[0]'(by grind))] #[type] shlProps)
     (fun op => op)
 
 /-- `urem x, 2^k` → `x & (2^k - 1)`. -/
@@ -1030,11 +1032,11 @@ def urem_pow2_to_mask_pattern : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let c ← matchConstant type (·.log2?.isSome)
-      let _ ← MatchProg.root (.gmir .g_urem) #[x, c.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_urem) #[x, (c.res[0]'(by grind))] #[type]
       return (type, x, c.properties))
     (fun (type, x, c) => do
       let mask ← createConstantWith type c fun c => c.bits.toInt - 1
-      CreateProg.operation (.gmir .g_and) #[x, mask.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_and) #[x, (mask.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-! ### constant_fold_binops -/
@@ -1047,7 +1049,7 @@ def constant_fold_binop_pattern (opcode : GMIR)
       let type ← MatchProg.type (Attr := IntegerType)
       let c₁ ← matchConstant type
       let c₂ ← matchConstant type
-      let _ ← MatchProg.root (.gmir opcode) #[c₁.res[0]!, c₂.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir opcode) #[(c₁.res[0]'(by grind)), (c₂.res[0]'(by grind))] #[type]
       return (type, c₁.properties, c₂.properties))
     (fun (type, c₁, c₂) =>
       createConstantWith type (c₁, c₂) fun (c₁, c₂) => (fold c₁.bits (c₂.bits.setWidth _)).toInt)
@@ -1084,7 +1086,7 @@ def select_constant_cmp_pattern (nonzero : Bool) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let c ← matchConstant condType fun c => (c.bits != 0) == nonzero
-      let _ ← MatchProg.root (.gmir .g_select) #[c.res[0]!, x, y] #[type]
+      let _ ← MatchProg.root (.gmir .g_select) #[(c.res[0]'(by grind)), x, y] #[type]
       return if nonzero then x else y)
     pure (fun v => v)
 
@@ -1098,7 +1100,7 @@ def select_to_iminmax_pattern (info : LegalizerInfo) (pred : Data.LLVM.IntPred) 
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let icmp ← MatchProg.operation (.gmir .g_icmp) #[x, y] #[condType] (·.predicate = pred)
-      let _ ← MatchProg.root (.gmir .g_select) #[icmp.res[0]!, x, y] #[type]
+      let _ ← MatchProg.root (.gmir .g_select) #[(icmp.res[0]'(by grind)), x, y] #[type]
       MatchProg.matchNative type fun type =>
         info.isLegal minmax #[type] (default : propertiesOf minmax)
       return (type, x, y))
@@ -1118,14 +1120,14 @@ def select_of_cast_pattern (info : LegalizerInfo) (cast : GMIR) : Pattern OpCode
       let x ← MatchProg.value srcType
       let y ← MatchProg.value srcType
       let select ← MatchProg.operation (.gmir .g_select) #[c, x, y] #[srcType]
-      let _ ← MatchProg.root (.gmir cast) #[select.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir cast) #[(select.res[0]'(by grind))] #[type]
       MatchProg.matchNative (type, condType) fun (type, condType) =>
         info.isLegal .g_select #[type, condType] ()
       return (type, c, x, y))
     (fun (type, c, x, y) => do
       let castX ← CreateProg.operation (.gmir cast) #[x] #[type]
       let castY ← CreateProg.operation (.gmir cast) #[y] #[type]
-      CreateProg.operation (.gmir .g_select) #[c, castX.res[0]!, castY.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_select) #[c, (castX.res[0]'(by grind)), (castY.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- The select combines, which take the `LegalizerInfo` of the target. -/
@@ -1168,9 +1170,9 @@ def select_of_constants_pattern
       let c ← MatchProg.value condType
       let t ← matchConstant type
       let f ← matchConstant type
-      let _ ← MatchProg.root (.gmir .g_select) #[c, t.res[0]!, f.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_select) #[c, (t.res[0]'(by grind)), (f.res[0]'(by grind))] #[type]
       MatchProg.matchNative (t.properties, f.properties) fun (t, f) => pred t f
-      return (type, condType, c, f.res[0]!, t.properties, f.properties))
+      return (type, condType, c, (f.res[0]'(by grind)), t.properties, f.properties))
     rewrite
     (fun op => op)
 
@@ -1188,47 +1190,47 @@ def selectOfConstantsCombines : Array (CompiledPattern OpCode) :=
     select_of_constants_pattern (fun t f => t.isZero && f.isOne)
       fun (type, condType, c, _, _, _) => do
         let notC ← createNot condType c
-        CreateProg.operation (.gmir .g_zext) #[notC.res[0]!] #[type],
+        CreateProg.operation (.gmir .g_zext) #[(notC.res[0]'(by grind))] #[type],
     -- `c ? 0 : -1` → `sext (not c)`
     select_of_constants_pattern (fun t f => t.isZero && f.isAllOnes)
       fun (type, condType, c, _, _, _) => do
         let notC ← createNot condType c
-        CreateProg.operation (.gmir .g_sext) #[notC.res[0]!] #[type],
+        CreateProg.operation (.gmir .g_sext) #[(notC.res[0]'(by grind))] #[type],
     -- `c ? C : C - 1` → `add (zext c), C - 1`
     select_of_constants_pattern (fun t f => t.isOffsetOf f 1)
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_zext) #[c] #[type]
-        CreateProg.operation (.gmir .g_add) #[ext.res[0]!, f] #[type],
+        CreateProg.operation (.gmir .g_add) #[(ext.res[0]'(by grind)), f] #[type],
     -- `c ? C : C + 1` → `add (sext c), C + 1`
     select_of_constants_pattern (fun t f => t.isOffsetOf f (-1))
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_sext) #[c] #[type]
-        CreateProg.operation (.gmir .g_add) #[ext.res[0]!, f] #[type],
+        CreateProg.operation (.gmir .g_add) #[(ext.res[0]'(by grind)), f] #[type],
     -- `c ? 2^k : 0` → `shl (zext c), k`
     select_of_constants_pattern (fun t f => t.ulog2?.isSome && f.isZero)
       fun (type, _, c, _, t, _) => do
         let ext ← CreateProg.operation (.gmir .g_zext) #[c] #[type]
         let k ← createLog2 type t
-        CreateProg.operation (.gmir .g_shl) #[ext.res[0]!, k.res[0]!] #[type],
+        CreateProg.operation (.gmir .g_shl) #[(ext.res[0]'(by grind)), (k.res[0]'(by grind))] #[type],
     -- `c ? 0 : 2^k` → `shl (zext (not c)), k`
     select_of_constants_pattern (fun t f => t.isZero && f.ulog2?.isSome)
       fun (type, condType, c, _, _, f) => do
         let notC ← createNot condType c
-        let ext ← CreateProg.operation (.gmir .g_zext) #[notC.res[0]!] #[type]
+        let ext ← CreateProg.operation (.gmir .g_zext) #[(notC.res[0]'(by grind))] #[type]
         let k ← createLog2 type f
-        CreateProg.operation (.gmir .g_shl) #[ext.res[0]!, k.res[0]!] #[type],
+        CreateProg.operation (.gmir .g_shl) #[(ext.res[0]'(by grind)), (k.res[0]'(by grind))] #[type],
     -- `c ? -1 : C` → `or (sext c), C`
     select_of_constants_pattern (fun t _ => t.isAllOnes)
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_sext) #[c] #[type]
-        CreateProg.operation (.gmir .g_or) #[ext.res[0]!, f] #[type],
+        CreateProg.operation (.gmir .g_or) #[(ext.res[0]'(by grind)), f] #[type],
     -- `c ? C : -1` → `or (sext (not c)), C`
     select_of_constants_pattern (fun _ f => f.isAllOnes)
       fun (type, condType, c, _, t, _) => do
         let notC ← createNot condType c
-        let ext ← CreateProg.operation (.gmir .g_sext) #[notC.res[0]!] #[type]
+        let ext ← CreateProg.operation (.gmir .g_sext) #[(notC.res[0]'(by grind))] #[type]
         let constant ← createConstantWith type t fun t => t.value.value
-        CreateProg.operation (.gmir .g_or) #[ext.res[0]!, constant.res[0]!] #[type]]
+        CreateProg.operation (.gmir .g_or) #[(ext.res[0]'(by grind)), (constant.res[0]'(by grind))] #[type]]
   patterns.map (·.compile)
 
 /-! ### Selects of a binary operation on the other arm
@@ -1259,15 +1261,15 @@ def select_into_binop_pattern (opcode : GMIR) (swapped : Bool) : Pattern OpCode 
       let c ← MatchProg.value condType
       let x ← MatchProg.value type
       let k ← matchConstant type
-      let op ← MatchProg.operation (.gmir opcode) #[x, k.res[0]!] #[type]
-      let arms := if swapped then #[c, x, op.res[0]!] else #[c, op.res[0]!, x]
+      let op ← MatchProg.operation (.gmir opcode) #[x, (k.res[0]'(by grind))] #[type]
+      let arms := if swapped then #[c, x, (op.res[0]'(by grind))] else #[c, (op.res[0]'(by grind)), x]
       let _ ← MatchProg.root (.gmir .g_select) arms #[type]
-      return (type, c, x, k.res[0]!))
+      return (type, c, x, (k.res[0]'(by grind))))
     (fun (type, c, x, k) => do
       let zero ← createConstant type 0
-      let arms := if swapped then #[c, zero.res[0]!, k] else #[c, k, zero.res[0]!]
+      let arms := if swapped then #[c, (zero.res[0]'(by grind)), k] else #[c, k, (zero.res[0]'(by grind))]
       let select ← CreateProg.operation (.gmir .g_select) arms #[type]
-      CreateProg.operation (.gmir opcode) #[x, select.res[0]!] #[type])
+      CreateProg.operation (.gmir opcode) #[x, (select.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- The combines of `select_into_binop_pattern`. -/

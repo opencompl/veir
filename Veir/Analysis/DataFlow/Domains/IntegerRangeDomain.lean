@@ -149,8 +149,8 @@ def mul (lhs rhs : IntegerRangeLattice) : IntegerRangeLattice :=
         lhs.lower * rhs.upper,
         lhs.upper * rhs.lower,
         lhs.upper * rhs.upper]
-      let lower := candidates.foldl min candidates[0]!
-      let upper := candidates.foldl max candidates[0]!
+      let lower := candidates.foldl min (candidates[0]'(by grind))
+      let upper := candidates.foldl max (candidates[0]'(by grind))
       if h : lower ≤ upper then
         .interval { lower, upper, lower_le_upper := h }
       else

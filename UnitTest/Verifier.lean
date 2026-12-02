@@ -23,47 +23,86 @@ module
 ```
 -/
 private def contextWithCrossRegionSuccessor :
-    Except String (WfIRContext OpCode × OperationPtr) := do
-  let (ctx, moduleOp) := WfIRContext.create! OpCode
-  let moduleRegion := moduleOp.getRegion! ctx.raw 0
-  let moduleBlock := (moduleRegion.getFirstBlock! ctx.raw).get!
-
-  let (ctx, sourceRegion) := WfRewriter.createRegion! ctx
-  let (ctx, sourceBlock) :=
-    WfRewriter.createBlock! ctx #[] (some (.atEnd sourceRegion))
-
-  let (ctx, targetRegion) := WfRewriter.createRegion! ctx
-  let (ctx, targetBlock) :=
-    WfRewriter.createBlock! ctx #[] (some (.atEnd targetRegion))
-
-  let (ctx, _) :=
-      (WfRewriter.createOp! ctx Test.test #[] #[] #[] #[sourceRegion] ()
-        (some (.atEnd moduleBlock))).get!
-  let (ctx, _) :=
-      (WfRewriter.createOp! ctx Test.test #[] #[] #[] #[targetRegion] ()
-        (some (.atEnd moduleBlock))).get!
-
-  let (ctx, _) :=
-      (WfRewriter.createOp! ctx Cf.br #[] #[] #[targetBlock] #[] ()
-        (some (.atEnd sourceBlock))).get!
-  return (ctx, moduleOp)
+    Except String ((ctx : WfIRContext OpCode) × {op : OperationPtr // op.InBounds ctx.raw}) := do
+  rlet some (ctx, moduleOp) := WfIRContext.create OpCode | throw "cannot create module"
+  have hmodule : moduleOp.InBounds ctx.raw := by grind
+  rlet some moduleRegion := (moduleOp.getRegions ctx.raw)[0]? | throw "missing module region"
+  have hregion : (moduleRegion : RegionPtr).InBounds ctx.raw := by
+    grind [OperationPtr.getRegions.mem_iff_exists_index, Array.mem_of_getElem?]
+  rlet some moduleBlock := moduleRegion.getFirstBlock ctx.raw | throw "missing module block"
+  have hblock : (moduleBlock : BlockPtr).InBounds ctx.raw := by grind
+  rlet some (ctx, sourceRegion) := WfRewriter.createRegion ctx | throw "cannot create source region"
+  rlet some (ctx, sourceBlock) := WfRewriter.createBlock ctx #[] (some (.atEnd sourceRegion)) (by grind)
+    | throw "cannot create source block"
+  have hsource : (sourceBlock : BlockPtr).InBounds ctx.raw := by grind
+  rlet some (ctx, targetRegion) := WfRewriter.createRegion ctx | throw "cannot create target region"
+  rlet some (ctx, targetBlock) := WfRewriter.createBlock ctx #[] (some (.atEnd targetRegion)) (by grind)
+    | throw "cannot create target block"
+  have htarget : (targetBlock : BlockPtr).InBounds ctx.raw := by grind
+  have hsourceNow : sourceBlock.InBounds ctx.raw := by
+    have hSource := (GenericPtr.iff_block sourceBlock).mpr hsource
+    apply (GenericPtr.iff_block sourceBlock).mp
+    grind only [WfRewriter.createBlock_inBounds_mono, WfRewriter.createRegion_inBounds_mono]
+  have htargetRegionNow : targetRegion.InBounds ctx.raw := by grind
+  have hmoduleNow : moduleBlock.InBounds ctx.raw := by
+    have hm := (GenericPtr.iff_block moduleBlock).mpr hblock
+    apply (GenericPtr.iff_block moduleBlock).mp
+    grind only [WfRewriter.createBlock_inBounds_mono, WfRewriter.createRegion_inBounds_mono]
+  rlet some (ctx, _) := WfRewriter.createOp ctx Test.test #[] #[] #[] #[sourceRegion] ()
+      (some (.atEnd moduleBlock)) (hregions := by grind (ematch := 10)) (hins := by grind (ematch := 10))
+    | throw "cannot create source operation"
+  have hmoduleAfter : moduleBlock.InBounds ctx.raw := by
+    have hm := (GenericPtr.iff_block moduleBlock).mpr hmoduleNow
+    apply (GenericPtr.iff_block moduleBlock).mp
+    grind only [WfRewriter.createOp_inBounds_mono]
+  have htargetRegionAfter : targetRegion.InBounds ctx.raw := by
+    have ht := (GenericPtr.iff_region targetRegion).mpr htargetRegionNow
+    apply (GenericPtr.iff_region targetRegion).mp
+    grind only [WfRewriter.createOp_inBounds_mono]
+  rlet some (ctx, _) := WfRewriter.createOp ctx Test.test #[] #[] #[] #[targetRegion] ()
+      (some (.atEnd moduleBlock))
+      (hregions := by
+        intro reg hmem
+        simp only [Array.mem_singleton] at hmem
+        subst reg
+        exact htargetRegionAfter)
+      (hins := by grind (ematch := 10))
+    | throw "cannot create target operation"
+  have hsourceFinal : sourceBlock.InBounds ctx.raw := by
+    have hs := (GenericPtr.iff_block sourceBlock).mpr hsourceNow
+    apply (GenericPtr.iff_block sourceBlock).mp
+    grind only [WfRewriter.createOp_inBounds_mono]
+  have htargetFinal : targetBlock.InBounds ctx.raw := by
+    have ht := (GenericPtr.iff_block targetBlock).mpr htarget
+    apply (GenericPtr.iff_block targetBlock).mp
+    grind only [WfRewriter.createOp_inBounds_mono]
+  rlet some (ctx, _) := WfRewriter.createOp ctx Cf.br #[] #[] #[targetBlock] #[] ()
+      (some (.atEnd sourceBlock)) (hblockOperands := by
+        intro operand hoperand
+        simp only [Array.mem_singleton] at hoperand
+        subst operand
+        exact htargetFinal)
+      (hins := by simpa using hsourceFinal)
+    | throw "cannot create branch"
+  have hmoduleNow : moduleOp.InBounds ctx.raw := by
+    have hRoot := (GenericPtr.iff_operation moduleOp).mpr hmodule
+    apply (GenericPtr.iff_operation moduleOp).mp
+    grind only [WfRewriter.createOp_inBounds_mono, WfRewriter.createBlock_inBounds_mono,
+      WfRewriter.createRegion_inBounds_mono]
+  return ⟨ctx, moduleOp, hmoduleNow⟩
 
 private def verifyCrossRegionSuccessor : Except String Unit := do
-  let (ctx, moduleOp) ← contextWithCrossRegionSuccessor
-  ctx.verify moduleOp
+  let created ← contextWithCrossRegionSuccessor
+  created.1.verify created.2.val created.2.property
 
 #guard verifyCrossRegionSuccessor =
   .error "Block successors must belong to the same region as their predecessor"
 
 private def verifyConstant (opType : OpCode) (props : propertiesOf opType)
     (type : IntegerType) : Except String Unit := do
-  let (ctx, moduleOp) := WfIRContext.create! OpCode
-  let region := moduleOp.getRegion! ctx.raw 0
-  let block := (region.getFirstBlock! ctx.raw).get!
-  let (ctx, _) :=
-    (WfRewriter.createOp! ctx opType #[type] #[] #[] #[] props
-      (some (.atEnd block))).get!
-  ctx.verify moduleOp
+  rlet some (ctx, op) := WfRewriter.createOp (default : WfIRContext OpCode) opType #[type] #[] #[] #[] props none
+    | throw "cannot create constant"
+  ctx.verify op (by grind)
 
 /--
 Construct attributes directly: the parser normalizes or rejects these spellings

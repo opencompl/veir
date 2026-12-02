@@ -533,11 +533,17 @@ Whether `ancestor` is `descendant` or one of its enclosing regions. This is the
 executable counterpart of MLIR's `Region::isAncestor` query.
 -/
 def RegionPtr.isAncestorOf
-    (ancestor descendant : RegionPtr) (ctx : WfIRContext OpInfo) : Bool :=
+    (ancestor descendant : RegionPtr) (ctx : WfIRContext OpInfo)
+    (hdesc : descendant.InBounds ctx.raw := by grind) : Bool :=
   if ancestor = descendant then true else
-    match (descendant.getParent! ctx.raw).bind (·.getParentRegion! ctx.raw) with
+    match hParent : descendant.getParent ctx.raw hdesc with
     | none => false
-    | some parentRegion => ancestor.isAncestorOf parentRegion ctx
+    | some owner =>
+      have howner : owner.InBounds ctx.raw := by grind
+      match owner.getParentRegion ctx.raw howner ctx.wellFormed.inBounds with
+      | none => false
+      | some parentRegion => ancestor.isAncestorOf parentRegion.val ctx parentRegion.property
 partial_fixpoint
+
 
 end Veir

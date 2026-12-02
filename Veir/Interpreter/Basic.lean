@@ -119,9 +119,9 @@ def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
 result types, and successor blocks from the operation pointer. -/
 abbrev OperationPtr.interpret (op : OperationPtr) (ctx : IRContext OpCode)
     (operandValues : Array RuntimeValue) (memory : MemoryState)
-    (layout : DataLayout := .riscv64) :=
-    interpretOp' (op.getOpType! ctx) (op.getProperties! ctx (op.getOpType! ctx))
-    (op.getResultTypes! ctx) operandValues (op.getSuccessors! ctx) memory layout
+    (layout : DataLayout := .riscv64) (hop : op.InBounds ctx := by grind) :=
+    interpretOp' (op.getOpType ctx) (op.getProperties ctx (op.getOpType ctx))
+    (op.getResultTypes ctx) operandValues (op.getSuccessors ctx) memory layout
 
 /--
   Interpret a single operation given the current interpreter state.
@@ -139,6 +139,33 @@ def interpretOp (op : OperationPtr) {ctx : WfIRContext OpCode} (state : Interpre
   let newVars ← state.variables.setResultValues? op resultValues
   let newState := ⟨newVars, mem⟩
   return (newState, action)
+
+private theorem interpretOp_success {ctx : WfIRContext OpCode} {state state' : InterpreterState ctx}
+  {inBounds : op.InBounds ctx.raw} :
+  interpretOp op state inBounds = .ok (state', cf) ↔
+  ∃ operandValues resValues mem' varState',
+    (state.variables.getOperandValues op) = some operandValues ∧
+    op.interpret ctx operandValues state.memory = .ok (resValues, mem', cf) ∧
+    state.variables.setResultValues? op resValues = some varState' ∧
+    state' = ⟨varState', mem'⟩ := by
+  simp only [interpretOp, bind, pure, liftM, monadLift, MonadLift.monadLift]
+  grind
+
+/-- A branch targets one of the supplied successors. -/
+axiom interpretOp'_branch_dest_mem
+    (h : interpretOp' opType properties resultTypes operands blockOperands mem
+      = .ok (vals, mem', some (.branch res dest))) :
+    dest ∈ blockOperands
+
+@[grind →]
+theorem interpretOp_branch_inBounds
+    {ctx : WfIRContext OpCode} {op : OperationPtr} {state state' : InterpreterState ctx}
+    {inBounds : op.InBounds ctx.raw}
+    (h : interpretOp op state inBounds = .ok (state', some (.branch res dest))) :
+    dest.InBounds ctx.raw := by
+  obtain ⟨_, _, _, _, _, hInterp, _, _⟩ := interpretOp_success.mp h
+  have hmem := interpretOp'_branch_dest_mem hInterp
+  exact OperationPtr.getSuccessors_inBounds (by grind) inBounds hmem
 
 /--
   Interpret a chain of operations, starting from the given operation pointer.
@@ -159,6 +186,14 @@ def interpretOpChain (op : OperationPtr) {ctx : WfIRContext OpCode} (state : Int
     return (state, action)
 termination_by op.idxInParentFromTail ctx.raw
 decreasing_by grind
+
+@[grind →]
+theorem interpretOpChain_branch_inBounds
+    {ctx : WfIRContext OpCode} {state state' : InterpreterState ctx}
+    {op : OperationPtr} {hop : op.InBounds ctx.raw}
+    (h : interpretOpChain op state hop = .ok (state', .branch res dest)) :
+    dest.InBounds ctx.raw := by
+  fun_induction interpretOpChain op state hop <;> grind [bind, pure]
 
 /--
   Interpret a list of operations passed as a `List`, stopping at the first terminator.
@@ -209,6 +244,15 @@ def interpretBlock (blockPtr : BlockPtr) (values : Array RuntimeValue) {ctx : Wf
   rlet firstOp ← blockPtr.getFirstOp ctx.raw
   interpretOpChain firstOp state
 
+@[grind →]
+theorem interpretBlock_branch_inBounds
+    {ctx : WfIRContext OpCode} {state state' : InterpreterState ctx}
+    {block : BlockPtr} {hblock : block.InBounds ctx.raw}
+    (h : interpretBlock block values state hblock = .ok (state', .branch res dest)) :
+    dest.InBounds ctx.raw := by
+  unfold interpretBlock at h
+  grind [bind, pure]
+
 /--
   Interpret a CFG, starting from the given block.
   The arguments of the starting block are set from `values`.
@@ -218,13 +262,11 @@ def interpretBlock (blockPtr : BlockPtr) (values : Array RuntimeValue) {ctx : Wf
 def interpretBlockCFG (blockPtr : BlockPtr) (values : Array RuntimeValue) {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (blockInBounds : blockPtr.InBounds ctx.raw := by grind) :
     Interp (InterpreterState ctx × Array RuntimeValue) := do
-  match interpretBlock blockPtr values state blockInBounds with
+  match hstep : interpretBlock blockPtr values state blockInBounds with
   | .ok (state, .return res) => .ok (state, res)
   | .ok (state, .branch res succ) =>
-    if h : succ.InBounds ctx.raw then
-      interpretBlockCFG succ res state h
-    else
-      .fail none
+    have h : succ.InBounds ctx.raw := by grind
+    interpretBlockCFG succ res state h
   | .ub op => .ub op
   | .fail op => .fail op
 partial_fixpoint

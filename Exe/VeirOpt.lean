@@ -205,20 +205,19 @@ def parseArgs (args : List String) : Except String VeirOptArgs := do
              printGenericOpForm, splitInputFile, timePasses }
   | .error errMsg => .error errMsg
 
-set_option warn.sorry false in
 /--
   Parse `input` starting at `start`, run the passes on it, and print the result.
 -/
 def processBuffer (args : VeirOptArgs) (sourceName : String) (input : ByteArray)
     (start : Parser.Location) : ExceptT String IO Unit := do
   let totalStart ← IO.monoNanosNow
-  let (ctx, op, _) ← liftExcept (parseSourceString input sourceName
+  let ⟨ctx, op, _, hop⟩ ← liftExcept (parseSourceStringWithBounds input sourceName
     args.allowUnregisteredDialect (verifyAfterParse := !args.disableVerifiers) start)
   if args.timePasses then reportTime "parse" totalStart
-  let ctx ← try args.passes.run ⟨ctx, by sorry⟩ op args.disableVerifiers args.timePasses
+  let ctx ← try args.passes.run ctx op args.disableVerifiers args.timePasses hop
             catch errMsg => throw s!"Error: {errMsg}"
   let printStart ← IO.monoNanosNow
-  Veir.Printer.printModule ctx.raw op { printGenericOpForm := args.printGenericOpForm }
+  Veir.Printer.printModule ctx.val op { printGenericOpForm := args.printGenericOpForm } ctx.property
   if args.timePasses then
     reportTime "print" printStart
     reportTime "total" totalStart

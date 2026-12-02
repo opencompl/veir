@@ -45,7 +45,7 @@ structure Pass (OpInfo : Type) [HasOpInfo OpInfo] where
     PassOptions →
     ∀ (ctx : WfIRContext OpInfo) (op : OperationPtr),
     op.InBounds ctx.raw →
-    ExceptT String IO (WfIRContext OpInfo)
+    ExceptT String IO {ctx' : WfIRContext OpInfo // op.InBounds ctx'.raw}
 
 /--
   Check the given option words against the options this pass accepts and return their values.
@@ -130,24 +130,22 @@ def run (pipeline : PassPipeline OpCode)
     (ctx : WfIRContext OpCode)
     (moduleOp : OperationPtr)
     (disableVerifiers : Bool)
-    (timePasses : Bool := false) :
-    ExceptT String IO (WfIRContext OpCode) := do
-  let mut currentCtx := ctx
+    (timePasses : Bool := false)
+    (hmodule : moduleOp.InBounds ctx.raw := by grind) :
+    ExceptT String IO {ctx' : WfIRContext OpCode // moduleOp.InBounds ctx'.raw} := do
+  let mut current : {ctx' : WfIRContext OpCode // moduleOp.InBounds ctx'.raw} := ⟨ctx, hmodule⟩
   for (pass, options) in pipeline.passes do
-    if h : moduleOp.InBounds currentCtx.raw then
-      let passStart ← IO.monoNanosNow
-      let ctx' ← try pass.run options currentCtx moduleOp h
-                 catch errMsg => throw s!"pass '{pass.name}' failed: {errMsg}"
-      if timePasses then reportTime pass.name passStart
-      if !disableVerifiers then
-        let verifyStart ← IO.monoNanosNow
-        if let .error errMsg := ctx'.verify moduleOp then
-          throw s!"verification failed after pass '{pass.name}': {errMsg}"
-        if timePasses then reportTime s!"verify after {pass.name}" verifyStart
-      currentCtx := ctx'
-    else
-      throw s!"module is not in bounds before pass '{pass.name}'"
-  return currentCtx
+    let passStart ← IO.monoNanosNow
+    let next ← try pass.run options current.val moduleOp current.property
+               catch errMsg => throw s!"pass '{pass.name}' failed: {errMsg}"
+    if timePasses then reportTime pass.name passStart
+    if !disableVerifiers then
+      let verifyStart ← IO.monoNanosNow
+      if let .error errMsg := next.val.verify moduleOp then
+        throw s!"verification failed after pass '{pass.name}': {errMsg}"
+      if timePasses then reportTime s!"verify after {pass.name}" verifyStart
+    current := next
+  return current
 
 end PassPipeline
 

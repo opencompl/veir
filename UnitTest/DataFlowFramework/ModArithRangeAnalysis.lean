@@ -11,13 +11,13 @@ private structure ExpectedRange where
   name : String
   range : IntegerRangeLattice
 
-private def compareRanges
-    (dfCtx : DataFlowContext)
-    (recovered : RecoveredNames)
+private def compareRanges {bounds : LatticeAnchor → Prop}
+    (dfCtx : DataFlowContext bounds)
+    {ctx : IRContext OpCode} (recovered : RecoveredNames ctx)
     (expected : Array ExpectedRange) : MismatchReport := Id.run do
   let mut report := #[]
   for e in expected do
-    let some value := recovered.values[e.name]?
+    let some ⟨value, hvalue⟩ := recovered.values[e.name]?
       | report := report.push s!"range {e.name}: missing SSA value"
         continue
     let observed := ModArithRangeAnalysis.getRange value dfCtx
@@ -30,7 +30,7 @@ private def interval (lower upper : Int) (h : lower ≤ upper := by omega) : Int
   .interval { lower, upper, lower_le_upper := h }
 
 private def run (mlir : String) (expected : Array ExpectedRange) : String :=
-  runWithAnalyses mlir #[Veir.ModArithRangeAnalysis] fun top dfCtx ctx =>
+  runWithAnalyses mlir #[Veir.ModArithRangeAnalysis] fun top dfCtx ctx htop =>
     match recoverNames top ctx mlir with
     | .error err => #[err]
     | .ok recovered => compareRanges dfCtx recovered expected

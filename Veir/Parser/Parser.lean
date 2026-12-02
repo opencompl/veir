@@ -563,7 +563,9 @@ end ParserStateMethods
   Returns `true` if the numeric literal is in `0x`-prefixed hexadecimal form.
 -/
 def isHexValue (value : ByteArray) : Bool :=
-  value.size > 2 && (value[1]! == 'x'.toUInt8 || value[1]! == 'X'.toUInt8)
+  if hsize : value.size > 2 then
+    value[1]'(by omega) == 'x'.toUInt8 || value[1]'(by omega) == 'X'.toUInt8
+  else false
 
 /--
   Convert a numeric literal byte sequence to a `Nat`, accepting decimal and `0x`-prefixed

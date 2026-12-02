@@ -31,11 +31,13 @@ def allocOrder : RegisterClass → Array Nat
   | .stack => #[]
 
 /-- The registers that pass function arguments, in order: `a0`–`a7` (`x10`–`x17`). -/
+@[expose]
 def argRegisters : RegisterClass → Array Nat
   | .int => #[10, 11, 12, 13, 14, 15, 16, 17]
   | .stack => #[]
 
 /-- The registers that return function results, in order: `a0`, `a1` (`x10`, `x11`). -/
+@[expose]
 def retRegisters : RegisterClass → Array Nat
   | .int => #[10, 11]
   | .stack => #[]

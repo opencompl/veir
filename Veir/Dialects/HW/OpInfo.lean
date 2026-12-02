@@ -117,20 +117,20 @@ containing the `hw` dialect.
 -/
 def HW.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo HW] (opType : HW) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .constant => do
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let value := (op.getProperties! ctx.raw HW.constant).value
-    if ((op.getResult 0).getType! ctx.raw).val ≠ .integerType value.type then
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let value := (op.getProperties ctx.raw HW.constant).value
+    if ((op.getResult 0).getType ctx.raw).val ≠ .integerType value.type then
       throw s!"hw.constant: attribute bitwidth {value.type.bitwidth} doesn't match return type"
     op.verifyNormalizedIntegerAttr ctx opIn value
     pure ()
   | .module => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
     pure ()
   | .output => do
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     pure ()
   | .instance => do
     if op.getNumRegions ctx.raw opIn ≠ 0 then

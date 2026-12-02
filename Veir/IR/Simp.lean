@@ -16,3 +16,13 @@ register_simp_attr properties_of
 /- Simp sets for reducing operation memory effects and terminator information. -/
 register_simp_attr get_effects
 register_simp_attr is_terminator
+
+namespace Veir
+
+/-- Specifications may branch on propositions without supplying an executable
+allocation test. This fallback is deliberately noncomputable; ordinary decidable
+comparisons still use their computable instances. -/
+noncomputable scoped instance (priority := 100) proofPropDecidable (p : Prop) : Decidable p :=
+  Classical.propDecidable p
+
+end Veir

@@ -66,12 +66,12 @@ type containing the `riscv_stack` dialect.
 -/
 def Riscv_Stack.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_Stack] (opType : Riscv_Stack) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .alloca => do
-    op.verifyPlainOpCounts ctx opIn 0 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
     op.verifyRISCVRegisterTypes ctx opIn
-    let properties := op.getProperties! ctx.raw Riscv_Stack.alloca
+    let properties := op.getProperties ctx.raw Riscv_Stack.alloca
     if properties.size.toInt < 0 then
       throw "size must be nonnegative"
     if properties.alignment.toInt ≤ 0 then

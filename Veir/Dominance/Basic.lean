@@ -123,7 +123,7 @@ def BlockPtr.ProperlyDominatesInGraphRegion (dominator dominated : BlockPtr) (re
     (ctx : WfIRContext OpInfo) : Prop :=
   dominator.getParent! ctx.raw = some region ∧
   dominated.getParent! ctx.raw = some region ∧
-  region.hasSSADominance ctx = false
+  region.hasSSADominance! ctx = false
 
 /--
 Proper dominance between `dominator` and `dominated` in an SSACFG `region`.
@@ -139,7 +139,7 @@ def BlockPtr.ProperlyDominatesInSSACFGRegion (dominator dominated : BlockPtr) (r
     (ctx : WfIRContext OpInfo) : Prop :=
   dominator.getParent! ctx.raw = some region ∧
   dominated.getParent! ctx.raw = some region ∧
-  region.hasSSADominance ctx = true ∧
+  region.hasSSADominance! ctx = true ∧
   dominator ≠ dominated ∧
   ∀ entry blocks,
     region.getFirstBlock! ctx.raw = some entry →
@@ -206,7 +206,7 @@ not include dominance through enclosing regions. Self-frontiers are permitted.
 -/
 def BlockPtr.InDominanceFrontier (block dominator : BlockPtr) (region : RegionPtr)
     (ctx : WfIRContext OpInfo) : Prop :=
-  region.hasSSADominance ctx = true ∧
+  region.hasSSADominance! ctx = true ∧
   block.LocallyReachable region ctx ∧
   ∃ predecessor : BlockPtr,
     predecessor.LocallyReachable region ctx ∧
@@ -248,7 +248,7 @@ def OperationPtr.ProperlyDominatesInSSACFGBlock
   ∃ dominatorParent : dominator.getParent! ctx.raw = some block,
   ∃ dominatedParent : dominated.getParent! ctx.raw = some block,
   block.getParent! ctx.raw = some region ∧
-  region.hasSSADominance ctx = true ∧
+  region.hasSSADominance! ctx = true ∧
   dominator.idxInParent ctx.raw < dominated.idxInParent ctx.raw
 
 /--
@@ -262,7 +262,7 @@ def OperationPtr.ProperlyDominatesInGraphBlock
   dominator.getParent! ctx.raw = some block ∧
   dominated.getParent! ctx.raw = some block ∧
   block.getParent! ctx.raw = some region ∧
-  region.hasSSADominance ctx = false
+  region.hasSSADominance! ctx = false
 
 /--
 Proper dominance between `dominator` and `dominated` in the same `block`.
@@ -304,7 +304,7 @@ def OperationPtr.ProperlyDominatesInSSARegion
     (dominator dominated : OperationPtr) (region : RegionPtr)
     (ctx : WfIRContext OpInfo) : Prop :=
   dominator.ProperlyDominatesInRegion dominated region ctx ∧
-    region.hasSSADominance ctx = true
+    region.hasSSADominance! ctx = true
 
 /--
 Proper dominance between `dominator` and `dominated` across regions, optionally allowing the

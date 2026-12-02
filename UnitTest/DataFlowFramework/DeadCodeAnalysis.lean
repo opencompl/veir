@@ -8,7 +8,7 @@ private def run
     (mlir : String)
     (expectedBlockLives : Array (String × Bool))
     (expectedEdgeLives : Array ((String × String) × Bool)) : String :=
-  runWithAnalyses mlir #[Veir.DeadCodeAnalysis] (fun top dfCtx ctx => Id.run do
+  runWithAnalyses mlir #[Veir.DeadCodeAnalysis] (fun top dfCtx ctx htop => Id.run do
     match recoverNames top ctx mlir with
     | Except.error err =>
         return #[err]

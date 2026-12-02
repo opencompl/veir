@@ -2,6 +2,7 @@ module
 
 public import Veir.Pass
 import Veir.Passes.DCE.dce
+public import Veir.Rewriter.ContextExtension
 
 namespace Veir
 
@@ -48,87 +49,116 @@ def returnOpCodeFor : OpCode → OpCode
   | .cir .func => .cir .return
   | _ => .func .return
 
-set_option warn.sorry false in
-/-- Coerce one function's arguments and return values as dictated by `coercion`,
-    inserting bridging casts and rewriting the `function_type` to match. Handles
-    `func.func`, `llvm.func` and `cir.func`. -/
+/-- Snapshot return terminators in their original region/block/list order. -/
+private def collectReturns (ctx : WfIRContext OpCode) (op : OperationPtr) (code : OpCode)
+    (hop : op.InBounds ctx.raw) :
+    Array {ret : OperationPtr // ret.InBounds ctx.raw} := Id.run do
+  let mut returns := #[]
+  for region in (op.getRegions ctx.raw).attach do
+    have hregion : region.val.InBounds ctx.raw := by
+      grind [OperationPtr.getRegions.mem_iff_exists_index]
+    let mut block? : {ptr : Option BlockPtr // ptr.maybe BlockPtr.InBounds ctx.raw} :=
+      ⟨region.val.getFirstBlock ctx.raw, by grind⟩
+    while h : block?.val.isSome do
+      let block := block?.val.get h
+      have hblock : block.InBounds ctx.raw := by grind
+      let mut inner? : {ptr : Option OperationPtr // ptr.maybe OperationPtr.InBounds ctx.raw} :=
+        ⟨block.getFirstOp ctx.raw, by grind⟩
+      while h : inner?.val.isSome do
+        let inner := inner?.val.get h
+        have hinner : inner.InBounds ctx.raw := by grind
+        if inner.getOpType ctx.raw == code then
+          returns := returns.push ⟨inner, hinner⟩
+        inner? := ⟨inner.getNextOp ctx.raw, by grind⟩
+      block? := ⟨block.getNextBlock ctx.raw, by grind⟩
+  return returns
+
+/-- Force all original metadata snapshots before any boundary is mutated. -/
+@[noinline]
+private def boundarySnapshot (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (funcOp : FunctionOp ctx.raw op) (entry : BlockPtr)
+    (hop : op.InBounds ctx.raw) (hentry : entry.InBounds ctx.raw) :
+    Array {value : ValuePtr // value.InBounds ctx.raw} ×
+      Array ({ret : OperationPtr // ret.InBounds ctx.raw} ×
+        Array {operand : OpOperandPtr // operand.InBounds ctx.raw}) × Array Attribute :=
+  (entry.argumentPtrs ctx.raw hentry,
+    (collectReturns ctx op (returnOpCodeFor (op.getOpType ctx.raw)) hop).map
+      (fun ret => (ret, ret.val.operandPtrs ctx.raw ret.property)),
+    funcOp.getResultTypes)
+
+/-- Coerce one function, retaining erased certificates for every input pointer. -/
 def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) : ExceptT String IO (WfIRContext OpCode) := do
-  -- Shadow the parameter: from here on `ctx` always names the latest version, with no
-  -- separate old binding left around to second-guess.
-  let mut ctx := ctx
-  let some funcOp := FunctionOp.of? op ctx.raw | return ctx
-  let some entry := funcOp.getEntryBlock? | return ctx
-  let returnCode := returnOpCodeFor (op.getOpType! ctx.raw)
-  -- Default the output types to the currently-declared ones, then flip coerced positions.
-  -- This preserves uncoerced results and `llvm.func`'s `void` return.
-  let mut outputs : Array Attribute := funcOp.getResultTypes
-  -- (1) Coerce entry-block arguments (the function parameters). This mirrors the
-  --     block-argument coercion in `isel-br-riscv64`, which skips entry blocks.
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) : ExceptT String IO (ContextExtension ctx) := do
+  let mut extension := ContextExtension.refl ctx
+  let some funcOp := FunctionOp.of? op ctx.raw | return extension
+  rlet some entry := funcOp.getEntryBlock? | return extension
+  have hentry : entry.InBounds ctx.raw := by grind
+  let (arguments, returnOps, resultTypes) := boundarySnapshot ctx op funcOp entry hop hentry
+  let mut outputs := resultTypes
   let mut inputs : Array Attribute := #[]
-  for i in List.range (entry.getNumArguments! ctx.raw) do
-    let bap : BlockArgumentPtr := { block := entry, index := i }
-    let origType := (ValuePtr.blockArgument bap).getType! ctx.raw
+  for argument in arguments do
+    have harg := extension.value_inBounds argument.property
+    let origType := argument.val.getType extension.ctx.raw
     match coercion.target origType with
     | some newType =>
-      ctx := WfRewriter.setType ctx bap newType sorry
-      let ip := InsertPoint.atStart entry ctx.raw sorry
-      let some (ctx', cast) := WfRewriter.createOp ctx
-        Builtin.unrealized_conversion_cast #[origType] #[] #[] #[] default (some ip)
-        sorry sorry sorry sorry | throw "cannot create a cast for a function argument"
-      let ctx' := WfRewriter.replaceValue ctx' bap (cast.getResult 0) sorry sorry sorry
-      ctx := WfRewriter.pushOperand ctx' cast bap sorry sorry
+      extension := extension.setType argument.val newType harg
+      have hentryNow : entry.InBounds extension.ctx.raw := by
+        have h := extension.preserves (.block entry) (by simpa using hentry)
+        simpa using h
+      let ip := InsertPoint.atStart entry extension.ctx.raw (by grind)
+      rlet some (next, cast) := extension.createOp
+        (OpCode.builtin .unrealized_conversion_cast) #[origType] #[] #[] #[] () (some ip)
+        | throw "cannot create a cast for a function argument"
+      rlet some replaced := next.replaceValue argument.val (cast.getResult 0)
+        (next.value_inBounds argument.property) (by grind)
+        | throw "function argument cast must define a distinct value"
+      extension := replaced
+      extension := extension.pushOperand cast argument.val (by grind) (by grind)
       inputs := inputs.push newType.val
-    | none =>
-      inputs := inputs.push origType.val
-  -- (2) Coerce the operands of every return terminator in this function.
-  let mut returnOps : Array OperationPtr := #[]
-  for region in op.getRegions! ctx.raw do
-    let mut block? := region.getFirstBlock! ctx.raw
-    while let some block := block? do
-      let mut inner? := block.getFirstOp! ctx.raw
-      while let some inner := inner? do
-        if inner.getOpType! ctx.raw == returnCode then
-          returnOps := returnOps.push inner
-        inner? := inner.getNextOp! ctx.raw
-      block? := block.getNextBlock! ctx.raw
-  for retOp in returnOps do
-    for j in List.range (retOp.getNumOperands! ctx.raw) do
-      let opVal := retOp.getOperand! ctx.raw j
-      let opType := opVal.getType! ctx.raw
-      match coercion.target opType with
+    | none => inputs := inputs.push origType.val
+  for (ret, operands) in returnOps do
+    for operand in operands do
+      have hoperand := extension.operand_inBounds operand.property
+      have hret := extension.operation_inBounds ret.property
+      let value := operand.val.getValue extension.ctx.raw
+      have hvalue : value.InBounds extension.ctx.raw := by grind
+      match coercion.target (value.getType extension.ctx.raw) with
       | some newType =>
-        let some (ctx', cast) := WfRewriter.createOp ctx
-          Builtin.unrealized_conversion_cast #[newType] #[opVal] #[] #[] default
-          (some (InsertPoint.before retOp)) sorry sorry sorry sorry
+        rlet some (next, cast) := extension.createOp
+          (OpCode.builtin .unrealized_conversion_cast) #[newType] #[value] #[] #[] ()
+          (some (InsertPoint.before ret.val))
           | throw "cannot create a cast for a return operand"
-        ctx := WfRewriter.replaceOperand ctx' ⟨retOp, j⟩ (cast.getResult 0) sorry sorry
-        -- The `j`-th operand maps to the `j`-th declared result: the verifier guarantees
-        -- a return's operand count equals the function's declared result count.
-        outputs := outputs.set! j newType.val
+        have hcast := ContextExtension.createOp_result_inBounds
+          (extension := extension) (result := next) (op := cast) (types := #[newType])
+          (index := 0) (by assumption) (by simp)
+        extension := next.replaceOperand operand.val (cast.getResult 0) (by grind) hcast
+        outputs := outputs.set! operand.val.index newType.val
       | none => pure ()
-  -- (3) Rewrite the function_type to reflect the coerced boundary types.
-  -- `funcOp` belongs to the context before the rewrites above, so cast it again.
-  let some funcOp := FunctionOp.of? op ctx.raw | return ctx
-  ctx := FunctionOp.setFunctionType! ctx funcOp inputs outputs
-  return ctx
+  let some funcOp := FunctionOp.of? op extension.ctx.raw | return extension
+  let hopNow := extension.operation_inBounds hop
+  return ⟨FunctionOp.setFunctionType extension.ctx funcOp inputs outputs hopNow, by
+    intro ptr hptr
+    exact (FunctionOp.setFunctionType_inBounds_iff _ _ _ _ _ ptr).mpr (extension.preserves ptr hptr)⟩
 
 /-- Coerce the boundaries of functions selected by `shouldCoerce`. -/
 public def coerceFunctionBoundaries (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (shouldCoerce : IRContext OpCode → OperationPtr → Bool := fun _ _ => true) :
-    ExceptT String IO (WfIRContext OpCode) := do
-  let mut ctx := ctx
-  let funcOps := ctx.raw.operations.keys.filter fun o =>
-    o.isFunctionLike ctx.raw && shouldCoerce ctx.raw o
+    (shouldCoerce : (raw : IRContext OpCode) → (op : OperationPtr) → op.InBounds raw → Bool :=
+      fun _ _ _ => true) :
+    ExceptT String IO (ContextExtension ctx) := do
+  let mut extension := ContextExtension.refl ctx
+  let funcOps := ctx.raw.operationPtrs.filter fun o =>
+    o.val.isFunctionLike ctx.raw && shouldCoerce ctx.raw o.val o.property
   for op in funcOps do
-    ctx ← coerceFunction coercion ctx op
-  return ctx
+    let next ← coerceFunction coercion extension.ctx op.val (extension.operation_inBounds op.property)
+    extension := extension.trans next
+  return extension
 
 
 def CoerceFunctionBoundariesPass.impl (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
-  let ctx ← coerceFunctionBoundaries coercion ctx
-  match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx op with
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) : ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
+  let extension ← coerceFunctionBoundaries coercion ctx
+  match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp])
+      extension.ctx op (hroot := extension.operation_inBounds hop) with
   | none => throw "Error while applying DCE after function boundary coercion"
   | some ctx => pure ctx
 

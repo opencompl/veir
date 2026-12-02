@@ -57,8 +57,8 @@ type containing the `datapath` dialect.
 @[expose]
 def Datapath.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Datapath] (opType : Datapath) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .compress => do
     if op.getNumOperands ctx.raw opIn ≤ op.getNumResults ctx.raw opIn then
       throw "Number of inputs must be greater than the number of results"

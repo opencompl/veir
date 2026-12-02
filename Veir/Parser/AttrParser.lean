@@ -480,7 +480,8 @@ def isClosingBracket (kind : TokenKind) : Bool :=
 def isOpeningBracket (kind : TokenKind) : Bool :=
   kind = .less || kind = .lParen || kind = .lSquare || kind = .lBrace
 
-def matchingBracket! (kind : TokenKind) : TokenKind :=
+def matchingBracket (kind : TokenKind)
+    (_hBracket : isOpeningBracket kind ∨ isClosingBracket kind := by grind) : TokenKind :=
   match kind with
   | .greater => .less
   | .rParen => .lParen
@@ -515,8 +516,8 @@ private def parseUnregisteredAttrBody (endToken : TokenKind := .greater)
       bracketStack := bracketStack.push token.kind
 
     /- Close a bracket -/
-    else if isClosingBracket token.kind then
-      let expected := matchingBracket! token.kind
+    else if hclosing : isClosingBracket token.kind then
+      let expected := matchingBracket token.kind (Or.inr hclosing)
       let closingName := match token.kind with
         | .greater => "`>`" | .rParen => "`)`" | .rSquare => "`]`" | _ => "`}`"
       /- If we don't have any open bracket, either we end the parsing if

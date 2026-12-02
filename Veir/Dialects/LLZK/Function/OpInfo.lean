@@ -128,51 +128,56 @@ def Attribute.isSupportedLLZKFunctionType (type : Attribute) : Bool :=
   | _ => false
 
 private partial def OperationPtr.getEnclosingBuiltinModule? {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : IRContext OpInfo) : Option OperationPtr :=
-  match op.getParentOp! ctx with
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (hop : op.InBounds ctx.raw) :
+    Option {parent : OperationPtr // parent.InBounds ctx.raw} :=
+  match op.getParentOp ctx.raw hop ctx.wellFormed.inBounds with
   | none => none
   | some parent =>
-    if IsOpCode.name (parent.getOpType! ctx) = "builtin.module".toUTF8 then
+    if IsOpCode.name (parent.val.getOpType ctx.raw parent.property) = "builtin.module".toUTF8 then
       some parent
     else
-      parent.getEnclosingBuiltinModule? ctx
+      parent.val.getEnclosingBuiltinModule? ctx parent.property
 
 private def OperationPtr.verifyModuleFunctionCall {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Function] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (props : FunctionCallProperties) (argumentCount : Nat) : Except String PUnit := do
+    (props : FunctionCallProperties) (argumentCount : Nat)
+    (hop : op.InBounds ctx.raw := by grind) : Except String PUnit := do
   -- Verify calls to module-level function definitions.
   -- https://github.com/project-llzk/llzk-lib/blob/265d68f678ab15018e3f6253b85557fbaeac9c0d/lib/Dialect/Function/IR/Ops.cpp#L938-L954
   -- https://github.com/project-llzk/llzk-lib/blob/265d68f678ab15018e3f6253b85557fbaeac9c0d/lib/Dialect/Function/IR/Ops.cpp#L1103-L1141
-  let some moduleOp := op.getEnclosingBuiltinModule? ctx.raw
+  let some moduleOp := op.getEnclosingBuiltinModule? ctx hop
     | throw "function.call: expected an enclosing builtin.module"
-  let mut target : Option OperationPtr := none
-  for candidate in ctx.raw.operations.keys do
-    if candidate.getParentOp! ctx.raw = some moduleOp then
-      match toDialect? LLZK.Function (candidate.getOpType! ctx.raw) with
+  let mut target : Option {candidate : {ptr : OperationPtr // ptr.InBounds ctx.raw} //
+      candidate.val.getOpType ctx.raw candidate.property = ofDialect OpInfo LLZK.Function.«def»} := none
+  for candidateSlot in ctx.raw.operationPtrs do
+    let candidate := candidateSlot.val
+    have candidateIn := candidateSlot.property
+    if candidate.getParentOp ctx.raw = some moduleOp then
+      match hOpcode : toDialect? LLZK.Function (candidate.getOpType ctx.raw candidateIn) with
       | some .«def» =>
         let candidateProps : LLZK.Function.propertiesOf .«def» :=
-          candidate.getProperties! ctx.raw LLZK.Function.«def»
+          candidate.getProperties ctx.raw LLZK.Function.«def» candidateIn (by grind)
         let candidateName := "@" ++ String.fromUTF8! candidateProps.sym_name.value
         if candidateName = props.callee.value then
           if target.isSome then
             throw s!"function.call: callee '{props.callee}' is ambiguous because the symbol is defined more than once"
-          target := some candidate
+          target := some ⟨⟨candidate, candidateIn⟩, by grind⟩
       | _ => pure ()
   let some targetOp := target
     | throw s!"function.call: callee '{props.callee}' does not name a function.def"
   let targetProps : LLZK.Function.propertiesOf .«def» :=
-    targetOp.getProperties! ctx.raw LLZK.Function.«def»
+    targetOp.val.val.getProperties ctx.raw LLZK.Function.«def» targetOp.val.property targetOp.property
   let targetType := targetProps.function_type
   if argumentCount != targetType.inputs.size then
     throw s!"function.call: incorrect number of operands for callee, expected {targetType.inputs.size}, got {argumentCount}"
-  let operandTypes := op.getOperandTypes! ctx.raw
-  for i in [0:argumentCount] do
+  let operandTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(argumentCount) do
     if !Attribute.branchArgCompatible operandTypes[i]!.val targetType.inputs[i]! then
       throw s!"function.call: operand {i} type does not match the callee's input type"
-  let resultTypes := op.getResultTypes! ctx.raw
+  let resultTypes := op.getResultTypes ctx.raw
   if resultTypes.size != targetType.outputs.size then
     throw s!"function.call: incorrect number of results for callee, expected {targetType.outputs.size}, got {resultTypes.size}"
-  for i in [0:resultTypes.size] do
+  for hi : i in 0...(resultTypes.size) do
     if !Attribute.branchArgCompatible resultTypes[i]!.val targetType.outputs[i]! then
       throw s!"function.call: result {i} type does not match the callee's result type"
 
@@ -181,35 +186,35 @@ def OperationPtr.verifyLLZKFunctionReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Function] (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "function.return"
-  let some .«def» := toDialect? LLZK.Function (funcOp.getOpType! ctx.raw)
+  rlet some .«def» := toDialect? LLZK.Function (funcOp.val.getOpType ctx.raw funcOp.property)
     | throw "Expected function.return to be enclosed by function.def"
   let props : LLZK.Function.propertiesOf .«def» :=
-    funcOp.getProperties! ctx.raw LLZK.Function.«def»
+    funcOp.val.getProperties ctx.raw LLZK.Function.«def» funcOp.property (by grind)
   let outputs := props.function_type.outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected function.return to have {outputs.size} operand(s)"
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:outputs.size] do
+  let opTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(outputs.size) do
     if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"function.return operand {i} type does not match the function's declared result type"
 
 def LLZK.Function.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Function] (opType : LLZK.Function) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .«def» => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
     -- LLZK allows module, struct, and polymorphic-template parents. VeIR only supports the first
     -- until those other dialects are ported:
     -- https://github.com/project-llzk/llzk-lib/blob/265d68f678ab15018e3f6253b85557fbaeac9c0d/include/llzk/Dialect/Function/IR/Ops.td#L38-L45
-    match op.getParentOp! ctx.raw with
+    match op.getParentOp ctx.raw with
     | some parent =>
-      if IsOpCode.name (parent.getOpType! ctx.raw) != "builtin.module".toUTF8 then
+      if IsOpCode.name (parent.val.getOpType ctx.raw parent.property) != "builtin.module".toUTF8 then
         throw "function.def: expected parent to be builtin.module; struct.def and poly.template are not yet supported"
     | none =>
       throw "function.def: expected parent to be builtin.module"
     let props : LLZK.Function.propertiesOf .«def» :=
-      op.getProperties! ctx.raw LLZK.Function.«def»
+      op.getProperties ctx.raw LLZK.Function.«def»
     if props.extra.entries.any fun (name, _) => name = "function.arg_name".toUTF8 then
       throw "function.def: 'function.arg_name' is only valid on function arguments"
     if props.extra.entries.any fun (name, _) => name = "function.res_name".toUTF8 then
@@ -219,7 +224,7 @@ def LLZK.Function.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         throw s!"function.def: expected a supported LLZK type, got {type}"
     -- The entry block arguments are checked by the `FunctionOpInterface` verifier.
   | .return => do
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     op.verifyLLZKFunctionReturnTypes ctx opIn
   -- Variadic operands *and* results: only region/successor counts checked.
   | .call => do
@@ -228,7 +233,7 @@ def LLZK.Function.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if op.getNumSuccessors ctx.raw opIn ≠ 0 then
       throw "function.call: Expected 0 successors"
     let props : LLZK.Function.propertiesOf .call :=
-      op.getProperties! ctx.raw LLZK.Function.call
+      op.getProperties ctx.raw LLZK.Function.call
     let segments ←
       op.verifyOperandSegmentSizes ctx opIn props.operandSegmentSizes 2
     let argumentCount := segments[0]!
@@ -245,14 +250,14 @@ def LLZK.Function.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     let numDimsPerMap := props.numDimsPerMap.map (·.values) |>.getD #[]
     if numDimsPerMap.size ≠ mapGroupSizes.size then
       throw s!"function.call: numDimsPerMap expected {mapGroupSizes.size} entries, got {numDimsPerMap.size}"
-    for i in [0:mapGroupSizes.size] do
+    for hi : i in 0...(mapGroupSizes.size) do
       let numDims := numDimsPerMap[i]!
       if numDims < 0 then
         throw s!"function.call: numDimsPerMap contains negative size {numDims}"
       if numDims.toNat > mapGroupSizes[i]! then
         throw s!"function.call: map group {i} has {mapGroupSizes[i]!} operand(s), fewer than its {numDims} dimension(s)"
-    for i in [argumentCount:op.getNumOperands ctx.raw opIn] do
-      let mapType := (op.getOperandTypes! ctx.raw)[i]!.val
+    for hi : i in argumentCount...(op.getNumOperands ctx.raw opIn) do
+      let mapType := (op.getOperandTypes ctx.raw)[i]!.val
       match mapType with
       | .indexType _ => pure ()
       | _ => throw s!"function.call: map operand {i - argumentCount} must have index type"

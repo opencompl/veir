@@ -97,6 +97,7 @@ def toDialect? (Dialect : Type) {OpInfo : Type} [IsOpCode OpInfo]
     Option Dialect :=
   HasDialect.project opInfo
 
+@[expose]
 def ofDialect {Dialect : Type} (OpInfo : Type) [IsOpCode OpInfo] [IsOpCode Dialect]
     [dialectInj : HasDialect OpInfo Dialect] (op : Dialect) :
     OpInfo :=

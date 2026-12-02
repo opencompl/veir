@@ -600,6 +600,114 @@ def OpCode.callOpInterface?
 
 #generate_has_dialect_instances OpCode
 
+@[simp, grind =]
+theorem ofDialect_OpCode_arith (op : Arith) :
+    ofDialect OpCode op = OpCode.arith op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_llvm (op : Llvm) :
+    ofDialect OpCode op = OpCode.llvm op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_riscv (op : Riscv) :
+    ofDialect OpCode op = OpCode.riscv op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_riscv_cf (op : Riscv_Cf) :
+    ofDialect OpCode op = OpCode.riscv_cf op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_riscv_stack (op : Riscv_Stack) :
+    ofDialect OpCode op = OpCode.riscv_stack op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_rv64 (op : Rv64) :
+    ofDialect OpCode op = OpCode.rv64 op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_riscv_regalloc (op : Riscv_RegAlloc) :
+    ofDialect OpCode op = OpCode.riscv_regalloc op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_mod_arith (op : Mod_Arith) :
+    ofDialect OpCode op = OpCode.mod_arith op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_cf (op : Cf) :
+    ofDialect OpCode op = OpCode.cf op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_comb (op : Comb) :
+    ofDialect OpCode op = OpCode.comb op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_hw (op : HW) :
+    ofDialect OpCode op = OpCode.hw op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_verif (op : Verif) :
+    ofDialect OpCode op = OpCode.verif op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_builtin (op : Builtin) :
+    ofDialect OpCode op = OpCode.builtin op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_func (op : Func) :
+    ofDialect OpCode op = OpCode.func op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_datapath (op : Datapath) :
+    ofDialect OpCode op = OpCode.datapath op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_pdl (op : PDL) :
+    ofDialect OpCode op = OpCode.pdl op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_io (op : Io) :
+    ofDialect OpCode op = OpCode.io op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_gmir (op : GMIR) :
+    ofDialect OpCode op = OpCode.gmir op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_gmir_riscv (op : GMIR_RISCV) :
+    ofDialect OpCode op = OpCode.gmir_riscv op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_test (op : Test) :
+    ofDialect OpCode op = OpCode.test op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_felt (op : Felt) :
+    ofDialect OpCode op = OpCode.felt op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_cir (op : Cir) :
+    ofDialect OpCode op = OpCode.cir op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_include (op : LLZK.Include) :
+    ofDialect OpCode op = OpCode.include op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_function (op : LLZK.Function) :
+    ofDialect OpCode op = OpCode.function op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_seq (op : Seq) :
+    ofDialect OpCode op = OpCode.seq op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_tensor (op : Tensor) :
+    ofDialect OpCode op = OpCode.tensor op := by rfl
+
+@[simp, grind =]
+theorem ofDialect_OpCode_smt (op : SMT) :
+    ofDialect OpCode op = OpCode.smt op := by rfl
+
 /-- Unconditional-branch replacements assembled from the registered dialects. -/
 def OpCode.unconditionalBranch? (opCode : OpCode) (props : propertiesOf opCode) :
     Option (OpKind OpCode) :=
@@ -639,40 +747,92 @@ where
 
 @[expose]
 def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
-    (ctx : WfIRContext OpCode) (opIn : op.InBounds ctx.raw) : Except String Unit :=
-  match opCode with
-  | .builtin opType => Builtin.verifyLocalInvariants opType op ctx opIn
-  | .arith opType => Arith.verifyLocalInvariants opType op ctx opIn
-  | .datapath opType => Datapath.verifyLocalInvariants opType op ctx opIn
-  | .func opType => Func.verifyLocalInvariants opType op ctx opIn
-  | .cf opType => Cf.verifyLocalInvariants opType op ctx opIn
-  | .pdl opType => PDL.verifyLocalInvariants opType op ctx opIn
+    (ctx : WfIRContext OpCode) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = opCode) : Except String Unit :=
+  match hType : opCode with
+  | .builtin opType => Builtin.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.builtin opType := rfl
+      exact hCode.trans hc.symm)
+  | .arith opType => Arith.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.arith opType := rfl
+      exact hCode.trans hc.symm)
+  | .datapath opType => Datapath.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.datapath opType := rfl
+      exact hCode.trans hc.symm)
+  | .func opType => Func.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.func opType := rfl
+      exact hCode.trans hc.symm)
+  | .cf opType => Cf.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.cf opType := rfl
+      exact hCode.trans hc.symm)
+  | .pdl opType => PDL.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.pdl opType := rfl
+      exact hCode.trans hc.symm)
   | .test .test => pure ()
-  | .llvm opType => Llvm.verifyLocalInvariants opType op ctx opIn
-  | .mod_arith opType => Mod_Arith.verifyLocalInvariants opType op ctx opIn
-  | .riscv opType => Riscv.verifyLocalInvariants opType op ctx opIn
+  | .llvm opType => Llvm.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.llvm opType := rfl
+      exact hCode.trans hc.symm)
+  | .mod_arith opType => Mod_Arith.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.mod_arith opType := rfl
+      exact hCode.trans hc.symm)
+  | .riscv opType => Riscv.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.riscv opType := rfl
+      exact hCode.trans hc.symm)
   | .riscv_cf opType =>
-    Riscv_Cf.verifyLocalInvariants OpCode.functionInterface? opType op ctx opIn
-  | .riscv_stack opType => Riscv_Stack.verifyLocalInvariants opType op ctx opIn
-  | .gmir opType => GMIR.verifyLocalInvariants opType op ctx opIn
-  | .gmir_riscv opType => GMIR_RISCV.verifyLocalInvariants opType op ctx opIn
-  | .rv64 opType => Rv64.verifyLocalInvariants opType op ctx opIn
-  | .riscv_regalloc opType => Riscv_RegAlloc.verifyLocalInvariants opType op ctx opIn
-  | .comb opType => Comb.verifyLocalInvariants opType op ctx opIn
-  | .hw opType => HW.verifyLocalInvariants opType op ctx opIn
-  | .verif opType => Verif.verifyLocalInvariants opType op ctx opIn
-  | .felt opType => Felt.verifyLocalInvariants opType op ctx opIn
-  | .cir opType => Cir.verifyLocalInvariants opType op ctx opIn
-  | .io opType => Io.verifyLocalInvariants opType op ctx opIn
-  | .include opType => LLZK.Include.verifyLocalInvariants opType op ctx opIn
-  | .function opType => LLZK.Function.verifyLocalInvariants opType op ctx opIn
-  | .seq opType => Seq.verifyLocalInvariants opType op ctx opIn
-  | .tensor opType => Tensor.verifyLocalInvariants opType op ctx opIn
-  | .smt opType => SMT.verifyLocalInvariants opType op ctx opIn
+    Riscv_Cf.verifyLocalInvariants OpCode.functionInterface? opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.riscv_cf opType := rfl
+      exact hCode.trans hc.symm)
+  | .riscv_stack opType => Riscv_Stack.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.riscv_stack opType := rfl
+      exact hCode.trans hc.symm)
+  | .gmir opType => GMIR.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.gmir opType := rfl
+      exact hCode.trans hc.symm)
+  | .gmir_riscv opType => GMIR_RISCV.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.gmir_riscv opType := rfl
+      exact hCode.trans hc.symm)
+  | .rv64 opType => Rv64.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.rv64 opType := rfl
+      exact hCode.trans hc.symm)
+  | .riscv_regalloc opType => Riscv_RegAlloc.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.riscv_regalloc opType := rfl
+      exact hCode.trans hc.symm)
+  | .comb opType => Comb.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.comb opType := rfl
+      exact hCode.trans hc.symm)
+  | .hw opType => HW.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.hw opType := rfl
+      exact hCode.trans hc.symm)
+  | .verif opType => Verif.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.verif opType := rfl
+      exact hCode.trans hc.symm)
+  | .felt opType => Felt.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.felt opType := rfl
+      exact hCode.trans hc.symm)
+  | .cir opType => Cir.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.cir opType := rfl
+      exact hCode.trans hc.symm)
+  | .io opType => Io.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.io opType := rfl
+      exact hCode.trans hc.symm)
+  | .include opType => LLZK.Include.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.include opType := rfl
+      exact hCode.trans hc.symm)
+  | .function opType => LLZK.Function.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.function opType := rfl
+      exact hCode.trans hc.symm)
+  | .seq opType => Seq.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.seq opType := rfl
+      exact hCode.trans hc.symm)
+  | .tensor opType => Tensor.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.tensor opType := rfl
+      exact hCode.trans hc.symm)
+  | .smt opType => SMT.verifyLocalInvariants opType op ctx opIn (by
+      have hc : ofDialect OpCode opType = OpCode.smt opType := rfl
+      exact hCode.trans hc.symm)
 
 /-- Delegate commutativity to the operation's dialect-local `HasOpInfo` instance. -/
 def OpCode.isCommutative (opCode : OpCode) : Bool :=
-  match opCode with
+  match hType : opCode with
   | .arith op => HasOpInfo.isCommutative op
   | .llvm op => HasOpInfo.isCommutative op
   | .riscv op => HasOpInfo.isCommutative op
@@ -751,7 +911,8 @@ def OpCode.materializeConstant (opCode : OpCode) (value : RuntimeValue)
 
 instance : HasCustomPrinting OpCode OpCode where
   customPrinter?
-    | .func f =>
-      HasCustomPrinting.customPrinter?
-        (Dialect := Func) (GlobalOpCode := OpCode) f
+    | .func f => by
+      have h : ofDialect OpCode f = OpCode.func f := by rfl
+      simpa only [ofDialect_hasDialectRefl, h] using
+        (HasCustomPrinting.customPrinter? (Dialect := Func) (GlobalOpCode := OpCode) f)
     | _ => none

@@ -1,5 +1,7 @@
 module
 
+import all CTree.Defs
+
 public import CTree.Defs
 public import CTree.UB
 public import CTree.Iter
@@ -338,6 +340,37 @@ theorem monadLift_iff [ErrorE -< E] [UBE -< E] {α : Type} (x : Interp α) (r : 
   | ub e => simp [monadLift, MonadLift.monadLift]
 
 end CTree.MayReturn
+
+instance {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Type} : Nonempty (CTree E C R) :=
+  ⟨CTree.spin⟩
+
+/-- Attach an erased certificate of the return path to every leaf. -/
+partial def CTree.attach {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Type}
+    (tree : CTree E C R) : CTree E C {r : R // CTree.MayReturn tree r} :=
+  match heq : tree.unfold with
+  | .ret value =>
+    CTree.ret ⟨value, by
+      have ht : tree = CTree.ret value := by
+        rw [← CTree.fold_unfold tree, heq]
+        rfl
+      rw [ht]
+      exact .ret value⟩
+  | .tau choice next =>
+    CTree.tauG choice fun answer =>
+      (fun ⟨value, hvalue⟩ => ⟨value, by
+        have ht : tree = CTree.tauG choice next := by
+          rw [← CTree.fold_unfold tree, heq]
+          rfl
+        rw [ht]
+        exact .tau choice next answer hvalue⟩) <$> CTree.attach (next answer)
+  | .vis event next =>
+    CTree.vis event fun answer =>
+      (fun ⟨value, hvalue⟩ => ⟨value, by
+        have ht : tree = CTree.vis event next := by
+          rw [← CTree.fold_unfold tree, heq]
+          rfl
+        rw [ht]
+        exact .vis event next answer hvalue⟩) <$> CTree.attach (next answer)
 
 /-! ## Definition of Pure CTrees -/
 

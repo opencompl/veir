@@ -22,11 +22,11 @@ whose results are unused are both dead.
 
 -/
 abbrev OperationPtr.isTriviallyDead {OpInfo : Type} [HasOpInfo OpInfo]
-    (op : OperationPtr) (ctx : IRContext OpInfo) : Prop :=
-  op.getNumRegions! ctx = 0
-    ∧ !op.hasUses! ctx
-    ∧ !(op.getEffects ctx).writes
-    ∧ !HasOpInfo.isTerminator (op.getOpType! ctx)
+    (op : OperationPtr) (ctx : IRContext OpInfo) (hop : op.InBounds ctx := by grind) : Prop :=
+  op.getNumRegions ctx hop = 0
+    ∧ !op.hasUses ctx hop
+    ∧ !(op.getEffects ctx hop).writes
+    ∧ !HasOpInfo.isTerminator (op.getOpType ctx hop)
 
 end
 

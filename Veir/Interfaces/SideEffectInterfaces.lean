@@ -28,10 +28,10 @@ public section
   TODO: recursively walk regions to get a less conservative answer
 -/
 def OperationPtr.getEffects {OpInfo : Type} [HasOpInfo OpInfo]
-    (op : OperationPtr) (ctx : IRContext OpInfo) : MemoryEffects :=
-  if op.getNumRegions! ctx != 0 then .unknown else
-  let opType := op.getOpType! ctx
-  HasOpInfo.getEffects opType (op.getProperties! ctx opType)
+    (op : OperationPtr) (ctx : IRContext OpInfo) (hop : op.InBounds ctx := by grind) : MemoryEffects :=
+  if op.getNumRegions ctx hop != 0 then .unknown else
+  let opType := op.getOpType ctx hop
+  HasOpInfo.getEffects opType (op.getProperties ctx opType hop)
 
 /--
   Whether this operation is known to have no memory effects. This
@@ -39,8 +39,8 @@ def OperationPtr.getEffects {OpInfo : Type} [HasOpInfo OpInfo]
   affect control flow or trigger immediate undefined behavior.
 -/
 def OperationPtr.isMemoryIndependent {OpInfo : Type} [HasOpInfo OpInfo]
-    (op : OperationPtr) (ctx : IRContext OpInfo) : Bool :=
-  op.getEffects ctx == .none
+    (op : OperationPtr) (ctx : IRContext OpInfo) (hop : op.InBounds ctx := by grind) : Bool :=
+  op.getEffects ctx hop == .none
 
 end
 

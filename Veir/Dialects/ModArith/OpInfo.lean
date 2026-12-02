@@ -100,7 +100,7 @@ def TypeAttr.verifyModArithType (ty : TypeAttr) (msg : String) : Except String M
 def OperationPtr.verifyModArithBinOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let operandType ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
@@ -110,12 +110,12 @@ def OperationPtr.verifyModArithBinOp {OpInfo : Type} [IsOpCode OpInfo]
 
 def OperationPtr.verifyModArithConstantOp {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Mod_Arith] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 0 1
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo Mod_Arith.constant := by grind) : Except String PUnit := do
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let mat ← ((op.getResult 0).getType! ctx.raw).verifyModArithType
+  let mat ← ((op.getResult 0).getType ctx.raw).verifyModArithType
     s!"{instrName}: Expected result to have ModArithType"
-  let value := (op.getProperties! ctx.raw Mod_Arith.constant).value.value
+  let value := (op.getProperties ctx.raw Mod_Arith.constant).value.value
   let bw := mat.modulus.type.bitwidth
   -- Slightly odd range because the storage type is signless.
   if value < -(2 ^ (bw - 1) : Int) ∨ (2 ^ bw : Int) ≤ value then
@@ -127,8 +127,8 @@ type containing the `mod_arith` dialect.
 -/
 def Mod_Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Mod_Arith] (opType : Mod_Arith) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .add | .mul | .sub => do
     op.verifyModArithBinOp ctx opIn
     pure ()

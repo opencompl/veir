@@ -98,8 +98,7 @@ theorem trace_zero_zero_extend (p q r : Nat) (x : BitVec p)
     r_le_bw,
     ← h_mp,
     ← h_mq,
-    ← h_mr,
-  ]
+    ← h_mr]
   clear h_mp h_mq h_mr r_le_bw q_le_bw p_le_bw
 -- Step 8: BitBlast!
   bv_decide
@@ -152,8 +151,7 @@ theorem trace_zero_zero_extend_conj (p q r : Nat) (x : BitVec p)
                                    -- `setWidth_setWidth`
     ← h_mp,
     ← h_mr,
-    ← h_mq,
-  ]
+    ← h_mq]
   clear h_mp h_mr h_mq h r_le_bw p_le_bw q_le_bw
 -- Step 8: BitBlast!
   bv_decide
@@ -208,8 +206,7 @@ theorem trace_zero_sign_extend (p q r : Nat) (x : BitVec p)
                                    -- `setWidth_signExtend`
     ← h_mr,
     ← h_mq,
-    ← h_mp,
-  ]
+    ← h_mp]
   clear h_mp h_mr h_mq r_le_bw p_le_bw q_le_bw
 -- Step 8: BitBlast!
   bv_decide
@@ -306,8 +303,7 @@ theorem trace_leaf_masks (p q r : Nat) (a : TraceBVPair p)
     BitVec.zeroExtend_eq_setWidth,
     p_le_bw,
     q_le_bw,
-    r_le_bw,
-  ]
+    r_le_bw]
 -- Step 7: Convert any leftover setWidths into their masked version
   simp +singlePass only [setWidth_toMask, p_le_bw]
   simp only [← h_mq, ← h_mp, ← h_mr]

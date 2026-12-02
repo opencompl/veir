@@ -36,6 +36,7 @@ namespace SparseFact
 
 variable {kind : FactKind} {Domain : Type}
 variable [spec : SparseFactSpec kind Domain]
+variable {bounds : LatticeAnchor → Prop}
 
 def getPayload (fact : Fact kind) : SparsePayload Domain spec.Metadata :=
   cast SparseFactSpec.payloadEq fact.payload
@@ -43,6 +44,12 @@ def getPayload (fact : Fact kind) : SparsePayload Domain spec.Metadata :=
 def setPayload (fact : Fact kind) (payload : SparsePayload Domain spec.Metadata) :
     Fact kind :=
   { fact with payload := cast (Eq.symm SparseFactSpec.payloadEq) payload }
+
+@[simp, grind =]
+theorem setPayload_dependentsIn (pointIn : InsertPoint → Prop) (fact : Fact kind)
+    (payload : SparsePayload Domain spec.Metadata) :
+    Fact.DependentsIn pointIn (setPayload fact payload) ↔ Fact.DependentsIn pointIn fact := by
+  rfl
 
 def latticeElement (fact : Fact kind) : Domain :=
   (getPayload fact).latticeElement
@@ -55,20 +62,31 @@ def mkPayload (latticeElement : Domain) (metadata : spec.Metadata := default) :
 Propagate a sparse lattice update by revisiting dependents and all users of the
 updated SSA value for subscribed analyses.
 -/
-def propagate (state : Fact kind) (anchor : LatticeAnchor) 
-  (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  let mut dfCtx := { dfCtx with workList := state.enqueueDependents dfCtx.workList }
-  match anchor with
+def propagate (state : Fact kind) (anchor : LatticeAnchor)
+    (dfCtx : DataFlowContext bounds) (irCtx : WfIRContext OpCode)
+    (hbounds : ∀ a, bounds a ↔ a.InBounds irCtx.raw) (hanchor : bounds anchor)
+    (hdeps : Fact.DependentsIn (fun point => bounds (.InsertPoint point)) state) :
+    DataFlowContext bounds := Id.run do
+  let mut dfCtx := { dfCtx with workList := state.enqueueDependents dfCtx.workList hdeps }
+  match hkind : anchor with
   | .ValuePtr ssaValue =>
-    let mut maybeUse := ssaValue.getFirstUse! irCtx.raw
-    while let some use := maybeUse do
-      let user := use.getOwner! irCtx.raw
-      match InsertPoint.after? user irCtx.raw with
+    have hv : ssaValue.InBounds irCtx.raw := by
+      have h := (hbounds anchor).mp hanchor
+      simpa [hkind, LatticeAnchor.InBounds] using h
+    let mut maybeUse : {ptr : Option OpOperandPtr // ptr.maybe OpOperandPtr.InBounds irCtx.raw} :=
+      ⟨ssaValue.getFirstUse irCtx.raw hv, by grind⟩
+    while hu : maybeUse.val.isSome do
+      let use := maybeUse.val.get hu
+      have huse : use.InBounds irCtx.raw := by grind
+      let user := use.getOwner irCtx.raw huse
+      have huser : user.InBounds irCtx.raw := by grind
+      match hpoint : InsertPoint.after? user irCtx.raw huser with
       | some point =>
         for analysisKind in state.subscribers do
           dfCtx := dfCtx.enqueue (point, analysisKind)
+            ((hbounds (.InsertPoint point)).mpr (by grind))
       | none => pure ()
-      maybeUse := use.getNextUse! irCtx.raw
+      maybeUse := ⟨use.getNextUse irCtx.raw huse, by grind⟩
   | _ =>
     pure ()
   dfCtx
@@ -88,7 +106,7 @@ instance : FactSpec kind where
 end
 
 def getElement (kind : FactKind) [SparseFactSpec kind Domain] [FactSpec kind]
-    [Bot Domain] (ssaValue : ValuePtr) (dfCtx : DataFlowContext) : Domain :=
+    [Bot Domain] (ssaValue : ValuePtr) (dfCtx : DataFlowContext bounds) : Domain :=
   match dfCtx.getFact? kind (.ValuePtr ssaValue) with
   | some state => latticeElement state
   | none => ⊥

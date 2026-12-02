@@ -7,6 +7,8 @@ import Veir.Passes.Matching
 
 namespace Veir
 
+set_option maxHeartbeats 1000000
+
 /-!
   # ArithToLLVM pass
 
@@ -26,38 +28,49 @@ namespace Veir
 
 /-- Emit `llvm.mlir.constant value : i<width>`. -/
 def emitLLVMIntConst (rewriter : PatternRewriter OpCode) (value : Int) (width : Nat)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
+    (ip : InsertPoint) 
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
   let ty : IntegerType := IntegerType.signless width
   let props := { value := .integer (IntegerAttr.ofInt value ty) }
-  let (rewriter, op) ← rewriter.createOp! (.llvm .mlir__constant)
+  rlet! (rewriter, op) ← rewriter.createOp (.llvm .mlir__constant)
     #[ty] #[] #[] #[] props (some ip)
-  return (rewriter, op.getResult 0)
+  return { rewriter, value := op.getResult 0 }
 
 /-- Emit a binary `llvm` op `lOp` with result type `resTy` on `a` and `b`. -/
 def emitLLVMBin (rewriter : PatternRewriter OpCode) (lOp : Llvm)
     (props : propertiesOf (OpCode.llvm lOp)) (resTy : TypeAttr) (a b : ValuePtr)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
-  let (rewriter, results) ← rewriter.createOrFold! (.llvm lOp) #[resTy] #[a, b] #[] #[] props ip
-  return (rewriter, results[0]!)
+    (ip : InsertPoint) 
+    (hAIn : a.InBounds rewriter.ctx.raw := by bounds)
+    (hBIn : b.InBounds rewriter.ctx.raw := by bounds)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  let ⟨rewriter, results, hPreserves, hValues, hResultSize⟩ ← rewriter.createOrFold (.llvm lOp) #[resTy] #[a, b] #[] #[] props ip
+  return { rewriter, value := (results[0]'(by grind)) }
 
 /-- Emit a unary `llvm` op `lOp` (e.g. `sext`/`zext`/`trunc`) with result type `resTy`. -/
 def emitLLVMUnary (rewriter : PatternRewriter OpCode) (lOp : Llvm)
     (props : propertiesOf (OpCode.llvm lOp)) (resTy : TypeAttr) (a : ValuePtr)
-    (ip : InsertPoint) : Option (PatternRewriter OpCode × ValuePtr) := do
-  let (rewriter, results) ← rewriter.createOrFold! (.llvm lOp) #[resTy] #[a] #[] #[] props ip
-  return (rewriter, results[0]!)
+    (ip : InsertPoint) 
+    (hAIn : a.InBounds rewriter.ctx.raw := by bounds)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  let ⟨rewriter, results, hPreserves, hValues, hResultSize⟩ ← rewriter.createOrFold (.llvm lOp) #[resTy] #[a] #[] #[] props ip
+  return { rewriter, value := (results[0]'(by grind)) }
 
 /-- Emit `llvm.select cond, t, f : resTy`. -/
 def emitLLVMSelect (rewriter : PatternRewriter OpCode) (resTy : TypeAttr)
-    (cond t f : ValuePtr) (ip : InsertPoint) :
-    Option (PatternRewriter OpCode × ValuePtr) := do
-  let (rewriter, results) ← rewriter.createOrFold! (.llvm .select) #[resTy] #[cond, t, f] #[] #[] ()
+    (cond t f : ValuePtr) (ip : InsertPoint) 
+    (hCondIn : cond.InBounds rewriter.ctx.raw := by bounds)
+    (hTIn : t.InBounds rewriter.ctx.raw := by bounds)
+    (hFIn : f.InBounds rewriter.ctx.raw := by bounds)
+    (hIpIn : ip.InBounds rewriter.ctx.raw := by bounds) :
+    Option (PatternRewriter.ValueResult rewriter) := do
+  let ⟨rewriter, results, hPreserves, hValues, hResultSize⟩ ← rewriter.createOrFold (.llvm .select) #[resTy] #[cond, t, f] #[] #[] ()
     ip
-  return (rewriter, results[0]!)
+  return { rewriter, value := (results[0]'(by grind)) }
 
 /-- The integer bitwidth of value `v`, if it has an integer type. -/
-def intBitwidth (rewriter : PatternRewriter OpCode) (v : ValuePtr) : Option Nat := do
-  let .integerType intTy := (v.getType! rewriter.ctx.raw).val | none
+def intBitwidth (rewriter : PatternRewriter OpCode) (v : ValuePtr) 
+    (hVIn : v.InBounds rewriter.ctx.raw := by bounds) : Option Nat := do
+  let .integerType intTy := (v.getType rewriter.ctx.raw).val | none
   return intTy.bitwidth
 
 /-! ## Generic 1:1 lowering -/
@@ -72,17 +85,14 @@ def lower1to1? (aOp : Arith) (lOp : Llvm)
     (numOperands : Nat)
     (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  let some (operands, props) := matchOp op rewriter.ctx.raw aOp numOperands
+  rlet some (operands, props) := matchOp op rewriter.ctx.raw aOp numOperands
     | return rewriter
-  let some props := convert props
+  rlet some props := convert props
     | return rewriter
   let ip := InsertPoint.before op
-  let (rewriter, results) ← rewriter.createOrFold! (.llvm lOp)
-    (op.getResultTypes! rewriter.ctx.raw) operands #[] #[] props ip
-  let mut rewriter := rewriter
-  for (result, index) in results.zipIdx do
-    rewriter := rewriter.replaceValue! (op.getResult index) result
-  return rewriter.eraseOp! op
+  let ⟨rewriter, results, hPreserves, hValues, hResultSize⟩ ← rewriter.createOrFold (.llvm lOp)
+    (op.getResultTypes rewriter.ctx.raw) operands #[] #[] props ip
+  return ← rewriter.replaceOpWithValues op results (by bounds) (by bounds)
 
 /-- `lower1to1?` for a `convert` that always succeeds. -/
 def lower1to1 (aOp : Arith) (lOp : Llvm)
@@ -135,23 +145,24 @@ def lowerMinUI := lower1to1 .minui .intr__umin (fun p => p) 2
 -/
 def lowerCeilDivUI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  let some (operands, _) := matchOp op rewriter.ctx.raw Arith.ceildivui 2
+  rlet some (operands, _) := matchOp op rewriter.ctx.raw Arith.ceildivui 2
     | return rewriter
-  let a := operands[0]!
-  let b := operands[1]!
-  let some width := intBitwidth rewriter a | return rewriter
+  let a := (operands[0]'(by grind))
+  let b := (operands[1]'(by grind))
+  have ha : a.InBounds rewriter.ctx.raw := by grind
+  have hb : b.InBounds rewriter.ctx.raw := by grind
+  rlet some width := intBitwidth rewriter a | return rewriter
   let iN : TypeAttr := IntegerType.signless width
   let i1 : TypeAttr := IntegerType.signless 1
   let ip := InsertPoint.before op
-  let (rewriter, zero) ← emitLLVMIntConst rewriter 0 width ip
-  let (rewriter, one) ← emitLLVMIntConst rewriter 1 width ip
-  let (rewriter, isZero) ← emitLLVMBin rewriter .icmp { predicate := .eq } i1 a zero ip
-  let (rewriter, am1) ← emitLLVMBin rewriter .sub { nsw := false, nuw := false } iN a one ip
-  let (rewriter, q) ← emitLLVMBin rewriter .udiv { exact := false } iN am1 b ip
-  let (rewriter, qp1) ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN q one ip
-  let (rewriter, res) ← emitLLVMSelect rewriter iN isZero zero qp1 ip
-  let rewriter := rewriter.replaceValue! (op.getResult 0) res
-  return rewriter.eraseOp! op
+  let ⟨rewriter, zero, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter 0 width ip
+  let ⟨rewriter, one, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter 1 width ip
+  let ⟨rewriter, isZero, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .eq } i1 a zero ip
+  let ⟨rewriter, am1, hPreserves, hValue⟩ ← emitLLVMBin rewriter .sub { nsw := false, nuw := false } iN a one ip
+  let ⟨rewriter, q, hPreserves, hValue⟩ ← emitLLVMBin rewriter .udiv { exact := false } iN am1 b ip
+  let ⟨rewriter, qp1, hPreserves, hValue⟩ ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN q one ip
+  let ⟨rewriter, res, hPreserves, hValue⟩ ← emitLLVMSelect rewriter iN isZero zero qp1 ip
+  return ← rewriter.replaceOpWithValues op #[res] (by bounds) (by bounds)
 
 /--
   `arith.ceildivsi a, b` → `z = a sdiv b; (a != z*b) && (sign a == sign b) ? z+1 : z`.
@@ -160,27 +171,28 @@ def lowerCeilDivUI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
 -/
 def lowerCeilDivSI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  let some (operands, _) := matchOp op rewriter.ctx.raw Arith.ceildivsi 2
+  rlet some (operands, _) := matchOp op rewriter.ctx.raw Arith.ceildivsi 2
     | return rewriter
-  let a := operands[0]!
-  let b := operands[1]!
-  let some width := intBitwidth rewriter a | return rewriter
+  let a := (operands[0]'(by grind))
+  let b := (operands[1]'(by grind))
+  have ha : a.InBounds rewriter.ctx.raw := by grind
+  have hb : b.InBounds rewriter.ctx.raw := by grind
+  rlet some width := intBitwidth rewriter a | return rewriter
   let iN : TypeAttr := IntegerType.signless width
   let i1 : TypeAttr := IntegerType.signless 1
   let ip := InsertPoint.before op
-  let (rewriter, zero) ← emitLLVMIntConst rewriter 0 width ip
-  let (rewriter, one) ← emitLLVMIntConst rewriter 1 width ip
-  let (rewriter, z) ← emitLLVMBin rewriter .sdiv { exact := false } iN a b ip
-  let (rewriter, zb) ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } iN z b ip
-  let (rewriter, notExact) ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 a zb ip
-  let (rewriter, aNeg) ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 a zero ip
-  let (rewriter, bNeg) ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 b zero ip
-  let (rewriter, signEqual) ← emitLLVMBin rewriter .icmp { predicate := .eq } i1 aNeg bNeg ip
-  let (rewriter, cond) ← emitLLVMBin rewriter .and () i1 notExact signEqual ip
-  let (rewriter, zp1) ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN z one ip
-  let (rewriter, res) ← emitLLVMSelect rewriter iN cond zp1 z ip
-  let rewriter := rewriter.replaceValue! (op.getResult 0) res
-  return rewriter.eraseOp! op
+  let ⟨rewriter, zero, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter 0 width ip
+  let ⟨rewriter, one, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter 1 width ip
+  let ⟨rewriter, z, hPreserves, hValue⟩ ← emitLLVMBin rewriter .sdiv { exact := false } iN a b ip
+  let ⟨rewriter, zb, hPreserves, hValue⟩ ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } iN z b ip
+  let ⟨rewriter, notExact, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 a zb ip
+  let ⟨rewriter, aNeg, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 a zero ip
+  let ⟨rewriter, bNeg, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 b zero ip
+  let ⟨rewriter, signEqual, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .eq } i1 aNeg bNeg ip
+  let ⟨rewriter, cond, hPreserves, hValue⟩ ← emitLLVMBin rewriter .and () i1 notExact signEqual ip
+  let ⟨rewriter, zp1, hPreserves, hValue⟩ ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN z one ip
+  let ⟨rewriter, res, hPreserves, hValue⟩ ← emitLLVMSelect rewriter iN cond zp1 z ip
+  return ← rewriter.replaceOpWithValues op #[res] (by bounds) (by bounds)
 
 /--
   `arith.floordivsi a, b` → `z = a sdiv b; (a != z*b) && (sign a != sign b) ? z-1 : z`.
@@ -188,27 +200,28 @@ def lowerCeilDivSI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
 -/
 def lowerFloorDivSI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
-  let some (operands, _) := matchOp op rewriter.ctx.raw Arith.floordivsi 2
+  rlet some (operands, _) := matchOp op rewriter.ctx.raw Arith.floordivsi 2
     | return rewriter
-  let a := operands[0]!
-  let b := operands[1]!
-  let some width := intBitwidth rewriter a | return rewriter
+  let a := (operands[0]'(by grind))
+  let b := (operands[1]'(by grind))
+  have ha : a.InBounds rewriter.ctx.raw := by grind
+  have hb : b.InBounds rewriter.ctx.raw := by grind
+  rlet some width := intBitwidth rewriter a | return rewriter
   let iN : TypeAttr := IntegerType.signless width
   let i1 : TypeAttr := IntegerType.signless 1
   let ip := InsertPoint.before op
-  let (rewriter, zero) ← emitLLVMIntConst rewriter 0 width ip
-  let (rewriter, negOne) ← emitLLVMIntConst rewriter (-1) width ip
-  let (rewriter, z) ← emitLLVMBin rewriter .sdiv { exact := false } iN a b ip
-  let (rewriter, zb) ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } iN z b ip
-  let (rewriter, notExact) ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 a zb ip
-  let (rewriter, aNeg) ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 a zero ip
-  let (rewriter, bNeg) ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 b zero ip
-  let (rewriter, signOpposite) ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 aNeg bNeg ip
-  let (rewriter, cond) ← emitLLVMBin rewriter .and () i1 notExact signOpposite ip
-  let (rewriter, zm1) ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN z negOne ip
-  let (rewriter, res) ← emitLLVMSelect rewriter iN cond zm1 z ip
-  let rewriter := rewriter.replaceValue! (op.getResult 0) res
-  return rewriter.eraseOp! op
+  let ⟨rewriter, zero, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter 0 width ip
+  let ⟨rewriter, negOne, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter (-1) width ip
+  let ⟨rewriter, z, hPreserves, hValue⟩ ← emitLLVMBin rewriter .sdiv { exact := false } iN a b ip
+  let ⟨rewriter, zb, hPreserves, hValue⟩ ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } iN z b ip
+  let ⟨rewriter, notExact, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 a zb ip
+  let ⟨rewriter, aNeg, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 a zero ip
+  let ⟨rewriter, bNeg, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .slt } i1 b zero ip
+  let ⟨rewriter, signOpposite, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .ne } i1 aNeg bNeg ip
+  let ⟨rewriter, cond, hPreserves, hValue⟩ ← emitLLVMBin rewriter .and () i1 notExact signOpposite ip
+  let ⟨rewriter, zm1, hPreserves, hValue⟩ ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN z negOne ip
+  let ⟨rewriter, res, hPreserves, hValue⟩ ← emitLLVMSelect rewriter iN cond zm1 z ip
+  return ← rewriter.replaceOpWithValues op #[res] (by bounds) (by bounds)
 
 /--
   `arith.addui_extended a, b` → two results: `sum = a + b` and the unsigned
@@ -218,20 +231,20 @@ def lowerFloorDivSI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
 def lowerAddUIExtended (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
   let ctx : IRContext OpCode := rewriter.ctx
-  if op.getOpType! ctx = .arith .addui_extended then
-    if op.getNumOperands! ctx = 2 then
-      let operands := op.getOperands! ctx
-      let a := operands[0]!
-      let b := operands[1]!
-      let some width := intBitwidth rewriter a | return rewriter
+  if op.getOpType ctx = .arith .addui_extended then
+    if hcount : op.getNumOperands ctx = 2 then
+      let operands := op.getOperands ctx
+      let a := (operands[0]'(by grind))
+      let b := (operands[1]'(by grind))
+      have ha : a.InBounds rewriter.ctx.raw := by grind
+      have hb : b.InBounds rewriter.ctx.raw := by grind
+      rlet some width := intBitwidth rewriter a | return rewriter
       let iN : TypeAttr := IntegerType.signless width
       let i1 : TypeAttr := IntegerType.signless 1
       let ip := InsertPoint.before op
-      let (rewriter, sum) ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN a b ip
-      let (rewriter, carry) ← emitLLVMBin rewriter .icmp { predicate := .ult } i1 sum a ip
-      let rewriter := rewriter.replaceValue! (op.getResult 0) sum
-      let rewriter := rewriter.replaceValue! (op.getResult 1) carry
-      return rewriter.eraseOp! op
+      let ⟨rewriter, sum, hPreserves, hValue⟩ ← emitLLVMBin rewriter .add { nsw := false, nuw := false } iN a b ip
+      let ⟨rewriter, carry, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .ult } i1 sum a ip
+      return ← rewriter.replaceOpWithValues op #[sum, carry] (by bounds) (by bounds)
     else return rewriter
   else return rewriter
 
@@ -244,20 +257,20 @@ def lowerAddUIExtended (rewriter : PatternRewriter OpCode) (op : OperationPtr)
 def lowerSubUIExtended (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
   let ctx : IRContext OpCode := rewriter.ctx
-  if op.getOpType! ctx = .arith .subui_extended then
-    if op.getNumOperands! ctx = 2 then
-      let operands := op.getOperands! ctx
-      let a := operands[0]!
-      let b := operands[1]!
-      let some width := intBitwidth rewriter a | return rewriter
+  if op.getOpType ctx = .arith .subui_extended then
+    if hcount : op.getNumOperands ctx = 2 then
+      let operands := op.getOperands ctx
+      let a := (operands[0]'(by grind))
+      let b := (operands[1]'(by grind))
+      have ha : a.InBounds rewriter.ctx.raw := by grind
+      have hb : b.InBounds rewriter.ctx.raw := by grind
+      rlet some width := intBitwidth rewriter a | return rewriter
       let iN : TypeAttr := IntegerType.signless width
       let i1 : TypeAttr := IntegerType.signless 1
       let ip := InsertPoint.before op
-      let (rewriter, diff) ← emitLLVMBin rewriter .sub { nsw := false, nuw := false } iN a b ip
-      let (rewriter, borrow) ← emitLLVMBin rewriter .icmp { predicate := .ult } i1 a b ip
-      let rewriter := rewriter.replaceValue! (op.getResult 0) diff
-      let rewriter := rewriter.replaceValue! (op.getResult 1) borrow
-      return rewriter.eraseOp! op
+      let ⟨rewriter, diff, hPreserves, hValue⟩ ← emitLLVMBin rewriter .sub { nsw := false, nuw := false } iN a b ip
+      let ⟨rewriter, borrow, hPreserves, hValue⟩ ← emitLLVMBin rewriter .icmp { predicate := .ult } i1 a b ip
+      return ← rewriter.replaceOpWithValues op #[diff, borrow] (by bounds) (by bounds)
     else return rewriter
   else return rewriter
 
@@ -274,42 +287,42 @@ def lowerSubUIExtended (rewriter : PatternRewriter OpCode) (op : OperationPtr)
   variants stay monomorphic in the (universe-polymorphic) op properties.
 -/
 def lowerMulExtended (theArithOp : Arith)
-    (emitExt : PatternRewriter OpCode → TypeAttr → ValuePtr → InsertPoint →
-      Option (PatternRewriter OpCode × ValuePtr))
+    (emitExt : (rw : PatternRewriter OpCode) → TypeAttr → (v : ValuePtr) → (ip : InsertPoint) →
+      v.InBounds rw.ctx.raw → ip.InBounds rw.ctx.raw → Option (PatternRewriter.ValueResult rw))
     (rewriter : PatternRewriter OpCode) (op : OperationPtr)
     (_opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
   let ctx : IRContext OpCode := rewriter.ctx
-  if op.getOpType! ctx = .arith theArithOp then
-    if op.getNumOperands! ctx = 2 then
-      let operands := op.getOperands! ctx
-      let a := operands[0]!
-      let b := operands[1]!
-      let some width := intBitwidth rewriter a | return rewriter
+  if op.getOpType ctx = .arith theArithOp then
+    if hcount : op.getNumOperands ctx = 2 then
+      let operands := op.getOperands ctx
+      let a := (operands[0]'(by grind))
+      let b := (operands[1]'(by grind))
+      have ha : a.InBounds rewriter.ctx.raw := by grind
+      have hb : b.InBounds rewriter.ctx.raw := by grind
+      rlet some width := intBitwidth rewriter a | return rewriter
       let iN : TypeAttr := IntegerType.signless width
       let i2N : TypeAttr := IntegerType.signless (2 * width)
       let ip := InsertPoint.before op
-      let (rewriter, aExt) ← emitExt rewriter i2N a ip
-      let (rewriter, bExt) ← emitExt rewriter i2N b ip
-      let (rewriter, wideMul) ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } i2N aExt bExt ip
-      let (rewriter, low) ← emitLLVMUnary rewriter .trunc { nsw := false, nuw := false } iN wideMul ip
-      let (rewriter, shiftAmt) ← emitLLVMIntConst rewriter width (2 * width) ip
-      let (rewriter, hiWide) ← emitLLVMBin rewriter .lshr { exact := false } i2N wideMul shiftAmt ip
-      let (rewriter, high) ← emitLLVMUnary rewriter .trunc { nsw := false, nuw := false } iN hiWide ip
-      let rewriter := rewriter.replaceValue! (op.getResult 0) low
-      let rewriter := rewriter.replaceValue! (op.getResult 1) high
-      return rewriter.eraseOp! op
+      let ⟨rewriter, aExt, hPreserves, hValue⟩ ← emitExt rewriter i2N a ip (by bounds) (by bounds)
+      let ⟨rewriter, bExt, hPreserves, hValue⟩ ← emitExt rewriter i2N b ip (by bounds) (by bounds)
+      let ⟨rewriter, wideMul, hPreserves, hValue⟩ ← emitLLVMBin rewriter .mul { nsw := false, nuw := false } i2N aExt bExt ip
+      let ⟨rewriter, low, hPreserves, hValue⟩ ← emitLLVMUnary rewriter .trunc { nsw := false, nuw := false } iN wideMul ip
+      let ⟨rewriter, shiftAmt, hPreserves, hValue⟩ ← emitLLVMIntConst rewriter width (2 * width) ip
+      let ⟨rewriter, hiWide, hPreserves, hValue⟩ ← emitLLVMBin rewriter .lshr { exact := false } i2N wideMul shiftAmt ip
+      let ⟨rewriter, high, hPreserves, hValue⟩ ← emitLLVMUnary rewriter .trunc { nsw := false, nuw := false } iN hiWide ip
+      return ← rewriter.replaceOpWithValues op #[low, high] (by bounds) (by bounds)
     else return rewriter
   else return rewriter
 
 def lowerMulSIExtended := lowerMulExtended .mulsi_extended
-  (fun rw ty v ip => emitLLVMUnary rw .sext () ty v ip)
+  (fun rw ty v ip hv hip => emitLLVMUnary rw .sext () ty v ip hv hip)
 def lowerMulUIExtended := lowerMulExtended .mului_extended
-  (fun rw ty v ip => emitLLVMUnary rw .zext { nneg := false } ty v ip)
+  (fun rw ty v ip hv hip => emitLLVMUnary rw .zext { nneg := false } ty v ip hv hip)
 
 /-! ## Pass implementation -/
 
 def ArithToLLVMPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+    (hop : op.InBounds ctx.raw) : ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   let pattern := RewritePattern.GreedyRewritePattern #[
     lowerConstant,
     lowerAddI, lowerSubI, lowerMulI, lowerShlI, lowerTruncI,

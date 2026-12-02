@@ -1,6 +1,6 @@
 import Veir.GlobalOpInfo
 import Veir.Interfaces.SideEffectInterfaces
-import Veir.Rewriter.WfRewriter.Basic
+import Veir.Rewriter.WfRewriter
 
 open Veir
 
@@ -66,27 +66,27 @@ private def volatileMemProperties : RISCVMemProperties :=
 /- Operations carrying regions conservatively have every modeled memory effect. -/
 
 /-- A `builtin.module` op, which always carries a single region. -/
-private def moduleWithRegion : OperationPtr × IRContext OpCode :=
-  let (ctx, moduleOp) := WfIRContext.create! OpCode
-  (moduleOp, ctx.raw)
+private def moduleWithRegion : Option ((ctx : IRContext OpCode) × {op : OperationPtr // op.InBounds ctx}) := do
+  rlet some (ctx, op) := WfIRContext.create OpCode | none
+  return ⟨ctx.raw, op, by grind⟩
 
-#guard moduleWithRegion.1.getEffects moduleWithRegion.2 == .unknown
-#guard !moduleWithRegion.1.isMemoryIndependent moduleWithRegion.2
+#guard moduleWithRegion.map (fun ⟨ctx, op⟩ => op.val.getEffects ctx op.property) == some .unknown
+#guard moduleWithRegion.map (fun ⟨ctx, op⟩ => op.val.isMemoryIndependent ctx op.property) == some false
 
 /- Executable memory independence is derived from the complete memory-effect summary. -/
 
 private def opWithType {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpCode Dialect]
     (opType : Dialect) (properties : propertiesOf opType) :
-    OperationPtr × IRContext OpCode :=
-  let (ctx, moduleOp) := WfIRContext.create! OpCode
-  let moduleRegion := moduleOp.getRegion! ctx.raw 0
-  let moduleBlock := (moduleRegion.getFirstBlock! ctx.raw).get!
-  let (ctx, op) :=
-    (WfRewriter.createOp! ctx opType #[] #[] #[] #[] properties
-      (some (.atEnd moduleBlock))).get!
-  (op, ctx.raw)
+    Option ((ctx : IRContext OpCode) × {op : OperationPtr // op.InBounds ctx}) := do
+  rlet some (ctx, op) :=
+    WfRewriter.createOp (default : WfIRContext OpCode) opType #[] #[] #[] #[] properties none | none
+  return ⟨ctx.raw, op, by grind⟩
 
-#guard let (op, ctx) := opWithType Arith.addi default; op.isMemoryIndependent ctx
-#guard let (op, ctx) := opWithType Llvm.load default; !op.isMemoryIndependent ctx
-#guard let (op, ctx) := opWithType Llvm.store default; !op.isMemoryIndependent ctx
-#guard let (op, ctx) := opWithType Llvm.alloca default; !op.isMemoryIndependent ctx
+private def independent {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpCode Dialect]
+    (opType : Dialect) (properties : propertiesOf opType) : Option Bool :=
+  (opWithType opType properties).map fun ⟨ctx, op⟩ => op.val.isMemoryIndependent ctx op.property
+
+#guard independent Arith.addi default == some true
+#guard independent Llvm.load default == some false
+#guard independent Llvm.store default == some false
+#guard independent Llvm.alloca default == some false

@@ -63,8 +63,8 @@ def byteOffsetToLineCol (input : ByteArray) (loc : Location) : Nat × Nat := Id.
   let offset := min loc.byteOffset input.size
   let mut line := 1
   let mut lineStart := 0
-  for i in [0:offset] do
-    if input.get! i == '\n'.toUInt8 then
+  for hi : i in [0:offset] do
+    if input[i]'(by have h : i < offset := hi.2.1; dsimp [offset] at h; omega) == '\n'.toUInt8 then
       line := line + 1
       lineStart := i + 1
   return (line, offset - lineStart + 1)
@@ -77,12 +77,12 @@ def byteOffsetToLineCol (input : ByteArray) (loc : Location) : Nat × Nat := Id.
 def lineContaining (input : ByteArray) (loc : Location) : Option String := Id.run do
   let offset := min loc.byteOffset input.size
   let mut start := 0
-  for i in [0:offset] do
-    if input.get! i == '\n'.toUInt8 then
+  for hi : i in [0:offset] do
+    if input[i]'(by have h : i < offset := hi.2.1; dsimp [offset] at h; omega) == '\n'.toUInt8 then
       start := i + 1
   let mut stop := input.size
-  for i in [offset:input.size] do
-    if input.get! i == '\n'.toUInt8 then
+  for hi : i in [offset:input.size] do
+    if input[i]'hi.2.1 == '\n'.toUInt8 then
       stop := i
       break
   return String.fromUTF8? (input.extract start stop)

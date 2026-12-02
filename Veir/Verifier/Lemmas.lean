@@ -51,7 +51,7 @@ theorem OperationPtr.verifyIntegerBinop_eq_ok
     (h : op.verifyIntegerBinop ctx opInBounds = .ok ()) :
     op.IsVerifiedIntegerBinop ctx := by
   simp only [IsVerifiedIntegerBinop, verifyIntegerBinop, verifyPlainOpCounts, verifyOpCounts,
-    verifyNonOperandCounts, verifyOperandTypesMatch, verifyResultTypeMatches,
+    verifyNonOperandCounts, verifyCountEq, Except.withSuccessProof, verifyOperandTypesMatch, verifyResultTypeMatches,
     TypeAttr.verifyIntegerType, ne_eq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw,
     pure, Except.pure] at h ⊢
   simp only [TypeAttr.inj]
@@ -79,10 +79,10 @@ theorem OperationPtr.verifySelectTypes_eq_ok
     (h : op.verifySelectTypes ctx opInBounds = .ok ()) :
     op.IsVerifiedSelect ctx := by
   simp only [IsVerifiedSelect] at ⊢
-  simp [verifySelectTypes, verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts,
+  simp [verifySelectTypes, verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts, Except.bind_withSuccessProof, Except.withSuccessProof, Functor.map, Except.map,
     verifyOperandTypesMatch, verifyResultTypeMatches, TypeAttr.verifyI1, bind, Except.bind, throw,
     throwThe, MonadExceptOf.throw, pure, Except.pure] at h
-  grind [getNumOperands!_eq_getNumOperands, getNumResults!_eq_getNumResults]
+  grind (splits := 20) (gen := 20) (ematch := 15)
 
 /--
   Structural facts shared by successful integer unary-operation checks.
@@ -105,7 +105,7 @@ theorem OperationPtr.verifyIntegerUnop_eq_ok
     (h : op.verifyIntegerUnop ctx opInBounds = .ok ty) :
     op.IsVerifiedIntegerUnop ctx := by
   simp only [IsVerifiedIntegerUnop, verifyIntegerUnop, verifyPlainOpCounts, verifyOpCounts,
-    verifyNonOperandCounts, verifyResultTypeMatches, TypeAttr.verifyIntegerType, ne_eq, bind,
+    verifyNonOperandCounts, verifyCountEq, Except.withSuccessProof, verifyResultTypeMatches, TypeAttr.verifyIntegerType, ne_eq, bind,
     Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at h ⊢
   simp only [TypeAttr.inj]
   split at h <;> grind
@@ -136,11 +136,11 @@ theorem OperationPtr.verifyIntegerTernop_eq_ok
     (h : op.verifyIntegerTernop ctx opInBounds = .ok ()) :
     op.IsVerifiedIntegerTernop ctx := by
   simp only [IsVerifiedIntegerTernop, verifyIntegerTernop, verifyPlainOpCounts, verifyOpCounts,
-    verifyNonOperandCounts, verifyOperandTypesMatch, verifyResultTypeMatches,
+    verifyNonOperandCounts, Except.bind_withSuccessProof, Except.withSuccessProof, Functor.map, Except.map, verifyOperandTypesMatch, verifyResultTypeMatches,
     TypeAttr.verifyIntegerType, ne_eq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw,
     pure, Except.pure] at h ⊢
   simp only [TypeAttr.inj]
-  split at h <;> grind
+  split at h <;> grind (gen := 20) (splits := 20)
 
 /--
   Structural facts shared by successful integer extension-operation checks.

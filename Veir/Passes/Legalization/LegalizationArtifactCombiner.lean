@@ -33,7 +33,7 @@ def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType �
     match srcType.val, type.val with
     | .integerType srcType, .integerType type => relation srcType type
     | _, _ => false
-  let _ ← MatchProg.root (.gmir extOpcode) #[trunc.res[0]!] #[type]
+  let _ ← MatchProg.root (.gmir extOpcode) #[(trunc.res[0]'(by grind))] #[type]
   return (x, narrowType, type)
 
 /-- Combines `g_anyext (g_trunc x)` to `x` when both have the same type. -/
@@ -68,7 +68,7 @@ def truncSource (trunc : Bool) (x : Handle OpCode .value) (type : Handle OpCode 
     CreateProg.Builder (Handle OpCode .value) := do
   if !trunc then return x
   let op ← CreateProg.operation (.gmir .g_trunc) #[x] #[type]
-  return op.res[0]!
+  return (op.res[0]'(by grind))
 
 /--
 Combines `g_sext (g_trunc x)` to a `g_sext_inreg` of `x` with the width of the `g_trunc`, as LLVM's
@@ -91,7 +91,7 @@ def combineZExtOfTrunc (trunc : Bool) : Pattern OpCode :=
     (fun (x, narrowType, type) => do
       let x ← truncSource trunc x type
       let mask ← widthConstant narrowType type (2 ^ · - 1)
-      CreateProg.operation (.gmir .g_and) #[x, mask.res[0]!] #[type])
+      CreateProg.operation (.gmir .g_and) #[x, (mask.res[0]'(by grind))] #[type])
     (fun op => op)
 
 /-- Combines `g_anyext (g_anyext x)` to `g_anyext x`, as LLVM's `tryCombineAnyExt` does. -/
@@ -103,7 +103,7 @@ def combineAnyExtOfAnyExt : Pattern OpCode :=
       let midType ← MatchProg.type (Attr := IntegerType)
       let inner ← MatchProg.operation (.gmir .g_anyext) #[x] #[midType]
       let type ← MatchProg.type (Attr := IntegerType)
-      let _ ← MatchProg.root (.gmir .g_anyext) #[inner.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_anyext) #[(inner.res[0]'(by grind))] #[type]
       return (x, type))
     (fun (x, type) => CreateProg.operation (.gmir .g_anyext) #[x] #[type])
     (fun ext => ext)
@@ -122,14 +122,14 @@ def combineZExtOfTruncOfICmp : Pattern OpCode :=
       let wideType ← MatchProg.type (Attr := IntegerType)
       let icmp ← MatchProg.operation (.gmir .g_icmp) #[lhs, rhs] #[wideType]
       let narrowType ← MatchProg.type (Attr := IntegerType)
-      let trunc ← MatchProg.operation (.gmir .g_trunc) #[icmp.res[0]!] #[narrowType]
+      let trunc ← MatchProg.operation (.gmir .g_trunc) #[(icmp.res[0]'(by grind))] #[narrowType]
       let type ← MatchProg.type (Attr := IntegerType)
       MatchProg.matchNative (wideType, type) fun (wideType, type) =>
         match wideType.val, type.val with
         | .integerType wideType, .integerType type => wideType = type
         | _, _ => false
-      let _ ← MatchProg.root (.gmir .g_zext) #[trunc.res[0]!] #[type]
-      return icmp.res[0]!)
+      let _ ← MatchProg.root (.gmir .g_zext) #[(trunc.res[0]'(by grind))] #[type]
+      return (icmp.res[0]'(by grind)))
     pure (fun x => x)
 
 /--
@@ -146,7 +146,7 @@ def combineExtOfTruncOfConstant (signed : Bool) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType)
       let constant ← MatchProg.operation (.gmir .g_constant) #[] #[type]
       let narrowType ← MatchProg.type (Attr := IntegerType)
-      let trunc ← MatchProg.operation (.gmir .g_trunc) #[constant.res[0]!] #[narrowType]
+      let trunc ← MatchProg.operation (.gmir .g_trunc) #[(constant.res[0]'(by grind))] #[narrowType]
       MatchProg.matchNative (narrowType, constant.properties) fun (narrowType, c) =>
         match narrowType.val with
         | .integerType narrowType =>
@@ -157,8 +157,8 @@ def combineExtOfTruncOfConstant (signed : Bool) : Pattern OpCode :=
             c.bits.toNat < 2 ^ width
         | _ => false
       let _ ← MatchProg.root (.gmir (if signed then .g_sext else .g_zext))
-        #[trunc.res[0]!] #[type]
-      return constant.res[0]!)
+        #[(trunc.res[0]'(by grind))] #[type]
+      return (constant.res[0]'(by grind)))
     pure (fun c => c)
 
 /--
@@ -172,7 +172,7 @@ def combineTruncOfTrunc : Pattern OpCode :=
       let midType ← MatchProg.type (Attr := IntegerType)
       let inner ← MatchProg.operation (.gmir .g_trunc) #[x] #[midType]
       let type ← MatchProg.type (Attr := IntegerType)
-      let _ ← MatchProg.root (.gmir .g_trunc) #[inner.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir .g_trunc) #[(inner.res[0]'(by grind))] #[type]
       return (x, type))
     (fun (x, type) => CreateProg.operation (.gmir .g_trunc) #[x] #[type])
     (fun trunc => trunc)
@@ -189,7 +189,7 @@ def combineUnmergeOfMerge : Pattern OpCode :=
       let hi ← MatchProg.value halfType
       let type ← MatchProg.type (Attr := IntegerType)
       let merge ← MatchProg.operation (.gmir .g_merge_values) #[lo, hi] #[type]
-      let _ ← MatchProg.root (.gmir .g_unmerge_values) #[merge.res[0]!] #[halfType, halfType]
+      let _ ← MatchProg.root (.gmir .g_unmerge_values) #[(merge.res[0]'(by grind))] #[halfType, halfType]
       return #[lo, hi])
     pure
     (fun halves => halves)

@@ -112,15 +112,15 @@ def OperationPtr.verifyFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Func] (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "func.return"
-  let some .func := toDialect? Func (funcOp.getOpType! ctx.raw)
+  rlet some .func := toDialect? Func (funcOp.val.getOpType ctx.raw funcOp.property)
     | throw "Expected func.return to be enclosed by func.func"
-  let props : Func.propertiesOf .func := funcOp.getProperties! ctx.raw Func.func
+  let props : Func.propertiesOf .func := funcOp.val.getProperties ctx.raw Func.func funcOp.property (by grind)
   let functionType := props.function_type
   let outputs := functionType.outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected func.return to have {outputs.size} operand(s)"
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:outputs.size] do
+  let opTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(outputs.size) do
     if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"func.return operand {i} type does not match the function's declared result type"
 
@@ -131,10 +131,10 @@ containing the `func` dialect.
 @[expose]
 def Func.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Func] (opType : Func) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .func => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
   | .call => do
     if op.getNumRegions ctx.raw opIn ≠ 0 then
       throw "Expected 0 regions"
@@ -142,7 +142,7 @@ def Func.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "Expected 0 successors"
     pure ()
   | .return => do
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     op.verifyFuncReturnTypes ctx opIn
 
 instance : HasOpInfo Func where

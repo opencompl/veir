@@ -31,7 +31,8 @@ variable {ctx : WfIRContext OpInfo}
 -/
 def VariableState.ValuesConform (state : Std.ExtHashMap ValuePtr RuntimeValue)
     (ctx : WfIRContext OpInfo) : Prop :=
-  ∀ val var, (h : val ∈ state) → state[val] = var → var.Conforms (val.getType! ctx.raw)
+  ∀ val var, (h : val ∈ state) → state[val] = var →
+    var.Conforms (val.getType! ctx.raw)
 
 structure VariableState (ctx : WfIRContext OpInfo) where
   variables : Std.ExtHashMap ValuePtr RuntimeValue
@@ -67,7 +68,7 @@ def InterpreterState.empty (ctx : WfIRContext OpInfo) : InterpreterState ctx :=
 def VariableState.setVar? (state : VariableState ctx) (var : ValuePtr)
     (val : RuntimeValue) (inBounds : var.InBounds ctx.raw := by grind) :
     Option (VariableState ctx) :=
-  if h : val.Conforms (var.getType! ctx.raw) then
+  if h : val.Conforms (var.getType ctx.raw) then
     some ⟨state.variables.insert var val,
       by grind [VariableState.ValuesConform, cases VariableState],
       by grind [cases VariableState]⟩
@@ -93,6 +94,11 @@ def VariableState.getVar? (state : VariableState ctx) (var : ValuePtr)
     : Option RuntimeValue :=
   state.variables[var]?
 
+@[grind →]
+theorem VariableState.getVar?_inBounds {state : VariableState ctx}
+    (h : state.getVar? var = some val) : var.InBounds ctx.raw := by
+  grind [VariableState.getVar?, state.variablesIn]
+
 @[ext]
 theorem VariableState.ext {s₁ s₂ : VariableState ctx} :
     (∀ var, s₁.getVar? var = s₂.getVar? var) →
@@ -107,8 +113,8 @@ theorem VariableState.ext {s₁ s₂ : VariableState ctx} :
 -/
 @[expose]
 def VariableState.getOperandValues (state : VariableState ctx)
-    (op : OperationPtr) : Option (Array RuntimeValue) := do
-  (op.getOperands! ctx.raw).mapM state.getVar?
+    (op : OperationPtr) (hop : op.InBounds ctx.raw := by grind) : Option (Array RuntimeValue) := do
+  (op.getOperands ctx.raw).mapM state.getVar?
 
 def VariableState.setResultValues?_loop (state : VariableState ctx)
     (op : OperationPtr) (resultValues : Array RuntimeValue) (i : Nat)
@@ -130,8 +136,8 @@ def VariableState.setResultValues?_loop (state : VariableState ctx)
 def VariableState.setResultValues? (state : VariableState ctx)
     (op : OperationPtr) (resultValues : Array RuntimeValue) (opInBounds : op.InBounds ctx.raw := by grind)
     : Option (VariableState ctx) :=
-  if hsize : resultValues.size = op.getNumResults! ctx.raw then
-    VariableState.setResultValues?_loop state op resultValues (op.getNumResults! ctx.raw)
+  if hsize : resultValues.size = op.getNumResults ctx.raw then
+    VariableState.setResultValues?_loop state op resultValues (op.getNumResults ctx.raw)
   else
     none
 
@@ -158,8 +164,8 @@ def VariableState.setArgumentValues? (state : VariableState ctx)
     (block : BlockPtr) (values : Array RuntimeValue)
     (blockInBounds : block.InBounds ctx.raw := by grind)
     : Option (VariableState ctx) :=
-  if values.size = block.getNumArguments! ctx.raw then
-    VariableState.setArgumentValues?_loop state block values (block.getNumArguments! ctx.raw)
+  if values.size = block.getNumArguments ctx.raw then
+    VariableState.setArgumentValues?_loop state block values (block.getNumArguments ctx.raw)
   else
     none
 

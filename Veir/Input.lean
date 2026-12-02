@@ -48,39 +48,45 @@ structure SourceInfo where
 def SourceInfo.formatAt (info : SourceInfo) (op : OperationPtr) (severity msg : String) : String :=
   ParserError.formatLabel info.sourceName info.content severity info.opLocations[op]? msg
 
+/-- A parsed program with an erased certificate for its root. -/
+structure ParsedSource where
+  ctx : WfIRContext OpCode
+  op : OperationPtr
+  source : SourceInfo
+  opIn : op.InBounds ctx.raw
+
 /-- Parse program bytes starting at `start` into a well-formed IR context and its top-level
     operation, formatting parse errors caret-style against `sourceName`.
     Unless `verifyAfterParse` is false, the program is also verified. -/
-def parseSourceString (content : ByteArray) (sourceName : String := "<string>")
+def parseSourceStringWithBounds (content : ByteArray) (sourceName : String := "<string>")
     (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true)
     (start : Parser.Location := { byteOffset := 0 }) :
-    Except String (WfIRContext OpCode × OperationPtr × SourceInfo) := do
+    Except String ParsedSource := do
   let some (ctx, _) := WfIRContext.create OpCode
     | throw "Failed to create IR context"
   match ParserState.fromInput content start with
   | .ok parser =>
     let state := MlirParserState.fromContext ctx allowUnregisteredDialect
-    match parseTopLevelOp.run state parser with
-    | .ok (op, state, _) =>
+    match (parseTopLevelOpWithBounds state).run parser with
+    | .ok parsed _ =>
+      let state := parsed.state
+      let op := parsed.op
       if verifyAfterParse then
-        if let .error err := state.ctx.verify op then
+        if let .error err := state.ctx.verify op parsed.opIn then
           throw s!"Error verifying input program: {err}"
-      return (state.ctx, op, { sourceName, content, opLocations := state.opLocations })
-    | .error err =>
+      return ⟨state.ctx, op, { sourceName, content, opLocations := state.opLocations }, parsed.opIn⟩
+    | .error err _ =>
       throw (err.format sourceName content)
   | .error err =>
     throw (err.format sourceName content)
 
-/-- Parse program bytes into a well-formed IR context and its top-level
-    operation, formatting parse errors caret-style against `sourceName`, panicking
-    on errors and dropping the source locations of the parsed operations. Unless
-    `verifyAfterParse` is false, the program is also verified. -/
-def parseSourceString! (content : ByteArray) (sourceName : String := "<string>")
-    (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true) :
-    WfIRContext OpCode × OperationPtr :=
-  match parseSourceString content sourceName allowUnregisteredDialect verifyAfterParse with
-  | .ok (ctx, op, _) => (ctx, op)
-  | .error err => panic! err
+/-- Projection for clients which only inspect the parsed context and source locations. -/
+def parseSourceString (content : ByteArray) (sourceName : String := "<string>")
+    (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true)
+    (start : Parser.Location := { byteOffset := 0 }) :
+    Except String (WfIRContext OpCode × OperationPtr × SourceInfo) :=
+  (parseSourceStringWithBounds content sourceName allowUnregisteredDialect verifyAfterParse start).map
+    (fun parsed => (parsed.ctx, parsed.op, parsed.source))
 
 /-- Read and parse the input program, naming the source `<stdin>` when it comes
     from standard input. -/
@@ -90,6 +96,13 @@ def parseSourceFile (filename : Option String) (allowUnregisteredDialect : Bool 
   let content ← getFileContent filename
   let sourceName := if let some f := filename then f else "<stdin>"
   liftExcept (parseSourceString content sourceName allowUnregisteredDialect verifyAfterParse)
+
+/-- Read and parse a program while retaining its root certificate. -/
+def parseSourceFileWithBounds (filename : Option String) (allowUnregisteredDialect : Bool := false)
+    (verifyAfterParse : Bool := true) : ExceptT String IO ParsedSource := do
+  let content ← getFileContent filename
+  let sourceName := if let some f := filename then f else "<stdin>"
+  liftExcept (parseSourceStringWithBounds content sourceName allowUnregisteredDialect verifyAfterParse)
 
 /-- Map positional CLI arguments to an input source: `[]` means standard input;
     a single argument names the input file. -/

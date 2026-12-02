@@ -57,13 +57,17 @@ structure MatchProg.Builder (α : Type) where
 The handles allocated for a matched operation. It contains the operation handle, an array of
 handles for its SSA results, and a handle for its concrete properties.
 -/
-structure OpHandle (opCode : OpCode) where
+structure OpHandle (opCode : OpCode) (numResults : Nat := 1) where
   /-- The operation handle. -/
   op : Handle OpCode .op
   /-- The handles for each return value. -/
   res : Array (Handle OpCode .value)
   /-- The matched operation's concrete properties. -/
   properties : Handle OpCode (.prop opCode)
+  /-- The result arity fixed by the matching declaration. -/
+  resSize : res.size = numResults
+
+attribute [simp, grind =] OpHandle.resSize
 
 /-- Handles exported by a matched root without exposing the root's SSA results. -/
 structure RootHandle (opCode : OpCode) where
@@ -118,14 +122,14 @@ bundle containing the operation, its SSA results, and its concrete properties.
 def MatchProg.operation (opCode : OpCode) (operands : Array (Handle OpCode .value))
     (resultTypes : Array (Handle OpCode .type))
     (property : PropertyMatcher opCode := fun _ => true) :
-    MatchProg.Builder (OpHandle opCode) :=
+    MatchProg.Builder (OpHandle opCode resultTypes.size) :=
   ⟨fun state =>
     let op := Handle.mk (OpInfo := OpCode) state.nextId
     let res := (Array.range resultTypes.size).map fun index =>
       Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
     let properties := Handle.mk (OpInfo := OpCode) (state.nextId + resultTypes.size + 1)
     have hresults : res.size = resultTypes.size := by grind
-    (⟨op, res, properties⟩, { state with
+    (⟨op, res, properties, hresults⟩, { state with
       nextId := state.nextId + resultTypes.size + 2
       decls := .operation opCode operands resultTypes property properties op res hresults ::
         state.decls
@@ -233,7 +237,8 @@ Derived metadata is bound during matching and can be consumed by later guards or
 @[expose, inline]
 def MatchProg.inspectOperation {Outputs : Type} [IsMetadataTuple OpCode Outputs]
     (operation : Handle OpCode .op)
-    (inspect : IRContext OpCode → OperationPtr → Option (MetadataValues OpCode Outputs)) :
+    (inspect : (ctx : WfIRContext OpCode) → (operation : OperationPtr) →
+      operation.InBounds ctx.raw → Option (MetadataValues OpCode Outputs)) :
     MatchProg.Builder Outputs :=
   ⟨fun state =>
     let (outputs, nextId) := MetadataTuple.fresh (Handles := Outputs) state.nextId
@@ -243,14 +248,18 @@ def MatchProg.inspectOperation {Outputs : Type} [IsMetadataTuple OpCode Outputs]
     })⟩
 
 /-- The operation and SSA-result handles introduced by a creation declaration. -/
-structure CreatedOpHandle where
+structure CreatedOpHandle (numResults : Nat := 1) where
   /-- The newly-created operation. -/
   op : Handle OpCode .op
   /-- Its result values, in result order. -/
   res : Array (Handle OpCode .value)
+  /-- The result arity fixed by the creation declaration. -/
+  resSize : res.size = numResults
+
+attribute [simp, grind =] CreatedOpHandle.resSize
 
 /-- Coerce an operation-and-results bundle to its operation handle. -/
-instance : Coe CreatedOpHandle (Handle OpCode .op) where
+instance {n : Nat} : CoeOut (CreatedOpHandle n) (Handle OpCode .op) where
   coe := fun handle => handle.op
 
 /-- Internal accumulator used by `CreateProg.Builder`. -/
@@ -312,7 +321,8 @@ instance : Coe (Handle OpCode (.prop op)) (PropertiesOrHandle op) where
 @[expose, inline]
 def CreateProg.operation (opCode : OpCode) (operands : Array (Handle OpCode .value))
     (resultTypes : Array (Handle OpCode .type))
-    (properties : PropertiesOrHandle opCode := .inl default) : CreateProg.Builder CreatedOpHandle :=
+    (properties : PropertiesOrHandle opCode := .inl default) :
+    CreateProg.Builder (CreatedOpHandle resultTypes.size) :=
   ⟨fun state =>
     let (properties, state) := match properties with
     | .inl properties => (CreateProg.property opCode properties).run state
@@ -320,7 +330,7 @@ def CreateProg.operation (opCode : OpCode) (operands : Array (Handle OpCode .val
     let op := Handle.mk (OpInfo := OpCode) state.nextId
     let res := (Array.range resultTypes.size).map fun index =>
       Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
-    (⟨op, res⟩, {
+    (⟨op, res, by simp [res]⟩, {
       nextId := state.nextId + resultTypes.size + 1
       decls :=
         .operation opCode operands resultTypes properties op res :: state.decls
@@ -351,7 +361,6 @@ def CreateProg.applyNative {Inputs Outputs : Type}
 def CreateProg.build (matcher : MatchProg OpCode α)
     (builder : α → CreateProg.Builder β) : CreateProg OpCode β :=
   let (exports, state) := (builder matcher.exports).run { nextId := matcher.numHandles }
-  /- The creation declaration are reversed, since they are collected in opposite order. -/
   ⟨state.decls.reverse, state.nextId, exports⟩
 
 /-- Build a creation program with no declarations, forwarding `matcher.exports` unchanged. -/
@@ -370,7 +379,7 @@ instance : Coe (Array (Handle OpInfo .value)) (Replacement OpInfo) where
   coe := Replacement.mk
 
 /-- Allow replacing the root with all results of a newly-created operation. -/
-instance : Coe CreatedOpHandle (Replacement OpCode) where
+instance {n : Nat} : CoeOut (CreatedOpHandle n) (Replacement OpCode) where
   coe := fun operation => ⟨operation.res⟩
 
 /--

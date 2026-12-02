@@ -7,6 +7,8 @@ import Veir.IR.SymbolRef
 import Veir.Passes.Matching.GMIR.Basic
 import Veir.Passes.Matching.LLVM.Basic
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.InstructionSelection.LocalEmission
+import Veir.Passes.Matching.LLVM.Bounds
 import Veir.Passes.Legalization.RISCV64LegalizerInfo
 import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
@@ -51,9 +53,9 @@ def lowerRotate (llvmOp : Llvm) (bw : Nat) (riscvOp : Riscv)
       let amtCastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[amt] #[regType]
       let rotOp ← CreateProg.operation (.riscv riscvOp)
-          #[aCastOp.res[0]!, amtCastOp.res[0]!] #[regType] riscvProps
+          #[(aCastOp.res[0]'(by grind)), (amtCastOp.res[0]'(by grind))] #[regType] riscvProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[rotOp.res[0]!] #[opType]
+          #[(rotOp.res[0]'(by grind))] #[opType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -90,7 +92,7 @@ def constant_pattern : Pattern OpCode :=
                 ((BitVec.ofInt type'.bitwidth const.value).signExtend 64)
       let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] liProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[liOp.res[0]!] #[type]
+          #[(liOp.res[0]'(by grind))] #[type]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -138,7 +140,7 @@ def lowerRegCast (srcOp : OpCode) (legal : TypeAttr → TypeAttr → propertiesO
           #[x] #[regType]
       /- Then, cast register to expected output type. -/
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[castOp.res[0]!] #[resType]
+          #[(castOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -209,26 +211,36 @@ def lifetimeEnd : Puddle.CompiledPattern OpCode := (lowerLifetime .intr__lifetim
 
 /-- Resolve a global in the nearest enclosing module, without entering nested modules. -/
 private partial def lookupGlobal? (ctx : IRContext OpCode) (op : OperationPtr)
-    (name : ByteArray) : Option LLVMGlobalProperties := do
-  let parent ← op.getParentOp! ctx
-  if parent.getOpType! ctx != .builtin .module then
-    return ← lookupGlobal? ctx parent name
-  let body := parent.getRegion! ctx 0
-  let block ← body.getFirstBlock! ctx
-  let mut candidate := block.getFirstOp! ctx
-  while let some target := candidate do
-    if target.getOpType! ctx = .llvm .mlir__global then
-      let props := target.getProperties! ctx Llvm.mlir__global
+    (name : ByteArray) (hop : op.InBounds ctx) (hctx : ctx.FieldsInBounds) :
+    Option LLVMGlobalProperties := do
+  let parent ← op.getParentOp ctx hop hctx
+  if parent.val.getOpType ctx parent.property != .builtin .module then
+    return ← lookupGlobal? ctx parent.val name parent.property hctx
+  rlet some body := (parent.val.getRegions ctx parent.property)[0]? | none
+  have hbody : body.InBounds ctx := by
+    apply OperationPtr.getRegions_inBounds hctx parent.property
+    grind [Array.mem_of_getElem?]
+  rlet some block := body.getFirstBlock ctx hbody | none
+  have hblock : block.InBounds ctx := by grind
+  let mut candidate : {next : Option OperationPtr // next.maybe OperationPtr.InBounds ctx} :=
+    ⟨block.getFirstOp ctx hblock, by grind⟩
+  while hc : candidate.val.isSome do
+    let target := candidate.val.get hc
+    have htarget : target.InBounds ctx := by grind
+    if hcode : target.getOpType ctx htarget = .llvm .mlir__global then
+      let props := target.getProperties ctx (OpCode.llvm .mlir__global)
       if props.sym_name.value = name then return props
-    candidate := target.getNextOp! ctx
+    candidate := ⟨target.getNextOp ctx htarget, by grind⟩
   none
 
 /-- Whether the `gmir.g_global_value` `op` names a global that `riscv.la` can address: one that
   is not thread-local or external weak, or one that cannot be resolved in an enclosing module. -/
-private def isLaAddressable (ctx : IRContext OpCode) (op : OperationPtr) : Option Unit := do
-  let properties := op.getProperties! ctx GMIR.g_global_value
+private def isLaAddressable (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (_hop : op.InBounds ctx.raw) : Option Unit := do
+  rlet .gmir .g_global_value := op.getOpType ctx.raw _hop | none
+  let properties := op.getProperties ctx.raw (OpCode.gmir .g_global_value)
   let some name := properties.global_name.getName? | none
-  if let some global := lookupGlobal? ctx op name then
+  if let some global := lookupGlobal? ctx.raw op name _hop (by grind) then
     -- An undefined weak symbol resolves to zero, which a PC-relative `la`
     -- cannot always reach. Leave it until GOT-based address lowering is supported.
     if global.isThreadLocal || global.linkage.value = "extern_weak" then none
@@ -248,7 +260,7 @@ def gmirGlobalValue_pattern : Pattern OpCode :=
       let laProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.riscv .la))) props
           fun props => some (RISCVSymbolProperties.mk props.global_name)
       let laOp ← CreateProg.operation (.riscv .la) #[] #[regType] (.inr laProps)
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[laOp.res[0]!] #[resType])
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(laOp.res[0]'(by grind))] #[resType])
     (fun castBackOp => castBackOp)
 
 /-- `gmir.g_global_value` -> `riscv.la` and a cast back to the pointer type. -/
@@ -263,7 +275,7 @@ def gmirGlobalValue : Puddle.CompiledPattern OpCode := gmirGlobalValue_pattern.c
 def selectAddrRegImm (gep : GetelementptrProperties) (idxs : Array GMIRConstantProperties) :
     Option Int := do
   let idxs := idxs.map fun idx => (BitVec.ofInt 64 idx.value.value).toInt
-  let indices := GEPIndex.decode gep.rawConstantIndices.values idxs
+  let indices ← GEPIndex.decode? gep.rawConstantIndices.values idxs
   let (offset, dynamic) ← DataLayout.riscv64.gepOffsets gep.elem_type.val indices
   let offset := dynamic.foldl (init := offset) fun offset (c, stride) => offset + c * stride
   guard (-2048 ≤ offset ∧ offset ≤ 2047)
@@ -276,21 +288,24 @@ inductive AddrMode where
 
 /-- `riscv.lb` / `riscv.lh` / `riscv.lw` / `riscv.ld`, for a `width`-byte load. -/
 def createLoadLocal (ctx : WfIRContext OpCode) (width : Nat) (addr : ValuePtr)
-    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+    (props : RISCVMemProperties) 
+    (hAddrIn : addr.InBounds ctx.raw := by grind) : Option (WfIRContext OpCode × OperationPtr) :=
   match width with
-  | 1 => WfRewriter.createOp! ctx Riscv.lb #[RegisterType.mk] #[addr] #[] #[] props none
-  | 2 => WfRewriter.createOp! ctx Riscv.lh #[RegisterType.mk] #[addr] #[] #[] props none
-  | 4 => WfRewriter.createOp! ctx Riscv.lw #[RegisterType.mk] #[addr] #[] #[] props none
-  | _ => WfRewriter.createOp! ctx Riscv.ld #[RegisterType.mk] #[addr] #[] #[] props none
+  | 1 => WfRewriter.createOp ctx Riscv.lb #[RegisterType.mk] #[addr] #[] #[] props none
+  | 2 => WfRewriter.createOp ctx Riscv.lh #[RegisterType.mk] #[addr] #[] #[] props none
+  | 4 => WfRewriter.createOp ctx Riscv.lw #[RegisterType.mk] #[addr] #[] #[] props none
+  | _ => WfRewriter.createOp ctx Riscv.ld #[RegisterType.mk] #[addr] #[] #[] props none
 
 /-- `riscv.sb` / `riscv.sh` / `riscv.sw` / `riscv.sd`, for a `width`-byte store. -/
 def createStoreLocal (ctx : WfIRContext OpCode) (width : Nat) (val addr : ValuePtr)
-    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+    (props : RISCVMemProperties) 
+    (hValIn : val.InBounds ctx.raw := by grind)
+    (hAddrIn : addr.InBounds ctx.raw := by grind) : Option (WfIRContext OpCode × OperationPtr) :=
   match width with
-  | 1 => WfRewriter.createOp! ctx Riscv.sb #[] #[val, addr] #[] #[] props none
-  | 2 => WfRewriter.createOp! ctx Riscv.sh #[] #[val, addr] #[] #[] props none
-  | 4 => WfRewriter.createOp! ctx Riscv.sw #[] #[val, addr] #[] #[] props none
-  | _ => WfRewriter.createOp! ctx Riscv.sd #[] #[val, addr] #[] #[] props none
+  | 1 => WfRewriter.createOp ctx Riscv.sb #[] #[val, addr] #[] #[] props none
+  | 2 => WfRewriter.createOp ctx Riscv.sh #[] #[val, addr] #[] #[] props none
+  | 4 => WfRewriter.createOp ctx Riscv.sw #[] #[val, addr] #[] #[] props none
+  | _ => WfRewriter.createOp ctx Riscv.sd #[] #[val, addr] #[] #[] props none
 
 abbrev FoldedGEPProperties :=
   Handle OpCode (.prop (.llvm .getelementptr)) ×
@@ -306,15 +321,15 @@ def matchAddr (mode : AddrMode) (base : Handle OpCode .value) :
     let idxType ← MatchProg.type (Attr := IntegerType) (fun t => t.bitwidth = 64)
     let idxOp ← MatchProg.operation (.gmir .g_constant) #[] #[idxType]
     let addrType ← MatchProg.type (Attr := TypeAttr)
-    let gepOp ← MatchProg.operation (.llvm .getelementptr) #[base, idxOp.res[0]!] #[addrType]
+    let gepOp ← MatchProg.operation (.llvm .getelementptr) #[base, (idxOp.res[0]'(by grind))] #[addrType]
     MatchProg.matchNative (gepOp.properties, idxOp.properties)
         fun (gep, idx) => (selectAddrRegImm gep #[idx]).isSome
-    pure (gepOp.res[0]!, some (gepOp.properties, some idxOp.properties))
+    pure ((gepOp.res[0]'(by grind)), some (gepOp.properties, some idxOp.properties))
   | .gepConst => do
     let addrType ← MatchProg.type (Attr := TypeAttr)
     let gepOp ← MatchProg.operation (.llvm .getelementptr) #[base] #[addrType]
     MatchProg.matchNative gepOp.properties fun gep => (selectAddrRegImm gep #[]).isSome
-    pure (gepOp.res[0]!, some (gepOp.properties, none))
+    pure ((gepOp.res[0]'(by grind)), some (gepOp.properties, none))
 
 /-- The `riscvOp` properties of a load or store with properties `access` at an address
   matched by `matchAddr`: the folded offset, and the access's volatility. Volatility carries
@@ -361,9 +376,9 @@ def lowerLoadOf (accessOp : OpCode) (volatile : propertiesOf accessOp → Bool)
           #[base] #[regType]
       let memProps ← addrMemProps riscvOp h (accessOp := accessOp) volatile gep? loadProps
       let ldOp ← CreateProg.operation (.riscv riscvOp)
-          #[baseCastOp.res[0]!] #[regType] memProps
+          #[(baseCastOp.res[0]'(by grind))] #[regType] memProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[ldOp.res[0]!] #[resType]
+          #[(ldOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -419,7 +434,7 @@ def lowerStoreOf (accessOp : OpCode) (volatile : propertiesOf accessOp → Bool)
       /- The store writes the low `width` bytes of the value register. -/
       let memProps ← addrMemProps riscvOp h (accessOp := accessOp) volatile gep? storeProps
       let _ ← CreateProg.operation (.riscv riscvOp)
-          #[valCastOp.res[0]!, baseCastOp.res[0]!] #[] memProps
+          #[(valCastOp.res[0]'(by grind)), (baseCastOp.res[0]'(by grind))] #[] memProps
       return ())
     (fun () => ⟨#[]⟩)
 
@@ -446,83 +461,56 @@ def store : Array (Puddle.CompiledPattern OpCode) :=
   Create the detached ops computing `pReg + iReg * scale`, returning them and the
   register holding the sum.
 -/
-def addScaledLocal (ctx : WfIRContext OpCode) (pReg iReg : ValuePtr) (scale : Nat) :
-    Option (WfIRContext OpCode × Array OperationPtr × ValuePtr) := do
+def addScaledLocal {initial : WfIRContext OpCode} (state : LocalEmission initial 3)
+    (scale : Nat) : Option (LocalEmission initial 3) := do
   match scale with
-  | 1 =>
-    /- ptr + idx -/
-    let (ctx, addOp) ← createRISCVUnitLocal ctx .add rfl #[pReg, iReg]
-    pure (ctx, #[addOp], addOp.getResult 0)
-  | 2 =>
-    /- (idx << 1) + ptr -/
-    let (ctx, addOp) ← createRISCVUnitLocal ctx .sh1add rfl #[iReg, pReg]
-    pure (ctx, #[addOp], addOp.getResult 0)
-  | 4 =>
-    /- (idx << 2) + ptr -/
-    let (ctx, addOp) ← createRISCVUnitLocal ctx .sh2add rfl #[iReg, pReg]
-    pure (ctx, #[addOp], addOp.getResult 0)
-  | 8 =>
-    /- (idx << 3) + ptr -/
-    let (ctx, addOp) ← createRISCVUnitLocal ctx .sh3add rfl #[iReg, pReg]
-    pure (ctx, #[addOp], addOp.getResult 0)
+  | 1 => state.unit 0 .add rfl #[state.value 0, state.value 1]
+  | 2 => state.unit 0 .sh1add rfl #[state.value 1, state.value 0]
+  | 4 => state.unit 0 .sh2add rfl #[state.value 1, state.value 0]
+  | 8 => state.unit 0 .sh3add rfl #[state.value 1, state.value 0]
   | _ =>
-    /- `0 < scale` excludes zero-sized element types, for which `Nat.log2 0 = 0` would give
-       `ptr + idx`, and `Nat.log2 scale < 64` excludes shifts that do not fit the 6-bit
-       immediate. Both take the `li`/`mul` form, which truncates modulo `2^64` exactly as the
-       source does. -/
     if 0 < scale ∧ scale &&& (scale - 1) = 0 ∧ Nat.log2 scale < 64 then
-      /- scale is a power of two: ptr + (idx << log2 scale) -/
-      let (ctx, slliOp) ← createRISCVImmLocal ctx .slli rfl #[iReg] (Nat.log2 scale)
-      let (ctx, addOp) ← createRISCVUnitLocal ctx .add rfl #[pReg, slliOp.getResult 0]
-      pure (ctx, #[slliOp, addOp], addOp.getResult 0)
+      let state ← state.imm 2 .slli rfl #[state.value 1] (Nat.log2 scale)
+      state.unit 0 .add rfl #[state.value 0, state.value 2]
     else
-      /- arbitrary scale: ptr + idx * scale -/
-      let (ctx, liOp) ← createRISCVImmLocal ctx .li rfl #[] scale
-      let (ctx, mulOp) ← createRISCVUnitLocal ctx .mul rfl #[iReg, liOp.getResult 0]
-      let (ctx, addOp) ← createRISCVUnitLocal ctx .add rfl #[pReg, mulOp.getResult 0]
-      pure (ctx, #[liOp, mulOp, addOp], addOp.getResult 0)
+      let state ← state.imm 2 .li rfl #[] scale
+      let state ← state.unit 2 .mul rfl #[state.value 1, state.value 2]
+      state.unit 0 .add rfl #[state.value 0, state.value 2]
 
 /--
   Lower a `llvm.getelementptr` to the address `gepOffsets` decomposes it into:
   the base, plus `idx * stride` for each dynamic index, plus a constant offset.
   Dynamic indices must have been normalized to `i64` by LLVM-to-GMIR.
 -/
-def getelementptr_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  let some (ptr, idxs, properties) := matchGetelementptrIndices op ctx.raw | return (ctx, none)
-  let indices := GEPIndex.decode properties.rawConstantIndices.values idxs
-  let some (offset, dynamic) := DataLayout.riscv64.gepOffsets properties.elem_type.val indices
-    | return (ctx, none)
+def getelementptr_local (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (LocalRewriteResult ctx) := do
+  rlet some (ptr, idxs, properties) := matchGetelementptrIndices op ctx.raw | return { ctx := ctx, replacements := none }
+  have hptr : ptr.InBounds ctx.raw := by grind
+  let certified : Array {value : ValuePtr // value.InBounds ctx.raw} :=
+    idxs.attach.map fun value => ⟨value.val, by grind⟩
+  rlet some indices := GEPIndex.decode? properties.rawConstantIndices.values certified
+    | return { ctx := ctx, replacements := none }
+  rlet some (offset, dynamic) := DataLayout.riscv64.gepOffsets properties.elem_type.val indices
+    | return { ctx := ctx, replacements := none }
   for (idx, _) in dynamic do
-    let .integerType itype := (idx.getType! ctx.raw).val | return (ctx, none)
-    if itype.bitwidth ≠ 64 then return (ctx, none)
-  let (ctx, pcastOp) ← castToRegLocal ctx ptr
-  let mut ctx := ctx
-  let mut ops := #[pcastOp]
-  let mut addr : ValuePtr := pcastOp.getResult 0
+    let .integerType itype := (idx.val.getType ctx.raw).val | return { ctx := ctx, replacements := none }
+    if itype.bitwidth ≠ 64 then return { ctx := ctx, replacements := none }
+  let (initialState, resultType) := LocalEmission.startWithResultType ctx op
+    (Vector.replicate 3 ptr) (by intro i; simpa using hptr)
+  let mut state := initialState
+  state ← state.castReg 0 ptr
   for (idx, stride) in dynamic do
-    let (ctx', icastOp) ← castToRegLocal ctx idx
-    ops := ops.push icastOp
-    ctx := ctx'
-    let (ctx', addOps, sum) ← addScaledLocal ctx addr (icastOp.getResult 0) stride
-    ops := ops ++ addOps
-    addr := sum
-    ctx := ctx'
+    have hidx := idx.property
+    state ← state.castReg 1 idx.val
+    state ← addScaledLocal state stride
   if offset ≠ 0 then
     if -2048 ≤ offset ∧ offset ≤ 2047 then
-      let (ctx', addiOp) ← createRISCVImmLocal ctx .addi rfl #[addr] offset
-      ops := ops.push addiOp
-      addr := addiOp.getResult 0
-      ctx := ctx'
+      state ← state.imm 0 .addi rfl #[state.value 0] offset
     else
-      let (ctx', liOp) ← createRISCVImmLocal ctx .li rfl #[] offset
-      let (ctx', addOp) ← createRISCVUnitLocal ctx' .add rfl #[addr, liOp.getResult 0]
-      ops := ops ++ #[liOp, addOp]
-      addr := addOp.getResult 0
-      ctx := ctx'
-  /- Cast the resulting register back to `!llvm.ptr`. -/
-  let (ctx', castOp) ← replaceWithRegLocal ctx op addr
-  some (ctx', some (ops.push castOp, #[castOp.getResult 0]))
+      state ← state.imm 1 .li rfl #[] offset
+      state ← state.unit 0 .add rfl #[state.value 0, state.value 1]
+  state ← state.emitValue 0 (.builtin .unrealized_conversion_cast) resultType #[state.value 0] ()
+  return state.finish #[state.value 0]
 
 /--
   Lower a `llvm.getelementptr` to the address `gepOffsets` decomposes it into
@@ -572,9 +560,9 @@ def lowerFshConst (rotateLeft : Bool) (bw : Nat) (throughTrunc : Bool := false) 
          the low bits, so the amount modulo `bw` is unchanged when read from the wide constant. -/
       let amt ← if throughTrunc then do
           let truncType ← MatchProg.type (Attr := IntegerType)
-          let truncOp ← MatchProg.operation (.gmir .g_trunc) #[amtOp.res[0]!] #[truncType]
-          pure truncOp.res[0]!
-        else pure amtOp.res[0]!
+          let truncOp ← MatchProg.operation (.gmir .g_trunc) #[(amtOp.res[0]'(by grind))] #[truncType]
+          pure (truncOp.res[0]'(by grind))
+        else pure (amtOp.res[0]'(by grind))
       let _ ← MatchProg.root
           (.llvm (if rotateLeft then .intr__fshl else .intr__fshr))
           #[val, val, amt] #[resType]
@@ -596,15 +584,15 @@ def lowerFshConst (rotateLeft : Bool) (bw : Nat) (throughTrunc : Bool := false) 
               (Outputs := Handle OpCode (.prop (.riscv .roriw))) (amtType, amtProps)
               fun (type, props) => imm type props
           CreateProg.operation (.riscv .roriw)
-              #[valCastOp.res[0]!] #[regType] roriProps
+              #[(valCastOp.res[0]'(by grind))] #[regType] roriProps
         else do
           let roriProps ← CreateProg.applyNative
               (Outputs := Handle OpCode (.prop (.riscv .rori))) (amtType, amtProps)
               fun (type, props) => imm type props
           CreateProg.operation (.riscv .rori)
-              #[valCastOp.res[0]!] #[regType] roriProps
+              #[(valCastOp.res[0]'(by grind))] #[regType] roriProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[roriOp.res[0]!] #[resType]
+          #[(roriOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -673,36 +661,36 @@ def lowerFshlGeneral (bw : Nat) : Pattern OpCode :=
       let notzProps ← CreateProg.property (.riscv .xori)
           (RISCVImmediateProperties.mk (-1#64))
       let notzOp ← CreateProg.operation (.riscv .xori)
-          #[zCastOp.res[0]!] #[regType] notzProps
+          #[(zCastOp.res[0]'(by grind))] #[regType] notzProps
       /- shx = x << z ; shy = (y >> 1) >> ~z ; result = shx | shy. The i32 form uses
          the `w` shifts (only the low 32 bits of the `or` are observed). -/
       let (shxOp, shyOp) ← if bw = 32 then do
           let shxProps ← CreateProg.property (.riscv .sllw) ()
           let shxOp ← CreateProg.operation (.riscv .sllw)
-              #[xCastOp.res[0]!, zCastOp.res[0]!] #[regType] shxProps
+              #[(xCastOp.res[0]'(by grind)), (zCastOp.res[0]'(by grind))] #[regType] shxProps
           let y1Props ← CreateProg.property (.riscv .srliw) (RISCVImmediateProperties.mk 1#64)
           let y1Op ← CreateProg.operation (.riscv .srliw)
-              #[yCastOp.res[0]!] #[regType] y1Props
+              #[(yCastOp.res[0]'(by grind))] #[regType] y1Props
           let shyProps ← CreateProg.property (.riscv .srlw) ()
           let shyOp ← CreateProg.operation (.riscv .srlw)
-              #[y1Op.res[0]!, notzOp.res[0]!] #[regType] shyProps
+              #[(y1Op.res[0]'(by grind)), (notzOp.res[0]'(by grind))] #[regType] shyProps
           pure (shxOp, shyOp)
         else do
           let shxProps ← CreateProg.property (.riscv .sll) ()
           let shxOp ← CreateProg.operation (.riscv .sll)
-              #[xCastOp.res[0]!, zCastOp.res[0]!] #[regType] shxProps
+              #[(xCastOp.res[0]'(by grind)), (zCastOp.res[0]'(by grind))] #[regType] shxProps
           let y1Props ← CreateProg.property (.riscv .srli) (RISCVImmediateProperties.mk 1#64)
           let y1Op ← CreateProg.operation (.riscv .srli)
-              #[yCastOp.res[0]!] #[regType] y1Props
+              #[(yCastOp.res[0]'(by grind))] #[regType] y1Props
           let shyProps ← CreateProg.property (.riscv .srl) ()
           let shyOp ← CreateProg.operation (.riscv .srl)
-              #[y1Op.res[0]!, notzOp.res[0]!] #[regType] shyProps
+              #[(y1Op.res[0]'(by grind)), (notzOp.res[0]'(by grind))] #[regType] shyProps
           pure (shxOp, shyOp)
       let orProps ← CreateProg.property (.riscv .or) ()
       let orOp ← CreateProg.operation (.riscv .or)
-          #[shxOp.res[0]!, shyOp.res[0]!] #[regType] orProps
+          #[(shxOp.res[0]'(by grind)), (shyOp.res[0]'(by grind))] #[regType] orProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[orOp.res[0]!] #[resType]
+          #[(orOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -738,36 +726,36 @@ def lowerFshrGeneral (bw : Nat) : Pattern OpCode :=
       let notzProps ← CreateProg.property (.riscv .xori)
           (RISCVImmediateProperties.mk (-1#64))
       let notzOp ← CreateProg.operation (.riscv .xori)
-          #[zCastOp.res[0]!] #[regType] notzProps
+          #[(zCastOp.res[0]'(by grind))] #[regType] notzProps
       /- shx = (x << 1) << ~z ; shy = y >> z ; result = shx | shy. The i32 form uses
          the `w` shifts (only the low 32 bits of the `or` are observed). -/
       let (shxOp, shyOp) ← if bw = 32 then do
           let x1Props ← CreateProg.property (.riscv .slliw) (RISCVImmediateProperties.mk 1#64)
           let x1Op ← CreateProg.operation (.riscv .slliw)
-              #[xCastOp.res[0]!] #[regType] x1Props
+              #[(xCastOp.res[0]'(by grind))] #[regType] x1Props
           let shxProps ← CreateProg.property (.riscv .sllw) ()
           let shxOp ← CreateProg.operation (.riscv .sllw)
-              #[x1Op.res[0]!, notzOp.res[0]!] #[regType] shxProps
+              #[(x1Op.res[0]'(by grind)), (notzOp.res[0]'(by grind))] #[regType] shxProps
           let shyProps ← CreateProg.property (.riscv .srlw) ()
           let shyOp ← CreateProg.operation (.riscv .srlw)
-              #[yCastOp.res[0]!, zCastOp.res[0]!] #[regType] shyProps
+              #[(yCastOp.res[0]'(by grind)), (zCastOp.res[0]'(by grind))] #[regType] shyProps
           pure (shxOp, shyOp)
         else do
           let x1Props ← CreateProg.property (.riscv .slli) (RISCVImmediateProperties.mk 1#64)
           let x1Op ← CreateProg.operation (.riscv .slli)
-              #[xCastOp.res[0]!] #[regType] x1Props
+              #[(xCastOp.res[0]'(by grind))] #[regType] x1Props
           let shxProps ← CreateProg.property (.riscv .sll) ()
           let shxOp ← CreateProg.operation (.riscv .sll)
-              #[x1Op.res[0]!, notzOp.res[0]!] #[regType] shxProps
+              #[(x1Op.res[0]'(by grind)), (notzOp.res[0]'(by grind))] #[regType] shxProps
           let shyProps ← CreateProg.property (.riscv .srl) ()
           let shyOp ← CreateProg.operation (.riscv .srl)
-              #[yCastOp.res[0]!, zCastOp.res[0]!] #[regType] shyProps
+              #[(yCastOp.res[0]'(by grind)), (zCastOp.res[0]'(by grind))] #[regType] shyProps
           pure (shxOp, shyOp)
       let orProps ← CreateProg.property (.riscv .or) ()
       let orOp ← CreateProg.operation (.riscv .or)
-          #[shxOp.res[0]!, shyOp.res[0]!] #[regType] orProps
+          #[(shxOp.res[0]'(by grind)), (shyOp.res[0]'(by grind))] #[regType] orProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[orOp.res[0]!] #[resType]
+          #[(orOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -790,7 +778,7 @@ def gmirPoison_pattern : Pattern OpCode :=
       let liProps ← CreateProg.property (.riscv .li) (RISCVImmediateProperties.mk 0#64)
       let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] liProps
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[liOp.res[0]!] #[resType]
+          #[(liOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -833,10 +821,11 @@ def memAccesses (len align : Nat) : Array (Nat × Nat) := Id.run do
 
 /-- The accesses for an inline expansion, or none when the intrinsic needs a libcall. -/
 def memIntrinsicAccesses? (ctx : IRContext OpCode) (isMemset : Bool)
-    (props : LLVMMemIntrinsicProperties) (len : ValuePtr) : Option (Array (Nat × Nat)) := do
+    (props : LLVMMemIntrinsicProperties) (len : ValuePtr) (hlen : len.InBounds ctx := by grind) :
+    Option (Array (Nat × Nat)) := do
   let align := if isMemset then memArgAlign props 0
     else min (memArgAlign props 0) (memArgAlign props 1)
-  let len ← matchGConstantIntVal len ctx
+  let len ← matchGConstantIntVal len ctx hlen
   guard (0 ≤ len ∧ len ≤ 8 * memMaxStores)
   let accesses := memAccesses len.toNat align
   guard (accesses.size ≤ memMaxStores)
@@ -851,11 +840,16 @@ def memIntrinsicCallPattern (isMemset : Bool) : Pattern OpCode :=
       let len ← MatchProg.value (← MatchProg.type (Attr := TypeAttr))
       let root ← MatchProg.root
           (.llvm (if isMemset then .intr__memset else .intr__memcpy)) #[dst, src, len] #[]
-      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op => do
+      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op hop => do
+        rlet true := decide (op.getOpType ctx.raw hop =
+          if isMemset then OpCode.llvm .intr__memset else OpCode.llvm .intr__memcpy) | none
         let props : LLVMMemIntrinsicProperties :=
-          if isMemset then op.getProperties! ctx Llvm.intr__memset
-          else op.getProperties! ctx Llvm.intr__memcpy
-        guard (memIntrinsicAccesses? ctx isMemset props (op.getOperand! ctx 2)).isNone
+          if hset : isMemset then op.getProperties ctx.raw (OpCode.llvm .intr__memset)
+          else op.getProperties ctx.raw (OpCode.llvm .intr__memcpy)
+        if hcount : 2 < op.getNumOperands ctx.raw hop then
+          let len := op.getOperand ctx.raw 2 hop hcount
+          guard (memIntrinsicAccesses? ctx.raw isMemset props len (by grind)).isNone
+        else none
       return (dst, src, len))
     (fun (dst, src, len) => do
       let regType ← CreateProg.type (RegisterType.mk .int none)
@@ -863,12 +857,12 @@ def memIntrinsicCallPattern (isMemset : Bool) : Pattern OpCode :=
       let srcCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[src] #[regType]
       -- memset takes its fill byte as an int, so zero-extend the i8.
       let srcReg ← if isMemset then do
-          let ext ← CreateProg.operation (.riscv .zextb) #[srcCast.res[0]!] #[regType]
-          pure ext.res[0]!
-        else pure srcCast.res[0]!
+          let ext ← CreateProg.operation (.riscv .zextb) #[(srcCast.res[0]'(by grind))] #[regType]
+          pure (ext.res[0]'(by grind))
+        else pure (srcCast.res[0]'(by grind))
       let lenCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[len] #[regType]
       let callee : FlatSymbolRefAttr := ⟨if isMemset then "@memset" else "@memcpy"⟩
-      CreateProg.operation (.riscv_cf .call) #[dstCast.res[0]!, srcReg, lenCast.res[0]!] #[]
+      CreateProg.operation (.riscv_cf .call) #[(dstCast.res[0]'(by grind)), srcReg, (lenCast.res[0]'(by grind))] #[]
         (.inl (RISCVCallProperties.mk (some callee))))
     (fun call => call)
 
@@ -876,48 +870,45 @@ def memIntrinsicCalls : Array (CompiledPattern OpCode) :=
   #[memIntrinsicCallPattern false, memIntrinsicCallPattern true].map (·.compile)
 
 /-- Expand a constant-length memcpy/memset into at most memMaxStores aligned accesses. -/
-def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  let isMemset := op.getOpType! ctx.raw = Llvm.intr__memset
-  if !isMemset && op.getOpType! ctx.raw ≠ Llvm.intr__memcpy then return (ctx, none)
+def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (LocalRewriteResult ctx) := do
+  rlet true := decide (op.getOpType ctx.raw = Llvm.intr__memset ∨
+    op.getOpType ctx.raw = Llvm.intr__memcpy) | return { ctx := ctx, replacements := none }
+  let isMemset : Bool := op.getOpType ctx.raw = Llvm.intr__memset
   let props : LLVMMemIntrinsicProperties :=
-    if isMemset then op.getProperties! ctx.raw Llvm.intr__memset
-    else op.getProperties! ctx.raw Llvm.intr__memcpy
-  let operands := op.getOperands! ctx.raw
-  /- src is the source pointer of a memcpy and the fill byte of a memset. -/
-  let (dst, src, len) := (operands[0]!, operands[1]!, operands[2]!)
-  let some accesses := memIntrinsicAccesses? ctx.raw isMemset props len | return (ctx, none)
-  let (ctx, dstCast) ← castToRegLocal ctx dst
-  let dstReg := dstCast.getResult 0
-  let mut ctx := ctx
-  let mut ops := #[dstCast]
-  /- The source register of a `memcpy`; the value to store for a `memset`. Narrower stores
-     take the low bits of the 64-bit splat of the fill byte. -/
-  let mut srcReg := dstReg
-  if isMemset && !accesses.all (·.2 = 1) then
-    match matchGConstantIntVal src ctx.raw with
-    | some c =>
-      let (ctx', li) ← createRISCVImmLocal ctx .li rfl #[] ((c % 256) * 0x0101010101010101)
-      ctx := ctx'; ops := ops.push li; srcReg := li.getResult 0
-    | none =>
-      let (ctx', srcCast) ← castToRegLocal ctx src
-      let (ctx', ext) ← createRISCVUnitLocal ctx' .zextb rfl #[srcCast.getResult 0]
-      let (ctx', ones) ← createRISCVImmLocal ctx' .li rfl #[] 0x0101010101010101
-      let (ctx', splat) ← createRISCVUnitLocal ctx' .mul rfl
-          #[ext.getResult 0, ones.getResult 0]
-      ctx := ctx'; ops := ops ++ #[srcCast, ext, ones, splat]; srcReg := splat.getResult 0
-  else
-    let (ctx', srcCast) ← castToRegLocal ctx src
-    ctx := ctx'; ops := ops.push srcCast; srcReg := srcCast.getResult 0
-  for (offset, width) in accesses do
-    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
-    let mut val := srcReg
-    if !isMemset then
-      let (ctx', ld) ← createLoadLocal ctx width srcReg memProps
-      ctx := ctx'; ops := ops.push ld; val := ld.getResult 0
-    let (ctx', st) ← createStoreLocal ctx width val dstReg memProps
-    ctx := ctx'; ops := ops.push st
-  return (ctx, some (ops, #[]))
+    if hcode : op.getOpType ctx.raw = Llvm.intr__memset then op.getProperties ctx.raw Llvm.intr__memset
+    else op.getProperties ctx.raw Llvm.intr__memcpy
+  let operands := op.getOperands ctx.raw
+  if hcount : 3 ≤ operands.size then
+    let dst := operands[0]'(by grind)
+    let src := operands[1]'(by grind)
+    let len := operands[2]'(by grind)
+    have hdst : dst.InBounds ctx.raw := by grind
+    have hsrc : src.InBounds ctx.raw := by grind
+    rlet some accesses := memIntrinsicAccesses? ctx.raw isMemset props len
+      | return { ctx := ctx, replacements := none }
+    let mut state := LocalEmission.start ctx (Vector.replicate 4 dst) (by intro i; simpa using hdst)
+    state ← state.castReg 0 dst
+    if isMemset && !accesses.all (·.2 = 1) then
+      match matchGConstantIntVal src state.ctx.raw (state.original_value_inBounds hsrc) with
+      | some c =>
+        state ← state.imm 1 .li rfl #[] ((c % 256) * 0x0101010101010101)
+      | none =>
+        state ← state.castReg 1 src
+        state ← state.unit 1 .zextb rfl #[state.value 1]
+        state ← state.imm 3 .li rfl #[] 0x0101010101010101
+        state ← state.unit 1 .mul rfl #[state.value 1, state.value 3]
+    else
+      state ← state.castReg 1 src
+    for (offset, width) in accesses do
+      let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
+      if !isMemset then
+        state ← state.load 2 width (state.value 1) memProps
+        state ← state.store width (state.value 2) (state.value 0) memProps
+      else
+        state ← state.store width (state.value 1) (state.value 0) memProps
+    return state.finish #[]
+  else return { ctx := ctx, replacements := none }
 
 /-- llvm.intr.memcpy / llvm.intr.memset -> loads and stores, or a libcall. -/
 def memIntrinsic : RewritePattern OpCode :=
@@ -937,58 +928,80 @@ def splitAccesses? (type : TypeAttr) : Option (Array (Nat × Nat)) := do
 
 /-- `riscv.lbu` / `riscv.lhu` / `riscv.lwu`, for a `width`-byte zero-extending load. -/
 def createZextLoadLocal (ctx : WfIRContext OpCode) (width : Nat) (addr : ValuePtr)
-    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+    (props : RISCVMemProperties) 
+    (hAddrIn : addr.InBounds ctx.raw := by grind) : Option (WfIRContext OpCode × OperationPtr) :=
   match width with
-  | 1 => WfRewriter.createOp! ctx Riscv.lbu #[RegisterType.mk] #[addr] #[] #[] props none
-  | 2 => WfRewriter.createOp! ctx Riscv.lhu #[RegisterType.mk] #[addr] #[] #[] props none
-  | _ => WfRewriter.createOp! ctx Riscv.lwu #[RegisterType.mk] #[addr] #[] #[] props none
+  | 1 => WfRewriter.createOp ctx Riscv.lbu #[RegisterType.mk] #[addr] #[] #[] props none
+  | 2 => WfRewriter.createOp ctx Riscv.lhu #[RegisterType.mk] #[addr] #[] #[] props none
+  | _ => WfRewriter.createOp ctx Riscv.lwu #[RegisterType.mk] #[addr] #[] #[] props none
+
+/-- Materialize memory flags before consuming the context in an emission builder. -/
+@[noinline]
+private def loadVolatile (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx)
+    (hcode : op.getOpType ctx hop = .llvm .load) : Bool :=
+  (op.getProperties ctx (OpCode.llvm .load) hop (by grind)).volatile_
+
+@[noinline]
+private def storeVolatile (ctx : IRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx)
+    (hcode : op.getOpType ctx hop = .llvm .store) : Bool :=
+  (op.getProperties ctx (OpCode.llvm .store) hop (by grind)).volatile_
 
 /-- llvm.load -> zero-extending loads of the pieces, shifted into place and or-ed together. -/
-def splitLoad_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  if op.getOpType! ctx.raw ≠ Llvm.load then return (ctx, none)
-  let some accesses := splitAccesses? ((op.getResult 0).getType! ctx.raw) | return (ctx, none)
-  let props : LoadProperties := op.getProperties! ctx.raw Llvm.load
-  let (ctx, addrCast) ← castToRegLocal ctx (op.getOperand! ctx.raw 0)
-  let addr := addrCast.getResult 0
-  let mut ctx := ctx
-  let mut ops := #[addrCast]
-  /- Replaced by the piece at offset 0, which comes first. -/
-  let mut result := addr
-  for (offset, width) in accesses do
-    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.volatile_
-    let (ctx', ld) ← createZextLoadLocal ctx width addr memProps
-    ctx := ctx'; ops := ops.push ld
-    if offset = 0 then
-      result := ld.getResult 0
-    else
-      let (ctx', shifted) ← createRISCVImmLocal ctx .slli rfl #[ld.getResult 0] (8 * offset)
-      let (ctx', merged) ← createRISCVUnitLocal ctx' .or rfl #[result, shifted.getResult 0]
-      ctx := ctx'; ops := ops ++ #[shifted, merged]; result := merged.getResult 0
-  let (ctx', castBack) ← replaceWithRegLocal ctx op result
-  return (ctx', some (ops.push castBack, #[castBack.getResult 0]))
+def splitLoad_local (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (LocalRewriteResult ctx) := do
+  rlet .llvm .load := op.getOpType ctx.raw | return { ctx := ctx, replacements := none }
+  rlet true := decide (op.getNumResults ctx.raw hop = 1) | return { ctx := ctx, replacements := none }
+  rlet some accesses := splitAccesses? ((op.getResult 0).getType ctx.raw) | return { ctx := ctx, replacements := none }
+  let volatile := loadVolatile ctx.raw op hop (by grind)
+  let operands := op.getOperands ctx.raw
+  if hcount : 0 < operands.size then
+    let addr := operands[0]'(by grind)
+    have haddr : addr.InBounds ctx.raw :=
+      OperationPtr.getOperands_inBounds (by grind) hop (Array.getElem_mem hcount)
+    let (initialState, (resultType, volatile)) := LocalEmission.startWithSnapshot ctx
+      (Vector.replicate 3 addr) (by intro i; simpa using haddr)
+      ((op.getResult 0).getType ctx.raw, volatile)
+    let mut state := initialState
+    state ← state.castReg 0 addr
+    state := state.copy 1 0
+    for (offset, width) in accesses do
+      let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) volatile
+      state ← state.load 2 width (state.value 0) memProps true
+      if offset = 0 then
+        state := state.copy 1 2
+      else
+        state ← state.imm 2 .slli rfl #[state.value 2] (8 * offset)
+        state ← state.unit 1 .or rfl #[state.value 1, state.value 2]
+    state ← state.emitValue 1 (.builtin .unrealized_conversion_cast) resultType #[state.value 1] ()
+    return state.finish #[state.value 1]
+  else return { ctx := ctx, replacements := none }
 
 /-- llvm.store -> a store of each piece, shifted down to the low bits of a register. -/
-def splitStore_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  if op.getOpType! ctx.raw ≠ Llvm.store then return (ctx, none)
-  let operands := op.getOperands! ctx.raw
-  let some accesses := splitAccesses? (operands[0]!.getType! ctx.raw) | return (ctx, none)
-  let props : StoreProperties := op.getProperties! ctx.raw Llvm.store
-  let (ctx, valCast) ← castToRegLocal ctx operands[0]!
-  let (ctx, addrCast) ← castToRegLocal ctx operands[1]!
-  let addr := addrCast.getResult 0
-  let mut ctx := ctx
-  let mut ops := #[valCast, addrCast]
-  for (offset, width) in accesses do
-    let mut piece := valCast.getResult 0
-    if offset ≠ 0 then
-      let (ctx', shifted) ← createRISCVImmLocal ctx .srli rfl #[piece] (8 * offset)
-      ctx := ctx'; ops := ops.push shifted; piece := shifted.getResult 0
-    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.volatile_
-    let (ctx', st) ← createStoreLocal ctx width piece addr memProps
-    ctx := ctx'; ops := ops.push st
-  return (ctx, some (ops, #[]))
+def splitStore_local (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (LocalRewriteResult ctx) := do
+  rlet .llvm .store := op.getOpType ctx.raw | return { ctx := ctx, replacements := none }
+  let operands := op.getOperands ctx.raw
+  if hcount : 2 ≤ operands.size then
+    have hvalue : (operands[0]'(by grind)).InBounds ctx.raw :=
+      OperationPtr.getOperands_inBounds (by grind) hop (Array.getElem_mem (xs := operands) (i := 0) (by omega))
+    have haddr : (operands[1]'(by grind)).InBounds ctx.raw :=
+      OperationPtr.getOperands_inBounds (by grind) hop (Array.getElem_mem (xs := operands) (i := 1) (by omega))
+    rlet some accesses := splitAccesses? ((operands[0]'(by grind)).getType ctx.raw)
+      | return { ctx := ctx, replacements := none }
+    let (initialState, volatile) := LocalEmission.startWithSnapshot ctx
+      (Vector.replicate 3 (operands[0]'(by grind))) (by intro i; simpa using hvalue)
+      (storeVolatile ctx.raw op hop (by grind))
+    let mut state := initialState
+    state ← state.castReg 0 (operands[0]'(by grind))
+    state ← state.castReg 1 (operands[1]'(by grind))
+    for (offset, width) in accesses do
+      state := state.copy 2 0
+      if offset ≠ 0 then
+        state ← state.imm 2 .srli rfl #[state.value 2] (8 * offset)
+      let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) volatile
+      state ← state.store width (state.value 2) (state.value 1) memProps
+    return state.finish #[]
+  else return { ctx := ctx, replacements := none }
 
 /-! # gMIR Lowering Patterns
 
@@ -1082,7 +1095,7 @@ def gmirSelectZero_pattern (zeroFalse : Bool) : Pattern OpCode :=
       let zeroOp ← MatchProg.operation (.gmir .g_constant) #[] #[type]
       MatchProg.matchNative zeroOp.properties GMIRConstantProperties.isZero
       let operands :=
-        if zeroFalse then #[cond, val, zeroOp.res[0]!] else #[cond, zeroOp.res[0]!, val]
+        if zeroFalse then #[cond, val, (zeroOp.res[0]'(by grind))] else #[cond, (zeroOp.res[0]'(by grind)), val]
       let root ← MatchProg.root (.gmir .g_select) operands #[type]
       matchLegal .g_select type root.properties (type₁ := condType)
       return (type, cond, val))
@@ -1095,12 +1108,12 @@ def gmirSelectZero_pattern (zeroFalse : Bool) : Pattern OpCode :=
       let czOp ← if zeroFalse then do
           let czProps ← CreateProg.property (.riscv .czeroeqz) ()
           CreateProg.operation (.riscv .czeroeqz)
-            #[valCastOp.res[0]!, condCastOp.res[0]!] #[regType] czProps
+            #[(valCastOp.res[0]'(by grind)), (condCastOp.res[0]'(by grind))] #[regType] czProps
         else do
           let czProps ← CreateProg.property (.riscv .czeronez) ()
           CreateProg.operation (.riscv .czeronez)
-            #[valCastOp.res[0]!, condCastOp.res[0]!] #[regType] czProps
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[czOp.res[0]!] #[type])
+            #[(valCastOp.res[0]'(by grind)), (condCastOp.res[0]'(by grind))] #[regType] czProps
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(czOp.res[0]'(by grind))] #[type])
     (fun castBackOp => castBackOp)
 
 /--
@@ -1127,7 +1140,7 @@ def gmirSelectZeroOfSetcc_pattern (zeroFalse : Bool) (pred : Data.LLVM.IntPred) 
       let rhs ← if zeroRhs then do
           let rhsZeroOp ← MatchProg.operation (.gmir .g_constant) #[] #[opType]
           MatchProg.matchNative rhsZeroOp.properties GMIRConstantProperties.isZero
-          pure rhsZeroOp.res[0]!
+          pure (rhsZeroOp.res[0]'(by grind))
         else
           MatchProg.value opType
       let condType ← MatchProg.type (Attr := IntegerType)
@@ -1138,8 +1151,8 @@ def gmirSelectZeroOfSetcc_pattern (zeroFalse : Bool) (pred : Data.LLVM.IntPred) 
       let zeroOp ← MatchProg.operation (.gmir .g_constant) #[] #[type]
       MatchProg.matchNative zeroOp.properties GMIRConstantProperties.isZero
       let operands :=
-        if zeroFalse then #[icmp.res[0]!, val, zeroOp.res[0]!]
-        else #[icmp.res[0]!, zeroOp.res[0]!, val]
+        if zeroFalse then #[(icmp.res[0]'(by grind)), val, (zeroOp.res[0]'(by grind))]
+        else #[(icmp.res[0]'(by grind)), (zeroOp.res[0]'(by grind)), val]
       let root ← MatchProg.root (.gmir .g_select) operands #[type]
       matchLegal .g_select type root.properties (type₁ := condType)
       return (type, lhs, rhs, val))
@@ -1149,23 +1162,23 @@ def gmirSelectZeroOfSetcc_pattern (zeroFalse : Bool) (pred : Data.LLVM.IntPred) 
           #[val] #[regType]
       let lhsCastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[lhs] #[regType]
-      let diff ← if zeroRhs then pure lhsCastOp.res[0]! else do
+      let diff ← if zeroRhs then pure (lhsCastOp.res[0]'(by grind)) else do
           let rhsCastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
               #[rhs] #[regType]
           let xorProps ← CreateProg.property (.riscv .xor) ()
           let xorOp ← CreateProg.operation (.riscv .xor)
-              #[lhsCastOp.res[0]!, rhsCastOp.res[0]!] #[regType] xorProps
-          pure xorOp.res[0]!
+              #[(lhsCastOp.res[0]'(by grind)), (rhsCastOp.res[0]'(by grind))] #[regType] xorProps
+          pure (xorOp.res[0]'(by grind))
       -- The result is zero when the `g_icmp` selects the zero arm: when `diff` is zero for
       -- `ne` with a zero false arm or `eq` with a zero true arm (`czero.eqz`), and when it is
       -- nonzero otherwise (`czero.nez`).
       let czOp ← if zeroFalse == (pred == .ne) then do
           let czProps ← CreateProg.property (.riscv .czeroeqz) ()
-          CreateProg.operation (.riscv .czeroeqz) #[valCastOp.res[0]!, diff] #[regType] czProps
+          CreateProg.operation (.riscv .czeroeqz) #[(valCastOp.res[0]'(by grind)), diff] #[regType] czProps
         else do
           let czProps ← CreateProg.property (.riscv .czeronez) ()
-          CreateProg.operation (.riscv .czeronez) #[valCastOp.res[0]!, diff] #[regType] czProps
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[czOp.res[0]!] #[type])
+          CreateProg.operation (.riscv .czeronez) #[(valCastOp.res[0]'(by grind)), diff] #[regType] czProps
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(czOp.res[0]'(by grind))] #[type])
     (fun castBackOp => castBackOp)
 
 /-- The zero-arm `gmir.g_select` patterns on an equality `gmir.g_icmp` (see
@@ -1205,14 +1218,14 @@ def gmirSelect_pattern : Pattern OpCode :=
           #[cond] #[regType]
       let eqzProps ← CreateProg.property (.riscv .czeroeqz) ()
       let eqzOp ← CreateProg.operation (.riscv .czeroeqz)
-          #[tCastOp.res[0]!, condCastOp.res[0]!] #[regType] eqzProps
+          #[(tCastOp.res[0]'(by grind)), (condCastOp.res[0]'(by grind))] #[regType] eqzProps
       let nezProps ← CreateProg.property (.riscv .czeronez) ()
       let nezOp ← CreateProg.operation (.riscv .czeronez)
-          #[fCastOp.res[0]!, condCastOp.res[0]!] #[regType] nezProps
+          #[(fCastOp.res[0]'(by grind)), (condCastOp.res[0]'(by grind))] #[regType] nezProps
       let orProps ← CreateProg.property (.riscv .or) ()
       let orOp ← CreateProg.operation (.riscv .or)
-          #[eqzOp.res[0]!, nezOp.res[0]!] #[regType] orProps
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[orOp.res[0]!] #[type])
+          #[(eqzOp.res[0]'(by grind)), (nezOp.res[0]'(by grind))] #[regType] orProps
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(orOp.res[0]'(by grind))] #[type])
     (fun castBackOp => castBackOp)
 
 def gmirSelect : Puddle.CompiledPattern OpCode := gmirSelect_pattern.compile
@@ -1276,7 +1289,7 @@ def gmirAnyextOfReg_pattern : Pattern OpCode :=
       let opType ← MatchProg.type (Attr := TypeAttr)
       let castOp ← MatchProg.operation (.builtin .unrealized_conversion_cast) #[r] #[opType]
       let resType ← MatchProg.type (Attr := TypeAttr)
-      let root ← MatchProg.root (.gmir .g_anyext) #[castOp.res[0]!] #[resType]
+      let root ← MatchProg.root (.gmir .g_anyext) #[(castOp.res[0]'(by grind))] #[resType]
       MatchProg.matchNative (opType, resType, root.properties)
           fun (opType, resType, props) =>
             riscv64LegalizerInfo.isLegal .g_anyext #[resType, opType] props
@@ -1346,8 +1359,8 @@ def sextInRegExt_pattern (sz : Nat) (riscvOp : Riscv)
     (fun (resType, src, _) => do
       let regType ← CreateProg.type (RegisterType.mk .int none)
       let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[src] #[regType]
-      let extOp ← CreateProg.operation (.riscv riscvOp) #[castOp.res[0]!] #[regType] riscvProps
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[extOp.res[0]!] #[resType])
+      let extOp ← CreateProg.operation (.riscv riscvOp) #[(castOp.res[0]'(by grind))] #[regType] riscvProps
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(extOp.res[0]'(by grind))] #[resType])
     (fun castBackOp => castBackOp)
 
 /-- `gmir.g_sext_inreg` (`i64`) with any other `sz` -> `riscv.slli` + `riscv.srai` by `64 - sz`. -/
@@ -1363,11 +1376,11 @@ def sextInRegShift_pattern : Pattern OpCode :=
       let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[src] #[regType]
       let leftProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.riscv .slli)))
           props fun props => some (shiftProps props)
-      let left ← CreateProg.operation (.riscv .slli) #[castOp.res[0]!] #[regType] (.inr leftProps)
+      let left ← CreateProg.operation (.riscv .slli) #[(castOp.res[0]'(by grind))] #[regType] (.inr leftProps)
       let rightProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.riscv .srai)))
           props fun props => some (shiftProps props)
-      let right ← CreateProg.operation (.riscv .srai) #[left.res[0]!] #[regType] (.inr rightProps)
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[right.res[0]!] #[resType])
+      let right ← CreateProg.operation (.riscv .srai) #[(left.res[0]'(by grind))] #[regType] (.inr rightProps)
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(right.res[0]'(by grind))] #[resType])
     (fun castBackOp => castBackOp)
 
 def sextInReg8 : Puddle.CompiledPattern OpCode := (sextInRegExt_pattern 8 .sextb ()).compile
@@ -1422,8 +1435,8 @@ def createRegOp (type : Handle OpCode .type) (operands : Array (Handle OpCode .v
   let regType ← CreateProg.type (RegisterType.mk .int none)
   let castOps ← operands.mapM fun operand =>
     CreateProg.operation (.builtin .unrealized_conversion_cast) #[operand] #[regType]
-  let riscvOp ← CreateProg.operation (.riscv riscvOp) (castOps.map (·.res[0]!)) #[regType] props
-  CreateProg.operation (.builtin .unrealized_conversion_cast) #[riscvOp.res[0]!] #[type]
+  let riscvOp ← CreateProg.operation (.riscv riscvOp) (castOps.map (·.res[0]'(by grind))) #[regType] props
+  CreateProg.operation (.builtin .unrealized_conversion_cast) #[(riscvOp.res[0]'(by grind))] #[type]
 
 /--
   `srcOp` (`i64`) whose rhs is a `gmir.g_constant` in `[lo, hi]` -> the immediate form `riscvOp`.
@@ -1441,7 +1454,7 @@ def lowerBinaryImm (srcOp : OpCode) (riscvOp : Riscv)
       let type ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
       let lhs ← MatchProg.value type
       let constant ← MatchProg.operation (.gmir .g_constant) #[] #[type]
-      let root ← MatchProg.root srcOp #[lhs, constant.res[0]!] #[type]
+      let root ← MatchProg.root srcOp #[lhs, (constant.res[0]'(by grind))] #[type]
       guard type root.properties
       MatchProg.matchNative constant.properties fun ⟨const⟩ =>
         let imm := (BitVec.ofInt 64 const.value).toInt
@@ -1476,7 +1489,7 @@ def gmirAndMask_pattern (mask : BitVec 64) (riscvOp : Riscv)
       let type ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
       let lhs ← MatchProg.value type
       let constant ← matchConstant64 type mask
-      let root ← MatchProg.root (.gmir .g_and) #[lhs, constant.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_and) #[lhs, (constant.res[0]'(by grind))] #[type]
       matchLegal .g_and type root.properties
       return (type, lhs))
     (fun (type, lhs) => createRegOp type #[lhs] riscvOp riscvProps)
@@ -1583,7 +1596,7 @@ def gmirSingleBit_pattern (opcode : GMIR) (riscvOp : Riscv)
       let lhs ← MatchProg.value type
       let constant ← MatchProg.operation (.gmir .g_constant) #[] #[type]
           fun ⟨const⟩ => (singleBitImm? complement const.value).isSome
-      let root ← MatchProg.root (.gmir opcode) #[lhs, constant.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir opcode) #[lhs, (constant.res[0]'(by grind))] #[type]
       matchLegal opcode type root.properties
       return (type, lhs, constant.properties))
     (fun (type, lhs, constProps) => do
@@ -1625,9 +1638,9 @@ def gmirBinopNot_pattern (opcode : GMIR) (riscvOp : Riscv)
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let allOnes ← matchConstant64 type (-1)
-      let notOp ← MatchProg.operation (.gmir .g_xor) #[y, allOnes.res[0]!] #[type]
+      let notOp ← MatchProg.operation (.gmir .g_xor) #[y, (allOnes.res[0]'(by grind))] #[type]
       let root ← MatchProg.root (.gmir opcode)
-          (if notLhs then #[notOp.res[0]!, x] else #[x, notOp.res[0]!]) #[type]
+          (if notLhs then #[(notOp.res[0]'(by grind)), x] else #[x, (notOp.res[0]'(by grind))]) #[type]
       matchLegal opcode type root.properties
       return (type, x, y))
     (fun (type, x, y) => createRegOp type #[x, y] riscvOp (.inl riscvProps))
@@ -1647,17 +1660,17 @@ def gmirOrcb_pattern (y : Nat) : Pattern OpCode :=
       let type ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
       let z ← MatchProg.value type
       let mask ← matchConstant64 type (orcbMaskBV y)
-      let m ← MatchProg.operation (.gmir .g_and) #[z, mask.res[0]!] #[type]
+      let m ← MatchProg.operation (.gmir .g_and) #[z, (mask.res[0]'(by grind))] #[type]
       let shlAmount ← matchConstant64 type (BitVec.ofNat 64 (8 - y))
-      let shl ← MatchProg.operation (.gmir .g_shl) #[m.res[0]!, shlAmount.res[0]!] #[type]
+      let shl ← MatchProg.operation (.gmir .g_shl) #[(m.res[0]'(by grind)), (shlAmount.res[0]'(by grind))] #[type]
       /- right operand must be `M` itself (when `Y = 0`) or `lshr M Y` -/
-      let rhs ← if y = 0 then pure m.res[0]! else do
+      let rhs ← if y = 0 then pure (m.res[0]'(by grind)) else do
         let lshrAmount ← matchConstant64 type (BitVec.ofNat 64 y)
-        let lshr ← MatchProg.operation (.gmir .g_lshr) #[m.res[0]!, lshrAmount.res[0]!] #[type]
-        pure lshr.res[0]!
-      let root ← MatchProg.root (.gmir .g_sub) #[shl.res[0]!, rhs] #[type]
+        let lshr ← MatchProg.operation (.gmir .g_lshr) #[(m.res[0]'(by grind)), (lshrAmount.res[0]'(by grind))] #[type]
+        pure (lshr.res[0]'(by grind))
+      let root ← MatchProg.root (.gmir .g_sub) #[(shl.res[0]'(by grind)), rhs] #[type]
       matchLegal .g_sub type root.properties
-      return (type, m.res[0]!))
+      return (type, (m.res[0]'(by grind))))
     (fun (type, m) => createRegOp type #[m] .orcb (.inl ()))
     (fun castBackOp => castBackOp)
 
@@ -1671,9 +1684,9 @@ def gmirBexti_pattern : Pattern OpCode :=
       let shamt ← MatchProg.operation (.gmir .g_constant) #[] #[type] fun ⟨const⟩ =>
         let sh := (BitVec.ofInt 64 const.value).toInt
         0 ≤ sh && sh ≤ 63
-      let lshr ← MatchProg.operation (.gmir .g_lshr) #[x, shamt.res[0]!] #[type]
+      let lshr ← MatchProg.operation (.gmir .g_lshr) #[x, (shamt.res[0]'(by grind))] #[type]
       let one ← matchConstant64 type 1
-      let root ← MatchProg.root (.gmir .g_and) #[lshr.res[0]!, one.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_and) #[(lshr.res[0]'(by grind)), (one.res[0]'(by grind))] #[type]
       matchLegal .g_and type root.properties
       return (type, x, shamt.properties))
     (fun (type, x, shamtProps) => do
@@ -1693,12 +1706,12 @@ def matchZext32 (type : Handle OpCode .type) (masked : Bool) :
   if masked then
     let x ← MatchProg.value type
     let mask ← matchConstant64 type 0xFFFFFFFF
-    let andOp ← MatchProg.operation (.gmir .g_and) #[x, mask.res[0]!] #[type]
-    return (x, andOp.res[0]!)
+    let andOp ← MatchProg.operation (.gmir .g_and) #[x, (mask.res[0]'(by grind))] #[type]
+    return (x, (andOp.res[0]'(by grind)))
   let srcType ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 32)
   let x ← MatchProg.value srcType
   let zext ← MatchProg.operation (.gmir .g_zext) #[x] #[type]
-  return (x, zext.res[0]!)
+  return (x, (zext.res[0]'(by grind)))
 
 /-- `shl (zext i32->i64 x) (const ∈ [0,31])` -> `riscv.slliuw x shamt`
     (Zba: `(i64 (shl (and GPR, 0xFFFFFFFF), uimm5)) -> SLLI_UW`; our `zext` is the mask).
@@ -1712,7 +1725,7 @@ def gmirSlliuw_pattern (masked : Bool) : Pattern OpCode :=
       let shamt ← MatchProg.operation (.gmir .g_constant) #[] #[type] fun ⟨const⟩ =>
         let sh := (BitVec.ofInt 64 const.value).toInt
         0 ≤ sh && sh ≤ 31
-      let root ← MatchProg.root (.gmir .g_shl) #[zext, shamt.res[0]!] #[type]
+      let root ← MatchProg.root (.gmir .g_shl) #[zext, (shamt.res[0]'(by grind))] #[type]
       matchLegal .g_shl type root.properties
       return (type, x, shamt.properties))
     (fun (type, x, shamtProps) => do
@@ -1854,7 +1867,7 @@ def gmirConstant_pattern : Pattern OpCode :=
         some (RISCVImmediateProperties.mk (BitVec.ofInt 64 const.value))
       let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] (.inr liProps)
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[liOp.res[0]!] #[type]
+          #[(liOp.res[0]'(by grind))] #[type]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -1898,9 +1911,9 @@ def gmirBitreverse_pattern : Pattern OpCode :=
     (fun (type, x) => do
       let regType ← CreateProg.type (RegisterType.mk .int none)
       let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[x] #[regType]
-      let brev8Op ← CreateProg.operation (.riscv .brev8) #[castOp.res[0]!] #[regType]
-      let rev8Op ← CreateProg.operation (.riscv .rev8) #[brev8Op.res[0]!] #[regType]
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[rev8Op.res[0]!] #[type])
+      let brev8Op ← CreateProg.operation (.riscv .brev8) #[(castOp.res[0]'(by grind))] #[regType]
+      let rev8Op ← CreateProg.operation (.riscv .rev8) #[(brev8Op.res[0]'(by grind))] #[regType]
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(rev8Op.res[0]'(by grind))] #[type])
     (fun castBackOp => castBackOp)
 
 /-- `gmir.g_smax` (`i64`) -> `riscv.max`. -/
@@ -1964,7 +1977,7 @@ def icmpEmitCmp (regType : Handle OpCode .type) (a b : Handle OpCode .value)
   | none => pure cmpOp
   | some ⟨immOp, immProps'⟩ => do
     let immProps ← CreateProg.property (.riscv immOp) immProps'
-    CreateProg.operation (.riscv immOp) #[cmpOp.res[0]!] #[regType] immProps
+    CreateProg.operation (.riscv immOp) #[(cmpOp.res[0]'(by grind))] #[regType] immProps
 
 /-- The comparison sequence of the `icmp` arm for `pred` on the comparison registers `a` and `b`.
     `zeroRhs` selects the `eq`/`ne`-against-zero peepholes, which only use `a`. -/
@@ -1983,7 +1996,7 @@ def icmpEmit (regType : Handle OpCode .type) (pred : Data.LLVM.IntPred)
     let liProps ← CreateProg.property (.riscv .li) (mkRISCVImm 0)
     let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] liProps
     let sltuProps ← CreateProg.property (.riscv .sltu) ()
-    CreateProg.operation (.riscv .sltu) #[liOp.res[0]!, a] #[regType] sltuProps
+    CreateProg.operation (.riscv .sltu) #[(liOp.res[0]'(by grind)), a] #[regType] sltuProps
   /- `sltu 0 (xor b a)` (`snez` of the difference): the generic `ne`. -/
   | .ne, false => do
     let xorProps ← CreateProg.property (.riscv .xor) ()
@@ -1992,7 +2005,7 @@ def icmpEmit (regType : Handle OpCode .type) (pred : Data.LLVM.IntPred)
     let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] liProps
     let sltuProps ← CreateProg.property (.riscv .sltu) ()
     CreateProg.operation (.riscv .sltu)
-        #[liOp.res[0]!, xorOp.res[0]!] #[regType] sltuProps
+        #[(liOp.res[0]'(by grind)), (xorOp.res[0]'(by grind))] #[regType] sltuProps
   | .slt, _ => icmpEmitCmp regType a b .slt () false
   | .sgt, _ => icmpEmitCmp regType a b .slt () true
   | .ult, _ => icmpEmitCmp regType a b .sltu () false
@@ -2016,7 +2029,7 @@ def gmirIcmp_pattern (pred : Data.LLVM.IntPred) (zeroRhs : Bool) : Pattern OpCod
       let rhs ← if zeroRhs then do
           let zeroOp ← MatchProg.operation (.gmir .g_constant) #[] #[opType]
           MatchProg.matchNative zeroOp.properties GMIRConstantProperties.isZero
-          pure zeroOp.res[0]!
+          pure (zeroOp.res[0]'(by grind))
         else
           MatchProg.value opType
       let root ← MatchProg.root (.gmir .g_icmp) #[lhs, rhs] #[resType]
@@ -2029,9 +2042,9 @@ def gmirIcmp_pattern (pred : Data.LLVM.IntPred) (zeroRhs : Bool) : Pattern OpCod
           #[lhs] #[regType]
       let rcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[rhs] #[regType]
-      let cmpOp ← icmpEmit regType pred zeroRhs lcastOp.res[0]! rcastOp.res[0]!
+      let cmpOp ← icmpEmit regType pred zeroRhs (lcastOp.res[0]'(by grind)) (rcastOp.res[0]'(by grind))
       let castBackOp ← CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[cmpOp.res[0]!] #[resType]
+          #[(cmpOp.res[0]'(by grind))] #[resType]
       return castBackOp)
     (fun castBackOp => castBackOp)
 
@@ -2080,7 +2093,7 @@ def gmirSlti_pattern (pred : Data.LLVM.IntPred) : Pattern OpCode :=
       let lhs ← MatchProg.value type
       let constant ← MatchProg.operation (.gmir .g_constant) #[] #[type]
           fun ⟨const⟩ => (sltiImm? pred const.value).isSome
-      let root ← MatchProg.root (.gmir .g_icmp) #[lhs, constant.res[0]!] #[resType]
+      let root ← MatchProg.root (.gmir .g_icmp) #[lhs, (constant.res[0]'(by grind))] #[resType]
           (fun props => props.predicate = pred)
       matchLegal .g_icmp resType root.properties (type₁ := type)
       return (resType, lhs, constant.properties))
@@ -2090,16 +2103,16 @@ def gmirSlti_pattern (pred : Data.LLVM.IntPred) : Pattern OpCode :=
       let cmpOp ← if unsigned then do
           let props ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.riscv .sltiu)))
               constProps fun ⟨const⟩ => (sltiImm? pred const.value).map mkRISCVImm
-          CreateProg.operation (.riscv .sltiu) #[castOp.res[0]!] #[regType] props
+          CreateProg.operation (.riscv .sltiu) #[(castOp.res[0]'(by grind))] #[regType] props
         else do
           let props ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.riscv .slti)))
               constProps fun ⟨const⟩ => (sltiImm? pred const.value).map mkRISCVImm
-          CreateProg.operation (.riscv .slti) #[castOp.res[0]!] #[regType] props
+          CreateProg.operation (.riscv .slti) #[(castOp.res[0]'(by grind))] #[regType] props
       let resOp ← if invert then do
           let xoriProps ← CreateProg.property (.riscv .xori) (mkRISCVImm 1)
-          CreateProg.operation (.riscv .xori) #[cmpOp.res[0]!] #[regType] xoriProps
+          CreateProg.operation (.riscv .xori) #[(cmpOp.res[0]'(by grind))] #[regType] xoriProps
         else pure cmpOp
-      CreateProg.operation (.builtin .unrealized_conversion_cast) #[resOp.res[0]!] #[resType])
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[(resOp.res[0]'(by grind))] #[resType])
     (fun castBackOp => castBackOp)
 
 /-- The `slti`/`sltiu` selections of `gmir.g_icmp` (see `gmirSlti_pattern`). -/
@@ -2108,8 +2121,8 @@ def gmirSlti : Array (Puddle.CompiledPattern OpCode) :=
 
 /-! # Pass implementation -/
 
-def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
+def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   /- Composed loop: select expressions of several gMIR operations into one instruction, before
      the later loops select their inner operations. -/
   let composed := RewritePattern.GreedyRewritePattern <| gmirComposed.map (·.run)

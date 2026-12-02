@@ -41,10 +41,11 @@ structure LegalityQuery (Properties : Type) where
 The type of each type group of `op`, indexed by the type group.
 The type groups in `GMIR.genericOpInfo` are expected to be numbered by the order in which they first appear.
 -/
-def GMIR.getTypeGroupTypes! (opCode : GMIR) (op : OperationPtr) (ctx : IRContext OpCode) :
+def GMIR.getTypeGroupTypes (opCode : GMIR) (op : OperationPtr) (ctx : IRContext OpCode)
+    (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind) :
     Array TypeAttr := Id.run do
   let mut types := #[]
-  for (.type group, type) in opCode.getTypedGroups! op ctx do
+  for (.type group, type) in opCode.getTypedGroups op ctx hop hctx do
     if group == types.size then
       types := types.push type
   return types
@@ -59,14 +60,25 @@ def LegalityQuery.ofTypes? (types : Array TypeAttr) (properties : Properties) :
   return { types := ← types.mapM LLT.ofType?, properties }
 
 /-- The legality query of `op`. Returns `none` if one of its types has no low-level type. -/
-def LegalityQuery.of? (ctx : IRContext OpCode) (op : OperationPtr) (opcode : GMIR) :
+def LegalityQuery.of? (ctx : IRContext OpCode) (op : OperationPtr) (opcode : GMIR)
+    (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind)
+    (hcode : op.getOpType ctx hop = opcode := by grind) :
     Option (LegalityQuery (GMIR.propertiesOf opcode)) :=
-  LegalityQuery.ofTypes? (opcode.getTypeGroupTypes! op ctx) (op.getProperties! ctx opcode)
+  LegalityQuery.ofTypes? (opcode.getTypeGroupTypes op ctx hop hctx) (op.getProperties ctx opcode hop hcode)
 
-/-- The common LLT of type group `typeIdx`. -/
-def LegalityQuery.getLLT! (query : LegalityQuery Properties) (typeIdx : TypeGroup) : LLT :=
-  let .type idx := typeIdx
-  query.types[idx]!
+/-- The numeric index of a type group. -/
+@[expose]
+def TypeGroup.index : TypeGroup → Nat
+  | .type idx => idx
+
+/-- The common LLT of an existing type group. -/
+def LegalityQuery.getLLT (query : LegalityQuery Properties) (typeIdx : TypeGroup)
+    (h : typeIdx.index < query.types.size) : LLT :=
+  query.types[typeIdx.index]'h
+
+/-- Missing type groups reject a legality rule rather than supplying a default type. -/
+def LegalityQuery.getLLT? (query : LegalityQuery Properties) (typeIdx : TypeGroup) : Option LLT :=
+  if h : typeIdx.index < query.types.size then some (query.getLLT typeIdx h) else none
 
 /-- A condition on a legality query. -/
 abbrev LegalityPredicate (Properties : Type) := LegalityQuery Properties → Bool
@@ -75,19 +87,19 @@ namespace LegalityPredicate
 
 /-- True if type group `typeIdx` is `type`. -/
 def typeIs (typeIdx : TypeGroup) (type : LLT) : LegalityPredicate Properties :=
-  fun query => query.getLLT! typeIdx == type
+  fun query => query.getLLT? typeIdx == some type
 
 /-- True if type group `typeIdx` is a scalar narrower than `width` bits. -/
 def scalarNarrowerThan (typeIdx : TypeGroup) (width : Nat) : LegalityPredicate Properties :=
-  fun query => match query.getLLT! typeIdx with
-    | .scalar width' => width' < width
-    | .pointer _ => false
+  fun query => match query.getLLT? typeIdx with
+    | some (.scalar width') => width' < width
+    | _ => false
 
 /-- True if type group `typeIdx` is a scalar wider than `width` bits. -/
 def scalarWiderThan (typeIdx : TypeGroup) (width : Nat) : LegalityPredicate Properties :=
-  fun query => match query.getLLT! typeIdx with
-    | .scalar width' => width < width'
-    | .pointer _ => false
+  fun query => match query.getLLT? typeIdx with
+    | some (.scalar width') => width < width'
+    | _ => false
 
 /-- True if all of `predicates` hold. -/
 def all (predicates : List (LegalityPredicate Properties)) : LegalityPredicate Properties :=
@@ -134,11 +146,13 @@ def legalIf (predicate : LegalityPredicate Properties) : LegalizeRule Properties
 
 /-- The operation is legal when type group 0 is any type in `types`. -/
 def legalFor (types : List LLT) : LegalizeRule Properties :=
-  legalIf fun query => types.contains (query.getLLT! (.type 0))
+  legalIf fun query => (query.getLLT? (.type 0)).any types.contains
 
 /-- The operation is legal when type groups 0 and 1 are any type pair in `pairs`. -/
 def legalForTypePairs (pairs : List (LLT × LLT)) : LegalizeRule Properties :=
-  legalIf fun query => pairs.contains (query.getLLT! (.type 0), query.getLLT! (.type 1))
+  legalIf fun query => match query.getLLT? (.type 0), query.getLLT? (.type 1) with
+    | some lhs, some rhs => pairs.contains (lhs, rhs)
+    | _, _ => false
 
 /-- The operation is always legal. -/
 def alwaysLegal : LegalizeRule Properties :=
@@ -158,13 +172,15 @@ def customIf (predicate : LegalityPredicate Properties) : LegalizeRule Propertie
 
 /-- Use the target's `legalizeCustom` pattern when type group 0 is any type in `types`. -/
 def customFor (types : List LLT) : LegalizeRule Properties :=
-  customIf fun query => types.contains (query.getLLT! (.type 0))
+  customIf fun query => (query.getLLT? (.type 0)).any types.contains
 
 /--
 Use the target's `legalizeCustom` pattern when type groups 0 and 1 are any type pair in `pairs`.
 -/
 def customForTypePairs (pairs : List (LLT × LLT)) : LegalizeRule Properties :=
-  customIf fun query => pairs.contains (query.getLLT! (.type 0), query.getLLT! (.type 1))
+  customIf fun query => match query.getLLT? (.type 0), query.getLLT? (.type 1) with
+    | some lhs, some rhs => pairs.contains (lhs, rhs)
+    | _, _ => false
 
 /-- Widen the scalar to the width selected by `mutation` if `predicate` is true. -/
 def widenScalarIf (predicate : LegalityPredicate Properties)
@@ -180,20 +196,20 @@ def minScalar (typeIdx : TypeGroup) (width : Nat) : LegalizeRule Properties :=
 
 /-- Widen the scalar of type group `typeIdx` to the next power of two, if it is not one. -/
 def widenScalarToNextPow2 (typeIdx : TypeGroup) : LegalizeRule Properties :=
-  fun query => match query.getLLT! typeIdx with
-    | .scalar width =>
+  fun query => match query.getLLT? typeIdx with
+    | some (.scalar width) =>
       if width.nextPowerOfTwo = width then none
       else some (.widenScalar typeIdx width.nextPowerOfTwo)
-    | .pointer _ => none
+    | _ => none
 
 /--
 Ensure the scalar of type group `typeIdx` is as wide as the scalar of type group `sameAs`.
 Unlike LLVM's `scalarSameSizeAs`, this only widens.
 -/
 def scalarSameSizeAs (typeIdx sameAs : TypeGroup) : LegalizeRule Properties :=
-  fun query => match query.getLLT! sameAs with
-    | .scalar width => minScalar typeIdx width query
-    | .pointer _ => none
+  fun query => match query.getLLT? sameAs with
+    | some (.scalar width) => minScalar typeIdx width query
+    | _ => none
 
 /-- Narrow the scalar to the width selected by `mutation` if `predicate` is true. -/
 def narrowScalarIf (predicate : LegalityPredicate Properties)
@@ -228,7 +244,7 @@ structure TypePairAndMemDesc where
 def LegalizeRule.legalForTypesWithMemDesc (descs : List TypePairAndMemDesc) :
     LegalizeRule MachineMemOperand :=
   legalIf fun query => descs.any fun desc =>
-    query.getLLT! (.type 0) == desc.valueType && query.getLLT! (.type 1) == desc.pointerType &&
+    query.getLLT? (.type 0) == some desc.valueType && query.getLLT? (.type 1) == some desc.pointerType &&
       query.properties.size.toNat == desc.memSize &&
       -- The memory operand's alignment is in bytes.
       desc.minAlign ≤ 8 * query.properties.alignment.toNat
@@ -257,8 +273,9 @@ Determine what action should be taken to legalize `op`, using the first rule of 
 applies.
 -/
 def LegalizerInfo.getAction (info : LegalizerInfo) (ctx : IRContext OpCode) (op : OperationPtr)
-    (opcode : GMIR) : LegalizeAction :=
-  match LegalityQuery.of? ctx op opcode with
+    (opcode : GMIR) (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind)
+    (hcode : op.getOpType ctx hop = opcode := by grind) : LegalizeAction :=
+  match LegalityQuery.of? ctx op opcode hop hctx hcode with
   | some query => info.getActionFor opcode query
   | none => .unsupported
 

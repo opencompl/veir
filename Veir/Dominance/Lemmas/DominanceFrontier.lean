@@ -25,7 +25,7 @@ namespace BlockPtr.InDominanceFrontier
 
 /-- A reachable predecessor can witness frontier membership. -/
 theorem of_predecessor {predecessor : BlockPtr}
-    (ssa : region.hasSSADominance ctx = true)
+    (ssa : region.hasSSADominance! ctx = true)
     (reachable : block.LocallyReachable region ctx)
     (predecessorReachable : predecessor.LocallyReachable region ctx)
     (successor : block ∈ predecessor.getSuccessors! ctx.raw)
@@ -48,7 +48,7 @@ theorem exists_predecessor (frontier : block.InDominanceFrontier dominator regio
 /-- Frontier membership is restricted to SSA regions. -/
 @[grind →]
 theorem hasSSADominance (frontier : block.InDominanceFrontier dominator region ctx) :
-    region.hasSSADominance ctx = true :=
+    region.hasSSADominance! ctx = true :=
   frontier.1
 
 /-- The block whose frontier is taken is reachable in the region. -/
@@ -70,7 +70,7 @@ theorem locallyReachable_frontier
 
 /-- A reachable block with a self-loop belongs to its own dominance frontier. -/
 theorem self_of_successor
-    (ssa : region.hasSSADominance ctx = true)
+    (ssa : region.hasSSADominance! ctx = true)
     (reachable : block.LocallyReachable region ctx)
     (successor : block ∈ block.getSuccessors! ctx.raw) :
     block.InDominanceFrontier block region ctx := by

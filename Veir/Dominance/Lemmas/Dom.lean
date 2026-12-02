@@ -83,7 +83,7 @@ theorem not_mem_results_of_mem_operands_of_dominates
     (ctxDom : ctx.Dom root) (op₁Rooted : op₁.RootedAt root ctx)
     (op₁Reachable : op₁.LocallyReachable region₁ ctx)
     (op₂Region : op₂.getParentRegion! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (op₂Reachable : op₂.HierarchicallyReachable ctx) :
     op₁.Dominates op₂ ctx enclosingOk →
     ∀ value, value ∈ op₁.getOperands! ctx.raw → value ∉ op₂.getResults! ctx.raw := by

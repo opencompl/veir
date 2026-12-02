@@ -32,13 +32,16 @@ refined variable states produce refined operand arrays. -/
 theorem VariableState.getOperandValues_isRefinedBy
     {srcVars : VariableState ctx} {tgtVars : VariableState ctx'} {mapping : ValueMapping ctx ctx'}
     (hRef : srcVars.isRefinedBy tgtVars mapping) (opIn : op.InBounds ctx.raw)
+    (opIn' : op'.InBounds ctx'.raw)
     (hOperands : op'.getOperands! ctx'.raw = mapping.applyToArray (op.getOperands! ctx.raw))
     (hSrc : srcVars.getOperandValues op = some srcVal) :
     ∃ tgtVal, tgtVars.getOperandValues op' = some tgtVal ∧ srcVal ⊒ tgtVal := by
   simp only [VariableState.isRefinedBy] at hRef
-  have ⟨hsize, hSrc⟩ := VariableState.getOperandValues_eq_some_iff.mp hSrc
+  have ⟨hsize, hSrc⟩ :=
+    (VariableState.getOperandValues_eq_some_iff (opAllocated := opIn)).mp hSrc
   have hSrc₂ := Array.mapM_option_isSome (f := tgtVars.getVar?) (l := op'.getOperands! ctx'.raw)
   have ⟨r, hr⟩ := hSrc₂ (by grind [ValueMapping.applyToArray])
+  rw [OperationPtr.getOperands!_eq_getOperands opIn'] at hr
   simp only [getOperandValues, hr, Option.some.injEq, exists_eq_left']
   simp only [RuntimeValue.arrayIsRefinedBy]
   constructor
@@ -114,7 +117,7 @@ theorem interpretOp_monotone
   have ⟨operands, hSrcOps⟩ : ∃ operands, state.variables.getOperandValues op = some operands := by
     grind [interpretOp]
   obtain ⟨operands', hTgtOps, hOpsRef⟩ :=
-    VariableState.getOperandValues_isRefinedBy hState.2 opIn hPreserves.operands hSrcOps
+    VariableState.getOperandValues_isRefinedBy hState.2 opIn opIn' hPreserves.operands hSrcOps
   -- Add the refinement of `interpretOp'` on `op` with `operands` and `operands'`
   have hPR1 := interpretOp'_monotone (op.getOpType! ctx.raw)
     (op.getProperties! ctx.raw (op.getOpType! ctx.raw)) (op.getResultTypes! ctx.raw)
@@ -134,12 +137,17 @@ theorem interpretOp_monotone
     simp only [Interp.isRefinedBy_ok_target_iff, Prod.exists]
     have ⟨resValues, hinterp', hResValues⟩ :=
       (interpretOp_ok_iff_of_getOperandValues_eq_some hSrcOps).mp hsrc
+    rw [OperationPtr.getOpType!_eq_getOpType opIn,
+      OperationPtr.getProperties!_eq_getProperties opIn
+        (opCode := op.getOpType ctx.raw opIn) (OperationPtr.getOpType!_eq_getOpType opIn),
+      OperationPtr.getResultTypes!_eq_getResultTypes opIn,
+      OperationPtr.getSuccessors!_eq_getSuccessors opIn] at hPR1
     simp only [hinterp', Interp.isRefinedBy_ok_target_iff, OperationResult.isRefinedBy,
       Prod.exists] at hPR1
     have ⟨resValues', memory'₂, act', hinterp'Tgt, ⟨resValuesRef, memoryRef, actRef⟩⟩ := hPR1
     simp only [← hInterp'Eq] at hinterp'Tgt
     simp only [interpretOp, hTgtOps, bind, hinterp'Tgt, liftM, monadLift, MonadLift.monadLift]
-    have := interpretOp'_results_conform (opInBounds := opIn') opVerif' (VariableState.getOperandValues_conforms hTgtOps) hinterp'Tgt
+    have := interpretOp'_results_conform (opInBounds := opIn') opVerif' (VariableState.getOperandValues_conforms (opAllocated := opIn') hTgtOps) hinterp'Tgt
     have ⟨v, hv⟩ := (VariableState.setResultValues?_isSome_iff_conforms state'.variables opIn').mp this
     simp only [hv, Interp.pure_eq, Interp.withBlame_ok, Interp.ok.injEq, Prod.mk.injEq]
     have stateVarRef : state.variables.isRefinedBy state'.variables mapping := by grind [InterpreterState.isRefinedBy]

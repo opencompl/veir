@@ -13,10 +13,10 @@ namespace Veir
 private def runAndPrint
     (analyses : Array DataFlowAnalysis)
     (ctx : WfIRContext OpCode)
-    (op : OperationPtr) : ExceptT String IO (WfIRContext OpCode) := do
-      let some dfCtx := fixpointSolve op analyses ctx
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+      let some dfCtx := fixpointSolve op analyses ctx hop
         | throw "dataflow analyses did not converge"
-      printDataFlowFacts op analyses dfCtx ctx
+      printDataFlowFacts op analyses dfCtx ctx hop
       return ctx
 
 /--
@@ -31,7 +31,7 @@ def PrintDataFlowPass : Pass OpCode :=
         { description := "Print sparse conditional constant propagation and liveness facts." }
       |>.insert "mod-arith-ranges"
         { description := "Print ModArith range-analysis facts." }
-    run := fun options ctx op _ => do
+    run := fun options ctx op hop => do
       let mut analyses := #[]
       if options.getD "sccp" false then
         analyses := analyses ++ #[SparseConstantPropagationAnalysis, DeadCodeAnalysis]
@@ -39,6 +39,7 @@ def PrintDataFlowPass : Pass OpCode :=
         analyses := analyses.push ModArithRangeAnalysis
       if analyses.isEmpty then
         throw "select at least one analysis (sccp or mod-arith-ranges)"
-      runAndPrint analyses ctx op }
+      let _ ← runAndPrint analyses ctx op hop
+      return ⟨ctx, hop⟩ }
 
 end Veir

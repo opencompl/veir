@@ -16,8 +16,8 @@ public section
 
 /-- Whether this operation implements the branch operation interface. -/
 def OperationPtr.isBranchLike {OpInfo : Type} [HasOpInfo OpInfo]
-    (op : OperationPtr) (raw : IRContext OpInfo) : Bool :=
-  (HasOpInfo.branchOpInterface? (op.getOpType! raw)).isSome
+    (op : OperationPtr) (raw : IRContext OpInfo) (hop : op.InBounds raw := by grind) : Bool :=
+  (HasOpInfo.branchOpInterface? (op.getOpType raw hop)).isSome
 
 namespace BranchOpInterface
 
@@ -43,22 +43,44 @@ def getSegmentedSuccessorOperands?
     beginOperandIndex := forwardedStart
   }
 
+@[grind →]
+theorem getSegmentedSuccessorOperands?_subset
+    (h : getSegmentedSuccessorOperands? fixed segments operands index = some result) :
+    ∀ value ∈ result.forwardedOperands, value ∈ operands := by
+  unfold getSegmentedSuccessorOperands? at h
+  simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff] at h
+  grind
+
 /--
   Return the operands passed to `successorIndex` of a branch operation.
 -/
 def getSuccessorOperands? {OpInfo : Type} [HasOpInfo OpInfo]
-    (branchOp : OperationPtr) (successorIndex : Nat) (raw : IRContext OpInfo) :
-    Option SuccessorOperands := do
-  let opType := branchOp.getOpType! raw
+    (branchOp : OperationPtr) (successorIndex : Nat) (raw : IRContext OpInfo)
+    (hop : branchOp.InBounds raw := by grind) : Option SuccessorOperands := do
+  let opType := branchOp.getOpType raw hop
   let some interface := HasOpInfo.branchOpInterface? opType | none
-  interface.getSuccessorOperandsImpl? (branchOp.getProperties! raw opType)
-    (branchOp.getOperands! raw) successorIndex
+  interface.getSuccessorOperandsImpl? (branchOp.getProperties raw opType hop)
+    (branchOp.getOperands raw hop) successorIndex
+
+@[grind →]
+theorem getSuccessorOperands?_inBounds {OpInfo : Type} [HasOpInfo OpInfo]
+    {ctx : WfIRContext OpInfo} {hop : op.InBounds ctx.raw}
+    (h : getSuccessorOperands? op index ctx.raw hop = some result) :
+    ∀ value ∈ result.forwardedOperands, value.InBounds ctx.raw := by
+  unfold getSuccessorOperands? at h
+  dsimp only at h
+  split at h
+  · rename_i interface hinterface
+    intro value hmem
+    apply OperationPtr.getOperands_inBounds (operation := op) (by grind) hop
+    exact interface.successorOperands_subset _ _ _ _ h value hmem
+  · contradiction
 
 /-- Return the SSA value forwarded to a successor block argument. -/
 def getSuccessorOperand? {OpInfo : Type} [HasOpInfo OpInfo]
     (branchOp : OperationPtr) (successorIndex blockArgumentIndex : Nat)
-    (raw : IRContext OpInfo) : Option ValuePtr :=
-  getSuccessorOperands? branchOp successorIndex raw >>= fun operands =>
+    (raw : IRContext OpInfo) (hop : branchOp.InBounds raw := by grind) : Option ValuePtr :=
+  getSuccessorOperands? branchOp successorIndex raw hop >>= fun operands =>
     operands[blockArgumentIndex]?
 
 /--
@@ -69,13 +91,25 @@ determined.
 -/
 def getSuccessorIndexForOperands? {OpInfo : Type} [HasOpInfo OpInfo]
     (branchOp : OperationPtr) (operands : Array (Option RuntimeValue))
-    (raw : IRContext OpInfo) : Option Nat := do
-  let opType := branchOp.getOpType! raw
+    (raw : IRContext OpInfo) (hop : branchOp.InBounds raw := by grind) : Option Nat := do
+  let opType := branchOp.getOpType raw hop
   let some interface := HasOpInfo.branchOpInterface? opType | none
   let index ← interface.getSuccessorIndexForOperandsImpl?
-    (branchOp.getProperties! raw opType) operands
-  guard (index < branchOp.getNumSuccessors! raw)
+    (branchOp.getProperties raw opType hop) operands
+  guard (index < branchOp.getNumSuccessors raw hop)
   return index
+
+@[grind →]
+theorem getSuccessorIndexForOperands?_lt {OpInfo : Type} [HasOpInfo OpInfo]
+    {ctx : IRContext OpInfo} {op : OperationPtr} {operands : Array (Option RuntimeValue)}
+    {hop : op.InBounds ctx} (h : getSuccessorIndexForOperands? op operands ctx hop = some index) :
+    index < op.getNumSuccessors ctx hop := by
+  unfold getSuccessorIndexForOperands? at h
+  dsimp only at h
+  split at h
+  · simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff, guard, failure] at h
+    grind
+  · contradiction
 
 /--
 Return the successor selected by the known constant operands of a branch operation.
@@ -84,9 +118,9 @@ not a supported branch or a single successor cannot be determined.
 -/
 def getSuccessorForOperands? {OpInfo : Type} [HasOpInfo OpInfo]
     (branchOp : OperationPtr) (operands : Array (Option RuntimeValue))
-    (raw : IRContext OpInfo) : Option BlockPtr := do
-  let index ← getSuccessorIndexForOperands? branchOp operands raw
-  (branchOp.getSuccessors! raw)[index]?
+    (raw : IRContext OpInfo) (hop : branchOp.InBounds raw := by grind) : Option BlockPtr := do
+  let index ← getSuccessorIndexForOperands? branchOp operands raw hop
+  (branchOp.getSuccessors raw hop)[index]?
 
 end BranchOpInterface
 

@@ -22,10 +22,10 @@ public section
 /-! ## `llvm.intr.assume`
   An assume only adds UB, so dropping it is always a refinement.
 -/
-def dropAssumeLocal (ctx : WfIRContext OpCode) (op : OperationPtr) :
-    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  if op.getOpType! ctx.raw ≠ .llvm .intr__assume then return (ctx, none)
-  some (ctx, some (#[], #[]))
+def dropAssumeLocal (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (LocalRewriteResult ctx) := do
+  if op.getOpType ctx.raw ≠ .llvm .intr__assume then return { ctx := ctx, replacements := none }
+  some { ctx := ctx, replacements := some (#[], #[]) }
 
 def dropAssume := RewritePattern.fromLocalRewrite dropAssumeLocal
 

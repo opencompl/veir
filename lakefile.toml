@@ -37,3 +37,7 @@ root = "Exe.VeirInterpret"
 [[lean_exe]]
 name = "veir2mir"
 root = "Exe.VeirToMIR"
+
+[[lean_exe]]
+name = "native-unit-tests"
+root = "Exe.NativeUnitTests"

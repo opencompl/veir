@@ -307,7 +307,7 @@ end BlockPtr.Dominates
 theorem BlockPtr.ProperlyDominatesInRegion.not_dominates_reverse
     {source target : BlockPtr} {region : RegionPtr}
     (dominance : source.ProperlyDominatesInRegion target region ctx)
-    (ssa : region.hasSSADominance ctx)
+    (ssa : region.hasSSADominance! ctx)
     (rooted : target.RootedAt root ctx)
     (reachable : target.LocallyReachable region ctx) :
     ¬ target.Dominates source ctx := by
@@ -392,7 +392,7 @@ theorem BlockPtr.ProperlyDominatesInRegion.hierarchicallyReachable_dominator_of_
 properly dominates the block. -/
 theorem OperationPtr.ProperlyDominates.properlyDominatesBlock_of_firstOp {firstOp : OperationPtr}
     (blockParent : block.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (first : block.getFirstOp! ctx.raw = some firstOp)
     (dominance : op.ProperlyDominates firstOp ctx false) :
     op.ProperlyDominatesBlock block ctx false := by
@@ -445,7 +445,7 @@ theorem OperationPtr.ProperlyDominatesBlock.dominatesIp_predecessor_exit
 /-- Dominating an SSA block's start, excluding enclosing operations, properly dominates the block. -/
 theorem OperationPtr.DominatesIp.properlyDominatesBlock_of_atStart
     (blockParent : block.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (dominance : op.DominatesIp (InsertPoint.atStart! block ctx.raw) ctx) :
     op.ProperlyDominatesBlock block ctx false := by
   have blockInBounds : block.InBounds ctx.raw := by
@@ -466,16 +466,16 @@ theorem OperationPtr.DominatesIp.properlyDominatesBlock_of_atStart
 
 grind_pattern OperationPtr.DominatesIp.properlyDominatesBlock_of_atStart =>
   op.DominatesIp (InsertPoint.atStart! block ctx.raw) ctx false,
-  block.getParent! ctx.raw, some region, region.hasSSADominance ctx where
+  block.getParent! ctx.raw, some region, region.hasSSADominance! ctx where
   guard block.getParent! ctx.raw = some region
-  guard region.hasSSADominance ctx = true
+  guard region.hasSSADominance! ctx = true
 
 /-- In an SSA region, an operation dominating a successor block's entry also dominates
 the predecessor's exit. No CFG reachability is required. -/
 theorem OperationPtr.DominatesIp.predecessor_exit_of_successor_entry
     (blockParent : block.getParent! ctx.raw = some region)
     (succParent : succ.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (hsucc : succ ∈ block.getSuccessors! ctx.raw) :
     op.DominatesIp (InsertPoint.atStart! succ ctx.raw) ctx →
     op.DominatesIp (.atEnd block) ctx := by
@@ -488,7 +488,7 @@ predecessor's exit or is an argument of the successor. -/
 theorem ValuePtr.DominatesIp.predecessor_exit_of_successor_entry {value : ValuePtr}
     (blockParent : block.getParent! ctx.raw = some region)
     (succParent : succ.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (hsucc : succ ∈ block.getSuccessors! ctx.raw) :
     value.DominatesIp (InsertPoint.atStart! succ ctx.raw) ctx →
     value.DominatesIp (.atEnd block) ctx ∨ value ∈ succ.getArguments! ctx.raw := by

@@ -14,7 +14,7 @@ variable [HasOpInfo OpInfo] {ctx : IRContext OpInfo}
 
 theorem Rewriter.insertOp.operationList {block : BlockPtr}
   (blockIn : block.InBounds ctx) (ctxWf : ctx.WellFormed)
-  (hwf : ip.block! ctx = some block')
+  (hwf : ip.block ctx = some block')
   (h : Rewriter.insertOp ctx op ip opIn ipIn ctxIn = some ctx') :
   block.operationList ctx' (by grind [Rewriter.insertOp_WellFormed]) (by grind) =
   if h: block = block' then
@@ -35,7 +35,6 @@ theorem Rewriter.insertOp.operationList {block : BlockPtr}
     simp [BlockPtr.operationList_iff_BlockPtr_OpChain.mp this,
           BlockPtr.operationList_iff_BlockPtr_OpChain.mp hArray]
   · have h := BlockPtr.opChain_OperationPtr_linkBetweenWithParent_other (ctx := ctx) h (array := array) (block' := block)
-    simp only [← InsertPoint.prev!_eq_prev] at h
     have h := h (by grind [InsertPoint.prev.maybe₁_parent_of_opChain])
     have h := h (by grind [InsertPoint.next.maybe₁_parent_of_opChain])
     have h := h (by grind) (by grind)
@@ -66,9 +65,11 @@ theorem Rewriter.detachOp.operationList_size
     simp only [BlockPtr.operationList_iff_BlockPtr_OpChain.mp (BlockPtr.opChain_detachOp_other hArray hArray' hparent (by grind))]
     simp [BlockPtr.operationList_iff_BlockPtr_OpChain.mp hArray]
 
+
 @[grind =]
-theorem InsertPoint.block!_detachOp_of_ne {ip : InsertPoint} (ipBlock : ip.block! ctx ≠ op.getParent! ctx) :
-    ip.block! (Rewriter.detachOp ctx op hctx hin hparent) = ip.block! ctx := by
+theorem InsertPoint.block_detachOp_of_ne {ip : InsertPoint}
+    {ipSourceIn : ip.InBounds ctx} (ipBlock : ip.block ctx ipSourceIn ≠ op.getParent ctx hin) :
+    ip.block (Rewriter.detachOp ctx op hctx hin hparent) (by cases ip <;> grind) = ip.block ctx := by
   grind [cases InsertPoint]
 
 @[grind <=]
@@ -100,17 +101,18 @@ theorem Rewriter.detachOp.operationList
     simp only [BlockPtr.operationList_iff_BlockPtr_OpChain.mp (BlockPtr.opChain_detachOp_other hArray hArray' hparent (by grind))]
     simp [BlockPtr.operationList_iff_BlockPtr_OpChain.mp hArray]
 
+
 set_option warn.sorry false in
 theorem Rewriter.insertOp_detachOp_operationList {block : BlockPtr}
   (blockIn : block.InBounds ctx) (ctxWf : ctx.WellFormed)
   (ipIn' : ip.InBounds ctx)
-  (hwf : ip.block! ctx = some block')
-  (hparent' : op.getParent! ctx ≠ some block')
+  (hwf : ip.block ctx = some block')
+  (hparent' : op.getParent ctx hin ≠ some block')
   (h : Rewriter.insertOp (Rewriter.detachOp ctx op hctx hin hparent) op ip opIn ipIn ctxIn = some ctx') :
   block.operationList ctx' (by grind) (by grind) =
   if h: block = block' then
     (block.operationList ctx ctxWf blockIn).insertIdx (ip.idxIn ctx block' (by grind) (by grind) (by grind)) op (by apply InsertPoint.idxIn.le_size_array; grind)
-  else if op.getParent! ctx = block then
+  else if op.getParent ctx hin = block then
     (block.operationList ctx ctxWf blockIn).erase op
   else
     block.operationList ctx ctxWf blockIn := by
@@ -122,15 +124,15 @@ set_option warn.sorry false in
 theorem InsertPoint.idxIn_insertOp_detachOp
   (ctxWf : ctx.WellFormed)
   (ipIn' : ip.InBounds ctx)
-  (hwf : ip.block! ctx = some blockTo)
-  (hparent' : op.getParent! ctx ≠ some blockTo)
+  (hwf : ip.block ctx = some blockTo)
+  (hparent' : op.getParent ctx hin ≠ some blockTo)
   (h : Rewriter.insertOp (Rewriter.detachOp ctx op hctx hin hparent) op ip opIn ipIn ctxIn = some ctx') :
   ip.idxIn ctx' blockTo inBounds parent wf =
   (ip.idxIn ctx blockTo (by grind) (by grind) (by grind)) + 1 := by sorry
 
 def Rewriter.inlineBlock (ctx : IRContext OpInfo) (block : BlockPtr)
     (ip : InsertPoint) (ipIn : ip.InBounds ctx := by grind)
-    (ipBlock : ip.block! ctx = some block' := by grind)
+    (ipBlock : ip.block ctx = some block' := by grind)
     (blockNe : block ≠ block' := by grind)
     (blockIn : block.InBounds ctx := by grind)
     (ctxWf : ctx.WellFormed := by grind) := do
@@ -176,7 +178,7 @@ theorem Rewriter.inlineBlock_wellFormed :
     unfold inlineBlock at h
     have ⟨array, hArray⟩ := ctxWf.opChain block blockIn
     have : array = #[] := by grind
-    have : block.getFirstOp! ctx = none := by grind [BlockPtr.OpChain]
+    have : block.getFirstOp ctx = none := by grind [BlockPtr.OpChain]
     grind
   case succ n ih =>
     intro h
@@ -211,7 +213,7 @@ theorem Rewriter.inlineBlock_inBounds_block :
     unfold inlineBlock at h
     have ⟨array, hArray⟩ := ctxWf.opChain block blockIn
     have : array = #[] := by grind
-    have : block.getFirstOp! ctx = none := by grind [BlockPtr.OpChain]
+    have : block.getFirstOp ctx = none := by grind [BlockPtr.OpChain]
     grind
   case succ n ih =>
     unfold inlineBlock at h
@@ -249,7 +251,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_from
     unfold Rewriter.inlineBlock at hNewCtx
     have ⟨array, hArray⟩ := ctxWf.opChain blockFrom blockIn
     have : array = #[] := by grind
-    have : blockFrom.getFirstOp! ctx = none := by grind [BlockPtr.OpChain]
+    have : blockFrom.getFirstOp ctx = none := by grind [BlockPtr.OpChain]
     grind
   case succ n ih =>
     simp only [BlockPtr.operationList_iff_BlockPtr_OpChain.mp hArray] at hind
@@ -307,7 +309,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_to
     unfold Rewriter.inlineBlock at hNewCtx
     have ⟨array, hArray⟩ := ctxWf.opChain blockFrom blockIn
     have : array = #[] := by grind
-    have : blockFrom.getFirstOp! ctx = none := by grind [BlockPtr.OpChain]
+    have : blockFrom.getFirstOp ctx = none := by grind [BlockPtr.OpChain]
     simp only [Array.take_eq_extract, Array.drop_eq_extract, Array.append_assoc]
     subst array
     simp only [BlockPtr.operationList_iff_BlockPtr_OpChain.mp hArray, Array.empty_append,
@@ -327,7 +329,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_to
     have ctx₀Wf : ctx₀.WellFormed := by grind
     have ctx₁Wf : (Rewriter.detachOp ctx firstOpPtr (by grind) (by grind) (by grind)).WellFormed := by grind [Rewriter.detachOp_WellFormed]
     have ⟨arrayFrom, hArrayFrom⟩ := ctx₀Wf.opChain blockFrom (by grind)
-    have hparent : firstOpPtr.getParent! ctx = some blockFrom := by grind
+    have hparent : firstOpPtr.getParent ctx = some blockFrom := by grind
     have : (blockFrom.operationList ctx₀ (by grind) (by grind)).size = n := by
       have := @Rewriter.insertOp_detachOp_operationList _ _ ctx blockTo firstOpPtr (by grind) (by grind) (by grind) ip (by grind) (by grind) (by grind) ctx₀ blockFrom (by grind) (by grind) (by grind) (by grind) (by grind) h'
       rw [this]
@@ -355,7 +357,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_to
 
 theorem BlockPtr.operationList_Rewriter_inlineBlock_other
     {blockTo} {ip} {blockNe} {ipIn}
-    (hWF : ctx.WellFormed) {ipBlock : ip.block! ctx = some blockTo}
+    (hWF : ctx.WellFormed) {ipBlock : ip.block ctx = some blockTo}
     (hNewCtx : Rewriter.inlineBlock (block' := blockTo) ctx blockFrom ip ipIn ipBlock blockNe blockIn ctxWf = some newCtx)
     (blockIn' : block.InBounds ctx)
     (neFrom : block ≠ blockFrom) (neTo : block ≠ blockTo) :
@@ -368,7 +370,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_other
     unfold Rewriter.inlineBlock at hNewCtx
     have ⟨array, hArray⟩ := ctxWf.opChain blockFrom (by grind)
     have : array = #[] := by grind
-    have : blockFrom.getFirstOp! ctx = none := by grind [BlockPtr.OpChain]
+    have : blockFrom.getFirstOp ctx = none := by grind [BlockPtr.OpChain]
     grind
   case succ n ih =>
     have ⟨array, hArray⟩ := ctxWf.opChain blockFrom (by grind)
@@ -383,7 +385,7 @@ theorem BlockPtr.operationList_Rewriter_inlineBlock_other
     have ctx₀Wf : ctx₀.WellFormed := by grind
     have ctx₁Wf : (Rewriter.detachOp ctx firstOpPtr (by grind) (by grind) (by grind)).WellFormed := by grind [Rewriter.detachOp_WellFormed]
     have ⟨arrayFrom, hArrayFrom⟩ := ctx₀Wf.opChain blockFrom (by grind)
-    have hparent : firstOpPtr.getParent! ctx = some blockFrom := by grind
+    have hparent : firstOpPtr.getParent ctx = some blockFrom := by grind
     have : (blockFrom.operationList ctx₀ (by grind) (by grind)).size = n := by
       have := @Rewriter.insertOp_detachOp_operationList _ _ ctx blockTo firstOpPtr (by grind) (by grind) (by grind) ip (by grind) (by grind) (by grind) ctx₀ blockFrom (by grind) (by grind) (by grind) (by grind) (by grind) h'
       rw [this]

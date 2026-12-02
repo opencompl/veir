@@ -8,9 +8,10 @@ open Veir.Input
 /-! ## Symbols -/
 
 /-- The name of the symbol defined by the operation in `s`. -/
-private def parseSymName? (s : String) : Option String :=
-  let (ctx, op) := parseSourceString! s.toUTF8 (verifyAfterParse := false)
-  (SymbolOp.of? op ctx.raw).map (String.fromUTF8! ·.getSymName.value)
+private def parseSymName? (s : String) : Option String := do
+  let parsed ← (parseSourceStringWithBounds s.toUTF8 (verifyAfterParse := false)).toOption
+  let symbol ← SymbolOp.of? parsed.op parsed.ctx.raw parsed.opIn
+  String.fromUTF8? symbol.getSymName.value
 
 -- Functions are symbols, and so are operations such as globals that are not functions.
 
@@ -42,7 +43,7 @@ private def parseSymName? (s : String) : Option String :=
 A module with a function `caller` calling a function `callee`, and a comdat, which is a nested
 symbol table with a selector.
 -/
-private def parsed := parseSourceString! r#""builtin.module"() ({
+private def parsedResult := parseSourceStringWithBounds r#""builtin.module"() ({
   "func.func"() <{function_type = () -> (), sym_name = "caller"}> ({
     "func.call"() <{callee = @callee}> : () -> ()
     "func.return"() : () -> ()
@@ -55,36 +56,49 @@ private def parsed := parseSourceString! r#""builtin.module"() ({
   }) : () -> ()
 }) : () -> ()"#.toUTF8
 
-private def ctx := parsed.1.raw
+private def parsed := parsedResult.toOption.get (by native_decide)
+private def ctx := parsed.ctx.raw
+private theorem ctxFields : ctx.FieldsInBounds := parsed.ctx.wellFormed.inBounds
 
-private def moduleOp := parsed.2
-private def caller := moduleOp.body! ctx
-private def callOp := caller.body! ctx
-private def callee := caller.next! ctx
-private def comdat := callee.next! ctx
-private def selector := comdat.body! ctx
+private def moduleOp : {op : OperationPtr // op.InBounds ctx} := ⟨parsed.op, parsed.opIn⟩
+private def caller := (moduleOp.val.body parsed.ctx moduleOp.property).get (by native_decide)
+private def callOp := (caller.val.body parsed.ctx caller.property).get (by native_decide)
+private def callee := (caller.val.next parsed.ctx caller.property).get (by native_decide)
+private def comdat := (callee.val.next parsed.ctx callee.property).get (by native_decide)
+private def selector := (comdat.val.body parsed.ctx comdat.property).get (by native_decide)
+
+private def lookup (table : {op : OperationPtr // op.InBounds ctx}) (name : String)
+    (htable : table.val.isSymbolTable ctx table.property := by native_decide) : Option OperationPtr :=
+  (table.val.lookupSymbolIn ctx ⟨name.toUTF8⟩ table.property ctxFields htable).map (·.val)
+
+private def nearest (op : {op : OperationPtr // op.InBounds ctx}) : Option OperationPtr :=
+  (op.val.getNearestSymbolTable? ctx op.property ctxFields).map (·.1)
+
+private def lookupNearest (op : {op : OperationPtr // op.InBounds ctx}) (name : String) :
+    Option OperationPtr :=
+  (op.val.lookupNearestSymbolFrom? ctx ⟨name.toUTF8⟩ op.property ctxFields).map (·.val)
 
 -- Modules and comdats are symbol tables, and functions are not.
 
-#guard moduleOp.isSymbolTable ctx
-#guard comdat.isSymbolTable ctx
-#guard !caller.isSymbolTable ctx
+#guard moduleOp.val.isSymbolTable ctx moduleOp.property
+#guard comdat.val.isSymbolTable ctx comdat.property
+#guard !caller.val.isSymbolTable ctx caller.property
 
 -- A symbol table defines the symbols directly in its body, but not those of nested tables.
 
-#guard moduleOp.lookupSymbolIn! ctx ⟨"callee".toUTF8⟩ = some callee
+#guard lookup moduleOp "callee" = some callee.val
 -- TODO: Implement lookup for nested references (`@comdat::@selector`)
-#guard moduleOp.lookupSymbolIn! ctx ⟨"selector".toUTF8⟩ = none
-#guard comdat.lookupSymbolIn! ctx ⟨"selector".toUTF8⟩ = some selector
-#guard moduleOp.lookupSymbolIn! ctx ⟨"unknown".toUTF8⟩ = none
+#guard lookup moduleOp "selector" = none
+#guard lookup comdat "selector" = some selector.val
+#guard lookup moduleOp "unknown" = none
 
 -- An operation is its own nearest symbol table if it is one.
 
-#guard (callOp.getNearestSymbolTable? ctx).map (·.1) = some moduleOp
-#guard (selector.getNearestSymbolTable? ctx).map (·.1) = some comdat
-#guard (comdat.getNearestSymbolTable? ctx).map (·.1) = some comdat
+#guard nearest callOp = some moduleOp.val
+#guard nearest selector = some comdat.val
+#guard nearest comdat = some comdat.val
 
 -- Lookup uses the nearest symbol table only, so `callee` is not visible from the comdat.
 
-#guard callOp.lookupNearestSymbolFrom? ctx ⟨"callee".toUTF8⟩ = some callee
-#guard selector.lookupNearestSymbolFrom? ctx ⟨"callee".toUTF8⟩ = none
+#guard lookupNearest callOp "callee" = some callee.val
+#guard lookupNearest selector "callee" = none

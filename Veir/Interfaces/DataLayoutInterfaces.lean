@@ -68,13 +68,14 @@ inductive GEPIndex (α : Type) where
   each constant index, and the sentinel `-2^31` for each dynamic one, which takes
   the next of the `dynamic` operands.
 -/
-def GEPIndex.decode [Inhabited α] (rawConstantIndices : Array Int) (dynamic : Array α) :
-    Array (GEPIndex α) := Id.run do
+def GEPIndex.decode? (rawConstantIndices : Array Int) (dynamic : Array α) :
+    Option (Array (GEPIndex α)) := do
   let mut next := 0
   let mut indices := #[]
   for raw in rawConstantIndices do
     if raw = -2147483648 then
-      indices := indices.push (.dynamic dynamic[next]!)
+      let value ← dynamic[next]?
+      indices := indices.push (.dynamic value)
       next := next + 1
     else
       indices := indices.push (.const raw)
@@ -131,8 +132,10 @@ def gepOffsets (layout : DataLayout) (elemType : Attribute) (indices : Array (GE
       outer := type
     | .llvmStructType { packed, body, .. }, .const c =>
       let (offsets, _) := structLayout (← body.mapM layout.query) packed
-      offset := offset + offsets[c.toNat]!
-      outer := body[c.toNat]!
+      let fieldOffset ← offsets[c.toNat]?
+      let fieldType ← body[c.toNat]?
+      offset := offset + fieldOffset
+      outer := fieldType
     | _, _ => none
   return (offset, dynamic)
 

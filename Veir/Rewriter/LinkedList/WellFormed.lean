@@ -1,7 +1,10 @@
 module
 
+import Veir.Meta.Tactic.ReadCertificates
+
 public import Veir.Rewriter.InsertPoint
 public import Veir.Rewriter.LinkedList.Basic
+import all Veir.Rewriter.LinkedList.Basic
 
 import Veir.Rewriter.LinkedList.GetSet
 
@@ -860,6 +863,14 @@ theorem RegionPtr.blockChain_BlockPtr_linkBetweenWithParent_self
     (bipPrev : bip.prev! ctx = prevBlock)
     (hBlockChain : RegionPtr.BlockChain parent ctx array) :
     RegionPtr.BlockChain parent newCtx (array.insertIdx (bip.idxIn ctx parent (by grind) (by grind) ctxWf) block (by apply BlockInsertPoint.idxIn.le_size_array; grind)) := by
+  have hDetached : block.getParent! ctx = none := by
+    have h := hctx
+    unfold BlockPtr.linkBetweenWithParent BlockPtr.setParentWithCheck at h
+    grind
+  have hFresh : block ∉ array := by
+    intro hmem
+    have hParent := hBlockChain.opParent hmem
+    grind
   constructor
   case inBounds => grind
   case arrayInBounds => grind [Array.mem_insertIdx]
@@ -894,7 +905,8 @@ theorem RegionPtr.blockChain_BlockPtr_linkBetweenWithParent_self
       · grind [RegionPtr.BlockChain_array_injective,
           BlockInsertPoint.prev!_eq_getElem!_idxIn]
       · by_cases h₃ : i - 1 = idx
-        · grind [RegionPtr.BlockChain_array_injective]
+        · read_bounds
+          grind (gen := 20) [RegionPtr.BlockChain_array_injective]
         · grind [RegionPtr.BlockChain_array_injective]
   case next =>
     intro i hi
@@ -909,7 +921,7 @@ theorem RegionPtr.blockChain_BlockPtr_linkBetweenWithParent_self
       · by_cases h₃ : i = idx
         · grind [RegionPtr.BlockChain_array_injective]
         · have : i > idx := by grind
-          cases hidx : idx <;> grind [RegionPtr.BlockChain_array_injective]
+          cases hidx : idx <;> read_bounds <;> grind (gen := 20) [RegionPtr.BlockChain_array_injective]
 
 
 theorem RegionPtr.blockChain_BlockPtr_linkBetweenWithParent_other

@@ -21,38 +21,56 @@ open Veir.Input
 open Veir
 
 /-- Returns true if `op` is a viable zero-argument `@main` function. -/
-private def isZeroArgMainFunc (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
-  match FunctionOp.of? op ctx with
+private def isZeroArgMainFunc (ctx : IRContext OpCode) (op : OperationPtr)
+    (hop : op.InBounds ctx) : Bool :=
+  match FunctionOp.of? op ctx hop with
   | some funcOp =>
     String.fromUTF8! funcOp.getSymName.value == "main" && funcOp.getNumArguments == 0
   | none => false
 
-/-- Scan the module's top-level ops for entry points. -/
-partial def scanEntryPoints (ctx : IRContext OpCode) (op : Option OperationPtr)
-    (entryPoints : List {op : OperationPtr // op.isFunctionLike ctx} := []) :
-    IO (List {op : OperationPtr // op.isFunctionLike ctx}) := do
+private abbrev CertifiedOperation (ctx : WfIRContext OpCode) := {op : OperationPtr // op.InBounds ctx.raw}
+
+private def nextCertifiedOperation (ctx : WfIRContext OpCode) (op : CertifiedOperation ctx) :
+    Option (CertifiedOperation ctx) :=
+  match h : op.val.getNextOp ctx.raw op.property with
+  | none => none
+  | some next => some ⟨next, by have hop := op.property; grind⟩
+
+private def firstTopLevelOp (ctx : WfIRContext OpCode) (root : OperationPtr)
+    (hroot : root.InBounds ctx.raw) : Option (CertifiedOperation ctx) := do
+  rlet! region ← (root.getRegions ctx.raw hroot)[0]?
+  have hregion : (region : RegionPtr).InBounds ctx.raw := by
+    apply OperationPtr.getRegions_inBounds (by grind) hroot
+    grind [Array.mem_of_getElem?]
+  rlet! block ← region.getFirstBlock ctx.raw hregion
+  have hblock : (block : BlockPtr).InBounds ctx.raw := by grind
+  rlet! op ← block.getFirstOp ctx.raw hblock
+  return ⟨op, by grind⟩
+
+/-- Scan certified top-level operations for entry points. -/
+partial def scanEntryPoints (ctx : WfIRContext OpCode) (op : Option (CertifiedOperation ctx))
+    (entryPoints : List {op : CertifiedOperation ctx // op.val.isFunctionLike ctx.raw op.property} := []) :
+    IO (List {op : CertifiedOperation ctx // op.val.isFunctionLike ctx.raw op.property}) := do
   match op with
   | none => return entryPoints
   | some op =>
-    if hIsFunc : op.isFunctionLike ctx then
-      let entryPoints := if isZeroArgMainFunc ctx op then ⟨op, hIsFunc⟩ :: entryPoints else entryPoints
-      scanEntryPoints ctx (op.getNextOp! ctx) entryPoints
+    if hIsFunc : op.val.isFunctionLike ctx.raw op.property then
+      let entryPoints := if isZeroArgMainFunc ctx.raw op.val op.property then
+        ⟨op, hIsFunc⟩ :: entryPoints else entryPoints
+      scanEntryPoints ctx (nextCertifiedOperation ctx op) entryPoints
     else
-      match op.getOpType! ctx with
+      match op.val.getOpType ctx.raw op.property with
       | .llvm .module_flags | .llvm .mlir__global =>
-        scanEntryPoints ctx (op.getNextOp! ctx) entryPoints
+        scanEntryPoints ctx (nextCertifiedOperation ctx op) entryPoints
       | _ =>
         IO.eprintln "Error: unsupported top-level operation; expected a function, llvm.mlir.global, or llvm.module_flags"
         IO.Process.exit 1
 
 /-- Resolve the unique entry point of the module, if one exists. -/
-def resolveEntryPoint (ctx : IRContext OpCode) (moduleOp : OperationPtr) :
-    IO {op : OperationPtr // op.isFunctionLike ctx} := do
-  let region := moduleOp.getRegion! ctx 0
-  let entryPoints ←
-    match region.getFirstBlock! ctx with
-    | none => pure []
-    | some blockPtr => scanEntryPoints ctx (blockPtr.getFirstOp! ctx)
+def resolveEntryPoint (ctx : WfIRContext OpCode) (moduleOp : OperationPtr)
+    (hmodule : moduleOp.InBounds ctx.raw) :
+    IO {op : CertifiedOperation ctx // op.val.isFunctionLike ctx.raw op.property} := do
+  let entryPoints ← scanEntryPoints ctx (firstTopLevelOp ctx moduleOp hmodule)
   match entryPoints with
   | [] =>
     IO.eprintln "Error: No entry point: define a zero-argument function named 'main'"
@@ -72,31 +90,34 @@ private def expectOk (what : String) : Interp α → IO α
     IO.eprintln s!"error: failed to initialize {what}"
     IO.Process.exit 1
 
+private abbrev CertifiedGlobal (ctx : WfIRContext OpCode) :=
+  {op : CertifiedOperation ctx // op.val.getOpType ctx.raw op.property = .llvm .mlir__global}
+
 /--
   Give each global and function of the module an object, before any of them
   is initialized, so that an initializer can take the address of any symbol.
   A function gets an object of no bytes. Returns the globals still to be
   initialized, with their objects, and the functions.
 -/
-partial def allocateGlobals (ctx : WfIRContext OpCode) (op : Option OperationPtr)
-    (mem : MemoryState) (pending : Array (OperationPtr × Data.Pointer) := #[])
-    (functions : CTree.FunctionMap := {}) :
-    IO (MemoryState × Array (OperationPtr × Data.Pointer) × CTree.FunctionMap) := do
+partial def allocateGlobals (ctx : WfIRContext OpCode) (op : Option (CertifiedOperation ctx))
+    (mem : MemoryState) (pending : Array (CertifiedGlobal ctx × Data.Pointer) := #[])
+    (functions : CTree.FunctionMap ctx := {}) :
+    IO (MemoryState × Array (CertifiedGlobal ctx × Data.Pointer) × CTree.FunctionMap ctx) := do
   let some op := op | return (mem, pending, functions)
   let raw : IRContext OpCode := ctx
-  let (mem, pending, functions) ← match op.getOpType! raw with
+  let (mem, pending, functions) ← match hcode : op.val.getOpType raw op.property with
     | .llvm .mlir__global => do
-      let props : LLVMGlobalProperties := op.getProperties! raw (OpCode.llvm .mlir__global)
+      let props : LLVMGlobalProperties := op.val.getProperties raw (OpCode.llvm .mlir__global)
       let name := "@" ++ String.fromUTF8! props.sym_name.value
       let some size := DataLayout.riscv64.getTypeAllocSize props.global_type.val
         | IO.eprintln s!"error: cannot size global {name}"; IO.Process.exit 1
       -- The new object is the last one.
       let index := mem.objects.size
       let (mem, ptr) ← expectOk name (mem.alloc size.toUInt64)
-      pure ({ mem with globals := mem.globals.insert name index }, pending.push (op, ptr),
+      pure ({ mem with globals := mem.globals.insert name index }, pending.push (⟨op, hcode⟩, ptr),
         functions)
     | _ =>
-      match FunctionOp.of? op raw with
+      match FunctionOp.of? op.val raw with
       | some funcOp =>
         let name := "@" ++ String.fromUTF8! funcOp.getSymName.value
         let index := mem.objects.size
@@ -104,18 +125,21 @@ partial def allocateGlobals (ctx : WfIRContext OpCode) (op : Option OperationPtr
         pure ({ mem with globals := mem.globals.insert name index }, pending,
           functions.insert name op)
       | none => pure (mem, pending, functions)
-  allocateGlobals ctx (op.getNextOp! raw) mem pending functions
+  allocateGlobals ctx (nextCertifiedOperation ctx op) mem pending functions
 
 /--
   Fill the object of a global with its `value`, or with what its initializer
   region returns. A global with neither stays poison. With `useCTree`, the
   initializer region runs with the CTree-based interpreter.
 -/
-def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
-    (op : OperationPtr) (ptr : Data.Pointer) (mem : MemoryState) (useCTree : Bool) :
+def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap ctx)
+    (operation : CertifiedGlobal ctx) (ptr : Data.Pointer) (mem : MemoryState) (useCTree : Bool) :
     IO MemoryState := do
   let raw : IRContext OpCode := ctx
-  let props : LLVMGlobalProperties := op.getProperties! raw (OpCode.llvm .mlir__global)
+  let op := operation.val.val
+  have hop := operation.val.property
+  have hcode := operation.property
+  let props : LLVMGlobalProperties := op.getProperties raw (OpCode.llvm .mlir__global)
   let name := "@" ++ String.fromUTF8! props.sym_name.value
   match props.value with
   | some (.integerAttr a) =>
@@ -124,8 +148,7 @@ def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
   | some (.stringAttr str) => expectOk name (mem.store ptr str.value)
   | some _ => IO.eprintln s!"error: unsupported value of global {name}"; IO.Process.exit 1
   | none =>
-    if hop : ¬op.InBounds ctx.raw then pure mem
-    else if h : op.getNumRegions ctx.raw ≠ 1 then pure mem
+    if h : op.getNumRegions ctx.raw ≠ 1 then pure mem
     else
       let region := op.getRegion ctx.raw 0
       match region.getFirstBlock ctx.raw with
@@ -143,8 +166,8 @@ def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
   Give each global and function of the module an object before `main` runs,
   in two passes: first every object, then every initial value.
 -/
-def materializeGlobals (ctx : WfIRContext OpCode) (op : Option OperationPtr)
-    (mem : MemoryState) (useCTree : Bool) : IO (MemoryState × CTree.FunctionMap) := do
+def materializeGlobals (ctx : WfIRContext OpCode) (op : Option (CertifiedOperation ctx))
+    (mem : MemoryState) (useCTree : Bool) : IO (MemoryState × CTree.FunctionMap ctx) := do
   let (mem, pending, functions) ← allocateGlobals ctx op mem
   let mem ← pending.foldlM
     (fun mem (op, ptr) => initializeGlobal ctx functions op ptr mem useCTree) mem
@@ -172,7 +195,6 @@ def parseArgs (args : List String) : Except String VeirInterpretArgs := do
     throw s!"Unrecognized flag '{flag}'."
   return { filename := ← inputSourceOfArgs positional, useCTree }
 
-set_option warn.sorry false in
 def main (args : List String) : IO Unit := do
   enableExitOnPanic
   let { filename, useCTree } ←
@@ -184,20 +206,22 @@ def main (args : List String) : IO Unit := do
       IO.eprintln "  Reads the program from standard input if no filename is given."
       IO.eprintln "  --ctree runs `main` and global initializers with the CTree-based interpreter."
       IO.Process.exit 2
-  match ← parseSourceFile filename (allowUnregisteredDialect := true) with
-  | .ok (ctx, op, source) =>
+  match ← parseSourceFileWithBounds filename (allowUnregisteredDialect := true) with
+  | .ok parsed =>
+    let ctx := parsed.ctx
+    let op := parsed.op
+    let source := parsed.source
     let rawCtx : IRContext OpCode := ctx
-    let mainOp ← resolveEntryPoint rawCtx op
-    let mainFunc := FunctionOp.of mainOp.val rawCtx mainOp.property
-    let firstOp := ((op.getRegion! rawCtx 0).getFirstBlock! rawCtx).bind
-      fun b => b.getFirstOp! rawCtx
+    let mainOp ← resolveEntryPoint ctx op parsed.opIn
+    let mainFunc := FunctionOp.of mainOp.val.val rawCtx mainOp.val.property mainOp.property
+    let firstOp := firstTopLevelOp ctx op parsed.opIn
     let (mem, functions) ← materializeGlobals ctx firstOp MemoryState.empty useCTree
     let result :=
       if useCTree then
         CTree.resolveCalls (ctx := ctx) functions
-          (CTree.interpretFunction (ctx := ctx) mainOp.val #[] mem (by sorry)) |>.run
+          (CTree.interpretFunction (ctx := ctx) mainOp.val.val #[] mem mainOp.val.property) |>.run
       else
-        interpretFunction (ctx := ctx) mainFunc #[] mem (by sorry)
+        interpretFunction (ctx := ctx) mainFunc #[] mem mainOp.val.property
     let result := result.map (·.2)
     match result with
     | .ok results => IO.println s!"Program output: {results}"

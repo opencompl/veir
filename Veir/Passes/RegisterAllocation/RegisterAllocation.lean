@@ -16,15 +16,24 @@ Every function is collected and checked by `allocatableFunctions` (`Helper.lean`
 rewritten, so unsupported function shapes are rejected before allocation starts.
 -/
 def RegisterAllocationPass.impl (physical : Bool) (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
-    let funcs ← allocatableFunctions ctx op
-    let mut ctx := ctx
+    (hop : op.InBounds ctx.raw) : ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
+    let funcs ← allocatableFunctions ctx op hop
+    let mut state : {newCtx : WfIRContext OpCode //
+      ∀ ptr : GenericPtr, ptr.InBounds newCtx.raw ↔ ptr.InBounds ctx.raw} := ⟨ctx, by grind⟩
     for (_, entry) in funcs do
-        let (allocated, values) ← allocateBlock ctx entry (collectValues := physical)
-        ctx := allocated
-        if physical then
-            ctx ← renameToPhysicalRegisters ctx values
-    return ctx
+      have hentry : entry.val.InBounds state.val.raw := by
+        have h := (state.property (.block entry.val)).mpr (by simpa using entry.property)
+        simpa using h
+      let allocated ← allocateBlock state.val entry.val (collectValues := physical) hentry
+      if physical then
+        let renamed ← renameToPhysicalRegisters allocated.ctx allocated.values allocated.valuesInBounds
+        state := ⟨renamed.val, fun ptr =>
+          (renamed.property ptr).trans ((allocated.inBounds ptr).trans (state.property ptr))⟩
+      else
+        state := ⟨allocated.ctx, fun ptr => (allocated.inBounds ptr).trans (state.property ptr)⟩
+    return ⟨state.val, by
+      have h := (state.property (.operation op)).mpr (by simpa using hop)
+      simpa using h⟩
 
 public def RegisterAllocationPass : Pass OpCode :=
   { name := "register-allocation-riscv64"

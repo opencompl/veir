@@ -282,21 +282,24 @@ def GMIR.numTypeGroups (opCode : GMIR) : Nat :=
   (info.outOperandList ++ info.inOperandList).toList.eraseDups.length
 
 /-- Each result and operand type of `op`, paired with its type group in `opCode`. -/
-def GMIR.getTypedGroups! {OpInfo : Type} [IsOpCode OpInfo] (opCode : GMIR) (op : OperationPtr)
-    (ctx : IRContext OpInfo) : Array (TypeGroup × TypeAttr) :=
+def GMIR.getTypedGroups {OpInfo : Type} [IsOpCode OpInfo] (opCode : GMIR) (op : OperationPtr)
+    (ctx : IRContext OpInfo) (hop : op.InBounds ctx := by grind)
+    (hctx : ctx.FieldsInBounds := by grind) : Array (TypeGroup × TypeAttr) :=
   let info := opCode.genericOpInfo
-  info.outOperandList.zip (op.getResultTypes! ctx) ++
-    info.inOperandList.zip (op.getOperandTypes! ctx)
+  info.outOperandList.zip (op.getResultTypes ctx hop) ++
+    info.inOperandList.zip (op.getOperandTypes ctx hop hctx)
 
 private def OperationPtr.verifyGMIRICmp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (opIn : op.InBounds ctx.raw)
+    (hOperands : op.getNumOperands ctx.raw opIn = 2 := by grind [GMIR.genericOpInfo])
+    (hResults : op.getNumResults ctx.raw opIn = 1 := by grind [GMIR.genericOpInfo]) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   -- `gmir.icmp` also compares pointers.
-  for i in [0, 1]  do
-    ((op.getOperand! ctx.raw i).getType! ctx.raw).verifyIntegerOrPointerType
+  for hi : i in 0...2 do
+    ((op.getOperand ctx.raw i).getType ctx.raw).verifyIntegerOrPointerType
       s!"{instrName}: Expected operand {i} to have integer or pointer type"
-  let resultType := (op.getResult 0).getType! ctx.raw
+  let resultType := (op.getResult 0).getType ctx.raw
   resultType.verifyIntegerType s!"{instrName}: Expected result to have integer type"
 
 /--
@@ -305,21 +308,24 @@ of any width that can hold `-1`, `0` and `1`, so at least `i2`, as for `llvm.int
 -/
 private def OperationPtr.verifyGMIRThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (opIn : op.InBounds ctx.raw)
+    (hOperands : op.getNumOperands ctx.raw opIn = 2 := by grind [GMIR.genericOpInfo])
+    (hResults : op.getNumResults ctx.raw opIn = 1 := by grind [GMIR.genericOpInfo]) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operands to have integer type"
-  let .integerType resultType := ((op.getResult 0).getType! ctx.raw).val
+  let .integerType resultType := ((op.getResult 0).getType ctx.raw).val
     | throw s!"{instrName}: Expected result to have integer type"
   if resultType.bitwidth < 2 then
     throw s!"{instrName}: Expected result type to be at least i2"
 
 private def OperationPtr.verifyGMIRSelect {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) : Except String PUnit := do
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw := by grind)
+    (hOperands : op.getNumOperands ctx.raw opIn = 3 := by grind [GMIR.genericOpInfo]) : Except String PUnit := do
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
     "gmir.g_select: Expected the condition to have integer type"
   -- `gmir.g_select` also selects pointers. The type groups make the other values match operand 1.
-  ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
+  ((op.getOperand ctx.raw 1).getType ctx.raw).verifyIntegerOrPointerType
     "gmir.g_select: Expected the selected values to have integer or pointer type"
 
 def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
@@ -685,25 +691,29 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let [.int bw x, .int _ z] := operands.toList | none
     return (#[.int bw (Data.GMIR.rotr x z)], mem, none)
 
+attribute [local grind] GMIR.genericOpInfo
+
 private def OperationPtr.verifyGMIRIntegerTypes {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  for i in [0:op.getNumOperands ctx.raw opIn] do
-    ((op.getOperand! ctx.raw i).getType! ctx.raw).verifyIntegerType
+  for hi : i in 0...(op.getNumOperands ctx.raw opIn) do
+    ((op.getOperand ctx.raw i).getType ctx.raw).verifyIntegerType
       s!"{instrName}: Expected operand {i} to have integer type"
-  for i in [0:op.getNumResults ctx.raw opIn] do
-    ((op.getResult i).getType! ctx.raw).verifyIntegerType
+  for hi : i in 0...(op.getNumResults ctx.raw opIn) do
+    ((op.getResult i).getType ctx.raw).verifyIntegerType
       s!"{instrName}: Expected result {i} to have integer type"
 
 /-- Verifies that `sz` is at least 1 and smaller than the bitwidth of the operand. -/
 private def OperationPtr.verifyGMIRSextInReg {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo GMIR] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo GMIR.g_sext_inreg := by grind)
+    (hOperands : op.getNumOperands ctx.raw opIn = 1 := by grind [GMIR.genericOpInfo])
+    (hResults : op.getNumResults ctx.raw opIn = 1 := by grind [GMIR.genericOpInfo]) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let .integerType ⟨width, _⟩ := ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
+  let .integerType ⟨width, _⟩ := ((op.getOperand ctx.raw 0).getType ctx.raw).val
     | throw s!"{instrName}: Expected operand 0 to have integer type"
-  let sz := (op.getProperties! ctx.raw GMIR.g_sext_inreg).sz.toInt
+  let sz := (op.getProperties ctx.raw GMIR.g_sext_inreg).sz.toInt
   if sz < 1 then
     throw s!"{instrName}: Expected 'sz' to be at least 1, but got {sz}"
   if width ≤ sz then
@@ -739,8 +749,8 @@ private def OperationPtr.verifyGMIRTotalWidth {OpInfo : Type} [IsOpCode OpInfo]
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let totalWidth (types : Array TypeAttr) :=
     types.foldl (fun width type => width + (Attribute.bitwidthOfType type.val).getD 0) 0
-  let operandWidth := totalWidth (op.getOperandTypes! ctx.raw)
-  let resultWidth := totalWidth (op.getResultTypes! ctx.raw)
+  let operandWidth := totalWidth (op.getOperandTypes ctx.raw)
+  let resultWidth := totalWidth (op.getResultTypes ctx.raw)
   if resultWidth ≠ operandWidth then
     throw s!"{instrName}: Expected the results to be {operandWidth} bits wide in total, but got \
       {resultWidth}"
@@ -751,15 +761,22 @@ containing the `gmir` dialect.
 -/
 def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo GMIR] (opCode : GMIR) (opPtr : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : opPtr.InBounds ctx.raw) :
+    (ctx : WfIRContext OpInfo) (opIn : opPtr.InBounds ctx.raw) (hCode : opPtr.getOpType ctx.raw opIn = ofDialect OpInfo opCode) :
     Except String PUnit := do
   let info := opCode.genericOpInfo
   -- Verify operand and result counts. Branches forward a variable number of operands, which their
   -- own checks below verify.
-  if !(opCode matches .g_br | .g_brcond) then
-    opPtr.verifyPlainOpCounts ctx opIn info.inOperandList.size info.outOperandList.size
+  let ⟨hShape⟩ ← (if hBranch : opCode matches .g_br | .g_brcond then
+      pure ⟨by intro hbr hcond; cases opCode <;> simp_all⟩
+    else do
+      let ⟨_, hCounts⟩ ← (opPtr.verifyPlainOpCounts ctx opIn info.inOperandList.size info.outOperandList.size).withSuccessProof
+      pure ⟨by intro _ _; exact ⟨(OperationPtr.verifyPlainOpCounts_success hCounts).1,
+        (OperationPtr.verifyPlainOpCounts_success hCounts).2.1⟩⟩ :
+    Except String (PLift (opCode ≠ .g_br → opCode ≠ .g_brcond →
+      opPtr.getNumOperands ctx.raw opIn = info.inOperandList.size ∧
+      opPtr.getNumResults ctx.raw opIn = info.outOperandList.size)))
   -- Verify that every member of a type group has the same concrete type.
-  let typedGroups := opCode.getTypedGroups! opPtr ctx.raw
+  let typedGroups := opCode.getTypedGroups opPtr ctx.raw
   let canon : Std.HashMap TypeGroup TypeAttr :=
     typedGroups.foldl (init := {}) fun canon (slot, ty) => canon.insertIfNew slot ty
   for (group, type) in typedGroups do
@@ -768,7 +785,7 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       let instrName := String.fromUTF8! (IsOpCode.name (opPtr.getOpType ctx.raw opIn))
       throw s!"{instrName}: type mismatch: expected {expected}, got {type}"
   -- Verify opcode-specific type invariants
-  match opCode with
+  match hType : opCode with
   | .g_icmp =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRICmp ctx opIn
@@ -792,11 +809,11 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     opPtr.verifyGMIRIntegerTypes ctx opIn
   | .g_poison =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    ((opPtr.getResult 0).getType! ctx.raw).verifyIntegerOrPointerType
+    ((opPtr.getResult 0).getType ctx.raw).verifyIntegerOrPointerType
       "gmir.g_poison: Expected result to have integer or !llvm.ptr type"
   | .g_global_value =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    ((opPtr.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+    ((opPtr.getResult 0).getType ctx.raw).verifyLlvmPointerType
       "gmir.g_global_value: Expected result to have !llvm.ptr type"
   | .g_select =>
     opPtr.checkIsNonNullIntegerType ctx opIn
@@ -804,33 +821,33 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .g_freeze =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
-    opPtr.verifyResultTypeMatches ctx ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw)
+    opPtr.verifyResultTypeMatches ctx ((opPtr.getOperand ctx.raw 0).getType ctx.raw)
       "gmir.g_freeze: Expected result type to match operand type"
   | .g_bswap =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
-    let .integerType intType := ((opPtr.getResult 0).getType! ctx.raw).val
+    let .integerType intType := ((opPtr.getResult 0).getType ctx.raw).val
       | throw "gmir.g_bswap: Expected result to have integer type"
     if intType.bitwidth ∉ [16, 32, 64] then
       throw "gmir.g_bswap: bitwidth must be 16, 32, or 64"
   | .g_brev8 =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
-    let .integerType intType := ((opPtr.getResult 0).getType! ctx.raw).val
+    let .integerType intType := ((opPtr.getResult 0).getType ctx.raw).val
       | throw "gmir.g_brev8: Expected result to have integer type"
     if intType.bitwidth ∉ [8, 16, 32, 64] then
       throw "gmir.g_brev8: bitwidth must be 8, 16, 32, or 64"
   | .g_inttoptr =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+    ((opPtr.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
       "gmir.g_inttoptr: Expected operand 0 to have integer type"
-    ((opPtr.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+    ((opPtr.getResult 0).getType ctx.raw).verifyLlvmPointerType
       "gmir.g_inttoptr: Expected result to have !llvm.ptr type"
   | .g_ptrtoint =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+    ((opPtr.getOperand ctx.raw 0).getType ctx.raw).verifyLlvmPointerType
       "gmir.g_ptrtoint: Expected operand 0 to have !llvm.ptr type"
-    ((opPtr.getResult 0).getType! ctx.raw).verifyIntegerType
+    ((opPtr.getResult 0).getType ctx.raw).verifyIntegerType
       "gmir.g_ptrtoint: Expected result to have integer type"
   | .g_sext_inreg =>
     opPtr.checkIsNonNullIntegerType ctx opIn
@@ -838,10 +855,10 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     opPtr.verifyGMIRSextInReg ctx opIn
   | .g_constant =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    let resultType := (opPtr.getResult 0).getType! ctx.raw
+    let resultType := (opPtr.getResult 0).getType ctx.raw
     resultType.verifyIntegerOrPointerType
       "gmir.g_constant: Expected result to have integer or !llvm.ptr type"
-    let props := opPtr.getProperties! ctx.raw GMIR.g_constant
+    let props := opPtr.getProperties ctx.raw GMIR.g_constant
     if resultType.val matches .llvmPointerType _ then
       if props.value.type ≠ IntegerType.signless 64 then
         throw "gmir.g_constant: Expected an i64 value for a !llvm.ptr result"
@@ -850,20 +867,20 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     opPtr.verifyNormalizedIntegerAttr ctx opIn props.value
   | .g_load =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    let resultType := (opPtr.getResult 0).getType! ctx.raw
-    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+    let resultType := (opPtr.getResult 0).getType ctx.raw
+    ((opPtr.getOperand ctx.raw 0).getType ctx.raw).verifyLlvmPointerType
       "gmir.g_load: Expected operand 0 to have !llvm.ptr type"
     resultType.verifyIntegerOrPointerType
       "gmir.g_load: Expected result to have integer or !llvm.ptr type"
-    (opPtr.getProperties! ctx.raw GMIR.g_load).verify resultType "gmir.g_load"
+    (opPtr.getProperties ctx.raw GMIR.g_load).verify resultType "gmir.g_load"
   | .g_store =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    let valueType := (opPtr.getOperand! ctx.raw 0).getType! ctx.raw
+    let valueType := (opPtr.getOperand ctx.raw 0).getType ctx.raw
     valueType.verifyIntegerOrPointerType
       "gmir.g_store: Expected operand 0 to have integer or !llvm.ptr type"
-    ((opPtr.getOperand! ctx.raw 1).getType! ctx.raw).verifyLlvmPointerType
+    ((opPtr.getOperand ctx.raw 1).getType ctx.raw).verifyLlvmPointerType
       "gmir.g_store: Expected operand 1 to have !llvm.ptr type"
-    (opPtr.getProperties! ctx.raw GMIR.g_store).verify valueType "gmir.g_store"
+    (opPtr.getProperties ctx.raw GMIR.g_store).verify valueType "gmir.g_store"
   | .g_merge_values | .g_unmerge_values =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
@@ -873,18 +890,18 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     opPtr.verifyUnconditionalBranch ctx opIn
   | .g_brcond =>
     opPtr.checkIsNonNullIntegerType ctx opIn
-    opPtr.verifyTerminatorCounts ctx opIn 2
-    if opPtr.getNumOperands ctx.raw opIn = 0 then
+    let ⟨_, hShape⟩ ← (opPtr.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    rlet false := decide (opPtr.getNumOperands ctx.raw opIn = 0) |
       throw "gmir.g_brcond: Expected a condition operand"
-    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+    ((opPtr.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
       "gmir.g_brcond: Expected the condition to have integer type"
-    let sizes := (opPtr.getProperties! ctx.raw GMIR.g_brcond).operandSegmentSizes
+    let sizes := (opPtr.getProperties ctx.raw GMIR.g_brcond).operandSegmentSizes
     opPtr.verifyCondBranchOperandSegmentSizes ctx opIn sizes 1
   | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
     -- The carry-in of `g_uadde`/`g_usube` has the type of the carry out (type group 1).
-    let carryType := (opPtr.getResult 1).getType! ctx.raw
+    let carryType := (opPtr.getResult 1).getType ctx.raw
     if carryType.val ≠ .integerType (.signless 1) then
       let instrName := String.fromUTF8! (IsOpCode.name (opPtr.getOpType ctx.raw opIn))
       throw s!"{instrName}: Expected the carry to have type i1, but got {carryType}"

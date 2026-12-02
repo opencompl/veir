@@ -38,8 +38,8 @@ def applyPatterns : List (String × RewritePattern OpCode) := [
 ]
 
 def ApplyPatternsPass.impl (options : PassOptions) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   let patterns := applyPatterns.foldl (init := #[]) fun selected (name, pattern) =>
     if (options.get? name).getD false then selected.push pattern else selected
   let pattern := RewritePattern.GreedyRewritePattern patterns

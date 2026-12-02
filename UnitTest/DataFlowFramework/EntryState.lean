@@ -35,8 +35,9 @@ Use an integer value's bitwidth as its entry state.
 Returning distinct values for `i8` and `i16` arguments verifies that the hook
 receives the target SSA value and IR context rather than applying a fixed state.
 -/
-private def entryState (value : ValuePtr) (irCtx : WfIRContext OpCode) : TestDomain :=
-  match (value.getType! irCtx.raw).val with
+private def entryState (value : ValuePtr) (irCtx : WfIRContext OpCode)
+    (hv : value.InBounds irCtx.raw) : TestDomain :=
+  match (value.getType irCtx.raw hv).val with
   | .integerType type => .value type.bitwidth
   | _ => .bottom
 
@@ -44,8 +45,8 @@ private def entryState (value : ValuePtr) (irCtx : WfIRContext OpCode) : TestDom
 private def transfer
     (op : OperationPtr)
     (_operands : Array TestDomain)
-    (irCtx : WfIRContext OpCode) : Array TestDomain :=
-  Array.replicate (op.getNumResults! irCtx.raw) ⊥
+    (irCtx : WfIRContext OpCode) (hop : op.InBounds irCtx.raw) : Array TestDomain :=
+  Array.replicate (op.getNumResults irCtx.raw hop) ⊥
 
 /-- Sparse test analysis configured with the type-sensitive entry-state hook. -/
 private def customEntryStateAnalysis : DataFlowAnalysis :=
@@ -56,16 +57,17 @@ private def defaultEntryStateAnalysis : DataFlowAnalysis :=
   SparseForwardDataFlowAnalysis.new .test .test transfer
 
 /-- Read the test lattice element attached to an SSA value. -/
-private def getElement (value : ValuePtr) (dfCtx : DataFlowContext) : TestDomain :=
+private def getElement {bounds : LatticeAnchor → Prop}
+    (value : ValuePtr) (dfCtx : DataFlowContext bounds) : TestDomain :=
   SparseFact.getElement .test value dfCtx
 
 /-- Compare one named SSA value's state with the expected test-domain value. -/
-private def checkValue
+private def checkValue {bounds : LatticeAnchor → Prop}
     (name : String)
     (expected : TestDomain)
-    (recovered : RecoveredNames)
-    (dfCtx : DataFlowContext) : MismatchReport := Id.run do
-  let some value := recovered.values[name]?
+    {ctx : IRContext OpCode} (recovered : RecoveredNames ctx)
+    (dfCtx : DataFlowContext bounds) : MismatchReport := Id.run do
+  let some ⟨value, hvalue⟩ := recovered.values[name]?
     | return #[s!"{name}: missing SSA value"]
   let observed := getElement value dfCtx
   if observed = expected then
@@ -74,11 +76,11 @@ private def checkValue
     return #[s!"{name}: expected {repr expected}, observed {repr observed}"]
 
 /-- Check that an implicit bottom value has no stored sparse fact. -/
-private def checkNoFact
+private def checkNoFact {bounds : LatticeAnchor → Prop}
     (name : String)
-    (recovered : RecoveredNames)
-    (dfCtx : DataFlowContext) : MismatchReport := Id.run do
-  let some value := recovered.values[name]?
+    {ctx : IRContext OpCode} (recovered : RecoveredNames ctx)
+    (dfCtx : DataFlowContext bounds) : MismatchReport := Id.run do
+  let some ⟨value, hvalue⟩ := recovered.values[name]?
     | return #[s!"{name}: missing SSA value"]
   match dfCtx.getFact? .test (.ValuePtr value) with
   | none => return #[]
@@ -106,7 +108,7 @@ private def testInput := r#""builtin.module"() ({
 
 /-- Verify that an analysis can override the default with a type-sensitive entry state. -/
 private def testCustomEntryState : String :=
-  runWithAnalyses testInput #[customEntryStateAnalysis] fun top dfCtx ctx =>
+  runWithAnalyses testInput #[customEntryStateAnalysis] fun top dfCtx ctx htop =>
     match recoverNames top ctx testInput with
     | .error err => #[err]
     | .ok recovered =>
@@ -116,7 +118,7 @@ private def testCustomEntryState : String :=
 
 /-- Verify that omitting the entry-state hook conservatively assigns top. -/
 private def testDefaultEntryState : String :=
-  runWithAnalyses testInput #[defaultEntryStateAnalysis] fun top dfCtx ctx =>
+  runWithAnalyses testInput #[defaultEntryStateAnalysis] fun top dfCtx ctx htop =>
     match recoverNames top ctx testInput with
     | .error err => #[err]
     | .ok recovered =>

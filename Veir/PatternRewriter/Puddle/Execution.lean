@@ -3,7 +3,6 @@ module
 public import Veir.PatternRewriter.Puddle.Definitions
 public import Veir.PatternRewriter.Basic
 
-import all Veir.IR.Basic
 
 /-!
 # Execution of Puddle Patterns
@@ -331,40 +330,164 @@ theorem bind_property (assignment : Assignment OpInfo) {opCode : OpInfo}
 
 end MetadataTuple
 
+def Binding.InBounds (binding : Binding OpInfo) (ctx : IRContext OpInfo) : Prop :=
+  match binding with
+  | .op ptr => ptr.InBounds ctx
+  | .value ptr => ptr.InBounds ctx
+  | _ => True
+
+def Assignment.InBounds (assignment : Assignment OpInfo) (ctx : IRContext OpInfo) : Prop :=
+  ∀ (i : Nat) (binding : Binding OpInfo), assignment.bindings[i]? = some (some binding) → binding.InBounds ctx
+
+section Bounds
+
+variable {assignment result : Assignment OpInfo} {ctx ctx' : IRContext OpInfo}
+variable {binding : Binding OpInfo} {op : OperationPtr} {value : ValuePtr}
+
+@[grind →]
+theorem Assignment.getOp_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.getOp handle = some op) : op.InBounds ctx := by
+  unfold getOp getBinding at heq
+  grind [Assignment.InBounds, Binding.InBounds]
+
+@[grind →]
+theorem Assignment.getValue_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.getValue handle = some value) : value.InBounds ctx := by
+  unfold getValue getBinding at heq
+  grind [Assignment.InBounds, Binding.InBounds]
+
+@[grind →]
+theorem Assignment.bind_inBounds (h : assignment.InBounds ctx) (hb : binding.InBounds ctx)
+    (heq : assignment.bind handle binding = some result) : result.InBounds ctx := by
+  unfold bind at heq
+  unfold InBounds at *
+  split at heq
+  · split at heq <;> grind
+  · grind
+
+@[grind →]
+theorem Assignment.bindValue_inBounds (h : assignment.InBounds ctx)
+    (hv : value.InBounds ctx) (heq : assignment.bindValue handle value = some result) :
+    result.InBounds ctx :=
+  Assignment.bind_inBounds (binding := .value value) h hv heq
+
+@[grind →]
+theorem Assignment.bindOp_inBounds (h : assignment.InBounds ctx)
+    (hop : op.InBounds ctx) (heq : assignment.bindOp handle op = some result) :
+    result.InBounds ctx :=
+  Assignment.bind_inBounds (binding := .op op) h hop heq
+
+@[grind →]
+theorem Assignment.bindType_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.bindType handle type = some result) : result.InBounds ctx :=
+  Assignment.bind_inBounds h (by trivial) heq
+
+@[grind →]
+theorem Assignment.bindProperty_inBounds {code : OpInfo} {property : propertiesOf code}
+    {handle : Handle OpInfo (.prop code)} (h : assignment.InBounds ctx)
+    (heq : assignment.bindProperty handle property = some result) : result.InBounds ctx :=
+  Assignment.bind_inBounds h (by trivial) heq
+
+@[grind →]
+theorem Assignment.bindValues_inBounds {values : List ValuePtr} (h : assignment.InBounds ctx)
+    (hvalues : ∀ value ∈ values, value.InBounds ctx)
+    (heq : assignment.bindValues handles values = some result) : result.InBounds ctx := by
+  induction handles generalizing assignment values result with
+  | nil => cases values <;> simp_all [bindValues]
+  | cons handle handles ih =>
+    cases values with
+    | nil => simp [bindValues] at heq
+    | cons value values =>
+      simp only [bindValues, Bind.bind, Pure.pure, Option.bind_eq_some_iff] at heq
+      obtain ⟨next, hbind, hrec⟩ := heq
+      have hv : value.InBounds ctx := hvalues value (by simp)
+      have hnext := Assignment.bindValue_inBounds h hv hbind
+      exact ih hnext (fun value hv => hvalues value (by simp [hv])) hrec
+
+@[grind →]
+theorem Assignment.bindTypes_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.bindTypes handles types = some result) : result.InBounds ctx := by
+  fun_induction bindTypes assignment handles types generalizing result <;>
+    (try simp_all only [Bind.bind, Pure.pure, Option.bind_eq_some_iff]) <;>
+    grind [bindType, Binding.InBounds]
+
+@[grind →]
+theorem Assignment.findOp_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.findOp handle results = some op) : op.InBounds ctx := by
+  unfold findOp at heq
+  split at heq
+  · grind
+  · simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff] at heq
+    obtain ⟨value, hfind, hvalue⟩ := heq
+    obtain ⟨before, handle, after, _, hget, _⟩ := Array.findSome?_eq_some_iff.mp hfind
+    have hv := Assignment.getValue_inBounds h hget
+    cases value <;> grind
+
+@[grind →]
+theorem Assignment.getValues_inBounds (h : assignment.InBounds ctx)
+    (heq : assignment.getValues handles = some values) :
+    ∀ value ∈ values, value.InBounds ctx := by
+  unfold getValues at heq
+  intro value hmem
+  obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem hmem
+  have hsize := Array.size_eq_of_mapM_eq_some heq
+  have hget := Array.mapM_option_eq_some_implies heq i (by grind)
+  exact Assignment.getValue_inBounds h hget
+
+@[grind →]
+theorem MetadataTuple.Atom.bind_inBounds {atom : MetadataTuple.Atom OpInfo T}
+    {handle : T} {value : atom.Value} (h : assignment.InBounds ctx)
+    (heq : atom.bind assignment handle value = some result) : result.InBounds ctx := by
+  cases atom <;> simp only [bind, Assignment.bindType, Assignment.bindProperty] at heq
+  all_goals exact Assignment.bind_inBounds h (by trivial) heq
+
+@[grind →]
+theorem MetadataTuple.Shape.bind_inBounds {shape : MetadataTuple.Shape OpInfo T}
+    {handles : T} {values : shape.Values} (h : assignment.InBounds ctx)
+    (heq : shape.bind assignment handles values = some result) : result.InBounds ctx := by
+  fun_induction MetadataTuple.Shape.bind shape assignment handles values generalizing result <;>
+    (try simp_all only [Bind.bind, Pure.pure, Option.bind_eq_some_iff]) <;> grind
+
+@[grind →]
+theorem MetadataTuple.bind_inBounds {Handles : Type} [IsMetadataTuple OpInfo Handles]
+    {handles : Handles} {values : MetadataValues OpInfo Handles} (h : assignment.InBounds ctx)
+    (heq : MetadataTuple.bind assignment handles values = some result) : result.InBounds ctx := by
+  exact MetadataTuple.Shape.bind_inBounds h heq
+
 /--
 Interpret a single declarative match instruction, returning `none` if the match fails, or an updated
 assignment if it succeeds.
 -/
 @[expose, inline_if_reduce]
-def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo)
-    (assignment : Assignment OpInfo) : Option (Assignment OpInfo) := do
+def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : WfIRContext OpInfo)
+    (assignment : Assignment OpInfo) (hassignment : assignment.InBounds ctx.raw) : Option (Assignment OpInfo) := do
   match decl with
   | .operation opCode operands resultTypes property propertyHandle opHandle results _ =>
     /- First, find the matched operation through its handle or one of its result handles. -/
-    let matchedOp ← Assignment.findOp assignment opHandle results
+    rlet! matchedOp ← Assignment.findOp assignment opHandle results
     /- Then, bind the operation and result handles. -/
-    let assignment ← Assignment.bindOp assignment opHandle matchedOp
-    let assignment ←
-      Assignment.bindValues assignment results.toList (matchedOp.getResults! ctx).toList
+    rlet! assignment ← Assignment.bindOp assignment opHandle matchedOp
+    rlet! assignment ←
+      Assignment.bindValues assignment results.toList (matchedOp.getResults ctx.raw).toList
     /- Check that the opcode is valid. -/
-    guard (matchedOp.getOpType! ctx = opCode)
-    let actualProperties := matchedOp.getProperties! ctx opCode
+    rlet true := decide (matchedOp.getOpType ctx.raw (by grind) = opCode) | none
+    let actualProperties := matchedOp.getProperties ctx.raw opCode
     /- Check that the properties are valid, and bind them. -/
     guard (property actualProperties)
-    let assignment ← Assignment.bindProperty assignment propertyHandle actualProperties
-    let actualResultTypes := matchedOp.getResultTypes! ctx
+    rlet! assignment ← Assignment.bindProperty assignment propertyHandle actualProperties
+    let actualResultTypes := matchedOp.getResultTypes ctx.raw
     /- Check that the result types are valid and bind them. -/
     guard (actualResultTypes.size = resultTypes.size)
-    let assignment ← Assignment.bindTypes assignment
+    rlet! assignment ← Assignment.bindTypes assignment
       resultTypes.toList actualResultTypes.toList
     /- Check that the operands are valid and bind them. -/
-    let actualOperands := matchedOp.getOperands! ctx
+    let actualOperands := matchedOp.getOperands ctx.raw
     guard (actualOperands.size = operands.size)
     Assignment.bindValues assignment operands.toList actualOperands.toList
   | .value typeHandle valueHandle =>
     /- Get the value from the assignment (as it should already be bound), and bind its type. -/
-    let value ← Assignment.getValue assignment valueHandle
-    Assignment.bindType assignment typeHandle (value.getType! ctx)
+    rlet! value ← Assignment.getValue assignment valueHandle
+    Assignment.bindType assignment typeHandle (value.getType ctx.raw (by grind))
   | .type matcher typeHandle =>
     /-
     Get the type from the assignment (as it should already be bound), and check that it satisfies
@@ -374,84 +497,135 @@ def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo)
     guard (matcher actual)
     return assignment
   | inspectOperation opHandle inspect outputs =>
-    let operation ← Assignment.getOp assignment opHandle
-    let values ← inspect ctx operation
+    rlet! inspectedOp ← Assignment.getOp assignment opHandle
+    let values ← inspect ctx inspectedOp (by grind)
     MetadataTuple.bind assignment outputs values
   | applyNative inputs predicate =>
     let values ← MetadataTuple.resolve assignment inputs
     guard (predicate values)
     return assignment
 
+@[grind →]
+theorem MatchDecl.run_inBounds {ctx : WfIRContext OpInfo} {decl : MatchDecl OpInfo}
+    (h : assignment.InBounds ctx.raw)
+    (heq : decl.run ctx assignment h = some result) : result.InBounds ctx.raw := by
+  cases decl <;> simp only [MatchDecl.run] at heq
+  all_goals repeat' split at heq
+  all_goals try simp_all only [Bind.bind, Pure.pure, Option.bind_eq_some_iff,
+    Option.some.injEq, reduceCtorEq]
+  all_goals grind [Assignment.bindOp, Assignment.bindProperty,
+    Assignment.bindType, Binding.InBounds, OperationPtr.getResults_mem_inBounds]
+
 /--
 Interpret a list of declarative match instructions, returning `none` if any match fails, or an
 updated assignment if all matches succeed.
 -/
 @[expose, inline_if_reduce]
-def MatchProg.runDecls (decls : List (MatchDecl OpInfo)) (ctx : IRContext OpInfo)
-    (assignment : Assignment OpInfo) : Option (Assignment OpInfo) :=
+def MatchProg.runDecls (decls : List (MatchDecl OpInfo)) (ctx : WfIRContext OpInfo)
+    (assignment : Assignment OpInfo) (hassignment : assignment.InBounds ctx.raw) : Option (Assignment OpInfo) :=
   match decls with
   | [] => some assignment
   | decl :: decls => do
-    let assignment ← decl.run ctx assignment
-    runDecls decls ctx assignment
+    rlet! next ← decl.run ctx assignment hassignment
+    runDecls decls ctx next (by grind)
+
+@[grind →]
+theorem MatchProg.runDecls_inBounds {ctx : WfIRContext OpInfo} {decls : List (MatchDecl OpInfo)}
+    (h : assignment.InBounds ctx.raw)
+    (heq : MatchProg.runDecls decls ctx assignment h = some result) : result.InBounds ctx.raw := by
+  induction decls generalizing assignment <;>
+    simp_all only [MatchProg.runDecls, Bind.bind, Pure.pure, Option.bind_eq_some_iff] <;> grind
 
 /--
 Interpret a match program, returning `none` if any match fails, or an updated assignment if the
 match succeeds.
 -/
 @[expose, inline]
-def MatchProg.run (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo)
-    (root : OperationPtr) : Option (Assignment OpInfo) :=
+def MatchProg.run (prog : MatchProg OpInfo α) (ctx : WfIRContext OpInfo)
+    (root : OperationPtr) (hop : root.InBounds ctx.raw) : Option (Assignment OpInfo) :=
   do
     /- Early exit speeds things up substantially, but remove this when we get
        per-opcode dispatch -/
     if let .operation opCode .. :: _ := prog.decls then
-      guard (root.getOpType! ctx = opCode)
-    let assignment ← Assignment.bindOp
+      guard (root.getOpType ctx.raw hop = opCode)
+    have hempty : (Assignment.empty OpInfo prog.numHandles).InBounds ctx.raw := by
+      grind [Assignment.empty, Assignment.InBounds]
+    rlet! assignment ← Assignment.bindOp
       (Assignment.empty OpInfo prog.numHandles) prog.rootHandle root
-    MatchProg.runDecls prog.decls ctx assignment
+    MatchProg.runDecls prog.decls ctx assignment (by grind)
 
 /-- Successful matching of `root` by `prog`. -/
 @[expose]
-def MatchProg.Matches (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo)
-    (root : OperationPtr) (assignment : Assignment OpInfo) : Prop :=
-  prog.run ctx root = some assignment
+def MatchProg.Matches (prog : MatchProg OpInfo α) (ctx : WfIRContext OpInfo)
+    (root : OperationPtr) (assignment : Assignment OpInfo) (hop : root.InBounds ctx.raw) : Prop :=
+  prog.run ctx root hop = some assignment
+
+@[grind →]
+theorem MatchProg.run_inBounds {ctx : WfIRContext OpInfo} {prog : MatchProg OpInfo α}
+    (hop : root.InBounds ctx.raw) (heq : prog.run ctx root hop = some result) :
+    result.InBounds ctx.raw := by
+  have hempty : (Assignment.empty OpInfo prog.numHandles).InBounds ctx.raw := by
+    grind [Assignment.empty, Assignment.InBounds]
+  simp only [MatchProg.run] at heq
+  split at heq <;>
+    (try simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff] at heq) <;> grind
+
+end Bounds
+
+structure CreationResultOf (oldBounds : GenericPtr → Prop) where
+  ctx : WfIRContext OpInfo
+  operations : Array OperationPtr
+  assignment : Assignment OpInfo
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds ctx.raw := by grind
+  operationsIn : ∀ op ∈ operations, op.InBounds ctx.raw := by grind
+  assignmentIn : assignment.InBounds ctx.raw := by grind
+
+abbrev CreationResult (oldCtx : WfIRContext OpInfo) :=
+  CreationResultOf (OpInfo := OpInfo) (fun ptr => ptr.InBounds oldCtx.raw)
+
+@[grind .]
+theorem Assignment.InBounds.mono {assignment : Assignment OpInfo} {ctx ctx' : IRContext OpInfo}
+    (h : assignment.InBounds ctx)
+    (hmono : ∀ ptr : GenericPtr, ptr.InBounds ctx → ptr.InBounds ctx') : assignment.InBounds ctx' := by
+  unfold Assignment.InBounds at *
+  intro i binding heq
+  have hb := h i binding heq
+  cases binding <;> simp only [Binding.InBounds] at * <;> grind
 
 /--
 Execute one creation declaration, returning any operations it creates and the updated assignment.
 -/
 @[expose]
 def CreateDecl.run (decl : CreateDecl OpInfo) (assignment : Assignment OpInfo)
-    (ctx : WfIRContext OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) := do
+    (ctx : WfIRContext OpInfo) (hassignment : assignment.InBounds ctx.raw) :
+    Option (CreationResult ctx) := do
   match decl with
   | .property _ value result =>
-    let assignment ← Assignment.bindProperty assignment result value
-    return (ctx, #[], assignment)
+    rlet! assignment ← Assignment.bindProperty assignment result value
+    return { ctx, operations := #[], assignment }
   | .operation opCode operandHandles resultTypeHandles properties opHandle resultHandles =>
     /- Get the operands, result types, and properties of the new operation. -/
-    let operands ← Assignment.getValues assignment operandHandles
+    rlet! operands ← Assignment.getValues assignment operandHandles
     let resultTypes ← Assignment.getTypes assignment resultTypeHandles
     let properties ← Assignment.getProperty assignment properties
     _root_.guard (resultHandles.size = resultTypes.size)
-    if hoper : ∀ operand ∈ operands, operand.InBounds ctx.raw then
-      /- Create the new operation and binds it and its results. -/
-      let (ctx, newOp) ←
-        WfRewriter.createOp ctx opCode resultTypes operands #[] #[] properties none hoper
-      let assignment ← Assignment.bindOp assignment opHandle newOp
-      let assignment ← Assignment.bindValues assignment resultHandles.toList
-        (newOp.getResults! ctx.raw).toList
-      return (ctx, #[newOp], assignment)
-    else
-      none
+    have hoper : ∀ operand ∈ operands, operand.InBounds ctx.raw := by grind
+    rlet! (newCtx, newOp) ←
+      WfRewriter.createOp ctx opCode resultTypes operands #[] #[] properties none hoper
+    have hmono : ∀ ptr : GenericPtr, ptr.InBounds ctx.raw → ptr.InBounds newCtx.raw := by grind
+    have hassignment' := Assignment.InBounds.mono hassignment hmono
+    rlet! assignment ← Assignment.bindOp assignment opHandle newOp
+    rlet! assignment ← Assignment.bindValues assignment resultHandles.toList
+      (newOp.getResults newCtx.raw).toList
+    return { ctx := newCtx, operations := #[newOp], assignment }
   | .type value result =>
-    let assignment ← Assignment.bindType assignment result value
-    return (ctx, #[], assignment)
+    rlet! assignment ← Assignment.bindType assignment result value
+    return { ctx, operations := #[], assignment }
   | @CreateDecl.applyNative _ _ _ _ inputBundle outputBundle inputs rewrite outputs =>
     let values ← MetadataTuple.resolve (self := inputBundle) assignment inputs
     let outputValues ← rewrite values
-    let assignment ← MetadataTuple.bind (self := outputBundle) assignment outputs outputValues
-    return (ctx, #[], assignment)
+    rlet! assignment ← MetadataTuple.bind (self := outputBundle) assignment outputs outputValues
+    return { ctx, operations := #[], assignment }
 
 /--
 Execute creation declarations in program order, returning newly created operations as well as the
@@ -459,23 +633,33 @@ updated assignment.
 -/
 @[expose]
 def CreateProg.runDecls (decls : List (CreateDecl OpInfo)) (ctx : WfIRContext OpInfo)
-    (assignment : Assignment OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
+    (assignment : Assignment OpInfo) (hassignment : assignment.InBounds ctx.raw) :
+    Option (CreationResult ctx) :=
   match decls with
-  | [] => some (ctx, #[], assignment)
+  | [] => some { ctx, operations := #[], assignment }
   | decl :: decls => do
-    let (ctx, newOperations, assignment) ← decl.run assignment ctx
-    let (ctx, operations, assignment) ← CreateProg.runDecls decls ctx assignment
-    return (ctx, newOperations ++ operations, assignment)
+    let first ← decl.run assignment ctx hassignment
+    let rest ← CreateProg.runDecls decls first.ctx first.assignment first.assignmentIn
+    return {
+      ctx := rest.ctx, operations := first.operations ++ rest.operations,
+      assignment := rest.assignment,
+      preserves := fun ptr hptr => rest.preserves ptr (first.preserves ptr hptr),
+      operationsIn := by
+        intro op hmem
+        rcases Array.mem_append.mp hmem with hfirst | hrest
+        · have h := rest.preserves (.operation op) (by simpa using first.operationsIn op hfirst)
+          simpa using h
+        · exact rest.operationsIn op hrest,
+      assignmentIn := rest.assignmentIn }
 
 /--
 Execute a Puddle creation program. Operations that are created in the process are left uninserted.
 -/
 @[expose]
 def CreateProg.run (prog : CreateProg OpInfo α) (assignment : Assignment OpInfo)
-    (ctx : WfIRContext OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
-  CreateProg.runDecls prog.decls ctx assignment
+    (ctx : WfIRContext OpInfo) (hassignment : assignment.InBounds ctx.raw) :
+    Option (CreationResult ctx) :=
+  CreateProg.runDecls prog.decls ctx assignment hassignment
 
 /-- Interpret a Puddle pattern.
 
@@ -483,19 +667,17 @@ Matcher rejection returns a nonfatal no-match result. After matching succeeds, a
 is a fatal rewrite error. -/
 @[expose, specialize rule]
 def Pattern.interpret (rule : Pattern OpInfo) : LocalRewritePattern OpInfo :=
-  fun ctx root =>
-    /- First, run the matcher. -/
-    match rule.matcher.run ctx.raw root with
-    | none => some (ctx, none)
+  fun ctx root hop => do
+    match hmatch : rule.matcher.run ctx root hop with
+    | none => return { ctx, replacements := none }
     | some assignment =>
-      /- If it succeeds, create the new operations. -/
-      match rule.creation.run assignment ctx with
-      | none => none
-      | some (newCtx, newOps, assignment) =>
-        /- Finally, extract the replacement values. -/
-        match assignment.getValues rule.replacement.values with
-        | none => none
-        | some newValues => some (newCtx, some (newOps, newValues))
+      have hassignment := MatchProg.run_inBounds hop hmatch
+      let created ← rule.creation.run assignment ctx hassignment
+      rlet! newValues ← created.assignment.getValues rule.replacement.values
+      return {
+        ctx := created.ctx, replacements := some (created.operations, newValues),
+        preserves := created.preserves, operationsIn := by grind [created.operationsIn],
+        valuesIn := by grind [created.assignmentIn] }
 
 /--
 A compiled Puddle pattern stored as data rather than exposed directly as a function-valued

@@ -45,20 +45,29 @@ def assign {cls : RegisterClass} (a : Assignment cls) (v : Int) : Option (Nat ×
 end Assignment
 
 /-- Map the virtual registers in the function's collected values to physical registers. -/
-public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr) :
-    Except String (WfIRContext OpCode) := do
+public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr)
+    (hvalues : ∀ value ∈ values, value.InBounds ctx.raw) :
+    Except String {newCtx : WfIRContext OpCode //
+      ∀ ptr : GenericPtr, ptr.InBounds newCtx.raw ↔ ptr.InBounds ctx.raw} := do
   let mut assignment : Assignment .int := { pool := availableRegisters ctx values }
   let available := assignment.pool.length
-  let mut ctx := ctx
-  for v in values do
-    match (v.getType! ctx.raw).val with
+  let mut state : {newCtx : WfIRContext OpCode //
+      ∀ ptr : GenericPtr, ptr.InBounds newCtx.raw ↔ ptr.InBounds ctx.raw} := ⟨ctx, by grind⟩
+  for ⟨v, hvMem⟩ in values.attach do
+    have hvOriginal : v.InBounds ctx.raw := hvalues v hvMem
+    have hv : v.InBounds state.val.raw := by
+      have h := (state.property (.value v)).mpr (by simpa using hvOriginal)
+      simpa using h
+    match (v.getType state.val.raw).val with
     | .registerType { cls := .int, index := some n } =>
       if n < 0 then
         let some (p, a) := assignment.assign n
           | throw s!"register assignment ran out of physical registers: needs more than \
               the {available} available"
         assignment := a
-        ctx := WfRewriter.setType! ctx v ({ cls := .int, index := some p } : RegisterType)
+        let newCtx := WfRewriter.setType state.val v
+          ({ cls := .int, index := some p } : RegisterType) hv
+        state := ⟨newCtx, fun _ => WfRewriter.setType_inBounds_iff.trans (state.property _)⟩
     | .registerType { cls := .int, index := none } =>
       throw "register assignment found an unallocated register"
     | .registerType { cls := .stack, index := none } =>
@@ -67,6 +76,6 @@ public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List V
       if n ≥ 0 then
         throw s!"register assignment expects stack slots to be virtual, got !riscv.stack<x{n}>"
     | _ => throw "register assignment expects only register values"
-  return ctx
+  return state
 
 end Veir

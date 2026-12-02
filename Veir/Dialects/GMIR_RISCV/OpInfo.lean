@@ -81,13 +81,18 @@ Verify the local invariants of a `gmir_riscv` operation in any operation-info ty
 -/
 def GMIR_RISCV.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo GMIR_RISCV] (opType : GMIR_RISCV) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
-  | .g_clzw | .g_ctzw => let _ ← op.verifyIntegerUnop ctx opIn
-  | _ => op.verifyIntegerBinop ctx opIn
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  let ⟨hResults⟩ ← (match hType : opType with
+    | .g_clzw | .g_ctzw => do
+      let ⟨_, hCheck⟩ ← (op.verifyIntegerUnop ctx opIn).withSuccessProof
+      pure ⟨OperationPtr.verifyIntegerUnop_numResults_success hCheck⟩
+    | _ => do
+      let ⟨_, hCheck⟩ ← (op.verifyIntegerBinop ctx opIn).withSuccessProof
+      pure ⟨OperationPtr.verifyIntegerBinop_numResults_success hCheck⟩ :
+    Except String (PLift (op.getNumResults ctx.raw opIn = 1)))
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   -- `verifyIntegerUnop` and `verifyIntegerBinop` make the operands the same type as the result.
-  ((op.getResult 0).getType! ctx.raw).verifyI64
+  ((op.getResult 0).getType ctx.raw).verifyI64
     s!"{instrName}: Expected i64 operands and result"
 
 /-- The gMIR operation that a word operation applies to the low 32 bits of its operands. -/

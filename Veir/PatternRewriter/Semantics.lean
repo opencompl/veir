@@ -12,11 +12,17 @@ namespace Veir
 
 variable {OpInfo : Type} [HasOpInfo OpInfo]
 
+/-- Erase construction certificates when stating the observable semantic contract. -/
+def LocalRewritePattern.run (pattern : LocalRewritePattern OpCode) (ctx : WfIRContext OpCode)
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) :=
+  (pattern ctx op hop).map (fun result => (result.ctx, result.replacements))
+
 /--
 Asserts that the pattern returns the input context whenever there are no errors and no match.
 -/
 def LocalRewritePattern.ReturnsCtxNoChanges (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx, pattern ctx op = some (newCtx, none) → ctx = newCtx
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx, pattern.run ctx op hop = some (newCtx, none) → ctx = newCtx
 
 /--
 `WithCreatedOps ctx₁ ctx₂` asserts that `ctx₂` can be constructed by creating new operations
@@ -64,7 +70,7 @@ new operations.
 -/
 @[local grind]
 def LocalRewritePattern.ReturnCtxChanges (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues, pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues, pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   WfIRContext.WithCreatedOps ctx newCtx
 
 /--
@@ -73,8 +79,8 @@ created in the pattern.
 -/
 def LocalRewritePattern.ReturnOps
   (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues,
-  pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues,
+  pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   ∀ newOp, newOp ∈ newOps ↔ newOp.InBounds newCtx.raw ∧ ¬newOp.InBounds ctx.raw
 
 /--
@@ -84,55 +90,55 @@ Since we insert the returned operations one by one before the matched operation,
 must not return the same operation twice.
 -/
 def LocalRewritePattern.ReturnOpsNodup (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues,
-  pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues,
+  pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   newOps.toList.Nodup
 
 /--
 The pattern returns the same number of values as the number of results of the matched operation.
 -/
 def LocalRewritePattern.ReturnValues (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op (_ : op.InBounds ctx.raw) newCtx newOps newValues,
-  pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues,
+  pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   newValues.size = op.getNumResults! ctx.raw
 
 /--
 All values returned by the pattern are in bounds of the new context.
 -/
 def LocalRewritePattern.ReturnValuesInBounds (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues, pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues, pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   ∀ v ∈ newValues, v.InBounds newCtx.raw
 
 /-- No value returned by the pattern is one of `op`'s own result pointers. -/
 def LocalRewritePattern.ReturnValuesNotOwnResults (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues, pattern ctx op = some (newCtx, some (newOps, newValues)) →
-  ∀ v ∈ newValues, v ∉ op.getResults! newCtx.raw
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues, pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
+  ∀ hop' : op.InBounds newCtx.raw, ∀ v ∈ newValues, v ∉ op.getResults! newCtx.raw
 
 /--
 Every new value that comes from the original context has to dominate the program point where the
 old operation is being replaced.
 -/
 def LocalRewritePattern.ReturnValuesDominate (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues, pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues, pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   ∀ v ∈ newValues, v.InBounds ctx.raw → v.DominatesIp (InsertPoint.before op) ctx
 
 /-- The matched operation has no regions. -/
 def LocalRewritePattern.MatchedOpHasNoRegions (pattern : LocalRewritePattern OpCode) : Prop :=
-  ∀ ctx op newCtx newOps newValues, pattern ctx op = some (newCtx, some (newOps, newValues)) →
+  ∀ ctx op (hop : op.InBounds ctx.raw) newCtx newOps newValues, pattern.run ctx op hop = some (newCtx, some (newOps, newValues)) →
   op.getNumRegions! ctx.raw = 0
 
 /--
 Indexed access on the returned values is in bounds of the new context.
 Discharges the second `sorry` in `LocalRewritePattern.Mapping`.
 -/
-theorem LocalRewritePattern.ReturnValuesInBounds.getElem!_inBounds
+theorem LocalRewritePattern.ReturnValuesInBounds.getElem_inBounds
     {pattern : LocalRewritePattern OpCode}
     (hReturn : pattern.ReturnValuesInBounds)
-    (hpattern : pattern ctx op = some (newCtx, some (newOps, newValues)))
+    (hpattern : pattern.run ctx op hop = some (newCtx, some (newOps, newValues)))
     {index : Nat} (hindex : index < newValues.size) :
     newValues[index]!.InBounds newCtx.raw := by
   rw [getElem!_pos newValues index hindex]
-  exact hReturn ctx op newCtx newOps newValues hpattern newValues[index] (Array.getElem_mem hindex)
+  exact hReturn ctx op hop newCtx newOps newValues hpattern newValues[index] (Array.getElem_mem hindex)
 
 /--
 A value that is in bounds of the input context is also in bounds of the new context returned
@@ -141,26 +147,27 @@ by the pattern. Discharges the third `sorry` in `LocalRewritePattern.Mapping`.
 theorem LocalRewritePattern.ReturnCtxChanges.valuePtr_inBounds
     {pattern : LocalRewritePattern OpCode}
     (hReturn : pattern.ReturnCtxChanges)
-    (hpattern : pattern ctx op = some (newCtx, some (newOps, newValues)))
+    (hpattern : pattern.run ctx op hop = some (newCtx, some (newOps, newValues)))
     {v : ValuePtr} (vInBounds : v.InBounds ctx.raw) :
     v.InBounds newCtx.raw := by
-  have hCreated := hReturn ctx op newCtx newOps newValues hpattern
+  have hCreated := hReturn ctx op hop newCtx newOps newValues hpattern
   have := hCreated.inBounds_mono (GenericPtr.value v) (by grind)
   grind
 
 def LocalRewritePattern.mapping
     {pattern : LocalRewritePattern OpCode}
-    (hpattern : pattern ctx op = some (newCtx, some (newOps, newValues)))
+    (hpattern : pattern.run ctx op hop = some (newCtx, some (newOps, newValues)))
     (hreturn : pattern.ReturnValuesInBounds := by grind)
     (hreturn₂ : pattern.ReturnValues := by grind)
     (hreturn₃ : pattern.ReturnCtxChanges := by grind) :
     ValueMapping ctx newCtx :=
   fun ⟨v, vInBounds⟩ =>
-    if h : v ∈ op.getResults! ctx.raw then
-      let index := (op.getResults! ctx.raw).idxOf v
-      have : v = op.getResult index := by grind
+    if h : v ∈ op.getResults ctx.raw then
+      let index := (op.getResults ctx.raw).idxOf v
+      have : v = op.getResult index :=
+        (OperationPtr.getResult_eq_of_idxOf_getResults (hCount_op := hop) h rfl).symm
       ⟨newValues[index]!, by
-        apply LocalRewritePattern.ReturnValuesInBounds.getElem!_inBounds hreturn hpattern
+        apply LocalRewritePattern.ReturnValuesInBounds.getElem_inBounds hreturn hpattern
         grind [LocalRewritePattern.ReturnValues]⟩
     else
       ⟨v, by grind⟩
@@ -177,10 +184,10 @@ def LocalRewritePattern.PreservesSemantics
   (_ : pattern.ReturnValuesInBounds) (_ : pattern.ReturnValues) : Prop :=
   ∀ ctx (root : OperationPtr) (ctxDom : ctx.Dom root) (ctxVerif : ctx.Verified root)
     (op : OperationPtr) (opInBounds : op.InBounds ctx.raw) (opInRoot : root.Ancestor op ctx),
-  ∀ newCtx newOps newValues (hpattern : pattern ctx op = some (newCtx, some (newOps, newValues))),
+  ∀ newCtx newOps newValues (hpattern : pattern.run ctx op opInBounds = some (newCtx, some (newOps, newValues))),
   ∀ (state : InterpreterState ctx), state.EquationLemmaAt (InsertPoint.before op) →
   ∀ newState cf, interpretOp op state = some (newState, cf) →
-  ∀ sourceValues, (op.getResults ctx.raw).mapM (newState.variables.getVar? ·) = some sourceValues →
+  ∀ sourceValues, (op.getResults! ctx.raw).mapM (newState.variables.getVar? ·) = some sourceValues →
   ∀ (state' : InterpreterState newCtx), state'.EquationLemmaAt (InsertPoint.before op) →
   state'.DefinesDominating (InsertPoint.before op) →
   state.isRefinedByAt state' (LocalRewritePattern.mapping hpattern) (.at (.before op)) (.at (.before op)) →

@@ -65,20 +65,20 @@ Verify that a `riscv_regalloc` operation has exactly one operand of register cla
 def Riscv_RegAlloc.verifyOperationSignature {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
     (operandCls resultCls : RegisterClass) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 1 1
-  let .registerType operand := ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+  let .registerType operand := ((op.getOperand ctx.raw 0).getType ctx.raw).val
     | throw "first operand should be a register type"
   if operand.cls != operandCls then
     throw s!"first operand should be {({ cls := operandCls } : RegisterType)} type"
-  let .registerType result := ((op.getResult 0).getType! ctx.raw).val
+  let .registerType result := ((op.getResult 0).getType ctx.raw).val
     | throw "result should be a register type"
   if result.cls != resultCls then
     throw s!"result should be {({ cls := resultCls } : RegisterType)} type"
 
 def Riscv_RegAlloc.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_RegAlloc] (opType : Riscv_RegAlloc) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .spill => Riscv_RegAlloc.verifyOperationSignature op ctx opIn .int .stack
   | .reload => Riscv_RegAlloc.verifyOperationSignature op ctx opIn .stack .int
 

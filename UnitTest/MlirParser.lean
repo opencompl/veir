@@ -13,9 +13,10 @@ def testParseOp (s : String) : IO Unit :=
   | some (ctx, _) =>
     match ParserState.fromInput (s.toByteArray) with
     | .ok parser =>
-      match parseTopLevelOp.run (MlirParserState.fromContext ctx) parser with
-      | .ok (op, state, _) => Printer.printModule state.ctx.raw op { printGenericOpForm := true }
-      | .error err => .error (toString err)
+      match (parseTopLevelOpWithBounds (MlirParserState.fromContext ctx)).run parser with
+      | .ok parsed _ => Printer.printModule parsed.state.ctx parsed.op
+          { printGenericOpForm := true } parsed.opIn
+      | .error err _ => .error (toString err)
     | .error err => .error (toString err)
   | none => .error "internal error: failed to create IR context"
 

@@ -74,7 +74,7 @@ def matchConstant (returnType : Handle OpCode .type) (constant : Int)
     : MatchProg.Builder (Handle OpCode .value) := do
   let op ← MatchProg.operation (.arith .constant) #[] #[returnType]
     (fun properties => properties.intAttr?.any (·.value = constant))
-  return op.res[0]!
+  return (op.res[0]'(by grind))
 
 /-- Rewrite `x + 0` to `x`. -/
 private def addZero : Pattern OpCode :=
@@ -138,7 +138,7 @@ private def nativeMatch : Pattern OpCode :=
       MatchProg.matchNative (returnType, cst.properties)
         (fun (type, properties) =>
           type = (IntegerType.signless 32) && properties.intAttr?.any (·.value = 0))
-      let _ ← MatchProg.root (.arith .addi) #[x, cst.res[0]!] #[returnType]
+      let _ ← MatchProg.root (.arith .addi) #[x, (cst.res[0]'(by grind))] #[returnType]
       return x)
     pure
     (fun x => x)
@@ -151,14 +151,14 @@ private def nativeApply : Pattern OpCode :=
       let x ← MatchProg.value returnType
       let cst ← MatchProg.operation (.arith .constant) #[] #[returnType]
         (fun properties => properties.intAttr?.any (·.value = 2))
-      let _ ← MatchProg.root (.arith .muli) #[x, cst.res[0]!] #[returnType]
+      let _ ← MatchProg.root (.arith .muli) #[x, (cst.res[0]'(by grind))] #[returnType]
       return (returnType, x, cst.properties))
     (fun (returnType, x, properties) => do
       let (newType, newProperties) ← CreateProg.applyNative (returnType, properties)
         (fun (type, properties) =>
           properties.intAttr?.map fun attr => (type, .int { attr with value := attr.value + 1 }))
       let constant ← CreateProg.operation (.arith .constant) #[] #[newType] (.inr newProperties)
-      let add ← CreateProg.operation (.arith .addi) #[x, constant.res[0]!] #[newType]
+      let add ← CreateProg.operation (.arith .addi) #[x, (constant.res[0]'(by grind))] #[newType]
       return add)
     (fun result => result)
 
@@ -201,9 +201,9 @@ private def parentOpGuard (parentOpCode : OpCode) : Pattern OpCode :=
       let x ← MatchProg.value ty
       let zero ← matchConstant ty 0
       let root ← MatchProg.root (.arith .addi) #[x, zero] #[ty]
-      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op (fun ctx op => do
-        let parent ← op.getParentOp! ctx
-        guard (parent.getOpType! ctx == parentOpCode))
+      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op (fun ctx op hop => do
+        let parent ← op.getParentOp ctx.raw hop ctx.wellFormed.inBounds
+        guard (parent.val.getOpType ctx.raw parent.property == parentOpCode))
       return x)
     pure
     (fun x => x)
@@ -238,11 +238,12 @@ private def duplicateRootBuilder : MatchProg.Builder Unit := do
 private structure BinaryProgram where
   ctx : WfIRContext OpCode
   moduleOp : OperationPtr
+  moduleIn : moduleOp.InBounds ctx.raw
 
 /-- Parse a complete test module. -/
 private def parseBinaryProgram (source : String) : Option BinaryProgram := do
-  let (ctx, moduleOp, _) ← (parseSourceString source.toUTF8).toOption
-  return ⟨ctx, moduleOp⟩
+  let parsed ← (parseSourceStringWithBounds source.toUTF8).toOption
+  return ⟨parsed.ctx, parsed.op, parsed.opIn⟩
 
 private def addZeroProgram := r#""builtin.module"() ({
   %input = "arith.constant"() <{ value = 42 : i32 }> : () -> i32
@@ -262,8 +263,9 @@ private def mulTwoProgram := r#""builtin.module"() ({
 private def rewriteAndPrint (source : String) (rule : Pattern OpCode) : IO Unit := do
   let some program := parseBinaryProgram source | IO.println "parse failed"
   let pattern := Pattern.compile rule
-  let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp | IO.println "rewrite failed"
-  Printer.printModule ctx.raw program.moduleOp
+  let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp
+      (hroot := program.moduleIn) | IO.println "rewrite failed"
+  Printer.printModule ctx.val program.moduleOp {} ctx.property
 
 /--
 info: "builtin.module"() ({

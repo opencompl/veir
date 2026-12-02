@@ -8,9 +8,12 @@ open Veir.Input
 /-! ## Callees -/
 
 /-- The callee of the operation in `s`. -/
-private def parseCallee? (s : String) : Option (CallInterfaceCallable ValuePtr) :=
-  let (ctx, op) := parseSourceString! s.toUTF8 (verifyAfterParse := false)
-  (CallOp.of? op ctx.raw).bind (·.getCallableForCallee?)
+private def parseCallee? (s : String) : Option (CallInterfaceCallable ValuePtr) := do
+  let parsed ← (parseSourceStringWithBounds s.toUTF8 (verifyAfterParse := false)).toOption
+  let some call := CallOp.of? parsed.op parsed.ctx.raw parsed.opIn | none
+  match ← call.getCallableForCallee? parsed.ctx.wellFormed.inBounds with
+  | .symbol ref => return .symbol ref
+  | .value value => return .value value.val
 
 -- A direct call names its callee with a symbol.
 
@@ -24,7 +27,7 @@ private def parseCallee? (s : String) : Option (CallInterfaceCallable ValuePtr) 
 /-! ## Resolving Callees -/
 
 /-- A function `f` calling itself directly, and indirectly through its address. -/
-private def parsed := parseSourceString! r#""builtin.module"() ({
+private def parsedResult := parseSourceStringWithBounds r#""builtin.module"() ({
   "llvm.func"() <{sym_name = "f", function_type = !llvm.func<void ()>}> ({
     %0 = "llvm.mlir.addressof"() <{global_name = @f}> : () -> !llvm.ptr
     "llvm.call"() <{callee = @f}> : () -> ()
@@ -33,31 +36,38 @@ private def parsed := parseSourceString! r#""builtin.module"() ({
   }) : () -> ()
 }) : () -> ()"#.toUTF8
 
-private def ctx := parsed.1.raw
+private def parsed := parsedResult.toOption.get (by native_decide)
+private def ctx := parsed.ctx.raw
 
-private def func := parsed.2.body! ctx
-private def addressOf := func.body! ctx
-private def directCall := addressOf.next! ctx
-private def indirectCall := directCall.next! ctx
+private def func := (parsed.op.body parsed.ctx parsed.opIn).get (by native_decide)
+private def addressOf := (func.val.body parsed.ctx func.property).get (by native_decide)
+private def directCall := (addressOf.val.next parsed.ctx addressOf.property).get (by native_decide)
+private def indirectCall := (directCall.val.next parsed.ctx directCall.property).get (by native_decide)
+
+private def resolve (op : {op : OperationPtr // op.InBounds ctx}) : Option OperationPtr :=
+  ((CallOp.of? op.val ctx op.property).bind fun view =>
+    view.resolveCallable? op.property parsed.ctx.wellFormed.inBounds).map (·.val)
 
 /- A direct call resolves to the symbol it names, and an indirect call to the operation defining
    its callee. -/
 
-#guard (CallOp.of? directCall ctx).bind (·.resolveCallable?) = some func
-#guard (CallOp.of? indirectCall ctx).bind (·.resolveCallable?) = some addressOf
+#guard resolve directCall = some func.val
+#guard resolve indirectCall = some addressOf.val
 
 /-! ## Argument Operands -/
 
 /-- The names of the arguments passed by the call in `s`, which may use `%a`, `%b` and `%p`. -/
-private def parseArgOperands? (s : String) : Option (Array String) :=
-  let (ctx, module) := parseSourceString! (verifyAfterParse := false) (r#""builtin.module"() ({
+private def parseArgOperands? (s : String) : Option (Array String) := do
+  let parsed ← (parseSourceStringWithBounds (verifyAfterParse := false) (r#""builtin.module"() ({
   ^bb0(%a: i32, %b: i32, %p: !llvm.ptr):
     "# ++ s ++ r#"
-  }) : () -> ()"#).toUTF8
-  (CallOp.of? (module.body! ctx.raw) ctx.raw).bind fun callOp =>
-    callOp.getArgOperands.mapM fun
-      | .blockArgument arg => #["a", "b", "p"][arg.index]?
-      | .opResult _ => none
+  }) : () -> ()"#).toUTF8).toOption
+  let child ← parsed.op.body parsed.ctx parsed.opIn
+  let some callOp := CallOp.of? child.val parsed.ctx.raw child.property | none
+  (callOp.getArgOperands parsed.ctx.wellFormed.inBounds).mapM fun value =>
+    match value.val with
+    | .blockArgument arg => #["a", "b", "p"][arg.index]?
+    | .opResult _ => none
 
 -- A direct call passes all its operands.
 

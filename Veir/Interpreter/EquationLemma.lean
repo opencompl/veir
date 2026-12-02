@@ -80,7 +80,7 @@ theorem interpretOp_equationHolds_self
     {ctx : WfIRContext OpCode} {state state' : InterpreterState ctx} (ctxDom : ctx.Dom root)
     (opRooted : op.RootedAt root ctx)
     (opReachable : op.LocallyReachable region ctx)
-    (opRegionSSA : region.hasSSADominance ctx)
+    (opRegionSSA : region.hasSSADominance! ctx)
     (inBounds : op.InBounds ctx.raw) :
     op.Pure ctx →
     interpretOp op state = .ok (state', controlFlow) →
@@ -92,7 +92,7 @@ theorem interpretOp_equationHolds_other
     {ctx : WfIRContext OpCode} {state state' : InterpreterState ctx} (ctxDom : ctx.Dom root)
     (op₂Rooted : op₂.RootedAt root ctx)
     (op₁Region : op₁.getParentRegion! ctx.raw = some region)
-    (op₁RegionSSA : region.hasSSADominance ctx)
+    (op₁RegionSSA : region.hasSSADominance! ctx)
     (op₁Reachable : op₁.HierarchicallyReachable ctx)
     {inBounds₁ : op₁.InBounds ctx.raw} {inBounds₂ : op₂.InBounds ctx.raw} :
     op₂.Pure ctx →
@@ -109,9 +109,17 @@ theorem interpretOp_equationHolds_other
   subst state state'; simp_all only
   simp only [interpretOp, bind, pure, liftM, monadLift, MonadLift.monadLift]
   simp only [VariableState.getOperandValues_setResultValues?_of_dominates
-    ctxDom op₂Rooted hDom op₁Region op₁RegionSSA op₁Reachable hResValues₁]
+    (op'Allocated := inBounds₂) ctxDom op₂Rooted hDom op₁Region op₁RegionSSA op₁Reachable hResValues₁]
   simp only [hOperandValues₂, OperationPtr.interpret]
-  rw [OperationPtr.Pure.interpretOp'_eq_interpretOp'_other_memory op₂Pure memory₂]
+  have hPure := OperationPtr.Pure.interpretOp'_eq_interpretOp'_other_memory
+    (operands := operandValues₂) (memory₁ := memory₁) op₂Pure memory₂
+  rw [OperationPtr.getOpType!_eq_getOpType inBounds₂,
+    OperationPtr.getProperties!_eq_getProperties inBounds₂
+      (opCode := op₂.getOpType ctx.raw inBounds₂)
+      (OperationPtr.getOpType!_eq_getOpType inBounds₂),
+    OperationPtr.getResultTypes!_eq_getResultTypes inBounds₂,
+    OperationPtr.getSuccessors!_eq_getSuccessors inBounds₂] at hPure
+  rw [hPure]
   simp only [hInterp₂', Interp.map]
   by_cases hOp : op₂ = op₁
   · grind
@@ -138,7 +146,7 @@ def InterpreterState.EquationLemmaAt {ctx : WfIRContext OpCode} (state : Interpr
 theorem interpretOp_equationLemmaAt {ctx : WfIRContext OpCode} {opInBounds} {state state' : InterpreterState ctx}
     (ctxDom : ctx.Dom root) (opRooted : op.RootedAt root ctx)
     (opRegion : op.getParentRegion! ctx.raw = some region)
-    (opRegionSSA : region.hasSSADominance ctx)
+    (opRegionSSA : region.hasSSADominance! ctx)
     (opReachable : op.HierarchicallyReachable ctx)
     (stateWf : state.EquationLemmaAt (InsertPoint.before op) opInBounds)
     (opHasParent : op.getParent! ctx.raw = some block) :
@@ -226,7 +234,7 @@ theorem InterpreterState.DefinesDominating.setArgumentValues?_succ_entry
     {block : BlockPtr} (blockInBounds : block.InBounds ctx.raw)
     (blockParent : block.getParent! ctx.raw = some region)
     (succParent : succ.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (hsucc : succ ∈ block.getSuccessors! ctx.raw)
     (hExit : exitState.DefinesDominating (InsertPoint.atEnd block))
     (hArgs : exitState.variables.setArgumentValues? succ res succInBounds = some newVars) :
@@ -242,7 +250,7 @@ arguments, provided `succ` is hierarchically reachable. -/
 theorem InterpreterState.EquationHolds.setArgumentValues?_of_dominatesIp (ctxDom : ctx.Dom root)
     {region : RegionPtr}
     (succParent : succ.getParent! ctx.raw = some region)
-    (ssa : region.hasSSADominance ctx = true)
+    (ssa : region.hasSSADominance! ctx = true)
     (succRooted : succ.RootedAt root ctx)
     (succReachable : succ.HierarchicallyReachable ctx)
     (opDom : op.DominatesIp (InsertPoint.atStart! succ ctx.raw) ctx)
@@ -271,7 +279,7 @@ theorem InterpreterState.EquationLemmaAt.setArgumentValues?_succ_entry (ctxDom :
     (blockParent : block.getParent! ctx.raw = some region)
     (hsucc : succ ∈ block.getSuccessors! ctx.raw)
     (succParent : succ.getParent! ctx.raw = some region)
-    (ssa : region.hasSSADominance ctx = true)
+    (ssa : region.hasSSADominance! ctx = true)
     (succRooted : succ.RootedAt root ctx)
     (succReachable : succ.HierarchicallyReachable ctx)
     {exitState : InterpreterState ctx}
@@ -332,7 +340,9 @@ theorem InterpreterState.DefinesDominating.interpretOpList_ne_fail
     rcases hi : interpretOp a state (by grind) with _ | _ | ⟨s, act⟩
     · grind [InterpreterState.DefinesDominating.interpretOp_ne_fail]
     · simp
-    · grind [interpretOp_DefinesDominating hDom headParent blockReachable.parent hi]
+    · grind [interpretOp_DefinesDominating hDom
+        ((OperationPtr.getParent!_eq_getParent headInBounds).trans headParent)
+        blockReachable.parent hi]
 
 /-- If the equation lemma holds at the point *before* an operation chain, interpreting the chain
 keeps the equation lemma valid at the point *after* the chain. -/
@@ -340,7 +350,7 @@ theorem interpretOpList_equationLemmaAt {ctx : WfIRContext OpCode}
     {state state' : InterpreterState ctx} (ctxDom : ctx.Dom root)
     {block : BlockPtr} (blockRooted : block.RootedAt root ctx)
     (blockParent : block.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (blockReachable : block.HierarchicallyReachable ctx)
     (hChain : block.OpChainSlice ctx.raw ops)
     (hfstElem : ops.head? = some fstOp)
@@ -389,6 +399,7 @@ theorem interpretOpList_DefinesDominating {ctx : WfIRContext OpCode}
     · grind
     · cases act
       case none =>
-        have hAfter := interpretOp_DefinesDominating stateDom headParent blockParent hi
+        have hAfter := interpretOp_DefinesDominating stateDom
+          ((OperationPtr.getParent!_eq_getParent headInBounds).trans headParent) blockParent hi
         cases tail <;> grind
       case some cf => grind

@@ -104,30 +104,85 @@ values distinguish three outcomes:
   to materialize one of its constants
 * `none` - a hard failure indicating some sort of serious problem
 -/
-private def PatternRewriter.tryFold! (rewriter : PatternRewriter OpCode) (opType : OpCode)
+private structure FoldResultOf (oldBounds : GenericPtr → Prop) where
+  rewriter : PatternRewriter OpCode
+  results : Option (Array ValuePtr)
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds rewriter.ctx.raw
+  resultsIn : ∀ values, results = some values → ∀ value ∈ values, value.InBounds rewriter.ctx.raw
+
+private abbrev FoldResult (initial : PatternRewriter OpCode) :=
+  FoldResultOf (fun ptr => ptr.InBounds initial.ctx.raw)
+
+private structure FoldStateOf (oldBounds : GenericPtr → Prop) where
+  rewriter : PatternRewriter OpCode
+  values : Array ValuePtr
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds rewriter.ctx.raw
+  valuesIn : ∀ value ∈ values, value.InBounds rewriter.ctx.raw
+
+private abbrev FoldState (initial : PatternRewriter OpCode) :=
+  FoldStateOf (fun ptr => ptr.InBounds initial.ctx.raw)
+
+private def PatternRewriter.tryFold (rewriter : PatternRewriter OpCode) (opType : OpCode)
     (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
-    (operands : Array ValuePtr) (insertionPoint : InsertPoint) :
-    Option (PatternRewriter OpCode × Option (Array ValuePtr)) := do
+    (operands : Array ValuePtr) (insertionPoint : InsertPoint)
+    (hoper : ∀ value ∈ operands, value.InBounds rewriter.ctx.raw)
+    (hip : insertionPoint.InBounds rewriter.ctx.raw) : Option (FoldResult rewriter) := do
   let some decision := opType.foldsTo properties resultTypes
-      (operands.map (ValuePtr.constantValue · rewriter.ctx.raw))
-    | return (rewriter, none)
-  let some plan := decision.zipIdx.mapM fun (foldResult, index) =>
+      (operands.attach.map fun operand => operand.val.constantValue rewriter.ctx.raw
+        (hoper operand.val operand.property))
+    | return ⟨rewriter, none, by grind, by grind⟩
+  rlet true := decide (decision.size = resultTypes.size) | failure
+  have hdecisionSize : decision.size = resultTypes.size := by grind
+  rlet some plan := decision.zipIdx.attach.mapM fun ⟨(foldResult, index), hmem⟩ =>
+      have hindex : index < resultTypes.size := by
+        have h := Array.snd_lt_of_mem_zipIdx hmem
+        grind
       match foldResult with
-      | .useOperand j => some (Sum.inl operands[j]! : ValuePtr ⊕ Materialized OpCode)
+      | .useOperand j =>
+        if hj : j < operands.size then
+          some (Sum.inl (⟨operands[j], hoper _ (Array.getElem_mem hj)⟩ :
+            {v : ValuePtr // v.InBounds rewriter.ctx.raw}) :
+            {v : ValuePtr // v.InBounds rewriter.ctx.raw} ⊕ Materialized OpCode)
+        else none
       | .useConstant value =>
-        (Sum.inr ·) <$> opType.materializeConstant value resultTypes[index]!
-    | return (rewriter, none)
-  let mut rewriter := rewriter
-  let mut results : Array ValuePtr := #[]
-  for (step, index) in plan.zipIdx do
+        (Sum.inr ·) <$> opType.materializeConstant value (resultTypes[index]'hindex)
+    | return ⟨rewriter, none, by grind, by grind⟩
+  have hplanSize : plan.size = resultTypes.size := by
+    have h := Array.size_eq_of_mapM_eq_some (l := decision.zipIdx.attach) (res := plan) (by assumption)
+    simp only [Array.size_attach, Array.size_zipIdx] at h
+    omega
+  let mut state : FoldState rewriter := ⟨rewriter, #[], by grind, by grind⟩
+  for ⟨(step, index), hmem⟩ in plan.zipIdx.attach do
+    have hindex : index < resultTypes.size := by
+      have h := Array.snd_lt_of_mem_zipIdx hmem
+      omega
     match step with
-    | .inl operand => results := results.push operand
+    | .inl operand =>
+      have hoperand : operand.val.InBounds state.rewriter.ctx.raw := by
+        have h := state.preserves (.value operand.val) (by simpa using operand.property)
+        simpa using h
+      state := { state with values := state.values.push operand.val, valuesIn := by grind [state.valuesIn] }
     | .inr ⟨constOpType, constProperties⟩ =>
-      let (newRewriter, constantOp) ← rewriter.createOp! constOpType #[resultTypes[index]!]
-        #[] #[] #[] constProperties (some insertionPoint)
-      rewriter := newRewriter
-      results := results.push (constantOp.getResult 0)
-  return (rewriter, some results)
+      have hip' : insertionPoint.InBounds state.rewriter.ctx.raw := by
+        cases insertionPoint with
+        | before op =>
+          have h := state.preserves (.operation op) (by simpa using hip)
+          simpa using h
+        | atEnd block =>
+          have h := state.preserves (.block block) (by simpa using hip)
+          simpa using h
+      rlet! (newRewriter, constantOp) ← state.rewriter.createOp constOpType #[(resultTypes[index]'hindex)]
+        #[] #[] #[] constProperties (some insertionPoint) (by grind) (by grind) (by grind) (by grind)
+      have hmono : ∀ ptr : GenericPtr, ptr.InBounds state.rewriter.ctx.raw →
+          ptr.InBounds newRewriter.ctx.raw := by grind
+      state := ⟨newRewriter, state.values.push (constantOp.getResult 0),
+        fun ptr h => hmono ptr (state.preserves ptr h), by
+          intro value hmem
+          rcases Array.mem_push.mp hmem with hmem | rfl
+          · have h := hmono (.value value) (by simpa using state.valuesIn value hmem)
+            simpa using h
+          · grind⟩
+  return ⟨state.rewriter, some state.values, state.preserves, by grind [state.valuesIn]⟩
 
 /--
 Replace every result of a foldable operation with an operand or a materialized
@@ -140,29 +195,82 @@ def foldOperation (rewriter : PatternRewriter OpCode) (op : OperationPtr)
   let opType := op.getOpType rewriter.ctx.raw opInBounds
   let resultTypes := op.getResultTypes rewriter.ctx.raw opInBounds
   let properties := op.getProperties rewriter.ctx.raw opType opInBounds (by grind)
-  let (newRewriter, replacements) ←
-    rewriter.tryFold! opType properties resultTypes operands (.before op)
-  let some replacements := replacements | return newRewriter
-  let mut rewriter := newRewriter
-  for (replacement, index) in replacements.zipIdx do
-    rewriter := rewriter.replaceValue! (op.getResult index) replacement
-  return rewriter.eraseOp! op
+  let folded ← rewriter.tryFold opType properties resultTypes operands (.before op) (by grind) (by grind)
+  match hresults : folded.results with
+  | none => return folded.rewriter
+  | some replacements =>
+    have hopNew : op.InBounds folded.rewriter.ctx.raw := by
+      have h := folded.preserves (.operation op) (by simpa using opInBounds)
+      simpa using h
+    if hsize : replacements.size = op.getNumResults folded.rewriter.ctx.raw hopNew then
+      let mut rw : {r : PatternRewriter OpCode // ∀ ptr : GenericPtr,
+        ptr.InBounds r.ctx.raw ↔ ptr.InBounds folded.rewriter.ctx.raw} := ⟨folded.rewriter, by grind⟩
+      for hi : i in 0...replacements.size do
+        let replacement := replacements[i]
+        have hreplacement := folded.resultsIn replacements hresults replacement (Array.getElem_mem (by grind))
+        have hnew : replacement.InBounds rw.val.ctx.raw := by
+          have h := (rw.property (.value replacement)).mpr (by simpa using hreplacement)
+          simpa using h
+        have holdBase : (ValuePtr.opResult (op.getResult i)).InBounds folded.rewriter.ctx.raw := by grind
+        have hold : (ValuePtr.opResult (op.getResult i)).InBounds rw.val.ctx.raw := by
+          have h := (rw.property (.value (.opResult (op.getResult i)))).mpr (by simpa using holdBase)
+          simpa using h
+        if hne : (op.getResult i : ValuePtr) ≠ replacement then
+          rw := ⟨rw.val.replaceValue (op.getResult i) replacement hne hold hnew,
+            fun ptr => (PatternRewriter.replaceValue_inBounds (ptr := ptr)).trans (rw.property ptr)⟩
+        else failure
+      have hop' : op.InBounds rw.val.ctx.raw := by
+        have h := (rw.property (.operation op)).mpr (by simpa using hopNew)
+        simpa using h
+      rw.val.tryEraseOp op hop'
+    else failure
 
 /--
 Create an operation, but only if the supplied operands don't allow it to fold.
 -/
-def PatternRewriter.createOrFold! (rewriter : PatternRewriter OpCode) (opType : OpCode)
+def PatternRewriter.createOrFold (rewriter : PatternRewriter OpCode) (opType : OpCode)
     (resultTypes : Array TypeAttr) (operands : Array ValuePtr)
     (blockOperands : Array BlockPtr) (regions : Array RegionPtr)
-    (properties : propertiesOf opType) (insertionPoint : InsertPoint) :
-    Option (PatternRewriter OpCode × Array ValuePtr) := do
-  let (rewriter, results) ←
-    rewriter.tryFold! opType properties resultTypes operands insertionPoint
-  match results with
-  | some results => return (rewriter, results)
+    (properties : propertiesOf opType) (insertionPoint : InsertPoint)
+    (hoper : ∀ value ∈ operands, value.InBounds rewriter.ctx.raw := by grind)
+    (hblocks : ∀ block ∈ blockOperands, block.InBounds rewriter.ctx.raw := by grind)
+    (hregions : ∀ region ∈ regions, region.InBounds rewriter.ctx.raw := by grind)
+    (hip : insertionPoint.InBounds rewriter.ctx.raw := by grind) :
+    Option (PatternRewriter.ValuesResult rewriter resultTypes.size) := do
+  let folded ← rewriter.tryFold opType properties resultTypes operands insertionPoint hoper hip
+  match hresults : folded.results with
+  | some results =>
+    if hsize : results.size = resultTypes.size then
+      return { rewriter := folded.rewriter, values := results,
+               preserves := folded.preserves, valuesIn := by grind [folded.resultsIn], size := hsize }
+    else failure
   | none =>
-    let (rewriter, op) ← rewriter.createOp! opType resultTypes operands blockOperands regions
-      properties (some insertionPoint)
-    return (rewriter, op.getResults! rewriter.ctx.raw)
+    have hoper' : ∀ value ∈ operands, value.InBounds folded.rewriter.ctx.raw := by
+      intro value hmem
+      have h := folded.preserves (.value value) (by simpa using hoper value hmem)
+      simpa using h
+    have hblocks' : ∀ block ∈ blockOperands, block.InBounds folded.rewriter.ctx.raw := by
+      intro block hmem
+      have h := folded.preserves (.block block) (by simpa using hblocks block hmem)
+      simpa using h
+    have hregions' : ∀ region ∈ regions, region.InBounds folded.rewriter.ctx.raw := by
+      intro region hmem
+      have h := folded.preserves (.region region) (by simpa using hregions region hmem)
+      simpa using h
+    have hip' : insertionPoint.InBounds folded.rewriter.ctx.raw := by
+      cases insertionPoint with
+      | before op =>
+        have h := folded.preserves (.operation op) (by simpa using hip)
+        simpa using h
+      | atEnd block =>
+        have h := folded.preserves (.block block) (by simpa using hip)
+        simpa using h
+    rlet! (rewriter, op) ← folded.rewriter.createOp opType resultTypes operands blockOperands regions
+      properties (some insertionPoint) hoper' hblocks' hregions' (by grind)
+    return { rewriter, values := op.getResults rewriter.ctx.raw (by grind),
+             preserves := by
+               intro ptr hptr
+               have h := folded.preserves ptr hptr
+               grind }
 
 end Veir

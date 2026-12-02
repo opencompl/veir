@@ -1,11 +1,11 @@
 module
 
 public import Veir.Rewriter.WfRewriter
+public import Veir.Meta.Tactic.Bounds
 public import Veir.Interfaces.DeadCodeInterfaces
 public import Veir.Interfaces.FunctionInterfaces
 
 
-import all Veir.IR.Basic
 
 public section
 
@@ -72,7 +72,7 @@ private def Worklist.pushNew (worklist : Worklist) (op : OperationPtr) : Worklis
 def Worklist.pop (worklist: Worklist) : (Option OperationPtr) × Worklist :=
   let newStack := worklist.stack.popWhile (· = none)
   let hwf : ArrayInv newStack worklist.indexInStack := by grind
-  let worklist := { worklist with stack := newStack, wf_index := hwf }
+  let worklist : Worklist := { worklist with stack := newStack, wf_index := hwf }
   if h : newStack.size = 0 then
     (none, { stack := newStack, indexInStack := HashMap.emptyWithCapacity, wf_index := by grind })
   else
@@ -80,12 +80,18 @@ def Worklist.pop (worklist: Worklist) : (Option OperationPtr) × Worklist :=
     have : ((newStack.back hlen) ≠ none) := by grind
     let op := (newStack.back (by grind)).get (by cases h : newStack.back <;> grind [Option.isSome])
     have := hwf
+    -- Inspect the old map before erasing: retaining it across erase forces a copy
+    -- of its backing array on every pop.
+    let present := worklist.indexInStack.contains op
     let newWorklist : Worklist := {
       stack := newStack.pop,
       indexInStack := worklist.indexInStack.erase op,
       wf_index := by grind
     }
-    (op, newWorklist)
+    if present then
+      (op, newWorklist)
+    else
+      (none, newWorklist)
 
 def Worklist.remove (worklist: Worklist) (op: OperationPtr) : Worklist :=
   match h : worklist.indexInStack.get? op with
@@ -97,6 +103,44 @@ def Worklist.remove (worklist: Worklist) (op: OperationPtr) : Worklist :=
   | none =>
     worklist
 
+variable {worklist rest : Worklist} {op candidate : OperationPtr}
+
+@[grind →]
+theorem Worklist.mem_push (h : candidate ∈ (worklist.push op).indexInStack) :
+    candidate ∈ worklist.indexInStack ∨ candidate = op := by
+  unfold push at h
+  split at h <;> grind
+
+@[grind →]
+theorem Worklist.mem_remove (h : candidate ∈ (worklist.remove op).indexInStack) :
+    candidate ∈ worklist.indexInStack ∧ candidate ≠ op := by
+  unfold remove at h
+  split at h <;> grind
+
+@[grind →]
+theorem Worklist.pop_mem (h : worklist.pop = (some op, rest)) :
+    op ∈ worklist.indexInStack := by
+  unfold pop at h
+  dsimp only at h
+  split at h
+  · grind
+  · split at h <;> grind
+
+@[grind →]
+theorem Worklist.pop_rest_mem (h : worklist.pop = (op?, rest))
+    (hmem : candidate ∈ rest.indexInStack) : candidate ∈ worklist.indexInStack := by
+  unfold pop at h
+  dsimp only at h
+  split at h
+  · grind
+  · split at h <;> grind
+
+@[grind →]
+private theorem Worklist.mem_pushNew (h : candidate ∈ (worklist.pushNew op).indexInStack) :
+    candidate ∈ worklist.indexInStack ∨ candidate = op := by
+  unfold pushNew at h
+  grind
+
 end PatternRewriter
 
 @[grind]
@@ -104,11 +148,13 @@ structure PatternRewriter (OpInfo : Type) [HasOpInfo OpInfo] where
   ctx: WfIRContext OpInfo
   hasDoneAction: Bool
   worklist: PatternRewriter.Worklist
+  worklistIn : ∀ op, op ∈ worklist.indexInStack → op.InBounds ctx.raw := by grind
+  anchor : List OperationPtr := []
+  anchorIn : ∀ op ∈ anchor, op.InBounds ctx.raw := by grind
 
 instance : Inhabited (PatternRewriter OpInfo) :=
-  ⟨{ ctx := default, hasDoneAction := false, worklist := default }⟩
-
-variable {rewriter : PatternRewriter OpInfo}
+  ⟨{ ctx := default, hasDoneAction := false, worklist := .empty,
+     worklistIn := by simp [PatternRewriter.Worklist.empty] }⟩
 
 namespace PatternRewriter
 
@@ -120,7 +166,7 @@ private def addUseChainUserInWorklist (rewriter: PatternRewriter OpInfo) (useCha
     | some use =>
       let userOp := use.getOwner rewriter.ctx.raw (by grind)
       let nextUse := use.getNextUse rewriter.ctx.raw (by grind)
-      let rewriter := {rewriter with worklist := rewriter.worklist.push userOp}
+      let rewriter := {rewriter with worklist := rewriter.worklist.push userOp, worklistIn := by grind}
       rewriter.addUseChainUserInWorklist nextUse maxIteration
     | none => rewriter
   | 0 => rewriter
@@ -146,7 +192,8 @@ private def addUsersInWorklist (rewriter: PatternRewriter OpInfo) (value: ValueP
     grind [Option.maybe_def, ValuePtr.inBounds_getFirstUse])
 
 @[grind =]
-private theorem addUsersInWorklist_same_ctx :
+private theorem addUsersInWorklist_same_ctx {rewriter : PatternRewriter OpInfo}
+    {value : ValuePtr} {hv : value.InBounds rewriter.ctx.raw} :
     (addUsersInWorklist rewriter value hv).ctx = rewriter.ctx := by
   simp [addUsersInWorklist]
 
@@ -155,31 +202,31 @@ def createOp (rewriter: PatternRewriter OpInfo) (opType: OpInfo)
     (resultTypes: Array TypeAttr) (operands: Array ValuePtr)
     (blockOperands: Array BlockPtr) (regions: Array RegionPtr) (properties: propertiesOf opType)
     (insertionPoint: Option InsertPoint)
-    (hoper : ∀ oper, oper ∈ operands → oper.InBounds rewriter.ctx.raw)
-    (hblockOperands : ∀ blockOper, blockOper ∈ blockOperands → blockOper.InBounds rewriter.ctx.raw)
-    (hregions : ∀ region, region ∈ regions → region.InBounds rewriter.ctx.raw)
-    (hins : insertionPoint.maybe InsertPoint.InBounds rewriter.ctx.raw) : Option ((PatternRewriter OpInfo) × OperationPtr) := do
+    (hoper : ∀ oper, oper ∈ operands → oper.InBounds rewriter.ctx.raw := by grind)
+    (hblockOperands : ∀ blockOper, blockOper ∈ blockOperands → blockOper.InBounds rewriter.ctx.raw := by grind)
+    (hregions : ∀ region, region ∈ regions → region.InBounds rewriter.ctx.raw := by grind)
+    (hins : insertionPoint.maybe InsertPoint.InBounds rewriter.ctx.raw := by grind) : Option ((PatternRewriter OpInfo) × OperationPtr) := do
   rlet (newCtx, op) ← WfRewriter.createOp rewriter.ctx opType resultTypes operands blockOperands regions properties insertionPoint hoper hblockOperands hregions hins
   if insertionPoint.isNone then
-    ({ rewriter with ctx := newCtx}, op)
+    ({ rewriter with ctx := newCtx, worklistIn := by grind, anchorIn := by grind}, op)
   else
-    ({ rewriter with ctx := newCtx, hasDoneAction := true , worklist := rewriter.worklist.push op}, op)
+    ({ rewriter with ctx := newCtx, hasDoneAction := true , worklist := rewriter.worklist.push op,
+                      worklistIn := by grind, anchorIn := by grind}, op)
 
-/--
-Create an operation and insert it at a given location, panicking if any operand, block operand,
-or region is out of bounds, if the insertion point is out of bounds, or if the operation could
-not be created.
--/
-def createOp! (rewriter: PatternRewriter OpInfo) (opType: OpInfo)
-    (resultTypes: Array TypeAttr) (operands: Array ValuePtr)
-    (blockOperands: Array BlockPtr) (regions: Array RegionPtr) (properties: propertiesOf opType)
-    (insertionPoint: Option InsertPoint) : Option ((PatternRewriter OpInfo) × OperationPtr) := do
-  let (newCtx, op) ← WfRewriter.createOp! rewriter.ctx opType resultTypes operands blockOperands
-    regions properties insertionPoint
-  if insertionPoint.isNone then
-    ({ rewriter with ctx := newCtx}, op)
-  else
-    ({ rewriter with ctx := newCtx, hasDoneAction := true , worklist := rewriter.worklist.push op}, op)
+@[grind →]
+theorem createOp_context {rewriter result : PatternRewriter OpInfo}
+    {code : OpInfo} {types : Array TypeAttr} {operands : Array ValuePtr}
+    {successors : Array BlockPtr} {regions : Array RegionPtr} {properties : propertiesOf code}
+    {ip : Option InsertPoint} {hoper : ∀ v ∈ operands, v.InBounds rewriter.ctx.raw}
+    {hsuccessors : ∀ b ∈ successors, b.InBounds rewriter.ctx.raw}
+    {hregions : ∀ r ∈ regions, r.InBounds rewriter.ctx.raw}
+    {hip : ip.maybe InsertPoint.InBounds rewriter.ctx.raw}
+    (heq : rewriter.createOp code types operands successors regions properties ip
+      hoper hsuccessors hregions hip = some (result, op)) :
+    WfRewriter.createOp rewriter.ctx code types operands successors regions properties ip
+      hoper hsuccessors hregions hip = some (result.ctx, op) := by
+  unfold createOp at heq
+  grind
 
 def insertOp (rewriter: PatternRewriter OpInfo) (op: OperationPtr) (ip : InsertPoint)
     (newOpIn: op.InBounds rewriter.ctx.raw := by grind) (insIn : ip.InBounds rewriter.ctx.raw)
@@ -189,18 +236,8 @@ def insertOp (rewriter: PatternRewriter OpInfo) (op: OperationPtr) (ip : InsertP
     ctx := newCtx,
     hasDoneAction := true,
     worklist := rewriter.worklist.push op,
-  }
-
-/--
-Insert an operation at a given location, panicking if the operation or the insertion point is out
-of bounds, or if the insertion point does not have a parent block.
--/
-def insertOp! (rewriter: PatternRewriter OpInfo) (op: OperationPtr) (ip : InsertPoint)
-    : PatternRewriter OpInfo :=
-  { rewriter with
-    ctx := WfRewriter.insertOp! rewriter.ctx op ip,
-    hasDoneAction := true,
-    worklist := rewriter.worklist.push op,
+    worklistIn := by grind,
+    anchorIn := by grind,
   }
 
 /--
@@ -210,84 +247,72 @@ def setProperties {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialec
     (rewriter: PatternRewriter OpInfo) (op: OperationPtr) (opCode : Dialect)
     (newProps : propertiesOf opCode)
     (opIn : op.InBounds rewriter.ctx.raw := by grind)
-    (hprop : op.getOpType! rewriter.ctx.raw = opCode := by grind)
+    (hprop : op.getOpType rewriter.ctx.raw opIn = opCode := by grind)
     : PatternRewriter OpInfo :=
   { rewriter with
-    ctx := WfRewriter.setProperties rewriter.ctx op opCode newProps opIn hprop,
+    ctx := WfRewriter.setProperties rewriter.ctx op opCode newProps opIn (by grind),
     hasDoneAction := true,
     worklist := rewriter.worklist.push op,
+    worklistIn := by grind,
+    anchorIn := by grind,
   }
 
-/--
-Set the properties of an operation in place, panicking if the operation is out of bounds, or if
-the property types don't match.
--/
-def setProperties! {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialect]
-    (rewriter: PatternRewriter OpInfo) (op: OperationPtr) (opCode : Dialect)
-    (newProps : propertiesOf opCode) : PatternRewriter OpInfo :=
-  if opIn : op.InBounds rewriter.ctx.raw then
-    if hprop : op.getOpType! rewriter.ctx.raw = opCode then
-      rewriter.setProperties op opCode newProps opIn hprop
-    else
-      panic! "PatternRewriter.setProperties! failed: property types don't match"
-  else
-    panic! "PatternRewriter.setProperties! failed: operation is out of bounds"
-
-/--
-Walk a use chain and check that at most one operation besides `exceptOp` uses
-the value: uses owned by `exceptOp` are ignored, and multiple uses from a
-single other operation count as one user. An out-of-bounds use reads as the
-default `OpOperand`, whose `nextUse` is `none`, ending the walk.
--/
+/-- Walk a certified use chain, ignoring repeated uses by the same owner. -/
 private partial def useChainHasAtMostOneUserBesides (ctx : IRContext OpInfo)
     (useChain : Option OpOperandPtr) (exceptOp : OperationPtr)
-    (otherUser : Option OperationPtr) : Bool :=
-  match useChain with
+    (otherUser : Option OperationPtr) (hchain : useChain.maybe OpOperandPtr.InBounds ctx)
+    (hctx : ctx.FieldsInBounds) : Bool :=
+  match huse : useChain with
   | some use =>
-    let owner := use.getOwner! ctx
+    have hin : use.InBounds ctx := by grind
+    let owner := use.getOwner ctx hin
     if owner = exceptOp ∨ otherUser = some owner then
-      useChainHasAtMostOneUserBesides ctx (use.getNextUse! ctx) exceptOp otherUser
+      useChainHasAtMostOneUserBesides ctx (use.getNextUse ctx hin) exceptOp otherUser (by grind) hctx
     else if otherUser.isNone then
-      useChainHasAtMostOneUserBesides ctx (use.getNextUse! ctx) exceptOp (some owner)
-    else
-      false
+      useChainHasAtMostOneUserBesides ctx (use.getNextUse ctx hin) exceptOp (some owner) (by grind) hctx
+    else false
   | none => true
 
 def eraseOp (rewriter: PatternRewriter OpInfo) (op: OperationPtr)
-    (opRegions : op.getNumRegions! rewriter.ctx.raw = 0 := by grind)
-    (opUses : !op.hasUses! rewriter.ctx.raw := by grind)
+    (opRegions : ∀ hop : op.InBounds rewriter.ctx.raw, op.getNumRegions rewriter.ctx.raw hop = 0 := by grind)
+    (opUses : ∀ hop : op.InBounds rewriter.ctx.raw, !op.hasUses rewriter.ctx.raw hop := by grind)
     (hOp : op.InBounds rewriter.ctx.raw := by grind)
     : PatternRewriter OpInfo := Id.run do
   let ctx := rewriter.ctx.raw
   -- Ops defining this op's operands may become dead or newly canonicalizable
   -- once the uses from `op` disappear; re-enqueue those with at most one
   -- remaining user, mirroring MLIR's `addOperandsToWorklist`.
-  let mut worklist := rewriter.worklist.remove op
-  for operand in op.getOperands ctx hOp do
-    let some defOp := operand.definingOp? | continue
-    if useChainHasAtMostOneUserBesides ctx (operand.getFirstUse! ctx) op none then
-      worklist := worklist.push defOp
+  let mut worklist : {w : Worklist // ∀ candidate, candidate ∈ w.indexInStack →
+      candidate.InBounds ctx ∧ candidate ≠ op} :=
+    ⟨rewriter.worklist.remove op, by grind⟩
+  for ⟨operand, hoperand⟩ in (op.getOperands ctx hOp).attach do
+    have hoperandIn : operand.InBounds ctx :=
+      OperationPtr.getOperands_inBounds (by grind) hOp hoperand
+    match hdef : operand.definingOp? with
+    | none => pure ()
+    | some defOp =>
+      if huser : defOp ≠ op ∧ useChainHasAtMostOneUserBesides ctx
+          (operand.getFirstUse ctx hoperandIn) op none (by grind) (by grind) then
+        have hdefIn : defOp.InBounds ctx := by
+          grind [ValuePtr.definingOp?_eq_some_iff]
+        worklist := ⟨worklist.val.push defOp, by grind⟩
   return { rewriter with
     ctx := WfRewriter.eraseOp rewriter.ctx op opRegions opUses hOp,
     hasDoneAction := true,
-    worklist
+    worklist := worklist.val,
+    worklistIn := by grind,
+    anchor := rewriter.anchor.filter (· != op),
+    anchorIn := by grind
   }
 
-/--
-Erase an operation, panicking if the operation is out of bounds, has regions, or has uses.
--/
-def eraseOp! (rewriter: PatternRewriter OpInfo) (op: OperationPtr)
-    : PatternRewriter OpInfo :=
-  if hOp : op.InBounds rewriter.ctx.raw then
-    if opRegions : op.getNumRegions! rewriter.ctx.raw = 0 then
-      if opUses : !op.hasUses! rewriter.ctx.raw then
-        rewriter.eraseOp op opRegions opUses hOp
-      else
-        panic! "PatternRewriter.eraseOp! failed: operation has uses"
-    else
-      panic! "PatternRewriter.eraseOp! failed: operation has regions"
-  else
-    panic! "PatternRewriter.eraseOp! failed: operation is out of bounds"
+/-- Erase a certified operation when its structural preconditions hold. -/
+def tryEraseOp (rewriter: PatternRewriter OpInfo) (op: OperationPtr)
+    (hOp : op.InBounds rewriter.ctx.raw := by grind) : Option (PatternRewriter OpInfo) :=
+  if opRegions : op.getNumRegions rewriter.ctx.raw hOp = 0 then
+    if opUses : !op.hasUses rewriter.ctx.raw hOp then
+      some (rewriter.eraseOp op (by grind) (by grind) hOp)
+    else none
+  else none
 
 /--
 Seed the worklist with the operations nested under `op` (not `op` itself), pushing them in
@@ -295,36 +320,36 @@ reverse post-order so that they are popped in post-order. (Erasing trivially dea
 here rather than pushing them -- a trick from InstCombine that allows removal of chains of dead
 operations -- is currently disabled.)
 -/
-private partial def seedNestedReversePostOrder (ctx : IRContext OpInfo) (worklist : Worklist)
-    (op : OperationPtr) : Worklist := Id.run do
+private partial def seedNestedReversePostOrder (ctx : WfIRContext OpInfo)
+    (worklist : {w : Worklist // ∀ candidate, candidate ∈ w.indexInStack → candidate.InBounds ctx.raw})
+    (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    {w : Worklist // ∀ candidate, candidate ∈ w.indexInStack → candidate.InBounds ctx.raw} := Id.run do
   let mut worklist := worklist
-  let numRegions := op.getNumRegions! ctx
-  for i in 0...numRegions do
-    let mut block? := (op.getRegion! ctx (numRegions - 1 - i)).getLastBlock! ctx
-    while let some block := block? do
-      let mut child? := block.getLastOp! ctx
-      while let some child := child? do
-        let prev? := child.getPrevOp! ctx
-        /- Disabled for now: erasing dead ops during seeding needs proofs we aren't ready for.
-        if hdead : child.isTriviallyDead rewriter.ctx.raw then
-          rewriter := if hin : child.InBounds rewriter.ctx.raw then
-            { rewriter with
-              ctx := WfRewriter.eraseOp rewriter.ctx child hdead.1 hdead.2.1 hin
-              hasDoneAction := true }
-          else
-            panic! "PatternRewriter.seedNestedReversePostOrder: operation is out of bounds"
-        else
-        -/
-        worklist := worklist.pushNew child
-        worklist := seedNestedReversePostOrder ctx worklist child
-        child? := prev?
-      block? := block.getPrevBlock! ctx
-  worklist
+  let numRegions := op.getNumRegions ctx.raw hop
+  for h : i in 0...numRegions do
+    let region := op.getRegion ctx.raw (numRegions - 1 - i) hop (by grind)
+    have hregion : region.InBounds ctx.raw := by grind
+    let mut blocks : {p : Option BlockPtr // p.maybe BlockPtr.InBounds ctx.raw} :=
+      ⟨region.getLastBlock ctx.raw hregion, by grind⟩
+    while hblock : blocks.val.isSome do
+      let block := blocks.val.get hblock
+      have hblockIn : block.InBounds ctx.raw := by grind
+      let mut children : {p : Option OperationPtr // p.maybe OperationPtr.InBounds ctx.raw} :=
+        ⟨block.getLastOp ctx.raw hblockIn, by grind⟩
+      while hchild : children.val.isSome do
+        let child := children.val.get hchild
+        have hchildIn : child.InBounds ctx.raw := by grind
+        let prev := child.getPrevOp ctx.raw hchildIn
+        worklist := ⟨worklist.val.pushNew child, by grind⟩
+        worklist := seedNestedReversePostOrder ctx worklist child hchildIn
+        children := ⟨prev, by grind⟩
+      blocks := ⟨block.getPrevBlock ctx.raw hblockIn, by grind⟩
+  return worklist
 
 def replaceOp (rewriter: PatternRewriter OpInfo) (oldOp newOp: OperationPtr)
     (opNe : oldOp ≠ newOp := by grind)
-    (hpar : (oldOp.getParent! rewriter.ctx.raw).isSome = true := by grind)
-    (noRegions : oldOp.getNumRegions! rewriter.ctx.raw = 0 := by grind)
+    (hpar : ∀ hop : oldOp.InBounds rewriter.ctx.raw, (oldOp.getParent rewriter.ctx.raw hop).isSome = true := by grind)
+    (noRegions : ∀ hop : oldOp.InBounds rewriter.ctx.raw, oldOp.getNumRegions rewriter.ctx.raw hop = 0 := by grind)
     (oldIn : oldOp.InBounds rewriter.ctx.raw := by grind)
     (newIn : newOp.InBounds rewriter.ctx.raw := by grind)
     : Option (PatternRewriter OpInfo) := do
@@ -332,33 +357,27 @@ def replaceOp (rewriter: PatternRewriter OpInfo) (oldOp newOp: OperationPtr)
   for h : i in 0...(oldOp.getNumResults rewriter.ctx.raw (by grind)) do
     rw := ⟨rw.val.addUsersInWorklist (oldOp.getResult i) (by grind), by grind⟩
   let rewriter := rw.val
-  let newCtx ← WfRewriter.replaceOp? rewriter.ctx oldOp newOp (by grind) (by grind) (by grind) (by grind)
+  rlet newCtx ← WfRewriter.replaceOp? rewriter.ctx oldOp newOp (by grind) (by grind) (by grind) (by grind)
   some { rewriter with
     ctx := newCtx,
     hasDoneAction := true,
     worklist := rewriter.worklist.remove oldOp |>.push newOp,
+    worklistIn := by grind,
+    anchor := rewriter.anchor.filter (· != oldOp),
+    anchorIn := by grind,
   }
 
-/--
-Replace all results of an operation with the results of another, erasing the replaced operation.
-Panics if the two operations are equal, if the old operation has no parent or has regions, if
-either operation is out of bounds, or if the operations have different numbers of results.
--/
-def replaceOp! (rewriter: PatternRewriter OpInfo) (oldOp newOp: OperationPtr)
-    : PatternRewriter OpInfo :=
-  if oldIn : oldOp.InBounds rewriter.ctx.raw then Id.run do
-    let mut rw : {r : PatternRewriter OpInfo // r.ctx = rewriter.ctx } := ⟨rewriter, by grind⟩
-    for h : i in 0...(oldOp.getNumResults rewriter.ctx.raw oldIn) do
-      rw := ⟨rw.val.addUsersInWorklist (oldOp.getResult i) (by grind), by grind⟩
-    let rewriter := rw.val
-    let newCtx := WfRewriter.replaceOp! rewriter.ctx oldOp newOp
-    return { rewriter with
-      ctx := newCtx,
-      hasDoneAction := true,
-      worklist := rewriter.worklist.remove oldOp |>.push newOp,
-    }
-  else
-    panic! "PatternRewriter.replaceOp! failed: old operation is out of bounds"
+/-- Replace certified operations when the attachment and result shapes permit it. -/
+def tryReplaceOp (rewriter: PatternRewriter OpInfo) (oldOp newOp: OperationPtr)
+    (oldIn : oldOp.InBounds rewriter.ctx.raw := by grind)
+    (newIn : newOp.InBounds rewriter.ctx.raw := by grind) : Option (PatternRewriter OpInfo) :=
+  if hne : oldOp ≠ newOp then
+    if hparent : (oldOp.getParent rewriter.ctx.raw oldIn).isSome = true then
+      if hregions : oldOp.getNumRegions rewriter.ctx.raw oldIn = 0 then
+        rewriter.replaceOp oldOp newOp hne (by grind) (by grind) oldIn newIn
+      else none
+    else none
+  else none
 
 def replaceValue (rewriter: PatternRewriter OpInfo) (oldVal newVal: ValuePtr)
     (neValues : oldVal ≠ newVal := by grind)
@@ -367,20 +386,7 @@ def replaceValue (rewriter: PatternRewriter OpInfo) (oldVal newVal: ValuePtr)
   -- TODO: add users of oldVal to worklist
   let rewriter := rewriter.addUsersInWorklist oldVal (by grind)
   let ctx := WfRewriter.replaceValue rewriter.ctx oldVal newVal
-  { rewriter with ctx, hasDoneAction := true}
-
-/--
-Replace all uses of a value by another value, panicking if the two values are equal, or if either
-value is out of bounds.
--/
-def replaceValue! (rewriter: PatternRewriter OpInfo) (oldVal newVal: ValuePtr)
-    : PatternRewriter OpInfo :=
-  if oldIn : oldVal.InBounds rewriter.ctx.raw then
-    let rewriter := rewriter.addUsersInWorklist oldVal oldIn
-    let ctx := WfRewriter.replaceValue! rewriter.ctx oldVal newVal
-    { rewriter with ctx, hasDoneAction := true }
-  else
-    panic! "PatternRewriter.replaceValue! failed: old value is out of bounds"
+  { rewriter with ctx, hasDoneAction := true, worklistIn := by grind, anchorIn := by grind}
 
 def createBlock (rewriter: PatternRewriter OpInfo)
     (argTypes: Array TypeAttr)
@@ -388,7 +394,7 @@ def createBlock (rewriter: PatternRewriter OpInfo)
     (insertPointIn : insertPoint.maybe BlockInsertPoint.InBounds rewriter.ctx.raw := by grind)
     : Option (PatternRewriter OpInfo × BlockPtr) := do
   rlet (newCtx, op) ← WfRewriter.createBlock rewriter.ctx argTypes insertPoint (by grind)
-  ({ rewriter with ctx := newCtx, hasDoneAction := true }, op)
+  ({ rewriter with ctx := newCtx, hasDoneAction := true, worklistIn := by grind, anchorIn := by grind }, op)
 
 def insertBlock (rewriter: PatternRewriter OpInfo) (block: BlockPtr) (ip : BlockInsertPoint)
     (newBlockIn: block.InBounds rewriter.ctx.raw := by grind)
@@ -396,10 +402,44 @@ def insertBlock (rewriter: PatternRewriter OpInfo) (block: BlockPtr) (ip : Block
   rlet newCtx ← WfRewriter.insertBlock rewriter.ctx block ip
   some { rewriter with
     ctx := newCtx,
-    hasDoneAction := true
+    hasDoneAction := true,
+    worklistIn := by grind,
+    anchorIn := by grind
   }
 
 end PatternRewriter
+
+/-- A locally constructed value, with erased certificates for it and all retained pointers. -/
+@[grind]
+structure PatternRewriter.ValueResultOf (oldBounds : GenericPtr → Prop) where
+  rewriter : PatternRewriter OpInfo
+  value : ValuePtr
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds rewriter.ctx.raw := by grind
+  valueIn : value.InBounds rewriter.ctx.raw := by grind
+
+abbrev PatternRewriter.ValueResult (initial : PatternRewriter OpInfo) :=
+  PatternRewriter.ValueResultOf (OpInfo := OpInfo) (fun ptr => ptr.InBounds initial.ctx.raw)
+
+/-- A locally constructed result list of the requested arity. -/
+@[grind]
+structure PatternRewriter.ValuesResultOf (oldBounds : GenericPtr → Prop) (arity : Nat) where
+  rewriter : PatternRewriter OpInfo
+  values : Array ValuePtr
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds rewriter.ctx.raw := by grind
+  valuesIn : ∀ value ∈ values, value.InBounds rewriter.ctx.raw := by grind
+  size : values.size = arity := by grind
+
+abbrev PatternRewriter.ValuesResult (initial : PatternRewriter OpInfo) (arity : Nat) :=
+  PatternRewriter.ValuesResultOf (OpInfo := OpInfo) (fun ptr => ptr.InBounds initial.ctx.raw) arity
+
+/-- Construct a single-result operation, carrying certificates instead of inspecting allocation. -/
+def PatternRewriter.createValue (rewriter : PatternRewriter OpInfo) (code : OpInfo)
+    (type : TypeAttr) (operands : Array ValuePtr) (properties : propertiesOf code)
+    (ip : InsertPoint)
+    (hoper : ∀ value ∈ operands, value.InBounds rewriter.ctx.raw := by bounds)
+    (hip : ip.InBounds rewriter.ctx.raw := by bounds) : Option (PatternRewriter.ValueResult rewriter) := do
+  rlet! (rewriter, op) ← rewriter.createOp code #[type] operands #[] #[] properties (some ip)
+  return { rewriter, value := op.getResult 0 }
 
 abbrev RewritePattern (OpInfo : Type) [HasOpInfo OpInfo] :=
   (rewriter : PatternRewriter OpInfo) → (op : OperationPtr) →
@@ -410,65 +450,174 @@ abbrev RewritePattern (OpInfo : Type) [HasOpInfo OpInfo] :=
   The pattern returns, if successful, a list of new operations to insert and a list of values to
   replace the old results with.
 -/
+structure LocalRewriteResultOf (oldBounds : GenericPtr → Prop) where
+  ctx : WfIRContext OpInfo
+  replacements : Option (Array OperationPtr × Array ValuePtr)
+  preserves : ∀ ptr : GenericPtr, oldBounds ptr → ptr.InBounds ctx.raw := by grind
+  operationsIn : ∀ ops values, replacements = some (ops, values) →
+    ∀ op ∈ ops, op.InBounds ctx.raw := by grind
+  valuesIn : ∀ ops values, replacements = some (ops, values) →
+    ∀ value ∈ values, value.InBounds ctx.raw := by grind
+
+abbrev LocalRewriteResult (oldCtx : WfIRContext OpInfo) :=
+  LocalRewriteResultOf (OpInfo := OpInfo) (fun ptr => ptr.InBounds oldCtx.raw)
+
 abbrev LocalRewritePattern (OpInfo : Type) [HasOpInfo OpInfo] :=
-  WfIRContext OpInfo → OperationPtr → Option (WfIRContext OpInfo × Option (Array OperationPtr × Array ValuePtr))
+  (ctx : WfIRContext OpInfo) → (op : OperationPtr) → (hop : op.InBounds ctx.raw) →
+    Option (LocalRewriteResult ctx)
+
+@[inline]
+def PatternRewriter.insertOpCertified (rewriter : PatternRewriter OpInfo)
+    (op : OperationPtr) (ip : InsertPoint) (hop : op.InBounds rewriter.ctx.raw)
+    (hip : ip.InBounds rewriter.ctx.raw) :
+    Option {result : PatternRewriter OpInfo // ∀ ptr : GenericPtr,
+      ptr.InBounds result.ctx.raw ↔ ptr.InBounds rewriter.ctx.raw} := do
+  rlet! result ← rewriter.insertOp op ip hop hip
+  return ⟨result, by intro ptr; grind [PatternRewriter.insertOp]⟩
+
+@[grind =]
+theorem PatternRewriter.replaceValue_inBounds {rewriter : PatternRewriter OpInfo} {ptr : GenericPtr}
+    {oldValue newValue : ValuePtr} {hne : oldValue ≠ newValue}
+    {hold : oldValue.InBounds rewriter.ctx.raw} {hnew : newValue.InBounds rewriter.ctx.raw} :
+    ptr.InBounds (rewriter.replaceValue oldValue newValue hne hold hnew).ctx.raw ↔
+    ptr.InBounds rewriter.ctx.raw := by
+  grind [PatternRewriter.replaceValue]
 
 def RewritePattern.fromLocalRewrite (pattern : LocalRewritePattern OpInfo) : RewritePattern OpInfo :=
-  fun rewriter op _opInBounds => do
-    -- Read the old results before the pattern consumes the context so it can update in place.
-    let oldResults := op.getResults! rewriter.ctx.raw
-    match pattern rewriter.ctx op with
-    -- error while applying pattern
-    | none => none
-    -- no match
-    | some (newCtx, none) => return {rewriter with ctx := newCtx, hasDoneAction := false}
-    -- match and rewrite
-    | some (newCtx, some (newOps, newRes)) =>
-      guard (newRes.size = op.getNumResults! newCtx.raw)
-      -- Cyclic SSA in unreachable code can alias a replacement with an old root result.
-      guard (∀ value ∈ newRes, value ∉ oldResults)
-      let mut rewriter := { rewriter with ctx := newCtx, hasDoneAction := true }
-      for newOp in newOps do
-        rewriter := rewriter.insertOp! newOp (InsertPoint.before op)
-      for (res, i) in newRes.zipIdx do
-        rewriter := rewriter.replaceValue! (op.getResult i) res
-      -- All results of `op` have been replaced above, so `op` is dead and can be erased.
-      return rewriter.eraseOp! op
+  fun rewriter op hop => do
+    let oldResults := op.getResults rewriter.ctx.raw hop
+    let result ← pattern rewriter.ctx op hop
+    have hopNew : op.InBounds result.ctx.raw := by
+      have h := result.preserves (.operation op) (by simpa using hop)
+      simpa using h
+    let base : PatternRewriter OpInfo := { rewriter with
+      ctx := result.ctx
+      hasDoneAction := false
+      worklistIn := by
+        intro candidate hmem
+        have h := result.preserves (.operation candidate) (by
+          simpa using rewriter.worklistIn candidate hmem)
+        simpa using h
+      anchorIn := by
+        intro candidate heq
+        have h := result.preserves (.operation candidate) (by
+          simpa using rewriter.anchorIn candidate heq)
+        simpa using h }
+    match hresult : result.replacements with
+    | none => return base
+    | some (newOps, newRes) =>
+      if hsize : newRes.size = op.getNumResults result.ctx.raw hopNew then
+        guard (∀ value ∈ newRes, value ∉ oldResults)
+        let mut rw : {r : PatternRewriter OpInfo // ∀ ptr : GenericPtr,
+          ptr.InBounds r.ctx.raw ↔ ptr.InBounds result.ctx.raw} := ⟨base, by grind⟩
+        for ⟨newOp, hmem⟩ in newOps.attach do
+          have hnew := result.operationsIn newOps newRes hresult newOp hmem
+          have hnew' : newOp.InBounds rw.val.ctx.raw := by
+            have h := (rw.property (.operation newOp)).mpr (by simpa using hnew)
+            simpa using h
+          have hip : (InsertPoint.before op).InBounds rw.val.ctx.raw := by
+            have h := (rw.property (.operation op)).mpr (by simpa using hopNew)
+            grind
+          let inserted ← rw.val.insertOpCertified newOp (.before op) hnew' hip
+          rw := ⟨inserted.val, fun ptr => (inserted.property ptr).trans (rw.property ptr)⟩
+        for hi : i in 0...newRes.size do
+          let value := newRes[i]
+          have hvalue := result.valuesIn newOps newRes hresult value (Array.getElem_mem (by grind))
+          have hvalue' : value.InBounds rw.val.ctx.raw := by
+            have h := (rw.property (.value value)).mpr (by simpa using hvalue)
+            simpa using h
+          have hold : (ValuePtr.opResult (op.getResult i)).InBounds result.ctx.raw := by grind
+          have hold' : (ValuePtr.opResult (op.getResult i)).InBounds rw.val.ctx.raw := by
+            have h := (rw.property (.value (.opResult (op.getResult i)))).mpr (by simpa using hold)
+            simpa using h
+          if hne : (op.getResult i : ValuePtr) ≠ value then
+            rw := ⟨rw.val.replaceValue (op.getResult i) value hne hold' hvalue', by
+              intro ptr
+              exact (PatternRewriter.replaceValue_inBounds (ptr := ptr)).trans (rw.property ptr)⟩
+          else failure
+        have hop' : op.InBounds rw.val.ctx.raw := by
+          have h := (rw.property (.operation op)).mpr (by simpa using hopNew)
+          simpa using h
+        rw.val.tryEraseOp op hop'
+      else failure
+
+/-- Replace pairs of certified values, retaining the bounds of all other local references. -/
+def PatternRewriter.replaceValues (rewriter : PatternRewriter OpInfo)
+    (oldValues newValues : Array ValuePtr)
+    (hold : ∀ value ∈ oldValues, value.InBounds rewriter.ctx.raw)
+    (hnew : ∀ value ∈ newValues, value.InBounds rewriter.ctx.raw) :
+    Option {result : PatternRewriter OpInfo // ∀ ptr : GenericPtr,
+      ptr.InBounds result.ctx.raw ↔ ptr.InBounds rewriter.ctx.raw} := do
+  let mut state : {result : PatternRewriter OpInfo // ∀ ptr : GenericPtr,
+      ptr.InBounds result.ctx.raw ↔ ptr.InBounds rewriter.ctx.raw} := ⟨rewriter, by grind⟩
+  for ⟨(oldValue, newValue), hmem⟩ in (oldValues.zip newValues).attach do
+    have holdBase : oldValue.InBounds rewriter.ctx.raw := by
+      exact hold oldValue (Array.of_mem_zip hmem).1
+    have hnewBase : newValue.InBounds rewriter.ctx.raw := by
+      exact hnew newValue (Array.of_mem_zip hmem).2
+    have hold' : oldValue.InBounds state.val.ctx.raw := by
+      have h := (state.property (.value oldValue)).mpr (by simpa using holdBase)
+      simpa using h
+    have hnew' : newValue.InBounds state.val.ctx.raw := by
+      have h := (state.property (.value newValue)).mpr (by simpa using hnewBase)
+      simpa using h
+    if hne : oldValue ≠ newValue then
+      state := ⟨state.val.replaceValue oldValue newValue hne hold' hnew', fun ptr =>
+        (PatternRewriter.replaceValue_inBounds (ptr := ptr)).trans (state.property ptr)⟩
+    else failure
+  return state
+
+/-- Replace certified results and erase their operation, rejecting incompatible shapes. -/
+def PatternRewriter.replaceOpWithValues (rewriter : PatternRewriter OpInfo) (op : OperationPtr)
+    (values : Array ValuePtr) (hop : op.InBounds rewriter.ctx.raw := by grind)
+    (hvalues : ∀ value ∈ values, value.InBounds rewriter.ctx.raw := by grind) :
+    Option (PatternRewriter OpInfo) := do
+  if values.size = op.getNumResults rewriter.ctx.raw hop then
+    let replaced ← rewriter.replaceValues (op.getResults rewriter.ctx.raw hop) values
+      (by grind) hvalues
+    have hop' : op.InBounds replaced.val.ctx.raw := by
+      have h := (replaced.property (.operation op)).mpr (by simpa using hop)
+      simpa using h
+    replaced.val.tryEraseOp op hop'
+  else failure
 
 /--
   Greedy pattern application: transforms a list of patterns into a single pattern that applies
   them repeatedly in order.
 -/
 def RewritePattern.GreedyRewritePattern (patterns : Array (RewritePattern OpInfo)) : RewritePattern OpInfo :=
-  fun rewriter op _ => do
-    let hasDoneAction := rewriter.hasDoneAction
-    let mut rewriter := { rewriter with hasDoneAction := false }
+  fun rewriter op hop => do
+    let previousAction := rewriter.hasDoneAction
+    let candidate := { rewriter with
+      hasDoneAction := false, anchor := op :: rewriter.anchor, anchorIn := by grind }
+    let mut state := candidate
     for pattern in patterns do
-      if opInBounds : op.InBounds rewriter.ctx.raw then
-        match pattern rewriter op opInBounds with
-        | some newRewriter =>
-          rewriter := newRewriter
-          if rewriter.hasDoneAction then
-            return rewriter
-        | none => failure
-      else
-        failure
-    return { rewriter with hasDoneAction := hasDoneAction }
+      if hretained : op ∈ state.anchor then
+        state ← pattern state op (state.anchorIn op hretained)
+        if state.hasDoneAction then
+          state := { state with anchor := state.anchor.erase op, anchorIn := by grind }
+          return state
+      else failure
+    if hretained : op ∈ state.anchor then
+      return { state with
+        hasDoneAction := previousAction,
+        anchor := state.anchor.erase op, anchorIn := by grind }
+    else failure
 
 /-- Pop and process one operation. Either delete the operation if it is trivially dead, or
 apply the given pattern to it. -/
 def RewritePattern.worklistStep (pattern : RewritePattern OpInfo)
     (rewriter : PatternRewriter OpInfo) : Option (PatternRewriter OpInfo) := do
-  let (opOpt, newWorklist) := rewriter.worklist.pop
-  let op := opOpt.get!
-  let rewriter := { rewriter with worklist := newWorklist }
-  if hin : op.InBounds rewriter.ctx.raw then
+  match hpop : rewriter.worklist.pop with
+  | (none, _) => failure
+  | (some op, newWorklist) =>
+    have hin : op.InBounds rewriter.ctx.raw :=
+      rewriter.worklistIn op (PatternRewriter.Worklist.pop_mem hpop)
+    let rewriter := { rewriter with worklist := newWorklist, worklistIn := by grind }
     if hdead : op.isTriviallyDead rewriter.ctx.raw ∧ (op.getEffects rewriter.ctx.raw).allocates = false then
-      return rewriter.eraseOp op hdead.1.1 hdead.1.2.1 hin
+      return rewriter.eraseOp op (by grind) (by grind) hin
     else
       pattern rewriter op hin
-  else
-    failure
 
 /-- Process the current worklist. -/
 def RewritePattern.runWorklist (pattern : RewritePattern OpInfo)
@@ -482,45 +631,63 @@ partial_fixpoint
 Return the new context, and a boolean indicating whether any changes were made. If any pattern
 failed, return none. -/
 private def RewritePattern.applyOnceInContext
-    (pattern : RewritePattern OpInfo) (ctx : WfIRContext OpInfo) (root : OperationPtr) :
-    Option (Bool × WfIRContext OpInfo) := do
-  let rewriter : PatternRewriter OpInfo :=
-    { ctx, hasDoneAction := false, worklist := PatternRewriter.seedNestedReversePostOrder ctx.raw .empty root }
-  let final ← pattern.runWorklist rewriter
-  pure (final.hasDoneAction, final.ctx)
+    (pattern : RewritePattern OpInfo) (state : PatternRewriter OpInfo) (root : OperationPtr)
+    (hroot : root.InBounds state.ctx.raw) : Option (PatternRewriter OpInfo) := do
+  let worklist := PatternRewriter.seedNestedReversePostOrder state.ctx ⟨.empty, by
+    simp [PatternRewriter.Worklist.empty]⟩ root hroot
+  let rewriter : PatternRewriter OpInfo := { state with
+    hasDoneAction := false, worklist := worklist.val, worklistIn := worklist.property }
+  pattern.runWorklist rewriter
 
 /--
 Apply the given rewrite pattern to the operations nested under `root`, visiting them in
 post-order. Rounds are repeated until one makes no change, or until `maxRounds` rounds have run.
 -/
 def RewritePattern.applyInContext (pattern: RewritePattern OpInfo)
-    (ctx: WfIRContext OpInfo) (root : OperationPtr) (maxRounds : Nat := 10) :
-    Option (WfIRContext OpInfo) := do
-  let mut ctx := ctx
+    (ctx: WfIRContext OpInfo) (root : OperationPtr) (maxRounds : Nat := 10)
+    (hroot : root.InBounds ctx.raw := by grind) :
+    Option {ctx' : WfIRContext OpInfo // root.InBounds ctx'.raw} := do
+  let mut state : PatternRewriter OpInfo := {
+    ctx, hasDoneAction := false, worklist := .empty,
+    worklistIn := by simp [PatternRewriter.Worklist.empty],
+    anchor := [root], anchorIn := by grind }
   for _ in 0...maxRounds do
-    let (changed, newCtx) ← pattern.applyOnceInContext ctx root
-    ctx := newCtx
-    if !changed then
-      break
-  pure ctx
+    if hanchor : root ∈ (state : PatternRewriter OpInfo).anchor then
+      let next ← pattern.applyOnceInContext state root (state.anchorIn root hanchor)
+      state := next
+      if !state.hasDoneAction then break
+    else break
+  if hanchor : root ∈ (state : PatternRewriter OpInfo).anchor then
+    return ⟨state.ctx, state.anchorIn root hanchor⟩
+  else failure
 
 /--
 The function-like operations nested under `op`, in program order. The search does not enter
 functions, since rewriting a function also covers anything nested in it.
 -/
-partial def collectNestedFunctions (ctx : IRContext OpInfo) (op : OperationPtr)
-    (acc : Array OperationPtr := #[]) : Array OperationPtr := Id.run do
+partial def collectNestedFunctions (ctx : WfIRContext OpInfo) (op : OperationPtr)
+    (hop : op.InBounds ctx.raw)
+    (acc : {ops : Array OperationPtr // ∀ candidate ∈ ops, candidate.InBounds ctx.raw} := ⟨#[], by grind⟩) :
+    {ops : Array OperationPtr // ∀ candidate ∈ ops, candidate.InBounds ctx.raw} := Id.run do
   let mut acc := acc
-  for region in op.getRegions! ctx do
-    let mut block? := region.getFirstBlock! ctx
-    while let some block := block? do
-      let mut child? := block.getFirstOp! ctx
-      while let some child := child? do
-        acc := if child.isFunctionLike ctx then acc.push child
-          else collectNestedFunctions ctx child acc
-        child? := child.getNextOp! ctx
-      block? := block.getNextBlock! ctx
-  acc
+  for hi : i in 0...(op.getNumRegions ctx.raw hop) do
+    let region := op.getRegion ctx.raw i hop (by grind)
+    have hregion : region.InBounds ctx.raw := by grind
+    let mut blocks : {p : Option BlockPtr // p.maybe BlockPtr.InBounds ctx.raw} :=
+      ⟨region.getFirstBlock ctx.raw hregion, by grind⟩
+    while hb : blocks.val.isSome do
+      let block := blocks.val.get hb
+      have hblock : block.InBounds ctx.raw := by grind
+      let mut children : {p : Option OperationPtr // p.maybe OperationPtr.InBounds ctx.raw} :=
+        ⟨block.getFirstOp ctx.raw hblock, by grind⟩
+      while hc : children.val.isSome do
+        let child := children.val.get hc
+        have hchild : child.InBounds ctx.raw := by grind
+        acc := if child.isFunctionLike ctx.raw then ⟨acc.val.push child, by grind⟩
+          else collectNestedFunctions ctx child hchild acc
+        children := ⟨child.getNextOp ctx.raw hchild, by grind⟩
+      blocks := ⟨block.getNextBlock ctx.raw hblock, by grind⟩
+  return acc
 
 /--
 Apply the given rewrite pattern to the body of each function nested under `root`, leaving
@@ -529,9 +696,21 @@ not global initializers, which stay LLVM operations until they are printed, much
 machine function passes never see the initializers that `AsmPrinter` emits.
 -/
 def RewritePattern.applyToFunctions (pattern: RewritePattern OpInfo)
-    (ctx: WfIRContext OpInfo) (root : OperationPtr) (maxRounds : Nat := 10) :
-    Option (WfIRContext OpInfo) := do
-  let mut ctx := ctx
-  for func in collectNestedFunctions ctx.raw root do
-    ctx ← pattern.applyInContext ctx func maxRounds
-  pure ctx
+    (ctx: WfIRContext OpInfo) (root : OperationPtr) (maxRounds : Nat := 10)
+    (hroot : root.InBounds ctx.raw := by grind) :
+    Option {ctx' : WfIRContext OpInfo // root.InBounds ctx'.raw} := do
+  let functions := collectNestedFunctions ctx root hroot
+  let mut state : PatternRewriter OpInfo := {
+    ctx, hasDoneAction := false, worklist := .empty,
+    worklistIn := by simp [PatternRewriter.Worklist.empty],
+    anchor := root :: functions.val.toList, anchorIn := by grind [functions.property] }
+  for func in functions.val do
+    for _ in 0...maxRounds do
+      if hanchor : func ∈ (state : PatternRewriter OpInfo).anchor then
+        let next ← pattern.applyOnceInContext state func (state.anchorIn func hanchor)
+        state := next
+        if !state.hasDoneAction then break
+      else break
+  if hanchor : root ∈ (state : PatternRewriter OpInfo).anchor then
+    return ⟨state.ctx, state.anchorIn root hanchor⟩
+  else failure

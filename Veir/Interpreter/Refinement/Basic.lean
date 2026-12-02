@@ -156,10 +156,14 @@ def OperationPtr.isRefinedByAsFunction (op₁ : OperationPtr) (ctx₁ : WfIRCont
 operation whose parent operation is `moduleOp`.
 -/
 structure OperationPtr.IsTopLevelFuncWithName (op : OperationPtr) (moduleOp : OperationPtr)
-    (ctx : IRContext OpCode) (name : StringAttr) : Prop where
-  isFunc : op.getOpType! ctx = .func .func
-  hasName : name = (op.getProperties! ctx Func.func).sym_name
-  isTopLevel : op.getParentOp! ctx = some moduleOp
+    (ctx : IRContext OpCode) (name : StringAttr)
+    (hop : op.InBounds ctx := by grind) : Prop where
+  isFunc : op.getOpType ctx = .func .func
+  hasName : name = (op.getProperties ctx Func.func).sym_name
+  isTopLevel : ∃ block, ∃ hblock : block.InBounds ctx,
+    ∃ region, ∃ hregion : region.InBounds ctx,
+    op.getParent ctx hop = some block ∧ block.getParent ctx hblock = some region ∧
+      region.getParent ctx hregion = some moduleOp
 
 /--
 The module `mod₁` (in `ctx₁`) is *refined by* the module `mod₂` (in `ctx₂`) when every top-level
@@ -228,7 +232,7 @@ def ValueMapping.applyToArray {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMa
 /--
 `mapping` *reflects* `op'`'s result pointers back to `op`'s if the only value it sends onto `op'`'s
 `i`-th result pointer is `op`'s `i`-th result pointer. Paired with the "fixes" equation
-`mapping.applyToArray (op.getResults! ..) = op'.getResults! ..`, this says `mapping` matches the two
+`mapping.applyToArray (op.getResults ..) = op'.getResults ..`, this says `mapping` matches the two
 operations' results index-by-index without mapping any other value onto them. -/
 def ValueMapping.ReflectsResults {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx')
     (op op' : OperationPtr) : Prop :=
@@ -332,7 +336,8 @@ def ValuePtr.InScopeAt (value : ValuePtr) (point : RefinementPoint) (ctx : WfIRC
   match point with
   | .at p => value.DominatesIp p ctx
   | .blockEntry b =>
-    value.DominatesIp (InsertPoint.atStart! b ctx.raw) ctx ∧ value ∉ b.getArguments! ctx.raw
+    ∃ hb : b.InBounds ctx.raw,
+      value.DominatesIp (InsertPoint.atStart b ctx.raw) ctx ∧ value ∉ b.getArguments ctx.raw hb
 
 @[simp, grind =]
 theorem ValuePtr.inScopeAt_at :
@@ -340,11 +345,16 @@ theorem ValuePtr.inScopeAt_at :
   simp [ValuePtr.InScopeAt]
 
 @[simp, grind =]
-theorem ValuePtr.inScopeAt_blockEntry :
+theorem ValuePtr.inScopeAt_blockEntry {hb : b.InBounds ctx.raw} :
     ValuePtr.InScopeAt val (.blockEntry b) ctx =
-      (val.DominatesIp (InsertPoint.atStart! b ctx.raw) ctx
-      ∧ val ∉ b.getArguments! ctx.raw) := by
-  simp [ValuePtr.InScopeAt]
+      (val.DominatesIp (InsertPoint.atStart b ctx.raw) ctx
+      ∧ val ∉ b.getArguments ctx.raw) := by
+  apply propext
+  constructor
+  · rintro ⟨_, h⟩
+    exact h
+  · intro h
+    exact ⟨hb, h⟩
 
 /--
 A refinement relation for variable states in two different contexts at different locations.

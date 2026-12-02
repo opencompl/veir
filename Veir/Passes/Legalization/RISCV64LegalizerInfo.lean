@@ -34,8 +34,8 @@ def customLegalizeWordBinary (wordOpcode : GMIR_RISCV) : Puddle.Pattern OpCode :
       let lhs ← Puddle.CreateProg.operation (.gmir .g_anyext) #[lhs] #[wideType]
       let rhs ← Puddle.CreateProg.operation (.gmir .g_anyext) #[rhs] #[wideType]
       let word ← Puddle.CreateProg.operation (.gmir_riscv wordOpcode)
-          #[lhs.res[0]!, rhs.res[0]!] #[wideType]
-      Puddle.CreateProg.operation (.gmir .g_trunc) #[word.res[0]!] #[type])
+          #[(lhs.res[0]'(by grind)), (rhs.res[0]'(by grind))] #[wideType]
+      Puddle.CreateProg.operation (.gmir .g_trunc) #[(word.res[0]'(by grind))] #[type])
     (fun trunc => trunc)
 
 /--
@@ -52,8 +52,8 @@ def customLegalizeWordUnary (wordOpcode : GMIR_RISCV) : Puddle.Pattern OpCode :=
     (fun (type, x) => do
       let wideType ← Puddle.CreateProg.type (IntegerType.signless 64)
       let x ← Puddle.CreateProg.operation (.gmir .g_anyext) #[x] #[wideType]
-      let word ← Puddle.CreateProg.operation (.gmir_riscv wordOpcode) #[x.res[0]!] #[wideType]
-      Puddle.CreateProg.operation (.gmir .g_trunc) #[word.res[0]!] #[type])
+      let word ← Puddle.CreateProg.operation (.gmir_riscv wordOpcode) #[(x.res[0]'(by grind))] #[wideType]
+      Puddle.CreateProg.operation (.gmir .g_trunc) #[(word.res[0]'(by grind))] #[type])
     (fun trunc => trunc)
 
 section
@@ -73,8 +73,8 @@ def customLegalizeBitreverse8 : Pattern OpCode :=
     (fun (type, src) => do
       let wideType ← CreateProg.type (IntegerType.signless 64)
       let ext ← CreateProg.operation (.gmir .g_anyext) #[src] #[wideType]
-      let brev8 ← CreateProg.operation (.gmir .g_brev8) #[ext.res[0]!] #[wideType]
-      CreateProg.operation (.gmir .g_trunc) #[brev8.res[0]!] #[type])
+      let brev8 ← CreateProg.operation (.gmir .g_brev8) #[(ext.res[0]'(by grind))] #[wideType]
+      CreateProg.operation (.gmir .g_trunc) #[(brev8.res[0]'(by grind))] #[type])
     (fun op => op)
 
 open Puddle in
@@ -92,8 +92,8 @@ def customLegalizeAbs : Pattern OpCode :=
       return (type, src))
     (fun (type, src) => do
       let zero ← createConstant type 0
-      let neg ← CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, src] #[type]
-      CreateProg.operation (.gmir .g_smax) #[src, neg.res[0]!] #[type])
+      let neg ← CreateProg.operation (.gmir .g_sub) #[(zero.res[0]'(by grind)), src] #[type]
+      CreateProg.operation (.gmir .g_smax) #[src, (neg.res[0]'(by grind))] #[type])
     (fun op => op)
 
 end
@@ -112,8 +112,7 @@ def riscv64LegalizerInfo : LegalizerInfo where
   -- unspecified as `g_anyext` does.
   blockArgumentRules := [
     .legalFor [p0, s64],
-    .clampScalar (.type 0) 64 64,
-  ]
+    .clampScalar (.type 0) 64 64]
   rules
     | .g_add | .g_sub => [
       .legalFor [s64],
@@ -121,177 +120,142 @@ def riscv64LegalizerInfo : LegalizerInfo where
       -- selects `addw`/`subw` later (see `GMIR_RISCV`).
       .customFor [s32],
       .widenScalarToNextPow2 (.type 0),
-      .clampScalar (.type 0) 64 64,
-    ]
+      .clampScalar (.type 0) 64 64]
     | .g_uadde | .g_usube => [
-      .lower,
-    ]
+      .lower]
     | .g_shl | .g_lshr | .g_ashr => [
       .legalForTypePairs [(s64, s64)],
       -- Unlike LLVM, which widens a shift by a constant, we also use a word shift for it.
       .customForTypePairs [(s32, s32)],
       .minScalar (.type 1) 64,
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_icmp => [
       .legalForTypePairs [(s64, s64), (s64, p0)],
       .minScalar (.type 1) 64,
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     -- As in LLVM's RISCVLegalizerInfo, lower to comparisons and boolean arithmetic.
     | .g_scmp | .g_ucmp => [
-      .lower,
-    ]
+      .lower]
     -- LLVM is also legal for `s32` and for floating point.
     | .g_select => [
       .legalForTypePairs [(s64, s64), (p0, s64)],
       .minScalar (.type 0) 64,
-      .minScalar (.type 1) 64,
-    ]
+      .minScalar (.type 1) 64]
     | .g_anyext => [
-      .alwaysLegal,
-    ]
+      .alwaysLegal]
     | .g_sext => [
       .legalForTypePairs [(s32, s16), (s64, s16), (s64, s32)],
       -- In LLVM, other extensions never reach these rules: their operands are always the result
       -- of a `g_trunc`, and the artifact combiner turns them into `g_sext_inreg`. Here, the
       -- operands can also be e.g. block arguments, so we lower them to `g_sext_inreg` instead.
-      .lowerIf fun query => match query.getLLT! (.type 0) with
-        | .scalar dst => dst ≤ 64
-        | _ => false,
-    ]
+      .lowerIf fun query => match query.getLLT? (.type 0) with
+        | some (.scalar dst) => dst ≤ 64
+        | _ => false]
     | .g_zext => [
       .legalForTypePairs [(s32, s16), (s64, s16), (s64, s32)],
       -- As for `g_sext`, we lower other extensions to what LLVM's artifact combiner turns them
       -- into, here a `g_and` with the mask of the source width.
-      .lowerIf fun query => match query.getLLT! (.type 0) with
-        | .scalar dst => dst ≤ 64
-        | _ => false,
-    ]
+      .lowerIf fun query => match query.getLLT? (.type 0) with
+        | some (.scalar dst) => dst ≤ 64
+        | _ => false]
     | .g_sext_inreg => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_trunc => [
-      .alwaysLegal,
-    ]
+      .alwaysLegal]
     | .g_and | .g_or | .g_xor =>
       [
         .legalFor [s64],
-        .minScalar (.type 0) 64,
-      ]
+        .minScalar (.type 0) 64]
     | .g_mul => [
       .legalFor [s64],
       -- LLVM widens `s32` to `s64`, and selects `mulw` later (see `GMIR_RISCV`).
       .customFor [s32],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     -- Multiply-high is legal at `s64` alone: the high half sits at a different
     -- place in a wider product, so widening a narrower one is not the same
     -- operation, and `mulh`/`mulhu` compute only the `s64` case.
     | .g_smulh | .g_umulh => [
       .legalFor [s64],
-      .lower,
-    ]
+      .lower]
     | .g_srem => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_sdiv | .g_udiv | .g_urem => [
       .legalFor [s64],
       .customFor [s32],
       .minScalar (.type 0) 32,
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_ctlz | .g_cttz => [
       .legalForTypePairs [(s64, s64)],
       .customForTypePairs [(s32, s32)],
       .minScalar (.type 0) 32,
       .widenScalarToNextPow2 (.type 0),
-      .scalarSameSizeAs (.type 1) (.type 0),
-    ]
+      .scalarSameSizeAs (.type 1) (.type 0)]
     -- As in LLVM, there is no word variant of `g_ctpop`: it is widened to a `g_ctpop` of a
     -- `g_zext`, which instruction selection selects into `cpopw`.
     | .g_ctpop => [
       .legalForTypePairs [(s64, s64)],
       .minScalar (.type 0) 64,
-      .scalarSameSizeAs (.type 1) (.type 0),
-    ]
+      .scalarSameSizeAs (.type 1) (.type 0)]
     -- As in LLVM, these are lowered to `g_ctlz` and `g_cttz`.
     | .g_ctlz_zero_poison | .g_cttz_zero_poison => [
-      .lower,
-    ]
+      .lower]
     | .g_bswap => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_bitreverse => [
       .customFor [s8],
       -- LLVM lowers the other widths into a `g_bswap` and shifts and masks that swap the bits
       -- within each byte. Like LLVM's SelectionDAG with Zbkb, we select `brev8` and `rev8`
       -- instead, which is what that lowering computes.
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_brev8 => [
-      .legalFor [s64],
-    ]
+      .legalFor [s64]]
     | .g_smin | .g_smax | .g_umin | .g_umax => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_abs => [
       .customFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     -- min and max are legal only for `s64` (Zbb), and the other types are custom
     -- legalized with `lowerAddSubSatToAddoSubo`, as in LLVM
     | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat => [
       .lowerIf (.typeIs (.type 0) s64),
-      .customIf fun _ => true,
-    ]
+      .customIf fun _ => true]
     -- As in LLVM, these are always lowered.
     | .g_sshlsat | .g_ushlsat => [
-      .lower,
-    ]
+      .lower]
     -- As in LLVM, these are lowered to the wrapping operation and comparisons.
     | .g_uaddo | .g_usubo => [
-      .lower,
-    ]
+      .lower]
     -- As in LLVM, these are widened first, where the overflow is a comparison of the wide result,
     -- and lowered at `s64`.
     | .g_saddo | .g_ssubo => [
       .minScalar (.type 0) 64,
-      .lower,
-    ]
+      .lower]
     -- As in LLVM, funnel shifts are lowered to shifts. The amount is widened first, so that the
     -- width of the shifted values fits in it.
     | .g_fshl | .g_fshr => [
       .scalarSameSizeAs (.type 1) (.type 0),
-      .lowerIf (.scalarNarrowerThan (.type 0) 64),
-    ]
+      .lowerIf (.scalarNarrowerThan (.type 0) 64)]
     | .g_constant => [
       -- LLVM's custom `i64` rule only decides on the constant pool, which we don't need.
       .legalFor [s64, p0],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_poison => [
       .legalFor [s64, p0],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_freeze => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_global_value => [
-      .legalFor [p0],
-    ]
+      .legalFor [p0]]
     | .g_ptrtoint => [
-      .legalForTypePairs [(s64, p0)],
-    ]
+      .legalForTypePairs [(s64, p0)]]
     | .g_inttoptr => [
-      .legalForTypePairs [(p0, s64)],
-    ]
+      .legalForTypePairs [(p0, s64)]]
     -- Loads and stores must be naturally aligned, as in LLVM without `+unaligned-scalar-mem`. LLVM
     -- also makes `s16` and `s32` legal, for `flh`/`flw` and `fsh`/`fsw`. We have no FPs, so we widen
     -- to `s64`. A store only writes the low `size` bits of the value.
@@ -301,15 +265,12 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .legalForTypesWithMemDesc [⟨s64, p0, 8, 8⟩, ⟨s64, p0, 16, 16⟩, ⟨s64, p0, 32, 32⟩,
         ⟨s64, p0, 64, 64⟩, ⟨p0, p0, 64, 64⟩],
       .widenScalarToNextPow2 (.type 0),
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | .g_br => [
-      .alwaysLegal,
-    ]
+      .alwaysLegal]
     | .g_brcond => [
       .legalFor [s64],
-      .minScalar (.type 0) 64,
-    ]
+      .minScalar (.type 0) 64]
     | _ => []
   legalizeCustom
     | .g_add => customLegalizeWordBinary .g_addw
@@ -334,7 +295,7 @@ def riscv64LegalizerInfo : LegalizerInfo where
 def LegalizeRISCV64Pass : Pass OpCode :=
   { name := "legalize-riscv64"
     description := "Legalize gMIR operations for RISC-V 64."
-    run := fun _ ctx op _ => riscv64LegalizerInfo.legalize ctx op }
+    run := fun _ ctx op hop => riscv64LegalizerInfo.legalize ctx op hop }
 
 end
 

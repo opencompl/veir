@@ -38,7 +38,7 @@ def Cf.toAttrDict
   match op with
   | .cond_br => Id.run do
     let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.branch_weights.values.size ≠ 0 then
+    if hShapeGuard : props.branch_weights.values.size ≠ 0 then
       dict := dict.insert "branch_weights".toUTF8 (.denseArrayAttr props.branch_weights)
     dict.insert "operandSegmentSizes".toUTF8
       (Attribute.denseArrayAttr props.operandSegmentSizes)
@@ -98,15 +98,15 @@ containing the `cf` dialect.
 -/
 def Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Cf]
     (opType : Cf) (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .br =>
     op.verifyUnconditionalBranch ctx opIn
   | .cond_br =>
-    op.verifyTerminatorCounts ctx opIn 2
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
     let props : Cf.propertiesOf .cond_br :=
       HasDialect.toDialectProperties (OpInfo := OpInfo) Cf.cond_br
-        (op.getProperties! ctx.raw (ofDialect OpInfo Cf.cond_br))
+        (op.getProperties ctx.raw (ofDialect OpInfo Cf.cond_br))
     if props.branch_weights.values.size ≠ 2 && props.branch_weights.values.size ≠ 0 then
       throw "Expected 0 or 2 branch weights"
     op.verifyCondBranchOperandSegmentSizes ctx opIn props.operandSegmentSizes 1

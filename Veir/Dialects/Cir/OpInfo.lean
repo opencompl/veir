@@ -193,7 +193,7 @@ def TypeAttr.verifyCirComparableType (ty : TypeAttr) (msg : String) : Except Str
 def OperationPtr.verifyCirBinOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let operandType ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
@@ -205,12 +205,12 @@ def OperationPtr.verifyCirBinOp {OpInfo : Type} [IsOpCode OpInfo]
 def OperationPtr.verifyCirShiftOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let valueType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+  let valueType := (op.getOperand ctx.raw 0).getType ctx.raw
   let _ ← valueType.verifyCirIntType
     s!"{instrName}: Expected the shifted value to have !cir.int type"
-  let _ ← ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyCirIntType
+  let _ ← ((op.getOperand ctx.raw 1).getType ctx.raw).verifyCirIntType
     s!"{instrName}: Expected the shift amount to have !cir.int type"
   op.verifyResultTypeMatches ctx valueType
     s!"{instrName}: Expected result type to match the shifted value's type"
@@ -219,9 +219,9 @@ def OperationPtr.verifyCirShiftOp {OpInfo : Type} [IsOpCode OpInfo]
 def OperationPtr.verifyCirUnaryOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) (allowBool : Bool) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 1 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+  let operandType := (op.getOperand ctx.raw 0).getType ctx.raw
   if allowBool then
     operandType.verifyCirIntOrBoolType
       s!"{instrName}: Expected operand to have !cir.int or !cir.bool type"
@@ -234,22 +234,24 @@ def OperationPtr.verifyCirUnaryOp {OpInfo : Type} [IsOpCode OpInfo]
 def OperationPtr.verifyCirCmpOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let operandType ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
   operandType.verifyCirComparableType
     s!"{instrName}: Expected operands to have a comparable type"
-  ((op.getResult 0).getType! ctx.raw).verifyCirBoolType
+  ((op.getResult 0).getType ctx.raw).verifyCirBoolType
     s!"{instrName}: Expected result to have !cir.bool type"
 
 /-- Verify `cir.select`: a `!cir.bool` condition and two values of one type. -/
 def OperationPtr.verifyCirSelectOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 3 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 3 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyCirBoolType
+  let some conditionType := (op.getOperandTypes ctx.raw opIn)[0]?
+    | throw s!"{instrName}: Expected condition to have !cir.bool type"
+  conditionType.verifyCirBoolType
     s!"{instrName}: Expected condition to have !cir.bool type"
   let valueType ← op.verifyOperandTypesMatch ctx 1 2
     s!"{instrName}: Expected the selected values to have the same type"
@@ -259,12 +261,12 @@ def OperationPtr.verifyCirSelectOp {OpInfo : Type} [IsOpCode OpInfo]
 /-- Verify `cir.cast` against its kind. Unmodelled kinds are only checked for arity. -/
 def OperationPtr.verifyCirCastOp {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 1 1
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo Cir.cast := by grind) : Except String PUnit := do
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let props := op.getProperties! ctx.raw Cir.cast
-  let srcType := (op.getOperand! ctx.raw 0).getType! ctx.raw
-  let resultType := (op.getResult 0).getType! ctx.raw
+  let props := op.getProperties ctx.raw Cir.cast
+  let srcType := (op.getOperand ctx.raw 0).getType ctx.raw
+  let resultType := (op.getResult 0).getType ctx.raw
   match props.kind with
   | .integral =>
     let _ ← srcType.verifyCirIntType
@@ -286,11 +288,11 @@ def OperationPtr.verifyCirCastOp {OpInfo : Type} [IsOpCode OpInfo]
 /-- Verify `cir.const`: the constant's type is the result type and its value fits. -/
 def OperationPtr.verifyCirConstOp {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 0 1
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo Cir.const := by grind) : Except String PUnit := do
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let props := op.getProperties! ctx.raw Cir.const
-  let resultType := (op.getResult 0).getType! ctx.raw
+  let props := op.getProperties ctx.raw Cir.const
+  let resultType := (op.getResult 0).getType ctx.raw
   if let some type := props.value.type then
     if type ≠ resultType.val then
       throw s!"{instrName}: Expected result type to match the constant's type"
@@ -304,12 +306,14 @@ def OperationPtr.verifyCirConstOp {OpInfo : Type} [IsOpCode OpInfo]
 /-- Verify `cir.brcond`: a `!cir.bool` condition, then the forwarded operand segments. -/
 def OperationPtr.verifyCirBrCondOp {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyTerminatorCounts ctx opIn 2
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo Cir.brcond := by grind) : Except String PUnit := do
+  let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let props := op.getProperties! ctx.raw Cir.brcond
+  let props := op.getProperties ctx.raw Cir.brcond
   op.verifyCondBranchOperandSegmentSizes ctx opIn props.operandSegmentSizes 1
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyCirBoolType
+  let some conditionType := (op.getOperandTypes ctx.raw opIn)[0]?
+    | throw s!"{instrName}: Expected condition to have !cir.bool type"
+  conditionType.verifyCirBoolType
     s!"{instrName}: Expected condition to have !cir.bool type"
 
 /-- Check that a `cir.return` returns the declared result types of its enclosing `cir.func`. -/
@@ -317,14 +321,14 @@ def OperationPtr.verifyCirReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "cir.return"
-  let some .func := toDialect? Cir (funcOp.getOpType! ctx.raw)
+  rlet some .func := toDialect? Cir (funcOp.val.getOpType ctx.raw funcOp.property)
     | throw "Expected cir.return to be enclosed by cir.func"
-  let props : Cir.propertiesOf .func := funcOp.getProperties! ctx.raw Cir.func
+  let props : Cir.propertiesOf .func := funcOp.val.getProperties ctx.raw Cir.func funcOp.property (by grind)
   let outputs := props.function_type.functionType.outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected cir.return to have {outputs.size} operand(s)"
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:outputs.size] do
+  let opTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(outputs.size) do
     if (opTypes[i]!).val ≠ outputs[i]! then
       throw s!"cir.return operand {i} type does not match the function's declared result type"
 
@@ -335,12 +339,12 @@ containing the `cir` dialect.
 @[expose]
 def Cir.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (opType : Cir) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .func => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
   | .return => do
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     op.verifyCirReturnTypes ctx opIn
   | .const => op.verifyCirConstOp ctx opIn
   | .add | .sub | .mul | .div | .rem | .and | .or | .xor | .min | .max =>

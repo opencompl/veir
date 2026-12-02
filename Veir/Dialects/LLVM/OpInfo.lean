@@ -291,7 +291,7 @@ def Llvm.toAttrDict
     dict
   | .cond_br => Id.run do
     let mut dict := Std.HashMap.emptyWithCapacity 3
-    if props.branch_weights.values.size ≠ 0 then
+    if hShapeGuard : props.branch_weights.values.size ≠ 0 then
       dict := dict.insert
         "branch_weights".toUTF8 (Attribute.denseArrayAttr props.branch_weights)
     if let some annotation := props.loop_annotation then
@@ -362,13 +362,13 @@ def Llvm.toAttrDict
       dict := dict.insert "invariantGroup".toUTF8 (.unitAttr UnitAttr.mk)
     if let some syncscope := props.syncscope then
       dict := dict.insert "syncscope".toUTF8 (.stringAttr syncscope)
-    if props.access_groups.value.size ≠ 0 then
+    if hShapeGuard : props.access_groups.value.size ≠ 0 then
       dict := dict.insert "access_groups".toUTF8 (.arrayAttr props.access_groups)
-    if props.alias_scopes.value.size ≠ 0 then
+    if hShapeGuard : props.alias_scopes.value.size ≠ 0 then
       dict := dict.insert "alias_scopes".toUTF8 (.arrayAttr props.alias_scopes)
-    if props.noalias_scopes.value.size ≠ 0 then
+    if hShapeGuard : props.noalias_scopes.value.size ≠ 0 then
       dict := dict.insert "noalias_scopes".toUTF8 (.arrayAttr props.noalias_scopes)
-    if props.tbaa.value.size ≠ 0 then
+    if hShapeGuard : props.tbaa.value.size ≠ 0 then
       dict := dict.insert "tbaa".toUTF8 (.arrayAttr props.tbaa)
     dict
   | .store => Id.run do
@@ -382,13 +382,13 @@ def Llvm.toAttrDict
       dict := dict.insert "invariantGroup".toUTF8 (.unitAttr UnitAttr.mk)
     if let some syncscope := props.syncscope then
       dict := dict.insert "syncscope".toUTF8 (.stringAttr syncscope)
-    if props.access_groups.value.size ≠ 0 then
+    if hShapeGuard : props.access_groups.value.size ≠ 0 then
       dict := dict.insert "access_groups".toUTF8 (.arrayAttr props.access_groups)
-    if props.alias_scopes.value.size ≠ 0 then
+    if hShapeGuard : props.alias_scopes.value.size ≠ 0 then
       dict := dict.insert "alias_scopes".toUTF8 (.arrayAttr props.alias_scopes)
-    if props.noalias_scopes.value.size ≠ 0 then
+    if hShapeGuard : props.noalias_scopes.value.size ≠ 0 then
       dict := dict.insert "noalias_scopes".toUTF8 (.arrayAttr props.noalias_scopes)
-    if props.tbaa.value.size ≠ 0 then
+    if hShapeGuard : props.tbaa.value.size ≠ 0 then
       dict := dict.insert "tbaa".toUTF8 (.arrayAttr props.tbaa)
     dict
   | .insertvalue | .extractvalue =>
@@ -625,13 +625,15 @@ private def Llvm.getSwitchSuccessorOperands?
   BranchOpInterface.getSegmentedSuccessorOperands? 1
     (#[1, defaultCount] ++ props.case_operand_segments.values) operands successorIndex
 
+attribute [grind] Llvm.getSwitchSuccessorOperands?
+
 private def Llvm.getSwitchSuccessorIndexForOperands?
     (props : LLVMSwitchProperties) (operands : Array (Option RuntimeValue)) :
     Option Nat := do
   let some (.int bitwidth (.val value)) ← operands[0]? | none
   let caseValues ← props.caseValues? bitwidth
   let key := value.toNat
-  for i in [0:caseValues.bits.size] do
+  for hi : i in 0...(caseValues.bits.size) do
     if key = caseValues.bits[i]! then
       return i + 1
   some 0
@@ -696,8 +698,9 @@ def maximumLLVMAlignment : Int := 2 ^ 32
 /-- Check an `llvm.return` against its enclosing `llvm.func`'s declared results. -/
 def OperationPtr.verifyLLVMFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) (funcOp : OperationPtr) : Except String PUnit := do
-  let props : Llvm.propertiesOf .func := funcOp.getProperties! ctx.raw Llvm.func
+    (opIn : op.InBounds ctx.raw) (funcOp : OperationPtr) (howner : funcOp.InBounds ctx.raw := by grind)
+    (hCode : funcOp.getOpType ctx.raw howner = ofDialect OpInfo Llvm.func := by grind) : Except String PUnit := do
+  let props : Llvm.propertiesOf .func := funcOp.getProperties ctx.raw Llvm.func
   let functionType := props.function_type
   -- A single `llvm.void` result corresponds to no return operands.
   let outputs := match functionType.outputs with
@@ -705,20 +708,21 @@ def OperationPtr.verifyLLVMFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     | outputs => outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected llvm.return to have {outputs.size} operand(s)"
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:outputs.size] do
+  let opTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(outputs.size) do
     if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"llvm.return operand {i} type does not match the function's declared result type"
 
 /-- Check an `llvm.return` against its `llvm.mlir.global`'s `global_type`. -/
 def OperationPtr.verifyLLVMGlobalReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) (globalOp : OperationPtr) : Except String PUnit := do
+    (opIn : op.InBounds ctx.raw) (globalOp : OperationPtr) (howner : globalOp.InBounds ctx.raw := by grind)
+    (hCode : globalOp.getOpType ctx.raw howner = ofDialect OpInfo Llvm.mlir__global := by grind) : Except String PUnit := do
   let globalType :=
-    (globalOp.getProperties! ctx.raw Llvm.mlir__global).global_type
+    (globalOp.getProperties ctx.raw Llvm.mlir__global).global_type
   if op.getNumOperands ctx.raw opIn ≠ 1 then
     throw "Expected llvm.return in llvm.mlir.global to have 1 operand"
-  let opTypes := op.getOperandTypes! ctx.raw
+  let opTypes := op.getOperandTypes ctx.raw
   if (opTypes[0]!).val ≠ globalType.val then
     throw "llvm.return operand type does not match the global's declared global_type"
 
@@ -727,7 +731,7 @@ def OperationPtr.verifyLLVMAliasReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   if op.getNumOperands ctx.raw opIn ≠ 1 then
     throw "Expected llvm.return in llvm.mlir.alias to have 1 operand"
-  let .llvmPointerType _ := ((op.getOperandTypes! ctx.raw)[0]!).val
+  let .llvmPointerType _ := ((op.getOperandTypes ctx.raw)[0]!).val
     | throw "llvm.mlir.alias initializer region must always return a pointer"
 
 /--
@@ -740,37 +744,37 @@ def OperationPtr.verifyLLVMReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
   let enclosingOp ← op.getEnclosingFunctionOp ctx "llvm.return"
   let badEnclosure : Except String PUnit :=
     throw "Expected llvm.return to be enclosed by llvm.func, llvm.mlir.global or llvm.mlir.alias"
-  match toDialect? Llvm (enclosingOp.getOpType! ctx.raw) with
-  | some .func => op.verifyLLVMFuncReturnTypes ctx opIn enclosingOp
-  | some .mlir__global => op.verifyLLVMGlobalReturnTypes ctx opIn enclosingOp
+  match htype : toDialect? Llvm (enclosingOp.val.getOpType ctx.raw enclosingOp.property) with
+  | some .func => op.verifyLLVMFuncReturnTypes ctx opIn enclosingOp.val
+  | some .mlir__global => op.verifyLLVMGlobalReturnTypes ctx opIn enclosingOp.val
   | some .mlir__alias => op.verifyLLVMAliasReturnTypes ctx opIn
   | _ => badEnclosure
 
 def OperationPtr.verifyLLVMShift {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerOrByteType
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerOrByteType
     s!"{instrName}: Expected operand 0 to have integer or byte type"
-  ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 1).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand 1 to have integer type"
-  op.verifyResultTypeMatches ctx ((op.getOperand! ctx.raw 0).getType! ctx.raw)
+  op.verifyResultTypeMatches ctx ((op.getOperand ctx.raw 0).getType ctx.raw)
     s!"{instrName}: Expected result type to match first operand type"
 
 def OperationPtr.verifyLLVMICmp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   -- `llvm.icmp` also compares pointers.
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerOrPointerType
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerOrPointerType
     s!"{instrName}: Expected operand 0 to have integer or pointer type"
-  ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
+  ((op.getOperand ctx.raw 1).getType ctx.raw).verifyIntegerOrPointerType
     s!"{instrName}: Expected operand 1 to have integer or pointer type"
   let _ ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
-  ((op.getResult 0).getType! ctx.raw).verifyI1 s!"{instrName}: Expected i1 result"
+  ((op.getResult 0).getType ctx.raw).verifyI1 s!"{instrName}: Expected i1 result"
 
 /--
 `llvm.intr.scmp` and `llvm.intr.ucmp` compare two integers of the same type. The result is an
@@ -779,15 +783,15 @@ integer of any width that can hold `-1`, `0`, and `1`, so at least `i2`.
 def OperationPtr.verifyLLVMThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand 0 to have integer type"
-  ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 1).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand 1 to have integer type"
   let _ ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
-  let .integerType resultType := ((op.getResult 0).getType! ctx.raw).val
+  let .integerType resultType := ((op.getResult 0).getType ctx.raw).val
     | throw s!"{instrName}: Expected integer result type"
   if resultType.bitwidth < 2 then
     throw s!"{instrName}: Expected result type to be at least i2"
@@ -795,11 +799,12 @@ def OperationPtr.verifyLLVMThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
 /-- The properties of a memory intrinsic, whichever of the three it is. -/
 private def memIntrinsicProperties {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) : Option LLVMMemIntrinsicProperties :=
-  match opType with
-  | .intr__memset => some (op.getProperties! ctx.raw Llvm.intr__memset)
-  | .intr__memcpy => some (op.getProperties! ctx.raw Llvm.intr__memcpy)
-  | .intr__memmove => some (op.getProperties! ctx.raw Llvm.intr__memmove)
+    (ctx : WfIRContext OpInfo) (hop : op.InBounds ctx.raw)
+    (hCode : op.getOpType ctx.raw hop = ofDialect OpInfo opType) : Option LLVMMemIntrinsicProperties :=
+  match hType : opType with
+  | .intr__memset => some (op.getProperties ctx.raw Llvm.intr__memset)
+  | .intr__memcpy => some (op.getProperties ctx.raw Llvm.intr__memcpy)
+  | .intr__memmove => some (op.getProperties ctx.raw Llvm.intr__memmove)
   | _ => none
 
 def TypeAttr.verifyLLVMVectorType (ty : TypeAttr) (errMsg : String) :
@@ -819,9 +824,9 @@ def TypeAttr.verifyLLVMVectorType (ty : TypeAttr) (errMsg : String) :
 def OperationPtr.verifyLLVMArithWithOverflow {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 1
-  for i in [0:2] do
-    let type := ((op.getOperand! ctx.raw i).getType! ctx.raw).val
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
+  for hi : i in 0...(2) do
+    let type := ((op.getOperand ctx.raw i).getType ctx.raw).val
     let typeError := s!"operand #{i} must be a signless integer or a one-dimensional vector of signless integers"
     let elementType ← match type with
       | .vectorType vec => do
@@ -844,7 +849,7 @@ def OperationPtr.verifyLLVMArithWithOverflow {OpInfo : Type} [IsOpCode OpInfo]
     | .vectorType vec => Attribute.vectorType { vec with elementType := i1 }
     | _ => i1
   let resultType := Attribute.llvmStructType ⟨none, false, #[operandType.val, overflowType]⟩
-  if ((op.getResult 0).getType! ctx.raw).val != resultType then
+  if ((op.getResult 0).getType ctx.raw).val != resultType then
     throw s!"result #0 must be {resultType}"
 
 /-- Whether the attribute represents an LLVM struct as text rather than parsed fields. -/
@@ -917,7 +922,7 @@ def Llvm.verifyAggregatePosition (containerType : TypeAttr) (position : DenseArr
 private def Llvm.verifyGEPIndices (elemType : TypeAttr) (indices : DenseArrayAttr) :
     Except String PUnit := do
   let mut current := elemType.val
-  for pos in [1:indices.values.size] do
+  for hpos : pos in 1...(indices.values.size) do
     let index := indices.values[pos]!
     match current with
     | .llvmStructType structType =>
@@ -940,13 +945,13 @@ containing the `llvm` dialect.
 -/
 def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .mlir__constant => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let resultType := ((op.getResult 0).getType! ctx.raw).val
-    match (op.getProperties! ctx.raw Llvm.mlir__constant).value with
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let resultType := ((op.getResult 0).getType ctx.raw).val
+    match (op.getProperties ctx.raw Llvm.mlir__constant).value with
     | .integer intAttr =>
       match resultType with
       | .integerType intType =>
@@ -996,11 +1001,11 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       pure ()
   | .mlir__poison | .mlir__undef => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
     pure ()
   | .mlir__global => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
-    let properties := op.getProperties! ctx.raw Llvm.mlir__global
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
+    let properties := op.getProperties ctx.raw Llvm.mlir__global
     if let some alignment := properties.alignment then
       if alignment.type.bitwidth ≠ 64 then
         throw "'alignment' must be a 64-bit integer attribute"
@@ -1011,15 +1016,15 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if properties.addr_space.type.bitwidth ≠ 32 then
       throw "'addr_space' must be a 32-bit signless integer attribute"
     if let some value := properties.value then
-      let body := op.getRegion! ctx.raw 0
-      if (body.getFirstBlock! ctx.raw).isSome then
+      let body := op.getRegion ctx.raw 0
+      if (body.getFirstBlock ctx.raw).isSome then
         throw "cannot have both initializer value and region"
       if properties.linkage.value == "common" && value.isKnownNonZero then
         throw "expected zero value for 'common' linkage"
     pure ()
   | .mlir__alias => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
-    let properties := op.getProperties! ctx.raw Llvm.mlir__alias
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
+    let properties := op.getProperties ctx.raw Llvm.mlir__alias
     let isStorageType : Attribute → Bool
       | .llvmVoidType _ => false
       | .unregisteredAttr attr =>
@@ -1027,7 +1032,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       | _ => true
     if !properties.alias_type.val.isLLVMCompatibleType || !isStorageType properties.alias_type.val then
       throw "expects type to be a valid element type for an LLVM global alias"
-    let block ← (op.getRegion! ctx.raw 0).getSingleBlock ctx
+    let ⟨block, hblock⟩ ← (op.getRegion ctx.raw 0).getSingleBlock ctx
       "initializer region must have exactly one block"
     block.verifyImplicitTerminator ctx Llvm.return
     let allowed := ["private", "internal", "linkonce", "weak", "linkonce_odr", "weak_odr",
@@ -1037,31 +1042,31 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         private, internal, linkonce, weak, linkonce_odr, weak_odr, external or available_externally"
   | .mlir__zero => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let resultType := (op.getResult 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let resultType := (op.getResult 0).getType ctx.raw
     match resultType.val with
     | .llvmVoidType _ | .llvmFunctionType _ =>
       throw "llvm.mlir.zero: Expected result to have a type with a zero value"
     | _ => pure ()
   | .intr__memset | .intr__memcpy | .intr__memmove => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 3 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 3 0).withSuccessProof
     let pointerOperands := if opType = .intr__memset then 1 else 2
-    for i in [0:pointerOperands] do
-      let operandType := (op.getOperand! ctx.raw i).getType! ctx.raw
+    for hi : i in 0...(pointerOperands) do
+      let operandType := (op.getOperand ctx.raw i).getType ctx.raw
       let .llvmPointerType _ := operandType.val
         | throw s!"Expected operand {i} to have !llvm.ptr type"
     if opType = .intr__memset then
-      let byteType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+      let byteType := (op.getOperand ctx.raw 1).getType ctx.raw
       let .integerType byteType := byteType.val
         | throw "operand #1 must be 8-bit signless integer"
       if byteType.bitwidth ≠ 8 then
         throw s!"operand #1 must be 8-bit signless integer, but got i{byteType.bitwidth}"
-    let lengthType := (op.getOperand! ctx.raw 2).getType! ctx.raw
+    let lengthType := (op.getOperand ctx.raw 2).getType ctx.raw
     let .integerType _ := lengthType.val
       | throw "Expected operand 2 to have integer type"
     /- One entry per operand and per result. MLIR accepts any length here. -/
-    let some props := memIntrinsicProperties opType op ctx
+    let some props := memIntrinsicProperties opType op ctx opIn hCode
       | throw "Expected a memory intrinsic"
     if let some argAttrs := props.arg_attrs then
       let expected := op.getNumOperands ctx.raw opIn
@@ -1073,8 +1078,8 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         throw s!"Expected {expected} 'res_attrs' entries, but got {resAttrs.value.size}"
     pure ()
   | .intr__lifetime__start | .intr__lifetime__end => do
-    op.verifyPlainOpCounts ctx opIn 1 0
-    let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 0).withSuccessProof
+    let operandType := (op.getOperand ctx.raw 0).getType ctx.raw
     let .llvmPointerType _ := operandType.val
       | throw "Expected operand 0 to have !llvm.ptr type"
     pure ()
@@ -1082,26 +1087,26 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyLLVMCompatibleTypes ctx opIn
     let results := if opType = .va_arg then 1 else 0
-    op.verifyPlainOpCounts ctx opIn 1 results
-    let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 results).withSuccessProof
+    let operandType := (op.getOperand ctx.raw 0).getType ctx.raw
     let .llvmPointerType _ := operandType.val
       | throw "Expected operand 0 to have !llvm.ptr type"
     pure ()
   | .intr__assume => do
     op.checkIsNonNullIntegerType ctx opIn
-    let props := op.getProperties! ctx.raw Llvm.intr__assume
+    let props := op.getProperties ctx.raw Llvm.intr__assume
     let bundleOperands ← verifyOperandBundles props.op_bundle_sizes props.op_bundle_tags
     let numOperands := op.getNumOperands ctx.raw opIn
-    if numOperands ≠ 1 + bundleOperands then
+    rlet false := decide (numOperands ≠ 1 + bundleOperands) |
       throw s!"Expected 1 condition and {bundleOperands} operand bundle \
         operand(s) per 'op_bundle_sizes', but got {numOperands} operand(s)"
-    op.verifyPlainOpCounts ctx opIn numOperands 0
-    ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyI1 "Expected i1 condition"
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn numOperands 0).withSuccessProof
+    ((op.getOperand ctx.raw 0).getType ctx.raw).verifyI1 "Expected i1 condition"
   | .inttoptr | .ptrtoint => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
-    let resultType := (op.getResult 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    let operandType := (op.getOperand ctx.raw 0).getType ctx.raw
+    let resultType := (op.getResult 0).getType ctx.raw
     let (fromType, toType) := if opType = .ptrtoint then
       (operandType, resultType)
     else
@@ -1114,8 +1119,8 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         Expected the integer side to have integer type"
     pure ()
   | .mlir__addressof => do
-    op.verifyPlainOpCounts ctx opIn 0 1
-    let resultType := (op.getResult 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    let resultType := (op.getResult 0).getType ctx.raw
     let .llvmPointerType _ := resultType.val
       | throw "Expected result to have !llvm.ptr type"
     pure ()
@@ -1176,45 +1181,46 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .return => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     op.verifyLLVMReturnTypes ctx opIn
   | .unreachable => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
     pure ()
   | .br => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyUnconditionalBranch ctx opIn
   | .switch => do
     op.checkIsNonNullIntegerType ctx opIn
-    let props := op.getProperties! ctx.raw Llvm.switch
+    let props := op.getProperties ctx.raw Llvm.switch
     let caseSegments := props.case_operand_segments.values
-    op.verifyTerminatorCounts ctx opIn (caseSegments.size + 1)
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn (caseSegments.size + 1)).withSuccessProof
     let sizes ← op.verifyOperandSegmentSizes ctx opIn props.operandSegmentSizes 3
     if sizes[0]! ≠ 1 then
       throw s!"llvm.switch: expected a single value operand, got {sizes[0]!}"
     /- The default destination takes the second operand segment. -/
-    let defaultDest := op.getSuccessor! ctx.raw 0
-    if sizes[1]! ≠ defaultDest.getNumArguments! ctx.raw then
+    let defaultDest := op.getSuccessor ctx.raw 0
+    if sizes[1]! ≠ defaultDest.getNumArguments ctx.raw then
       throw s!"llvm.switch: default operand segment expected operand count \
-        {defaultDest.getNumArguments! ctx.raw}, got {sizes[1]!}"
+        {defaultDest.getNumArguments ctx.raw}, got {sizes[1]!}"
     op.verifyBranchSuccessorArgTypes ctx (1 : Nat) defaultDest "llvm.switch: default successor"
     /- `case_operand_segments` splits the third segment one group per case. -/
     let mut base := 1 + sizes[1]!
-    for i in [0:caseSegments.size] do
-      let count := caseSegments[i]!
+    for hi : i in [:caseSegments.size] do
+      have hi' : i < caseSegments.size := hi.2.1
+      let count := caseSegments[i]'hi'
       if count < 0 then
         throw s!"llvm.switch: case_operand_segments contains negative size {count}"
-      let dest := op.getSuccessor! ctx.raw (i + 1)
-      if count.toNat ≠ dest.getNumArguments! ctx.raw then
+      let dest := op.getSuccessor ctx.raw (i + 1)
+      if count.toNat ≠ dest.getNumArguments ctx.raw then
         throw s!"llvm.switch: case {i} operand segment expected operand count \
-          {dest.getNumArguments! ctx.raw}, got {count.toNat}"
+          {dest.getNumArguments ctx.raw}, got {count.toNat}"
       op.verifyBranchSuccessorArgTypes ctx base dest s!"llvm.switch: case {i} successor"
       base := base + count.toNat
     if base ≠ 1 + sizes[1]! + sizes[2]! then
       throw s!"llvm.switch: case_operand_segments describes {base - 1 - sizes[1]!} case \
         operands, but operandSegmentSizes reserves {sizes[2]!}"
-    let conditionType := (op.getOperandTypes! ctx.raw)[0]!
+    let conditionType := (op.getOperandTypes ctx.raw)[0]!
     let .integerType intType := conditionType.val
       | throw s!"llvm.switch: condition must be a signless integer, but got {conditionType}"
     /- One value per case, of the condition's type. -/
@@ -1236,33 +1242,33 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
           successor, but got {weights.values.size}"
   | .cond_br => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyTerminatorCounts ctx opIn 2
-    let condType := (op.getOperandTypes! ctx.raw)[0]!
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let condType := (op.getOperandTypes ctx.raw)[0]!
     if let .integerType intType := condType.val then
       if intType.bitwidth ≠ 1 then
         throw s!"'llvm.cond_br' op operand #0 must be of type i1, but got '{intType}'"
     else
       throw "'llvm.cond_br' op operand #0 must be of type i1"
-    let weights := (op.getProperties! ctx.raw Llvm.cond_br).branch_weights
+    let weights := (op.getProperties ctx.raw Llvm.cond_br).branch_weights
     if weights.values.size ≠ 2 && weights.values.size ≠ 0 then
       throw "Expected 0 or 2 branch weights"
-    let sizes := (op.getProperties! ctx.raw Llvm.cond_br).operandSegmentSizes
+    let sizes := (op.getProperties ctx.raw Llvm.cond_br).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 1
   | .alloca => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    ((op.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    ((op.getResult 0).getType ctx.raw).verifyLlvmPointerType
       "Expected the result to have !llvm.ptr type"
-    let properties := op.getProperties! ctx.raw Llvm.alloca
+    let properties := op.getProperties ctx.raw Llvm.alloca
     if properties.alignment.type.bitwidth ≠ 64 then
       throw "'llvm.alloca' op attribute 'alignment' failed to satisfy constraint: 64-bit integer attribute"
     pure ()
   | .load => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    ((op.getOperand ctx.raw 0).getType ctx.raw).verifyLlvmPointerType
       "llvm.load: Expected operand 0 to have !llvm.ptr type"
-    let properties := op.getProperties! ctx.raw Llvm.load
+    let properties := op.getProperties ctx.raw Llvm.load
     if properties.alignment.type.bitwidth ≠ 64 then
       throw "'llvm.load' op attribute 'alignment' failed to satisfy constraint: 64-bit integer attribute"
     if properties.alignment.value ≠ 0 ∧ !isValidLLVMAlignment properties.alignment.value then
@@ -1272,10 +1278,10 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .store => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 2 0
-    ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyLlvmPointerType
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 0).withSuccessProof
+    ((op.getOperand ctx.raw 1).getType ctx.raw).verifyLlvmPointerType
       "llvm.store: Expected operand 1 to have !llvm.ptr type"
-    let properties := op.getProperties! ctx.raw Llvm.store
+    let properties := op.getProperties ctx.raw Llvm.store
     if properties.alignment.type.bitwidth ≠ 64 then
       throw "'llvm.store' op attribute 'alignment' failed to satisfy constraint: 64-bit integer attribute"
     if properties.alignment.value ≠ 0 ∧ !isValidLLVMAlignment properties.alignment.value then
@@ -1285,22 +1291,22 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .insertelement => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 3 1
-    let containerType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 3 1).withSuccessProof
+    let containerType := (op.getOperand ctx.raw 0).getType ctx.raw
     let vectorType ← containerType.verifyLLVMVectorType
       "Expected operand 0 to have an LLVM-compatible vector type"
-    let valueType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    let valueType := (op.getOperand ctx.raw 1).getType ctx.raw
     if valueType.val != vectorType.elementType then
       throw s!"Expected operand 1 to have vector element type {vectorType.elementType}, but got {valueType}"
-    ((op.getOperand! ctx.raw 2).getType! ctx.raw).verifyIntegerType
+    ((op.getOperand ctx.raw 2).getType ctx.raw).verifyIntegerType
       "Expected operand 2 to have integer type"
     op.verifyResultTypeMatches ctx containerType "Expected the result to have the vector type"
   | .insertvalue => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 2 1
-    let props := op.getProperties! ctx.raw Llvm.insertvalue
-    let containerType := (op.getOperand! ctx.raw 0).getType! ctx.raw
-    let valueType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
+    let props := op.getProperties ctx.raw Llvm.insertvalue
+    let containerType := (op.getOperand ctx.raw 0).getType ctx.raw
+    let valueType := (op.getOperand ctx.raw 1).getType ctx.raw
     op.verifyResultTypeMatches ctx containerType "Expected the result to have the container type"
     let elementType? ← Llvm.verifyAggregatePosition containerType props.position
     if let some elementType := elementType? then
@@ -1308,74 +1314,73 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         throw s!"Type mismatch: cannot insert {valueType} into {containerType}"
   | .extractvalue => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    let props := op.getProperties! ctx.raw Llvm.extractvalue
-    let containerType := (op.getOperand! ctx.raw 0).getType! ctx.raw
-    let resultType := (op.getResult 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    let props := op.getProperties ctx.raw Llvm.extractvalue
+    let containerType := (op.getOperand ctx.raw 0).getType ctx.raw
+    let resultType := (op.getResult 0).getType ctx.raw
     let elementType? ← Llvm.verifyAggregatePosition containerType props.position
     if let some elementType := elementType? then
       if !aggregateElementTypesMatch elementType resultType.val then
         throw s!"Type mismatch: extracting from {containerType} should produce {elementType} \
           but this op returns {resultType}"
   | .comdat => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
-    let block ← (op.getRegion! ctx.raw 0).getSingleBlock ctx
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
+    let ⟨block, hblock⟩ ← (op.getRegion ctx.raw 0).getSingleBlock ctx
       "region should have exactly one block"
-    if block.getNumArguments! ctx.raw ≠ 0 then
+    if block.getNumArguments ctx.raw ≠ 0 then
       throw "region should have no arguments"
   | .comdat_selector => do
-    op.verifyPlainOpCounts ctx opIn 0 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
   | .fence => do
-    op.verifyPlainOpCounts ctx opIn 0 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
     /- A fence orders other accesses, so the weaker orderings say nothing. -/
-    let props := op.getProperties! ctx.raw Llvm.fence
+    let props := op.getProperties ctx.raw Llvm.fence
     match props.ordering with
     | .acquire | .release | .acq_rel | .seq_cst => pure ()
     | _ => throw "llvm.fence: can be given only acquire, release, acq_rel and seq_cst orderings"
   | .intr__vector__reduce__or => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    let operandType := (op.getOperand ctx.raw 0).getType ctx.raw
     let .vectorType vecType := operandType.val
       | throw "Expected operand 0 to have vector type"
     if vecType.shape.size ≠ 1 || vecType.shape[0]! = 0 then
       throw "Expected a nonempty one-dimensional vector"
     let .integerType _ := vecType.elementType
       | throw "Expected vector elements to have integer type"
-    let resultType := (op.getResult 0).getType! ctx.raw
+    let resultType := (op.getResult 0).getType ctx.raw
     if resultType.val ≠ vecType.elementType then
       throw "Expected result type to match vector element type"
     pure ()
   | .getelementptr => do
     op.checkIsNonNullIntegerType ctx opIn
-    let props := op.getProperties! ctx.raw Llvm.getelementptr
+    let props := op.getProperties ctx.raw Llvm.getelementptr
     let dynamicCount := props.rawConstantIndices.values.filter (· == -2147483648) |>.size
-    if op.getNumOperands ctx.raw opIn ≠ 1 + dynamicCount then
+    rlet false := decide (op.getNumOperands ctx.raw opIn ≠ 1 + dynamicCount) |
       throw s!"Expected {1 + dynamicCount} operands"
-    if op.getNumResults ctx.raw opIn ≠ 1 then
-      throw "Expected 1 result"
+    rlet false := decide (op.getNumResults ctx.raw opIn ≠ 1) | throw "Expected 1 result"
     if op.getNumRegions ctx.raw opIn ≠ 0 then
       throw "Expected 0 regions"
     if op.getNumSuccessors ctx.raw opIn ≠ 0 then
       throw "Expected 0 successors"
-    ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+    ((op.getOperand ctx.raw 0).getType ctx.raw).verifyLlvmPointerType
       "llvm.getelementptr: Expected operand 0 to have !llvm.ptr type"
-    for i in [1:op.getNumOperands ctx.raw opIn] do
-      ((op.getOperand! ctx.raw i).getType! ctx.raw).verifyIntegerType
+    for hi : i in 1...(op.getNumOperands ctx.raw opIn) do
+      ((op.getOperand ctx.raw i).getType ctx.raw).verifyIntegerType
         s!"llvm.getelementptr: Expected operand {i} to have integer type"
-    (op.getResult 0).getType! ctx.raw |>.verifyLlvmPointerType
+    (op.getResult 0).getType ctx.raw |>.verifyLlvmPointerType
       "llvm.getelementptr: Expected result to have !llvm.ptr type"
     Llvm.verifyGEPIndices props.elem_type props.rawConstantIndices
   | .call_intrinsic => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyLLVMCompatibleTypes ctx opIn
-    let props := op.getProperties! ctx.raw Llvm.call_intrinsic
+    let props := op.getProperties ctx.raw Llvm.call_intrinsic
     if !(String.fromUTF8? props.intrin.value).any (·.startsWith "llvm.") then
       throw "intrinsic name must start with 'llvm.'"
     if op.getNumResults ctx.raw opIn > 1 then
       throw "Expected at most 1 result"
     let sizes ← op.verifyOperandSegmentSizes ctx opIn props.operandSegmentSizes 2
-    op.verifyPlainOpCounts ctx opIn (op.getNumOperands ctx.raw opIn) (op.getNumResults ctx.raw opIn)
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn (op.getNumOperands ctx.raw opIn) (op.getNumResults ctx.raw opIn)).withSuccessProof
     /- The second segment holds the operands of the bundles, which
        `op_bundle_sizes` splits again, one entry per bundle. -/
     let bundleOperands ← verifyOperandBundles props.op_bundle_sizes props.op_bundle_tags
@@ -1393,7 +1398,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .func => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
   | .fadd | .fsub | .fmul | .fdiv | .frem => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyFloatBinop ctx opIn
@@ -1417,26 +1422,26 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyFloatExtTypes ctx opIn
   | .module_flags => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
     pure ()
   | .freeze => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    op.verifyResultTypeMatches ctx ((op.getOperand! ctx.raw 0).getType! ctx.raw)
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    op.verifyResultTypeMatches ctx ((op.getOperand ctx.raw 0).getType ctx.raw)
       "llvm.freeze: Expected result type to match operand type"
     pure ()
   | .bitcast => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 1 1
-    match ((op.getOperand! ctx.raw 0).getType! ctx.raw).val,
-        ((op.getResultTypes! ctx.raw)[0]!).val with
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
+    match ((op.getOperand ctx.raw 0).getType ctx.raw).val,
+        ((op.getResultTypes ctx.raw)[0]!).val with
     | .llvmPointerType _, .llvmPointerType _
     | .llvmPointerType _, .byteType _ | .byteType _, .llvmPointerType _ => pure ()
     | .llvmPointerType _, _ | _, .llvmPointerType _ =>
       throw "llvm.bitcast: Expected a pointer to bitcast to a pointer or a byte"
     | _, _ => pure ()
-    if Attribute.bitwidthOfType ((op.getOperand! ctx.raw 0).getType! ctx.raw) ≠
-        Attribute.bitwidthOfType (op.getResultTypes! ctx.raw)[0]! then
+    if Attribute.bitwidthOfType ((op.getOperand ctx.raw 0).getType ctx.raw) ≠
+        Attribute.bitwidthOfType (op.getResultTypes ctx.raw)[0]! then
       throw "llvm.bitcast: Expected types of the same bitwidth"
     pure ()
 
@@ -1484,8 +1489,8 @@ def Llvm.bitcastValue (mem : MemoryState) (val : RuntimeValue) (type : Attribute
 
 /--
   The operand of `llvm.getelementptr` at `position` among its dynamic indices, or `none` if the
-  operation has no operand there. `GEPIndex.decode` marks a position it has no operand for with
-  `none`, which a `getelementptr` with fewer operands than dynamic indices reaches.
+  operation has no operand there. The decoder rejects missing dynamic indices before
+  these positions are interpreted.
 -/
 def Llvm.gepOperand (operands : Array RuntimeValue) : Option Nat → Option RuntimeValue
   | some i => (operands.extract 1)[i]?
@@ -1796,7 +1801,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
       let some caseValues := properties.caseValues? bw | none
       let key := v.toNat
       let mut base := 1 + defaultSize
-      for i in [0:caseSegments.size] do
+      for hi : i in 0...(caseSegments.size) do
         let some (countInt : Int) := caseSegments[i]? | none
         let count := countInt.toNat
         if key = caseValues.bits[i]! then
@@ -1848,8 +1853,8 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
   | .getelementptr => do
     let .addr ptr :: _ := operands.toList | none
     /- Decompose the address into a constant offset and scaled dynamic indices. -/
-    let positions := GEPIndex.decode properties.rawConstantIndices.values
-      ((Array.range (operands.size - 1)).map some)
+    let some positions := GEPIndex.decode? properties.rawConstantIndices.values
+      ((Array.range (operands.size - 1)).map some) | none
     let (offset, dynamic) ← layout.gepOffsets properties.elem_type.val positions
     let some indices := dynamic.mapM (Llvm.gepIndex operands) | none
     let .val ptr := ptr | return (#[.addr .poison], mem, none)

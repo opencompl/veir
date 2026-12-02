@@ -122,7 +122,7 @@ theorem OperationPtr.ProperlyDominatesInSSARegion.toProperlyDominatesInRegion
 @[grind →]
 theorem OperationPtr.ProperlyDominatesInSSARegion.hasSSADominance
     (dominance : op₁.ProperlyDominatesInSSARegion op₂ region ctx) :
-    region.hasSSADominance ctx = true :=
+    region.hasSSADominance! ctx = true :=
   dominance.2
 
 /-- SSA operation dominance is either strict order in one block or proper block dominance. -/
@@ -431,7 +431,7 @@ is itself hierarchically reachable. -/
 @[grind →]
 theorem OperationPtr.HierarchicallyReachable.of_dominatesIp_atStart
     (blockParent : block.getParent! ctx.raw = some region)
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (reachable : block.HierarchicallyReachable ctx)
     (dominance : op.DominatesIp (InsertPoint.atStart! block ctx.raw) ctx) :
     op.HierarchicallyReachable ctx := by
@@ -596,7 +596,7 @@ theorem OperationPtr.properlyDominates_of_next {nextOp : OperationPtr}
     (by grind) (by grind) ctx.wellFormed
   apply OperationPtr.ProperlyDominates.AncestorDominatedInRegion .refl (region := region)
   apply OperationPtr.ProperlyDominatesInRegion.SameBlock (block := parent)
-  cases regionSSA : region.hasSSADominance ctx with
+  cases regionSSA : region.hasSSADominance! ctx with
   | false => exact .Graph (by grind [OperationPtr.ProperlyDominatesInGraphBlock])
   | true => exact .Ssa (by grind [OperationPtr.ProperlyDominatesInSSACFGBlock])
 
@@ -618,7 +618,7 @@ theorem OperationPtr.dominates_of_idxInParent_le
   apply Or.inr
   apply OperationPtr.ProperlyDominates.AncestorDominatedInRegion .refl (region := region)
   apply OperationPtr.ProperlyDominatesInRegion.SameBlock (block := block)
-  cases regionSSA : region.hasSSADominance ctx with
+  cases regionSSA : region.hasSSADominance! ctx with
   | false => exact .Graph (by grind [OperationPtr.ProperlyDominatesInGraphBlock])
   | true => exact .Ssa (by
       grind [OperationPtr.ProperlyDominatesInSSACFGBlock,
@@ -775,7 +775,7 @@ theorem OperationPtr.RootedAt.of_dominated
 theorem OperationPtr.not_properlyDominates_self {op : OperationPtr}
     (opRooted : op.RootedAt root ctx)
     (opRegion : op.getParentRegion! ctx.raw = some region)
-    (opRegionSSA : region.hasSSADominance ctx) :
+    (opRegionSSA : region.hasSSADominance! ctx) :
     ¬ op.ProperlyDominates op ctx false := by
   intro dominance
   cases dominance with
@@ -793,7 +793,7 @@ the dominated operation cannot properly dominate it with `enclosingOk = false`. 
 theorem OperationPtr.not_properlyDominates_reverse_of_dominates
     (op₁In : op₁.RootedAt root ctx) (op₂Reachable : op₂.HierarchicallyReachable ctx)
     (op₂ParentRegion : op₂.getParentRegion! ctx.raw = some region₂)
-    (op₂RegionSSA : region₂.hasSSADominance ctx) :
+    (op₂RegionSSA : region₂.hasSSADominance! ctx) :
     op₁.Dominates op₂ ctx enclosingOk →
     ¬ op₂.ProperlyDominates op₁ ctx false := by
   intro forward reverse
@@ -819,7 +819,7 @@ theorem OperationPtr.not_properlyDominates_reverse_of_dominates
 
 grind_pattern OperationPtr.not_properlyDominates_reverse_of_dominates =>
     op₁.RootedAt root ctx, op₂.HierarchicallyReachable ctx,
-    op₂.getParentRegion! ctx.raw, region₂.hasSSADominance ctx,
+    op₂.getParentRegion! ctx.raw, region₂.hasSSADominance! ctx,
     op₁.Dominates op₂ ctx enclosingOk where
   guard op₂.getParentRegion! ctx.raw = some region₂
 
@@ -877,7 +877,7 @@ grind_pattern OperationPtr.ProperlyDominatesBlock.properlyDominatesInRegion_of_a
 an operation that dominates the block entry. Reachability in enclosing regions is not required. -/
 @[grind →]
 theorem OperationPtr.DominatesIp.not_dominatesIp_before_of_mem_arguments
-    (regionSSA : region.hasSSADominance ctx)
+    (regionSSA : region.hasSSADominance! ctx)
     (blockRooted : block.RootedAt root ctx)
     (blockReachable : block.LocallyReachable region ctx)
     (opDom : op.DominatesIp (InsertPoint.atStart! block ctx.raw) ctx)

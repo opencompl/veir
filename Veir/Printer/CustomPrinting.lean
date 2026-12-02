@@ -1,188 +1,130 @@
 module
 
 /-
-# Custom printer support
+# Certified custom-printer services
 
-Core types and operations used by custom operation printers. The main printer
-implementation lives in `Veir/Printer.lean`; this module stays below it so
-that dialect printing modules can register printers without an import cycle.
+The reader is indexed by the immutable well-formed context being printed. Pointer
+certificates are erased; recursive callbacks receive the certificate of their region.
 -/
 
+public import Veir.IR.WellFormed
 public import Veir.IR.OpCode
-public import Veir.IR.Basic
 
 namespace Veir
-
 public section
-
 namespace Printer
 
 variable {OpCode : Type} [IsOpCode OpCode]
 
-/-- Context and recursive services for an `OpPrinter` action. -/
-structure OpPrinterContext (OpCode : Type) [IsOpCode OpCode] where
-  irContext : IRContext OpCode
-  private printRegion :
-    RegionPtr → (printEntryBlockArgs : Bool) → StateT Nat IO Unit
-deriving Inhabited
+structure OpPrinterContext (ctx : WfIRContext OpCode) where
+  private printRegion : (region : RegionPtr) → region.InBounds ctx.raw → Bool → StateT Nat IO Unit
+  deriving Inhabited
 
-/-- Create a print context. -/
-def OpPrinterContext.create (irContext : IRContext OpCode)
-    (printRegion : RegionPtr → Bool → StateT Nat IO Unit) : OpPrinterContext OpCode :=
-  { irContext, printRegion }
+/-- Supply the recursive printer without storing another copy of the IR context. -/
+def OpPrinterContext.create (ctx : WfIRContext OpCode)
+    (printRegion : (region : RegionPtr) → region.InBounds ctx.raw → Bool → StateT Nat IO Unit) :
+    OpPrinterContext ctx := ⟨printRegion⟩
 
-/--
-Monadic printer. Threads the print context via `Reader` and the current
-indentation level via `State`. Base monad is `IO` so that the printer can write
-to the output stream. Recursive services are supplied by the main printer and
-are not exposed directly to custom printer authors.
--/
-abbrev OpPrinter (OpCode : Type) [IsOpCode OpCode] :=
-  ReaderT (OpPrinterContext OpCode) (StateT Nat IO)
+abbrev OpPrinter (ctx : WfIRContext OpCode) :=
+  ReaderT (OpPrinterContext ctx) (StateT Nat IO)
 
 namespace OpPrinter
 
-/-- Run an `OpPrinter` action. -/
-def run {G : Type} [IsOpCode G]
-    (context : OpPrinterContext G) (indent : Nat) (action : OpPrinter G α) : IO α :=
+variable {ctx : WfIRContext OpCode}
+
+def run (context : OpPrinterContext ctx) (indent : Nat) (action : OpPrinter ctx α) : IO α :=
   StateT.run' (ReaderT.run action context) indent
 
-/-- The `IRContext` for the current print. -/
-def getContext : OpPrinter OpCode (IRContext OpCode) := do
-  return (← read).irContext
+def getContext : OpPrinter ctx (IRContext OpCode) := pure ctx.raw
 
-/-- Print a raw string to the output stream. -/
-def printString (s : String) : OpPrinter OpCode Unit := do
-  (IO.print s : IO Unit)
+def printString (s : String) : OpPrinter ctx Unit := (IO.print s : IO Unit)
 
-/-- Print a newline. -/
-def printNewline : OpPrinter OpCode Unit := do
-  (IO.println "" : IO Unit)
+def printNewline : OpPrinter ctx Unit := (IO.println "" : IO Unit)
 
-/-- Print a symbol reference `@name`, escaping when it is not a bare identifier. -/
-def printSymbolName (sym : ByteArray) : OpPrinter OpCode Unit := do
-  let s := String.fromUTF8! sym
+def printSymbolName (sym : ByteArray) : OpPrinter ctx Unit := do
+  let some s := String.fromUTF8? sym
+    | printString s!"@\"{escapeStringLiteral sym}\""
   let isAsciiAlpha (c : Char) : Bool :=
     ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z')
-  let isBare : Bool :=
-    !s.isEmpty &&
-    (isAsciiAlpha s.front || s.front == '_') &&
+  let isBare := !s.isEmpty && (isAsciiAlpha s.front || s.front == '_') &&
     s.all (fun c => isAsciiAlpha c || ('0' ≤ c && c ≤ '9') || c == '_' || c == '.' || c == '$')
-  if isBare then
-    printString s!"@{s}"
-  else
-    printString s!"@\"{escapeStringLiteral sym}\""
+  if isBare then printString s!"@{s}"
+  else printString s!"@\"{escapeStringLiteral sym}\""
 
-/-- Print a type. -/
-def printType (t : Attribute) : OpPrinter OpCode Unit :=
-  printString s!"{t}"
+def printType (t : Attribute) : OpPrinter ctx Unit := printString s!"{t}"
 
-/-- Print an attribute. -/
-def printAttribute (a : Attribute) : OpPrinter OpCode Unit :=
-  printString s!"{a}"
+def printAttribute (a : Attribute) : OpPrinter ctx Unit := printString s!"{a}"
 
-/-- Print an SSA value (`%x`, `%x#n`, or `%argN_M`). Uses the existing value name. -/
-def printOperand (value : ValuePtr) : OpPrinter OpCode Unit := do
-  let ctx ← getContext
-  match value with
-  | ValuePtr.opResult opResultPtr =>
-    let owner := opResultPtr.getOwner! ctx
-    if owner.getNumResults! ctx == 1 then
+/-- SSA names use the canonical owner and index encoded by a certified pointer. -/
+def printOperand (value : ValuePtr) (hv : value.InBounds ctx.raw := by grind) : OpPrinter ctx Unit := do
+  match hValue : value with
+  | .opResult result =>
+    let owner := result.op
+    if owner.getNumResults ctx.raw (by grind) == 1 then
       printString s!"%{owner.id}"
     else
-      printString s!"%{owner.id}#{opResultPtr.getIndex! ctx}"
-  | ValuePtr.blockArgument blockArgPtr =>
-    printString s!"%arg{(blockArgPtr.getOwner! ctx).id}_{blockArgPtr.getIndex! ctx}"
+      printString s!"%{owner.id}#{result.index}"
+  | .blockArgument argument =>
+    printString s!"%arg{argument.block.id}_{argument.index}"
 
-/--
-Print a region argument (`%argN_M : type`). `printOperand` and
-`printRegionArgument` currently do the same, but they are split so that
-future allocation / shadowing logic can differ. This mirrors
-MLIR's `OpAsmPrinter::printRegionArgument` vs `printOperand`.
--/
-def printRegionArgument (value : ValuePtr) : OpPrinter OpCode Unit :=
-  printOperand value
+def printRegionArgument (value : ValuePtr) (hv : value.InBounds ctx.raw := by grind) : OpPrinter ctx Unit :=
+  printOperand value hv
 
-/-- Print a successor block `^bb1`. Mirrors `OpAsmPrinter::printSuccessor`. -/
-def printSuccessor (block : BlockPtr) : OpPrinter OpCode Unit := do
-  printString s!"^{block.id}"
+def printSuccessor (block : BlockPtr) : OpPrinter ctx Unit := printString s!"^{block.id}"
 
-/--
-Print operation operand and result types in functional form, like MLIR's
-`OpAsmPrinter::printFunctionalType`. The caller prints any preceding syntax,
-such as ` : `.
--/
-def printFunctionalType (op : OperationPtr) : OpPrinter OpCode Unit := do
-  let ctx ← getContext
+def printFunctionalType (op : OperationPtr) (hop : op.InBounds ctx.raw := by grind) : OpPrinter ctx Unit := do
   printString "("
-  if op.getNumOperands! ctx != 0 then
-    let firstOpType := (op.getOperand! ctx 0).getType! ctx
-    printString s!"{firstOpType}"
-    for index in List.range (op.getNumOperands! ctx - 1) do
-      let opType := (op.getOperand! ctx (index + 1)).getType! ctx
-      printString s!", {opType}"
+  for (type, index) in (op.getOperandTypes ctx.raw hop ctx.wellFormed.inBounds).zipIdx do
+    if index != 0 then printString ", "
+    printString s!"{type}"
   printString ") -> "
-  if op.getNumResults! ctx == 0 then
+  let results := op.getResultTypes ctx.raw hop
+  if results.isEmpty then
     printString "()"
-    return
-  if op.getNumResults! ctx == 1 then
-    let resType := (op.getResult 0).getType! ctx
-    match resType.val with
-    | .functionType _ => printString s!"({resType})"
-    | _ => printString s!"{resType}"
-    return
-  printString "("
-  let firstResType := (op.getResult 0).getType! ctx
-  printString s!"{firstResType}"
-  for index in List.range (op.getNumResults! ctx - 1) do
-    let resType := (op.getResult (index + 1)).getType! ctx
-    printString s!", {resType}"
-  printString ")"
+  else if hsingle : results.size = 1 then
+    let type := results[0]'(by omega)
+    match type.val with
+    | .functionType _ => printString s!"({type})"
+    | _ => printString s!"{type}"
+  else
+    printString "("
+    for (type, index) in results.zipIdx do
+      if index != 0 then printString ", "
+      printString s!"{type}"
+    printString ")"
 
-/-- Print an attribute dictionary ` { "k" = v }` if non-empty after eliding. -/
-def printOptionalAttrDict (attrs : DictionaryAttr) (elided : Array String := #[]) : OpPrinter OpCode Unit := do
+def printOptionalAttrDict (attrs : DictionaryAttr) (elided : Array String := #[]) : OpPrinter ctx Unit := do
   let elidedBytes := elided.map (·.toUTF8)
   let filtered := attrs.entries.filter fun (k, _) => !elidedBytes.contains k
   if filtered.isEmpty then return
   printString " "
   printString s!"{{ attrs with entries := filtered }}"
 
-/-- Print ` attributes { ... }` if non-empty after eliding, like MLIR's `printOptionalAttrDictWithKeyword`. -/
-def printOptionalAttrDictWithKeyword (attrs : DictionaryAttr) (elided : Array String := #[]) : OpPrinter OpCode Unit := do
+def printOptionalAttrDictWithKeyword (attrs : DictionaryAttr) (elided : Array String := #[]) : OpPrinter ctx Unit := do
   let elidedBytes := elided.map (·.toUTF8)
   let filtered := attrs.entries.filter fun (k, _) => !elidedBytes.contains k
   if filtered.isEmpty then return
   printString " attributes "
   printString s!"{{ attrs with entries := filtered }}"
 
-/-- Recursively print a region with the main printer's options and dispatch. -/
-def printRegion (region : RegionPtr) (printEntryBlockArgs : Bool := false) : OpPrinter OpCode Unit := do
+def printRegion (region : RegionPtr) (printEntryBlockArgs : Bool := false)
+    (hr : region.InBounds ctx.raw := by grind) : OpPrinter ctx Unit := do
   let context ← read
-  monadLift (context.printRegion region printEntryBlockArgs)
+  monadLift (context.printRegion region hr printEntryBlockArgs)
 
 end OpPrinter
 
-/--
-A custom (non-generic) printer for one operation. The dispatcher prints the
-indentation, the `%x = ` prefix and the operation name; the registered printer
-handles everything after the name.
-
-Runs in `OpPrinter`; custom printers use its operations for output, values,
-attributes, and recursive regions.
--/
-abbrev CustomPrinter (OpCode : Type) [IsOpCode OpCode] :=
-  OperationPtr → OpPrinter OpCode Unit
+/-- A custom printer receives both allocation and dispatch certificates. -/
+abbrev CustomPrinter (opcode : OpCode) :=
+  (ctx : WfIRContext OpCode) → (op : OperationPtr) →
+  (hop : op.InBounds ctx.raw) → op.getOpType ctx.raw hop = opcode → OpPrinter ctx Unit
 
 end Printer
 
-/-- Interface that stores each operation's custom printer for one printing target. -/
-class HasCustomPrinting
-    (Dialect GlobalOpCode : Type)
-    [IsOpCode Dialect] [IsOpCode GlobalOpCode]
-    [HasDialect GlobalOpCode Dialect] where
-  /-- The custom printer for an operation of this type, if it has one. -/
-  customPrinter? : Dialect → Option (Printer.CustomPrinter GlobalOpCode) := fun _ => none
+class HasCustomPrinting (Dialect GlobalOpCode : Type)
+    [IsOpCode Dialect] [IsOpCode GlobalOpCode] [HasDialect GlobalOpCode Dialect] where
+  customPrinter? (opcode : Dialect) :
+    Option (Printer.CustomPrinter (ofDialect GlobalOpCode opcode)) := none
 
-end -- public section
-
+end
 end Veir

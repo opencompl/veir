@@ -57,10 +57,10 @@ containing the `rv64` dialect.
 -/
 def Rv64.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Rv64] (opType : Rv64) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .get_register => do
-    op.verifyPlainOpCounts ctx opIn 0 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
     pure ()
 
 def Rv64.interpretOp' (opType : Veir.Rv64) (properties : propertiesOf opType)

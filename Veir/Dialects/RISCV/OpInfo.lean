@@ -302,7 +302,7 @@ def Riscv.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpI
 def OperationPtr.verifyRISCVimm12 {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
     (operands results : Nat) (imm : BitVec 64) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn operands results
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn operands results).withSuccessProof
   if imm.toInt < -2048 ∨ imm.toInt > 2047 then
     let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
     throw s!"{instrName} immediate out of bounds: must fit in a signed 12-bit field [-2048, 2047]"
@@ -316,7 +316,7 @@ Check that a shift-amount/bit-index immediate fits in an unsigned 5-bit field
 def OperationPtr.verifyRISCVuimm5 {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
     (imm : BitVec 64) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 1 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
   if imm > 31#64 then
     let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
     throw s!"{instrName} immediate out of bounds: must fit in an unsigned 5-bit field [0, 31]"
@@ -330,7 +330,7 @@ Check that a shift-amount/bit-index immediate fits in an unsigned 6-bit field
 def OperationPtr.verifyRISCVuimm6 {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
     (imm : BitVec 64) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 1 1
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
   if imm > 63#64 then
     let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
     throw s!"{instrName} immediate out of bounds: must fit in an unsigned 6-bit field [0, 63]"
@@ -340,7 +340,7 @@ def OperationPtr.verifyRISCVuimm6 {OpInfo : Type} [IsOpCode OpInfo]
 def OperationPtr.verifyRISCVneg {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
     (operands results : Nat) (imm : BitVec 64) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn operands results
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn operands results).withSuccessProof
   if imm > 1048575#64 then
     let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
     throw s!"{instrName} immediate out of bounds: must fit in an unsigned 20-bit field."
@@ -352,13 +352,13 @@ def OperationPtr.verifyRISCVRegisterTypes {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:opTypes.size] do
+  let opTypes := op.getOperandTypes ctx.raw
+  for hi : i in 0...(opTypes.size) do
     match (opTypes[i]!).val with
     | .registerType { cls := .int, .. } => pure ()
     | _ => throw s!"{instrName}: Expected operand {i} to have !riscv.reg type"
-  for i in [0:op.getNumResults ctx.raw opIn] do
-    match ((op.getResult i).getType! ctx.raw).val with
+  for hi : i in 0...(op.getNumResults ctx.raw opIn) do
+    match ((op.getResult i).getType ctx.raw).val with
     | .registerType { cls := .int, .. } => pure ()
     | _ => throw s!"{instrName}: Expected result {i} to have !riscv.reg type"
 
@@ -368,60 +368,60 @@ containing the `riscv` dialect.
 -/
 def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv] (opType : Riscv) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
   op.verifyRISCVRegisterTypes ctx opIn
-  match opType with
+  match hType : opType with
   | .li => do
-    op.verifyPlainOpCounts ctx opIn 0 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
     pure ()
   | .lui => do
-    op.verifyRISCVneg ctx opIn 0 1 (op.getProperties! ctx.raw Riscv.lui).value
+    op.verifyRISCVneg ctx opIn 0 1 (op.getProperties ctx.raw Riscv.lui).value
     pure ()
   | .auipc => do
-    op.verifyRISCVneg ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.auipc).value
+    op.verifyRISCVneg ctx opIn 1 1 (op.getProperties ctx.raw Riscv.auipc).value
     pure ()
   | .addi => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.addi).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.addi).value
     pure ()
   | .slti => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.slti).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.slti).value
     pure ()
   | .sltiu => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.sltiu).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.sltiu).value
     pure ()
   | .andi => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.andi).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.andi).value
     pure ()
   | .ori => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.ori).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.ori).value
     pure ()
   | .xori => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.xori).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.xori).value
     pure ()
   | .addiw => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.addiw).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.addiw).value
     pure ()
   | .slli => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.slli).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.slli).value
     pure ()
   | .srli => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.srli).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.srli).value
     pure ()
   | .srai => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.srai).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.srai).value
     pure ()
   | .add | .sub | .sll | .slt | .sltu
   | .xor | .srl | .sra | .or | .and => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .slliw => do
-    op.verifyRISCVuimm5 ctx opIn (op.getProperties! ctx.raw Riscv.slliw).value
+    op.verifyRISCVuimm5 ctx opIn (op.getProperties ctx.raw Riscv.slliw).value
     pure ()
   | .srliw => do
-    op.verifyRISCVuimm5 ctx opIn (op.getProperties! ctx.raw Riscv.srliw).value
+    op.verifyRISCVuimm5 ctx opIn (op.getProperties ctx.raw Riscv.srliw).value
     pure ()
   | .sraiw => do
-    op.verifyRISCVuimm5 ctx opIn (op.getProperties! ctx.raw Riscv.sraiw).value
+    op.verifyRISCVuimm5 ctx opIn (op.getProperties ctx.raw Riscv.sraiw).value
     pure ()
   | .addw | .subw | .sllw | .srlw | .sraw
   | .rem | .remu | .remw | .remuw
@@ -429,86 +429,86 @@ def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .div | .divw | .divu | .divuw
   | .adduw | .sh1adduw | .sh2adduw | .sh3adduw
   | .sh1add | .sh2add | .sh3add => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .slliuw => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.slliuw).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.slliuw).value
     pure ()
   | .andn | .orn | .xnor
   | .max | .maxu | .min | .minu
   | .rol | .ror | .rolw | .rorw => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .sextb | .sexth | .zexth
   | .clz | .clzw | .ctz | .ctzw
   | .cpop | .cpopw | .orcb | .rev8 | .brev8 => do
-    op.verifyPlainOpCounts ctx opIn 1 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
     pure ()
   | .roriw => do
-    op.verifyRISCVuimm5 ctx opIn (op.getProperties! ctx.raw Riscv.roriw).value
+    op.verifyRISCVuimm5 ctx opIn (op.getProperties ctx.raw Riscv.roriw).value
     pure ()
   | .rori => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.rori).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.rori).value
     pure ()
   | .bclr | .bext | .binv | .bset => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .bclri => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.bclri).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.bclri).value
     pure ()
   | .bexti => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.bexti).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.bexti).value
     pure ()
   | .binvi => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.binvi).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.binvi).value
     pure ()
   | .bseti => do
-    op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.bseti).value
+    op.verifyRISCVuimm6 ctx opIn (op.getProperties ctx.raw Riscv.bseti).value
     pure ()
   | .pack | .packh | .packw
   | .czeroeqz | .czeronez => do
-    op.verifyPlainOpCounts ctx opIn 2 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 1).withSuccessProof
     pure ()
   | .ld => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.ld).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.ld).value
     pure ()
   | .lw => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lw).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lw).value
     pure ()
   | .lwu => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lwu).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lwu).value
     pure ()
   | .lh => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lh).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lh).value
     pure ()
   | .lhu => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lhu).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lhu).value
     pure ()
   | .lb => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lb).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lb).value
     pure ()
   | .lbu => do
-    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.lbu).value
+    op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties ctx.raw Riscv.lbu).value
     pure ()
   | .sd => do
-    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties! ctx.raw Riscv.sd).value
+    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties ctx.raw Riscv.sd).value
     pure ()
   | .sw => do
-    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties! ctx.raw Riscv.sw).value
+    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties ctx.raw Riscv.sw).value
     pure ()
   | .sh => do
-    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties! ctx.raw Riscv.sh).value
+    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties ctx.raw Riscv.sh).value
     pure ()
   | .sb => do
-    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties! ctx.raw Riscv.sb).value
+    op.verifyRISCVimm12 ctx opIn 2 0 (op.getProperties ctx.raw Riscv.sb).value
     pure ()
   | .mv | .not | .neg | .negw | .sextw
   | .zextb | .zextw | .seqz | .snez
   | .sltz | .sgtz => do
-    op.verifyPlainOpCounts ctx opIn 1 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
     pure ()
   | .la => do
-    op.verifyPlainOpCounts ctx opIn 0 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
     pure ()
 
 /-- Effective address of a RISC-V load/store: the base register value plus the
@@ -712,37 +712,37 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
     let imm := properties.immField 6
     return (#[.reg (RISCV.slliuw imm op1)], mem, none)
   | .andn => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.andn op2 op1)], mem, none)
   | .orn => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.orn op2 op1)], mem, none)
   | .xnor => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.xnor op2 op1)], mem, none)
   | .max => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.max op2 op1)], mem, none)
   | .maxu => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.maxu op2 op1)], mem, none)
   | .min => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.min op2 op1)], mem, none)
   | .minu => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.minu op2 op1)], mem, none)
   | .rol => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.rol op2 op1)], mem, none)
   | .ror => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.ror op2 op1)], mem, none)
   | .rolw => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.rolw op2 op1)], mem, none)
   | .rorw => do
-    let [.reg op1, .reg op2,] := operands.toList | none
+    let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.rorw op2 op1)], mem, none)
   | .sextb => do
     let [.reg op] := operands.toList | none

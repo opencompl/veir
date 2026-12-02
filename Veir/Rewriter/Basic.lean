@@ -120,7 +120,7 @@ theorem Rewriter.detachOpIfAttached_fieldsInBounds (hctx : ctx.FieldsInBounds) :
 def Rewriter.detachOperands.loop (ctx : IRContext OpInfo) (op : OperationPtr) (index : Nat)
     (hCtx : ctx.FieldsInBounds := by grind)
     (hOp : op.InBounds ctx := by grind)
-    (hIndex : index < op.getNumOperands! ctx := by grind) : IRContext OpInfo :=
+    (hIndex : index < op.getNumOperands ctx := by grind) : IRContext OpInfo :=
   let ctx' := (OpOperandPtr.mk op index).removeFromCurrent ctx
   match index with
   | .succ index => Rewriter.detachOperands.loop ctx' op index (by grind) (by grind) (by grind)
@@ -160,7 +160,7 @@ theorem Rewriter.detachOperands_fieldsInBounds :
 def Rewriter.detachBlockOperands.loop (ctx : IRContext OpInfo) (op : OperationPtr) (index : Nat)
     (hCtx : ctx.FieldsInBounds := by grind)
     (hOp : op.InBounds ctx := by grind)
-    (hIndex : index < op.getNumSuccessors! ctx := by grind) : IRContext OpInfo :=
+    (hIndex : index < op.getNumSuccessors ctx := by grind) : IRContext OpInfo :=
   let ctx' := (BlockOperandPtr.mk op index).removeFromCurrent ctx
   match index with
   | .succ index => Rewriter.detachBlockOperands.loop ctx' op index
@@ -381,21 +381,23 @@ theorem Rewriter.replaceValue?_fieldsInBounds :
 
 @[grind .]
 theorem Rewriter.replaceValue?_preserves_results_size (op : OperationPtr) (hop : op.InBounds ctx) :
-    replaceValue? ctx old new h₁ h₂ h₃ d = some ctx' →
-    op.getNumResults! ctx' = op.getNumResults! ctx := by
+    ∀ hSuccess : replaceValue? ctx old new h₁ h₂ h₃ d = some ctx',
+    op.getNumResults ctx' = op.getNumResults ctx := by
+  intro hSuccess
   induction d generalizing ctx ctx'
-  case zero => simp [replaceValue?, *]
+  case zero => simp [replaceValue?] at hSuccess
   case succ d ih =>
-    simp only [replaceValue?]; split
+    simp only [replaceValue?] at hSuccess
+    split at hSuccess
     · grind
     · rename_i firstUse hFirstUse
-      intros hh
-      rw [ih (ctx' := ctx') (ctx := Rewriter.replaceUse ctx firstUse new (by grind) (by grind) (by grind))] <;> grind [Rewriter.replaceUse]
+      rw [ih (ctx' := ctx') (ctx := Rewriter.replaceUse ctx firstUse new (by grind) (by grind) (by grind))] <;>
+        grind [Rewriter.replaceUse]
 
 @[grind .]
 theorem Rewriter.replaceValue?_preserves_parent' (op : OperationPtr) (hop : op.InBounds ctx)
     (hctx' : replaceValue? ctx old new h₁ h₂ h₃ d = some ctx') :
-    op.getParent! ctx' = op.getParent! ctx := by
+    op.getParent ctx' = op.getParent ctx := by
   induction d generalizing ctx
   case zero => simp [replaceValue?, *] at hctx' ⊢
   case succ d ih =>
@@ -415,8 +417,8 @@ theorem Rewriter.replaceValue?_preserves_parent (op : OperationPtr) (hop : op.In
 def Rewriter.replaceOpResults (ctx: IRContext OpInfo) (fromOp toOp : OperationPtr)
   (index : Nat)
   (fromOpIB : fromOp.InBounds ctx := by grind) (toOpIB : toOp.InBounds ctx := by grind)
-  (hNumFrom : fromOp.getNumResults! ctx ≥ index := by grind)
-  (hNumTo : toOp.getNumResults! ctx ≥ index := by grind)
+  (hNumFrom : fromOp.getNumResults ctx ≥ index := by grind)
+  (hNumTo : toOp.getNumResults ctx ≥ index := by grind)
   (ctxInBounds : ctx.FieldsInBounds := by grind) : Option (IRContext OpInfo) :=
   match index with
   | 0 => ctx
@@ -537,6 +539,7 @@ theorem Rewriter.initBlockArguments_fieldsInBounds (hx : ctx.FieldsInBounds) :
 This theorem is a more general version of `initBlockArguments_inBounds` that is needed for the
 induction step in the proof of that theorem.
 -/
+@[grind =]
 theorem Rewriter.initBlockArguments_inBounds' (ptr : GenericPtr) :
     ptr.InBounds (initBlockArguments ctx blockPtr types index h₁ h₂) ↔
     match ptr with
@@ -545,11 +548,11 @@ theorem Rewriter.initBlockArguments_inBounds' (ptr : GenericPtr) :
     | .opOperandPtr (.valueFirstUse (.blockArgument argPtr)) =>
       if argPtr.block = blockPtr then
         /-
-          We need `argPtr.index < blockPtr.getNumArguments! ctx` because of the case where we
+          We need `argPtr.index < blockPtr.getNumArguments ctx` because of the case where we
           call `initBlockArguments` on a block that already has a larger number of arguments as
           `types.size`.
         -/
-        argPtr.index < types.size ∨ argPtr.index < blockPtr.getNumArguments! ctx
+        argPtr.index < types.size ∨ argPtr.index < blockPtr.getNumArguments ctx
       else
         argPtr.InBounds ctx
     | _ => ptr.InBounds ctx := by
@@ -685,7 +688,7 @@ theorem Rewriter.createRegion_fieldsInBounds (h : createRegion ctx = some (ctx',
 set_option linter.unusedVariables false
 def Rewriter.pushRegion (ctx : IRContext OpInfo) (op : OperationPtr) (region : RegionPtr)
     (hop : op.InBounds ctx := by grind) (hregion : region.InBounds ctx := by grind)
-    (hRegionParent : region.getParent! ctx = none := by grind) :
+    (hRegionParent : region.getParent ctx = none := by grind) :
     IRContext OpInfo :=
   let ctx := region.setParent ctx op
   op.pushRegion ctx region
@@ -710,7 +713,7 @@ def Rewriter.initOpRegions (ctx: IRContext OpInfo) (opPtr: OperationPtr) (region
     some ctx
   else
     let region := regions[index]
-    if hParent : region.getParent! ctx = none then
+    if hParent : region.getParent ctx = none then
       let ctx := pushRegion ctx opPtr region (hregion := by grind) (hRegionParent := hParent)
       Rewriter.initOpRegions ctx opPtr regions (index + 1)
         (hregionInBounds := by grind [Rewriter.pushRegion])
@@ -727,6 +730,14 @@ theorem Rewriter.initOpRegions_fieldsInBounds {ctx' : IRContext OpInfo} :
     ctx'.FieldsInBounds := by
   fun_induction initOpRegions <;> grind
 
+theorem Rewriter.initOpRegions_inBounds_iff (ptr : GenericPtr) {ctx' : IRContext OpInfo}
+    (heq : initOpRegions ctx opPtr regions n opPtrInBounds hregions hctx hn = some ctx') :
+    ptr.InBounds ctx' ↔ ptr.InBounds ctx := by
+  fun_induction initOpRegions <;> grind
+
+grind_pattern Rewriter.initOpRegions_inBounds_iff =>
+  Rewriter.initOpRegions ctx opPtr regions n opPtrInBounds hregions hctx hn, some ctx', ptr.InBounds ctx'
+
 @[grind .]
 theorem Rewriter.initOpRegions_inBounds_mono (ptr : GenericPtr) {ctx' : IRContext OpInfo} :
     ptr.InBounds ctx →
@@ -737,7 +748,7 @@ theorem Rewriter.initOpRegions_inBounds_mono (ptr : GenericPtr) {ctx' : IRContex
 def Rewriter.pushResult (ctx : IRContext OpInfo) (op : OperationPtr) (type : TypeAttr)
     (hop : op.InBounds ctx := by grind)
     : IRContext OpInfo :=
-  let index := op.getNumResults! ctx
+  let index := op.getNumResults ctx
   let result : OpResult := { type := type, firstUse := none, index := index, owner := op }
   op.pushResult ctx result (by grind)
 
@@ -766,7 +777,7 @@ theorem Rewriter.pushResult_inBounds (ptr : GenericPtr) :
 
 def Rewriter.initOpResults (ctx: IRContext OpInfo) (opPtr: OperationPtr) (resultTypes: Array TypeAttr)
     (index: Nat := 0) (hop : opPtr.InBounds ctx)
-    (hidx : index = opPtr.getNumResults ctx) : IRContext OpInfo :=
+    (hidx : index = opPtr.getNumResults ctx hop) : IRContext OpInfo :=
   if h: index >= resultTypes.size then
     ctx
   else
@@ -779,6 +790,20 @@ def Rewriter.initOpResults (ctx: IRContext OpInfo) (opPtr: OperationPtr) (result
 theorem Rewriter.initOpResults_fieldsInBounds (hx : ctx.FieldsInBounds) :
     (initOpResults ctx opPtr resultTypes index h₁ h₂).FieldsInBounds := by
   fun_induction initOpResults <;> grind
+
+/-- Exact allocation effect of initializing result slots. -/
+@[grind =]
+theorem Rewriter.initOpResults_allocated_iff (ptr : GenericPtr) :
+    ptr.InBounds (initOpResults ctx opPtr resultTypes index h₁ h₂) ↔
+    match ptr with
+    | .opResult result
+    | .value (.opResult result)
+    | .opOperandPtr (.valueFirstUse (.opResult result)) =>
+      if result.op = opPtr then
+        result.index < resultTypes.size ∨ result.index < opPtr.getNumResults ctx h₁
+      else result.InBounds ctx
+    | _ => ptr.InBounds ctx := by
+  fun_induction initOpResults <;> grind [cases GenericPtr, cases ValuePtr, cases OpOperandPtrPtr]
 
 @[grind .]
 theorem Rewriter.initOpResults_inBounds_mono (ptr : GenericPtr) :
@@ -799,7 +824,7 @@ protected def Rewriter.pushOperand (ctx : IRContext OpInfo) (opPtr : OperationPt
     (opPtrInBounds : opPtr.InBounds ctx := by grind) (valueInBounds : valuePtr.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds) : IRContext OpInfo :=
   let index := opPtr.getNumOperands ctx (by grind)
   let operand := { value := valuePtr, owner := opPtr, back := OpOperandPtrPtr.valueFirstUse valuePtr, nextUse := none : OpOperand}
-  have : (opPtr.nextOperand! ctx).FieldsInBounds (opPtr.pushOperand ctx operand (by grind)) := by
+  have : (opPtr.nextOperand ctx).FieldsInBounds (opPtr.pushOperand ctx operand (by grind)) := by
     constructor <;> grind
   let ctx := opPtr.pushOperand ctx operand (by grind)
   let ctx := (OpOperandPtr.mk opPtr index).insertIntoCurrent ctx (by grind) (by grind)
@@ -852,6 +877,35 @@ theorem Rewriter.initOpOperands_fieldsInBounds :
     simp [initOpOperands]
     grind
 
+@[grind =]
+theorem Rewriter.initOpOperands_valueInBounds (ptr : ValuePtr) :
+    ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) ↔ ptr.InBounds ctx := by
+  fun_induction initOpOperands <;> grind
+
+@[grind =]
+theorem Rewriter.initOpOperands_regionInBounds (ptr : RegionPtr) :
+    ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) ↔ ptr.InBounds ctx := by
+  fun_induction initOpOperands <;> grind
+
+@[grind =]
+theorem Rewriter.initOpOperands_blockInBounds (ptr : BlockPtr) :
+    ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) ↔ ptr.InBounds ctx := by
+  fun_induction initOpOperands <;> grind
+
+@[grind =]
+theorem Rewriter.initOpOperands_operationInBounds (ptr : OperationPtr) :
+    ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) ↔ ptr.InBounds ctx := by
+  fun_induction initOpOperands <;> grind
+
+@[grind =]
+theorem Rewriter.initOpOperands_blockOperandInBounds (ptr : BlockOperandPtr) :
+    ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) ↔ ptr.InBounds ctx := by
+  induction n generalizing ctx
+  case zero => grind [initOpOperands]
+  case succ n ih =>
+    simp only [initOpOperands]
+    grind [Rewriter.pushOperand_inBounds (.blockOperand ptr)]
+
 @[grind .]
 theorem Rewriter.initOpOperands_inBounds_mono (ptr : GenericPtr) :
     ptr.InBounds ctx → ptr.InBounds (initOpOperands ctx opPtr h₁ operands h₂ h₃ n hn) := by
@@ -868,7 +922,7 @@ protected def Rewriter.pushBlockOperand (ctx : IRContext OpInfo) (opPtr : Operat
     (hctx : ctx.FieldsInBounds := by grind) : IRContext OpInfo :=
   let index := opPtr.getNumSuccessors ctx (by grind)
   let operand := { value := blockPtr, owner := opPtr, back := BlockOperandPtrPtr.blockFirstUse blockPtr, nextUse := none : BlockOperand}
-  have : (opPtr.nextBlockOperand! ctx).FieldsInBounds (opPtr.pushBlockOperand ctx operand (by grind)) := by
+  have : (opPtr.nextBlockOperand ctx).FieldsInBounds (opPtr.pushBlockOperand ctx operand (by grind)) := by
     constructor <;> grind
   let ctx := opPtr.pushBlockOperand ctx operand (by grind)
   let ctx := (BlockOperandPtr.mk opPtr index).insertIntoCurrent ctx (by grind) (by grind)
@@ -913,6 +967,52 @@ theorem Rewriter.initBlockOperands_fieldsInBounds :
   case succ n ih =>
     simp [initBlockOperands]
     grind
+
+@[grind =]
+theorem Rewriter.pushBlockOperand_valueInBounds (ptr : ValuePtr) :
+    ptr.InBounds (Rewriter.pushBlockOperand ctx opPtr valuePtr h₁ h₂ h₃) ↔ ptr.InBounds ctx := by
+  cases ptr <;> grind [Rewriter.pushBlockOperand]
+
+@[grind =]
+theorem Rewriter.initBlockOperands_valueInBounds (ptr : ValuePtr) :
+    ptr.InBounds (initBlockOperands ctx opPtr operands n h₁ h₂ h₃ hn) ↔ ptr.InBounds ctx := by
+  induction n generalizing ctx
+  case zero => grind [initBlockOperands]
+  case succ n ih =>
+    simp only [initBlockOperands]
+    grind
+
+@[grind =]
+theorem Rewriter.initBlockOperands_regionInBounds (ptr : RegionPtr) :
+    ptr.InBounds (initBlockOperands ctx opPtr operands n h₁ h₂ h₃ hn) ↔ ptr.InBounds ctx := by
+  fun_induction initBlockOperands <;> grind
+
+@[grind =]
+theorem Rewriter.initBlockOperands_operationInBounds (ptr : OperationPtr) :
+    ptr.InBounds (initBlockOperands ctx opPtr operands n h₁ h₂ h₃ hn) ↔ ptr.InBounds ctx := by
+  induction n generalizing ctx
+  case zero => grind [initBlockOperands]
+  case succ n ih =>
+    simp only [initBlockOperands]
+    grind [Rewriter.pushBlockOperand]
+
+@[grind =]
+theorem Rewriter.initBlockOperands_blockInBounds (ptr : BlockPtr) :
+    ptr.InBounds (initBlockOperands ctx opPtr operands n h₁ h₂ h₃ hn) ↔ ptr.InBounds ctx := by
+  induction n generalizing ctx
+  case zero => grind [initBlockOperands]
+  case succ n ih =>
+    simp only [initBlockOperands]
+    grind [Rewriter.pushBlockOperand]
+
+@[grind =]
+theorem Rewriter.initBlockOperands_opOperandInBounds (ptr : OpOperandPtr) :
+    ptr.InBounds (initBlockOperands ctx opPtr operands n h₁ h₂ h₃ hn) ↔ ptr.InBounds ctx := by
+  induction n generalizing ctx
+  case zero => grind [initBlockOperands]
+  case succ n ih =>
+    simp only [initBlockOperands]
+    grind [Rewriter.pushBlockOperand]
 
 @[grind .]
 theorem Rewriter.initBlockOperands_inBounds_mono (ptr : GenericPtr) :
@@ -974,8 +1074,8 @@ def Rewriter.createOp {Dialect : Type} [HasOpInfo Dialect]
     (hx : ctx.FieldsInBounds := by grind) : Option (IRContext OpInfo × OperationPtr) :=
   rlet hnew : (ctx, newOpPtr) ← Rewriter.createEmptyOp ctx opType properties
   have hib : newOpPtr.InBounds ctx := by grind
-  have : newOpPtr.getNumResults! ctx = 0 := by grind [createEmptyOp]
-  have : newOpPtr.getNumRegions! ctx = 0 := by grind [createEmptyOp]
+  have : newOpPtr.getNumResults ctx = 0 := by grind [createEmptyOp]
+  have : newOpPtr.getNumRegions ctx = 0 := by grind [createEmptyOp]
   let ctx := Rewriter.initOpResults ctx newOpPtr resultTypes 0 hib (by grind)
   have newOpPtrInBounds : newOpPtr.InBounds ctx := by grind
   rlet ctx ← Rewriter.initOpRegions ctx newOpPtr regions (newOpPtr.getNumRegions ctx)
@@ -998,6 +1098,20 @@ variable {opType : Dialect} {props : propertiesOf opType}
 theorem Rewriter.createOp_inBounds_mono (ptr : GenericPtr)
     (heq : createOp ctx opType numResults operands blockOperands regions props ip h₁ h₂ h₃ h₄ h₅ = some (newCtx, newOp)) :
     ptr.InBounds ctx → ptr.InBounds newCtx := by
+  simp only [createOp] at heq
+  grind (gen := 10)
+
+@[grind .]
+theorem Rewriter.createOp_blockInBounds (ptr : BlockPtr)
+    (heq : createOp ctx opType numResults operands blockOperands regions props ip h₁ h₂ h₃ h₄ h₅ = some (newCtx, newOp)) :
+    ptr.InBounds newCtx ↔ ptr.InBounds ctx := by
+  simp only [createOp] at heq
+  grind (gen := 10)
+
+@[grind .]
+theorem Rewriter.createOp_regionInBounds (ptr : RegionPtr)
+    (heq : createOp ctx opType numResults operands blockOperands regions props ip h₁ h₂ h₃ h₄ h₅ = some (newCtx, newOp)) :
+    ptr.InBounds newCtx ↔ ptr.InBounds ctx := by
   simp only [createOp] at heq
   grind (gen := 10)
 

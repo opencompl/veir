@@ -683,7 +683,8 @@ macro "prove_fieldsInBounds_region" ctx:ident: tactic => `(tactic|
      constructor <;> grind))
 
 @[grind .]
-theorem IRContext.empty_fieldsInBounds : (empty OpInfo).FieldsInBounds := by
+theorem IRContext.empty_fieldsInBounds (operationCapacity : Nat := 8) :
+    (empty OpInfo operationCapacity).FieldsInBounds := by
   constructor <;> grind
 
 @[grind .]
@@ -914,3 +915,94 @@ theorem ValuePtr.setType_fieldsInBounds :
 theorem ValuePtr.setFirstUse_fieldsInBounds_maybe (hnew : newFirstUse.maybe OpOperandPtr.InBounds ctx) :
     ctx.FieldsInBounds → (setFirstUse value ctx newFirstUse h).FieldsInBounds := by
   cases value <;> simp only [setFirstUse_OpResultPtr, setFirstUse_BlockArgumentPtr] <;> grind
+
+variable {operation : OperationPtr} {operand : ValuePtr} {region : RegionPtr} {i : Nat}
+
+/-- Erased transport from the logical operand specification to an executable read. -/
+@[grind →]
+theorem OperationPtr.getOperands_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hmem : operand ∈ operation.getOperands ctx hop) :
+    operand.InBounds ctx := by
+  apply OperationPtr.getOperands!_inBounds hctx hop
+  simpa only [OperationPtr.getOperands!_eq_getOperands hop] using hmem
+
+@[grind →]
+theorem OperationPtr.getRegion_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hi : i < operation.getNumRegions ctx hop) :
+    (operation.getRegion ctx i hop hi).InBounds ctx := by
+  have hi' : i < operation.getNumRegions! ctx := by grind
+  have hr := OperationPtr.getRegions!_inBounds hctx hop hi'
+  have heq := OperationPtr.getRegion!_eq_getRegion (op := operation) (ctx := ctx)
+    (hin := hop) (hin' := hop) hi
+  exact heq ▸ hr
+
+@[grind →]
+theorem OperationPtr.getRegions_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hmem : region ∈ operation.getRegions ctx hop) :
+    region.InBounds ctx := by
+  have hm : region ∈ operation.getRegions! ctx := by
+    simpa only [OperationPtr.getRegions!_eq_getRegions hop] using hmem
+  obtain ⟨i, hi, heq⟩ := OperationPtr.getRegions!.mem_iff_exists_index.mp hm
+  have hr := OperationPtr.getRegions!_inBounds hctx hop hi
+  grind
+
+@[grind →]
+theorem OperationPtr.getOperand_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hi : i < operation.getNumOperands ctx hop) :
+    (operation.getOperand ctx i hop hi).InBounds ctx := by
+  apply OperationPtr.getOperands_inBounds hctx hop
+  exact OperationPtr.getOperands.mem_iff_exists_index.mpr ⟨i, hi, rfl⟩
+
+/-- Read operand types using allocation authority supplied by the context invariants. -/
+@[inline]
+def OperationPtr.getOperandTypes (op : OperationPtr) (ctx : IRContext OpInfo)
+    (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind) : Array TypeAttr :=
+  (op.get ctx hop).operands.attach.map fun operand =>
+    operand.val.value.getType ctx (OperationPtr.getOperands_inBounds hctx hop (by
+      simp only [OperationPtr.getOperands, Array.mem_map]
+      exact ⟨operand.val, operand.property, rfl⟩))
+
+/-- The enclosing region, with erased allocation authority. -/
+def OperationPtr.getParentRegion (op : OperationPtr) (ctx : IRContext OpInfo)
+    (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind) :
+    Option {region : RegionPtr // region.InBounds ctx} := do
+  rlet some block := op.getParent ctx hop | none
+  have hblock : block.InBounds ctx := by grind
+  rlet some region := block.getParent ctx hblock | none
+  return ⟨region, by grind⟩
+
+/-- The enclosing operation, with erased allocation authority. -/
+def OperationPtr.getParentOp (op : OperationPtr) (ctx : IRContext OpInfo)
+    (hop : op.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind) :
+    Option {parent : OperationPtr // parent.InBounds ctx} := do
+  let region ← op.getParentRegion ctx hop hctx
+  rlet some parent := region.val.getParent ctx region.property | none
+  return ⟨parent, by grind⟩
+
+def ValuePtr.getParentRegion (value : ValuePtr) (ctx : IRContext OpInfo)
+    (hv : value.InBounds ctx := by grind) (hctx : ctx.FieldsInBounds := by grind) :
+    Option {region : RegionPtr // region.InBounds ctx} := do
+  match hvalue : value with
+  | .opResult result => result.op.getParentRegion ctx (by grind) hctx
+  | .blockArgument argument =>
+    rlet some region := argument.block.getParent ctx (by grind) | none
+    return ⟨region, by grind⟩
+
+
+variable {block : BlockPtr} {index : Nat}
+
+@[grind .]
+theorem OperationPtr.getSuccessor_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hi : index < operation.getNumSuccessors ctx hop) :
+    (operation.getSuccessor ctx index hop hi).InBounds ctx := by
+  have hoperand : (BlockOperandPtr.mk operation index).InBounds ctx := by grind
+  have hvalue := BlockOperandPtr.value!_inBounds hctx hoperand
+  grind [OperationPtr.getSuccessor_eq_BlockOperandPtr_getValue]
+
+@[grind →]
+theorem OperationPtr.getSuccessors_inBounds (hctx : ctx.FieldsInBounds)
+    (hop : operation.InBounds ctx) (hmem : block ∈ operation.getSuccessors ctx hop) :
+    block.InBounds ctx := by
+  obtain ⟨index, hi, heq⟩ := OperationPtr.getSuccessors.mem_iff_exists_index.mp hmem
+  have hin := OperationPtr.getSuccessor_inBounds hctx hop hi
+  grind

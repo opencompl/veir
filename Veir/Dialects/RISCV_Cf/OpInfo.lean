@@ -252,17 +252,17 @@ private def OperationPtr.verifyRISCVReturnTypes {OpInfo : Type} [IsOpCode OpInfo
     (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) :
     Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "riscv_cf.return"
-  let funcType := funcOp.getOpType! ctx.raw
+  let funcType := funcOp.val.getOpType ctx.raw funcOp.property
   let some interface := functionInterface? funcType
     | throw "Expected riscv_cf.return to be enclosed by a function-like operation"
-  let outputs := match (interface.getFunctionType (funcOp.getProperties! ctx.raw funcType)).outputs with
+  let outputs := match (interface.getFunctionType (funcOp.val.getProperties ctx.raw funcType funcOp.property (by grind))).outputs with
     | #[.llvmVoidType _] => #[]
     | outputs => outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected riscv_cf.return to have {outputs.size} operand(s)"
-  let opTypes := op.getOperandTypes! ctx.raw
-  for i in [0:outputs.size] do
-    if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
+  let opTypes := op.getOperandTypes ctx.raw
+  for ((operandType, outputType), i) in (opTypes.zip outputs).zipIdx do
+    if !Attribute.branchArgCompatible operandType.val outputType then
       throw s!"riscv_cf.return operand {i} type does not match the function's declared result type"
 
 /--
@@ -274,11 +274,11 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_Cf]
     (functionInterface? : (op : OpInfo) → Option (FunctionOpInterface (IsOpCode.propertiesOf op)))
     (opType : Riscv_Cf) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .func => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
-    let ft := (op.getProperties! ctx.raw Riscv_Cf.func).function_type
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
+    let ft := (op.getProperties ctx.raw Riscv_Cf.func).function_type
     for ty in ft.inputs ++ ft.outputs do
       let .registerType _ := ty
         | throw "riscv_cf.func: Expected register types in function signature"
@@ -287,47 +287,47 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyUnconditionalBranch ctx opIn
     op.verifyRISCVRegisterTypes ctx opIn
   | .beq => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.beq).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.beq).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .bne => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.bne).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.bne).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .blt => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.blt).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.blt).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .bge => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.bge).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.bge).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .bltu => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.bltu).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.bltu).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .bgeu => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.bgeu).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.bgeu).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 2
     op.verifyRISCVRegisterTypes ctx opIn
   | .beqz => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.beqz).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.beqz).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 1
     op.verifyRISCVRegisterTypes ctx opIn
   | .bnez => do
-    op.verifyTerminatorCounts ctx opIn 2
-    let sizes := (op.getProperties! ctx.raw Riscv_Cf.bnez).operandSegmentSizes
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 2).withSuccessProof
+    let sizes := (op.getProperties ctx.raw Riscv_Cf.bnez).operandSegmentSizes
     op.verifyCondBranchOperandSegmentSizes ctx opIn sizes 1
     op.verifyRISCVRegisterTypes ctx opIn
   | .unreachable =>
-    op.verifyPlainOpCounts ctx opIn 0 0
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 0).withSuccessProof
   -- Calls are variadic in their register arguments and results; control
   -- resumes at the next operation, so there are no successors.
   | .call => do
@@ -336,11 +336,11 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if op.getNumSuccessors ctx.raw opIn ≠ 0 then
       throw "riscv_cf.call: Expected 0 successors"
     op.verifyRISCVRegisterTypes ctx opIn
-    let props := op.getProperties! ctx.raw Riscv_Cf.call
+    let props := op.getProperties ctx.raw Riscv_Cf.call
     if props.callee.isNone && op.getNumOperands ctx.raw opIn == 0 then
       throw "riscv_cf.call: Expected an indirect call to have a target register operand"
   | .return => do
-    op.verifyTerminatorCounts ctx opIn 0
+    let ⟨_, hShape⟩ ← (op.verifyTerminatorCounts ctx opIn 0).withSuccessProof
     op.verifyRISCVRegisterTypes ctx opIn
     op.verifyRISCVReturnTypes functionInterface? ctx opIn
 

@@ -68,8 +68,8 @@ instance : IsOpCode Verif where
 
 def Verif.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Verif] (opType : Verif) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .assume | .assert => do
     let numOps := op.getNumOperands ctx.raw opIn
     if ¬(numOps ≥ 1 ∧ numOps ≤ 2) then

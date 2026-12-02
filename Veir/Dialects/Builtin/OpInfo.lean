@@ -98,14 +98,14 @@ containing the `builtin` dialect.
 @[expose]
 def Builtin.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Builtin] (opType : Builtin) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .unregistered => pure ()
   | .unrealized_conversion_cast => do
-    op.verifyPlainOpCounts ctx opIn 1 1
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 1 1).withSuccessProof
     pure ()
   | .module => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+    let ⟨_, hShape⟩ ← (op.verifyOpCounts ctx opIn 0 0 1 0).withSuccessProof
     pure ()
 
 /-- A `builtin.module` is an optional symbol. -/

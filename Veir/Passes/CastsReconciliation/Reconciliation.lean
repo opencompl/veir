@@ -65,7 +65,7 @@ public def reconcilePairingCast (legal : TypeAttr → TypeAttr → Bool) : Patte
       let parentCast ← MatchProg.operation (.builtin .unrealized_conversion_cast)
           #[input] #[interType]
       let _ ← MatchProg.root (.builtin .unrealized_conversion_cast)
-          #[parentCast.res[0]!] #[inputType]
+          #[(parentCast.res[0]'(by grind))] #[inputType]
       MatchProg.matchNative (inputType, interType)
           fun (inputType, interType) => legal inputType interType
       return input)
@@ -84,7 +84,7 @@ def matchRegIntCast (widthMatches : Nat → Bool) :
   let interType ← MatchProg.type (Attr := IntegerType) (fun t => widthMatches t.bitwidth)
   let input ← MatchProg.value regType
   let parent ← MatchProg.operation (.builtin .unrealized_conversion_cast) #[input] #[interType]
-  let _ ← MatchProg.root (.builtin .unrealized_conversion_cast) #[parent.res[0]!] #[regType]
+  let _ ← MatchProg.root (.builtin .unrealized_conversion_cast) #[(parent.res[0]'(by grind))] #[regType]
   return (regType, interType, input)
 
 /-- Reconcile an 8/16/32-bit register round trip with its dedicated zero extension. -/
@@ -111,7 +111,7 @@ def reconcileRegIntShift : Pattern OpCode :=
         let props : RISCVImmediateProperties := ⟨BitVec.ofNat 64 (64 - type.bitwidth)⟩
         return (props, props)
       let left ← CreateProg.operation (.riscv .slli) #[input] #[regType] (.inr leftProps)
-      CreateProg.operation (.riscv .srli) #[left.res[0]!] #[regType] (.inr rightProps))
+      CreateProg.operation (.riscv .srli) #[(left.res[0]'(by grind))] #[regType] (.inr rightProps))
     (fun op => op)
 
 private def reconcileRegIntCasts : Array (CompiledPattern OpCode) :=
@@ -119,8 +119,8 @@ private def reconcileRegIntCasts : Array (CompiledPattern OpCode) :=
     reconcileRegIntExt 32 .zextw (), reconcileRegIntShift].map (·.compile)
 
 
-def CastReconcilePass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
+def CastReconcilePass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (hop : op.InBounds ctx.raw) :
+    ExceptT String IO {ctx' : WfIRContext OpCode // op.InBounds ctx'.raw} := do
   let pattern := RewritePattern.GreedyRewritePattern <| #[
     reconcileRegToI64.run,
     reconcileRegToPtr.run,

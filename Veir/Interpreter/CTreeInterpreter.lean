@@ -7,6 +7,12 @@ public import Veir.Dialects.LLVM.Interpreter
 public import Veir.Dialects.GMIR.Interpreter
 public import Veir.Dialects.RISCV.Interpreter
 
+import all Veir.Interpreter.CTree
+import all Veir.Dialects.LLVM.Interpreter
+import all Veir.Dialects.GMIR.Interpreter
+import all Veir.Dialects.RISCV.Interpreter
+import all Veir.Dialects.Builtin.Interpreter
+
 public section
 
 open CTree
@@ -42,6 +48,76 @@ def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
   | opType =>
     monadLift <| Veir.interpretOp' opType properties resultTypes operands blockOperands mem
 
+private theorem llvm_branch_mem
+    (h : CTree.MayReturn (Llvm.interpretOpCTree code props types operands blocks mem : FunctionTree _)
+      (values, mem', some (.branch args dest))) : dest ∈ blocks := by
+  have hbase : ∀ code (props : propertiesOf code) values mem' args dest,
+      Llvm.interpretOp' code props types operands blocks mem .riscv64 =
+        .ok (values, mem', some (.branch args dest)) → dest ∈ blocks := by
+    intro code props values mem' args dest h
+    exact Veir.interpretOp'_branch_dest_mem (opType := .llvm code) h
+  unfold Llvm.interpretOpCTree at h
+  split at h <;>
+    (try simp_all only [interpretCall, Bind.bind, CTree.MayReturn.bind_iff,
+      CTree.MayReturn.pure_iff, CTree.MayReturn.fail_iff, CTree.MayReturn.ub_iff,
+      CTree.MayReturn.monadLift_iff, CTree.MayReturn.tau_iff, CTree.ret_pure]) <;> grind
+
+private theorem gmir_branch_mem
+    (h : CTree.MayReturn (GMIR.interpretOpCTree code props types operands blocks mem : FunctionTree _)
+      (values, mem', some (.branch args dest))) : dest ∈ blocks := by
+  have hbase : ∀ code (props : propertiesOf code) values mem' args dest,
+      GMIR.interpretOp' code props types operands blocks mem =
+        .ok (values, mem', some (.branch args dest)) → dest ∈ blocks := by
+    intro code props values mem' args dest h
+    exact Veir.interpretOp'_branch_dest_mem (opType := .gmir code) h
+  unfold GMIR.interpretOpCTree at h
+  split at h <;>
+    (try simp_all only [Bind.bind, CTree.MayReturn.bind_iff, CTree.MayReturn.pure_iff,
+      CTree.MayReturn.fail_iff, CTree.MayReturn.ub_iff, CTree.MayReturn.monadLift_iff,
+      CTree.MayReturn.tau_iff, CTree.ret_pure]) <;> grind
+
+private theorem riscv_branch_mem
+    (h : CTree.MayReturn (Riscv.interpretOpCTree code props types operands blocks mem : FunctionTree _)
+      (values, mem', some (.branch args dest))) : dest ∈ blocks := by
+  have hbase : ∀ code (props : propertiesOf code) values mem' args dest,
+      Riscv.interpretOp' code props types operands blocks mem =
+        .ok (values, mem', some (.branch args dest)) → dest ∈ blocks := by
+    intro code props values mem' args dest h
+    exact Veir.interpretOp'_branch_dest_mem (opType := .riscv code) (resultTypes := types) h
+  unfold Riscv.interpretOpCTree at h
+  split at h <;>
+    (try simp_all only [riscvLoadCTree, Bind.bind, CTree.MayReturn.bind_iff,
+      CTree.MayReturn.pure_iff, CTree.MayReturn.fail_iff, CTree.MayReturn.monadLift_iff]) <;> grind
+
+private theorem builtin_branch_mem
+    (h : CTree.MayReturn (Builtin.interpretOpCTree code props types operands blocks mem : FunctionTree _)
+      (values, mem', some (.branch args dest))) : dest ∈ blocks := by
+  unfold Builtin.interpretOpCTree at h
+  split at h
+  · unfold Builtin.interpretUnrealizedConversionCastCTree at h
+    split at h <;>
+      (try simp_all only [Bind.bind, CTree.MayReturn.bind_iff, CTree.MayReturn.pure_iff,
+        CTree.MayReturn.fail_iff, CTree.MayReturn.ub_iff, CTree.MayReturn.tau_iff,
+        CTree.ret_pure]) <;> grind
+  · simp_all
+
+theorem interpretOp'_branch_mem
+    (h : CTree.MayReturn (interpretOp' code props types operands blocks mem regions)
+      (values, mem', some (.branch args dest))) : dest ∈ blocks := by
+  unfold interpretOp' at h
+  split at h
+  · exact llvm_branch_mem h
+  · exact gmir_branch_mem h
+  · exact riscv_branch_mem h
+  · exact builtin_branch_mem h
+  · simp only [interpretCall, Bind.bind, CTree.MayReturn.bind_iff, CTree.MayReturn.pure_iff,
+      CTree.MayReturn.fail_iff, CTree.MayReturn.ub_iff] at h
+    grind
+  · simp only [interpretCall, Bind.bind, CTree.MayReturn.bind_iff, CTree.MayReturn.pure_iff,
+      CTree.MayReturn.fail_iff, CTree.MayReturn.ub_iff] at h
+    grind
+  · exact Veir.interpretOp'_branch_dest_mem ((CTree.MayReturn.monadLift_iff _ _).mp h)
+
 end CTree
 
 /-- CTree counterpart of `OperationPtr.interpret`, with the operation's IR metadata fixed. -/
@@ -69,23 +145,36 @@ theorem OperationPtr.interpretCTree_def! {ctx : WfIRContext OpCode}
     OperationPtr.getSuccessors!_eq_getSuccessors opIn,
     OperationPtr.getRegions!_eq_getRegions opIn]
 
+/-- Specialize interpretation using an erased opcode equality, including its typed properties. -/
+theorem OperationPtr.interpretCTree_eq_of_opType_eq {ctx : WfIRContext OpCode}
+    {op : OperationPtr} (hop : op.InBounds ctx.raw) {code : OpCode}
+    (hcode : op.getOpType ctx.raw hop = code) (operands : Array RuntimeValue) (mem : MemoryState) :
+    op.interpretCTree hop operands mem =
+      CTree.interpretOp' code (op.getProperties ctx.raw code hop hcode)
+        (op.getResultTypes ctx.raw hop) operands (op.getSuccessors ctx.raw hop) mem
+        (op.getRegions ctx.raw hop) := by
+  cases hcode
+  rfl
+
 namespace CTree
 
 /-- Interpret an operation given an operation pointer and an interpreter state. -/
 def interpretOp (op : OperationPtr) {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (inBounds : op.InBounds ctx.raw := by grind)
-    : RegionTree ctx (InterpreterState ctx) (InterpreterState ctx × Option ControlFlowAction) := do
+    : RegionTree ctx (InterpreterState ctx)
+      {result : InterpreterState ctx × Option ControlFlowAction //
+        ∀ args dest, result.2 = some (.branch args dest) → dest.InBounds ctx.raw} := do
   let some operands := state.variables.getOperandValues op
     | fail
   let opType := op.getOpType ctx.raw inBounds
   let opCTree := (interpretOp' opType (op.getProperties ctx.raw opType)
     (op.getResultTypes ctx.raw) operands (op.getSuccessors ctx.raw) state.memory
     (op.getRegions ctx.raw))
-  let opCTreeWithRegion : RegionTree _ _ _ := CTree.interp CTree.trigger opCTree
+  let opCTreeWithRegion : RegionTree _ _ _ := CTree.interp CTree.trigger (CTree.attach opCTree)
   /- Call the dialect-specific operation interpreter.
   While the user-defined interpreter calls region with a `MemoryState`, we here attach the
   `InterpreterState` as well. This prevents the user from using the `InterpreterState` directly. -/
-  let (resultValues, mem, action) ← CTree.interp (fun
+  let ⟨(resultValues, mem, action), hreturn⟩ ← CTree.interp (fun
     | .inl ⟨region, values, memoryState, inBounds⟩ => do
       let (state, results) ← runRegion region values
         ({ variables := state.variables, memory := memoryState } : InterpreterState ctx) inBounds
@@ -94,7 +183,14 @@ def interpretOp (op : OperationPtr) {ctx : WfIRContext OpCode}
     opCTreeWithRegion
   let some variables := state.variables.setResultValues? op resultValues inBounds
     | fail
-  return (⟨variables, mem⟩, action)
+  return ⟨(⟨variables, mem⟩, action), by
+    intro args dest heq
+    change action = some (.branch args dest) at heq
+    dsimp only [opCTree] at hreturn
+    rw [heq] at hreturn
+    have hmem := interpretOp'_branch_mem hreturn
+    exact OperationPtr.getSuccessors_inBounds (by grind) inBounds (by
+      exact hmem)⟩
 
 /--
 A location where interpretation occurs during `interpretCFG`.
@@ -120,14 +216,14 @@ def interpretCFG.iter {ctx : WfIRContext OpCode} (location : interpretCFG.StateL
     rlet some firstOp := block.getFirstOp ctx.raw | fail
     return .inl (.inr ⟨firstOp, by grind⟩, ⟨variables, state.memory⟩)
   | .inr ⟨op, opInBounds⟩ =>
-    let (state, action) ← interpretOp op state opInBounds
-    match action with
+    let result ← interpretOp op state opInBounds
+    let state := result.val.1
+    let action := result.val.2
+    match haction : action with
     | some (.return results) => return .inr (state, results)
     | some (.branch args dest) =>
-      if h : dest.InBounds ctx.raw then
-        return .inl (.inl (⟨dest, h⟩, args), state)
-      else
-        fail
+      have hin : dest.InBounds ctx.raw := result.property args dest haction
+      return .inl (.inl (⟨dest, hin⟩, args), state)
     | none =>
       rlet some nextOp := op.getNextOp ctx.raw | fail
       return .inl (.inr ⟨nextOp, by grind⟩, state)
@@ -163,20 +259,18 @@ def interpretFunction (op : OperationPtr) (values : Array RuntimeValue) (mem : M
     return (state.memory, results)
 
 /-- Maps the symbol of each function, such as `@f`, to its function. -/
-abbrev FunctionMap := Std.HashMap String OperationPtr
+abbrev FunctionMap (ctx : WfIRContext OpCode) :=
+  Std.HashMap String {op : OperationPtr // op.InBounds ctx.raw}
 
 /--
 Interpret the function calls of `tree` by running the callees in `functions`. Calling a symbol
 that is not a function is undefined behavior.
 -/
-def resolveCalls (functions : FunctionMap) {ctx : WfIRContext OpCode}
+def resolveCalls {ctx : WfIRContext OpCode} (functions : FunctionMap ctx)
     (tree : FunctionTree α) : Tree α :=
   CTree.interp_mrec (E := CallE) (fun ⟨callee, arguments, memory⟩ => do
     let some funcPtr := functions[callee]? | ub
-    if h : funcPtr.InBounds ctx.raw then
-      interpretFunction (ctx := ctx) funcPtr arguments memory
-    else
-      fail) tree
+    interpretFunction (ctx := ctx) funcPtr.val arguments memory funcPtr.property) tree
 
 end CTree
 end Veir

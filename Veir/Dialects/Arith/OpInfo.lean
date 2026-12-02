@@ -180,17 +180,17 @@ another value of the operand type (`mulsi_extended` / `mului_extended`).
 def OperationPtr.verifyArithExtendedOp {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) (secondResultIsI1 : Bool) : Except String PUnit := do
-  op.verifyPlainOpCounts ctx opIn 2 2
+  let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 2 2).withSuccessProof
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
-  ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 0).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand 0 to have integer type"
-  ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerType
+  ((op.getOperand ctx.raw 1).getType ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operand 1 to have integer type"
   let operandType ← op.verifyOperandTypesMatch ctx 0 1
     s!"{instrName}: Expected operands to have the same type"
   op.verifyResultTypeMatches ctx operandType
     s!"{instrName}: Expected result 0 type to match operand type"
-  let result1Type := (op.getResult 1).getType! ctx.raw
+  let result1Type := (op.getResult 1).getType ctx.raw
   if secondResultIsI1 then
     result1Type.verifyI1 s!"{instrName}: Expected i1 result 1"
   else if result1Type.val ≠ operandType.val then
@@ -203,8 +203,8 @@ containing the `arith` dialect.
 @[expose]
 def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Arith]
     (opType : Arith) (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  match opType with
+    (opIn : op.InBounds ctx.raw) (hCode : op.getOpType ctx.raw opIn = ofDialect OpInfo opType) : Except String PUnit := do
+  match hType : opType with
   | .addi | .andi | .ceildivsi | .ceildivui | .divsi | .divui | .floordivsi
   | .maxsi | .maxui | .minsi | .minui | .muli | .ori | .remsi | .remui
   | .shli | .shrsi | .shrui | .subi | .xori => do
@@ -225,14 +225,14 @@ def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect Op
     pure ()
   | .constant => do
     op.checkIsNonNullIntegerType ctx opIn
-    op.verifyPlainOpCounts ctx opIn 0 1
-    match op.getProperties! ctx.raw Arith.constant with
+    let ⟨_, hShape⟩ ← (op.verifyPlainOpCounts ctx opIn 0 1).withSuccessProof
+    match op.getProperties ctx.raw Arith.constant with
     | .int value =>
-      if value.type ≠ ((op.getResult 0).getType! ctx.raw).val then
+      if value.type ≠ ((op.getResult 0).getType ctx.raw).val then
         throw "Expected result type to be equal to the constant's type"
       op.verifyNormalizedIntegerAttr ctx opIn value
     | .index _ =>
-      if ((op.getResult 0).getType! ctx.raw).val ≠ Attribute.indexType IndexType.mk then
+      if ((op.getResult 0).getType ctx.raw).val ≠ Attribute.indexType IndexType.mk then
         throw "Expected result type to be index"
     pure ()
   | .extui | .extsi => do

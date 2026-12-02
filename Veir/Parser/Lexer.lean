@@ -523,8 +523,10 @@ partial def lex (state : LexerState) : Except ParserError (Token × LexerState) 
         let newState := { state with pos := state.pos + 1 }
         return (newState.mkToken .lBrace tokStart, newState)
     -- Parse `#-}`
-    else if c == '#'.toUInt8 && state.pos.byteOffset + 2 < state.input.size
-        && state.input[state.pos.byteOffset + 1]! == '-'.toUInt8 && state.input[state.pos.byteOffset + 2]! == '}'.toUInt8 then
+    else if c == '#'.toUInt8 && (if hsize : state.pos.byteOffset + 2 < state.input.size then
+        state.input[state.pos.byteOffset + 1]'(by omega) == '-'.toUInt8 &&
+          state.input[state.pos.byteOffset + 2]'hsize == '}'.toUInt8
+      else false) then
       let newState := { state with pos := state.pos + 3 }
       return (newState.mkToken .fileMetadataEnd tokStart, newState)
     -- Parse `/` or a comment starting with `//`

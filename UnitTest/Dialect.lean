@@ -50,14 +50,17 @@ private def genericArithAwarePass {OpInfo : Type} [HasOpInfo OpInfo]
     [HasDialect OpInfo Arith] : Pass OpInfo where
   name := "generic-arith-aware-test"
   description := "Compile-time test for dialect-generic passes."
-  run := fun _ ctx op _ => do
+  run := fun _ ctx op hop => do
     /- Matching an `arith` operation, here an `addi`. -/
-    let some .addi := Arith.from? (op.getOpType! ctx.raw) | return ctx
+    rlet some .addi := Arith.from? (op.getOpType ctx.raw) | return ⟨ctx, hop⟩
     /- Getting the property of an operation with a type based on the dialect. -/
-    let _a : ArithIntegerOverflowFlagsProperties := op.getProperties! ctx.raw Arith.addi
+    let _a : ArithIntegerOverflowFlagsProperties := op.getProperties ctx.raw Arith.addi
     /- Set dialect-local properties. -/
     let props := ArithIntegerOverflowFlagsProperties.mk { nsw := true, nuw := false }
-    let ctx := WfRewriter.setProperties! (Dialect := Arith) ctx op Arith.addi props
-    return ctx
+    let ctx := WfRewriter.setProperties (Dialect := Arith) ctx op Arith.addi props hop (by grind)
+    return ⟨ctx, by
+      have h : (GenericPtr.operation op).InBounds ctx.raw :=
+        WfRewriter.setProperties_inBounds_iff.mpr (by simpa using hop)
+      simpa using h⟩
 
 example : Pass OpCode := genericArithAwarePass

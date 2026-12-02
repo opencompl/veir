@@ -82,6 +82,18 @@ theorem OperationPtr.getNumResults!_replaceOpResults :
     simp only [Rewriter.replaceOpResults]
     grind
 
+@[grind →]
+theorem OperationPtr.getOpType!_replaceOpResults {operation : OperationPtr}
+    (hop : operation.InBounds ctx) :
+    Rewriter.replaceOpResults ctx fromOp toOp idx fromOpIB toOpIB hNumFrom hNumTo ctxInBounds =
+      some newCtx →
+    operation.getOpType! newCtx = operation.getOpType! ctx := by
+  induction idx generalizing ctx
+  case zero => grind [Rewriter.replaceOpResults]
+  case succ idx hind =>
+    simp only [Rewriter.replaceOpResults]
+    grind
+
 theorem OperationPtr.hasUses_replaceOpResults :
     ctx.WellFormed →
     fromOp ≠ toOp →
@@ -99,6 +111,15 @@ theorem OperationPtr.getNumRegions!_replaceOpResults :
 
 grind_pattern OperationPtr.getNumRegions!_replaceOpResults =>
   Rewriter.replaceOpResults ctx fromOp toOp idx fromOpIB toOpIB hNumFrom hNumTo ctxInBounds, some newCtx, fromOp.getNumRegions! newCtx
+
+@[grind →]
+theorem OperationPtr.getOpType!_rewriter_replaceOp? {operation : OperationPtr}
+    (hop : operation.InBounds ctx) (hop' : operation.InBounds newCtx)
+    (hne : operation ≠ oldOp)
+    (hresult : Rewriter.replaceOp? ctx oldOp newOp oldIn newIn ctxIn hpar = some newCtx) :
+    operation.getOpType! newCtx = operation.getOpType! ctx := by
+  simp only [Rewriter.replaceOp?] at hresult
+  grind
 
 theorem IRContext.fieldsInBounds_replaceOp? :
     ctx.WellFormed →
