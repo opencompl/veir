@@ -711,8 +711,9 @@ private def OperationPtr.verifyGMIRSextInReg {OpInfo : Type} [IsOpCode OpInfo]
 
 /--
 Verifies that the memory operand of a `g_load` or `g_store` of a value of type `type` has a
-power-of-two alignment, and a `size` that is a positive multiple of 8 and at most the width of the
-value, or equal to it for a pointer.
+power-of-two alignment, and a positive `size` that is at most the width of the value, or equal to it
+for a pointer. As in LLVM, the `size` need not be a multiple of 8 (such as the 1 bit of an `i1`
+access).
 -/
 private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
     (instrName : String) : Except String PUnit := do
@@ -721,8 +722,8 @@ private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
     throw s!"{instrName}: Expected 'alignment' to be a power of two, but got {alignment}"
   let some width := Attribute.bitwidthOfType type.val | pure ()
   let size := mmo.size.toNat
-  if size = 0 ∨ size % 8 ≠ 0 then
-    throw s!"{instrName}: Expected 'size' to be a positive multiple of 8, but got {size}"
+  if size = 0 then
+    throw s!"{instrName}: Expected 'size' to be positive, but got {size}"
   if width < size then
     throw s!"{instrName}: Expected 'size' to be at most the value width {width}, but got {size}"
   if type.val matches .llvmPointerType _ then

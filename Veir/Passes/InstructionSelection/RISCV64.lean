@@ -1015,7 +1015,7 @@ def matchLegal (opcode : GMIR) (type : Handle OpCode .type)
 /--
   gmir.g_load -> riscv.ld / riscv.lw / riscv.lh / riscv.lbu, for a legal `width`-byte load.
   Its high bits are unspecified, so a sign- or zero-extending load refines it
-  (see `gmir_load_refinement`).
+  (see `gmir_load_refinement`). This includes the legal 1-bit (`i1`) load, which reads one byte.
 -/
 def gmirLoad_pattern (mode : AddrMode) (width : Nat) (riscvOp : Riscv)
     (h : propertiesOf (OpCode.riscv riscvOp) = RISCVMemProperties := by rfl) :
@@ -1023,7 +1023,7 @@ def gmirLoad_pattern (mode : AddrMode) (width : Nat) (riscvOp : Riscv)
   lowerLoadOf (.gmir .g_load) (·.volatile_) (mode := mode) (riscvOp := riscvOp) (h := h)
     fun resType addrType mmo => do
       matchLegal .g_load resType mmo (type₁ := addrType)
-      MatchProg.matchNative mmo fun mmo => mmo.size.toNat = 8 * width
+      MatchProg.matchNative mmo fun mmo => (mmo.size.toNat + 7) / 8 = width
 
 /--
   The `gmirLoad_pattern`s. A widened `g_load` is an any-extending load, which LLVM selects as `lbu`,

@@ -173,6 +173,36 @@ def lowerZext : Pattern OpCode :=
     (fun op => op)
 
 /--
+Lowers a `g_store` of a `w`-bit integer whose memory size is `w` bits, not a whole number of bytes
+(e.g. `i1`), to a `g_zext` to the fewest whole bytes that hold it and a store of those bytes, as
+LLVM's `LegalizerHelper::lowerStore`. The narrow store leaves the bits past `w` poison, so writing
+zeros there refines it.
+-/
+def lowerStore : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let valType ← MatchProg.type (Attr := IntegerType) (·.bitwidth % 8 ≠ 0)
+      let addrType ← MatchProg.type (Attr := TypeAttr)
+      let val ← MatchProg.value valType
+      let addr ← MatchProg.value addrType
+      let root ← MatchProg.root (.gmir .g_store) #[val, addr] #[]
+      MatchProg.matchNative (valType, root.properties) fun (type, mmo) =>
+        match type.val with
+        | .integerType t => mmo.size.toNat = t.bitwidth
+        | _ => false
+      return (valType, val, addr, root.properties))
+    (fun (valType, val, addr, mmo) => do
+      let wideType ← CreateProg.applyNative (Outputs := Handle OpCode .type) valType fun type => do
+        let .integerType t := type.val | none
+        return ((IntegerType.signless (8 * ((t.bitwidth + 7) / 8)) : IntegerType) : TypeAttr)
+      let wideMmo ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_store)))
+        mmo fun mmo => some { mmo with size := .ofNat 64 (8 * ((mmo.size.toNat + 7) / 8)) }
+      let ext ← CreateProg.operation (.gmir .g_zext) #[val] #[wideType]
+      let _ ← CreateProg.operation (.gmir .g_store) #[ext.res[0]!, addr] #[] wideMmo
+      return ())
+    (fun () => ⟨#[]⟩)
+
+/--
 Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is what LLVM's
 `LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V.
 `g_brcond` forwards a variable number of operands to its successors, which a Puddle pattern cannot
@@ -608,6 +638,7 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
 def lower? : GMIR → Option (Pattern OpCode)
   | .g_sext => lowerSext
   | .g_zext => lowerZext
+  | .g_store => lowerStore
   | .g_fshl => lowerFunnelShift true
   | .g_fshr => lowerFunnelShift false
   | .g_ctlz_zero_poison => lowerZeroPoisonCount .g_ctlz_zero_poison .g_ctlz
