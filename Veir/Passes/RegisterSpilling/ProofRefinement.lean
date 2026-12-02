@@ -3,9 +3,9 @@ module
 public import Veir.Interpreter.Refinement.Basic
 public import Veir.Verifier
 public import Veir.Dialects.RISCV_RegAlloc.OpInfo
-public import Veir.Dialects.NoFail
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import Veir.Interpreter.Lemmas
+import all Veir.Verifier
 import Veir.Dialects.Monotonicity
 import Veir.Dialects.ResultsConform
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
@@ -137,21 +137,25 @@ variable {ctx ctx' ctx₁ ctx₂ : WfIRContext OpCode} {root op c : OperationPtr
 
 /-! ## Spills and reloads are copies -/
 
-/-- A spill or a reload that does not fail returns its operand. -/
+/-- A spill or a reload of a register value returns that value. It fails on anything else. -/
 theorem CTree.interpretOp'_regalloc {opType : OpCode} {properties : propertiesOf opType}
-    (hOpType : opType = .riscv_regalloc .spill ∨ opType = .riscv_regalloc .reload)
-    (h : ¬ CTree.MayFail
-      (CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions)) :
-    CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
-      pure (operands, mem, none) := by
-  have hLift : CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
-      monadLift (Veir.interpretOp' opType properties resultTypes operands blockOperands mem) := by
-    rcases hOpType with rfl | rfl <;> rfl
-  rw [hLift] at h ⊢
-  replace h := CTree.MayFail.isFail_eq_false_of_not_monadLift h
-  obtain ⟨list⟩ := operands
-  rcases hOpType with rfl | rfl <;> simp only [Veir.interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
-    split at h <;> simp_all [liftM, monadLift, MonadLift.monadLift, Interp.isFail]
+    (hOpType : opType = .riscv_regalloc .spill ∨ opType = .riscv_regalloc .reload) :
+    CTree.interpretOp' opType properties resultTypes #[.reg value] blockOperands mem regions =
+      pure (#[.reg value], mem, none) := by
+  rcases hOpType with rfl | rfl <;> rfl
+
+/-- The operand of a verified spill or reload has a register type. -/
+theorem ReturnsCopyOf.exists_getType!_eq_registerType (hc : ReturnsCopyOf ctx c x)
+    (cVerif : c.Verified ctx hc.inBounds) :
+    ∃ regType, (x.getType! ctx.raw).val = .registerType regType := by
+  obtain ⟨cIn, hType, rfl⟩ := hc
+  rcases hType with hType | hType <;>
+    simp only [OperationPtr.Verified, OperationPtr.verifyLocalInvariants,
+      HasOpInfo.verifyLocalInvariants, OpCode.verifyLocalInvariants,
+      ← OperationPtr.getOpType!_eq_getOpType, hType, Riscv_RegAlloc.verifyLocalInvariants,
+      Riscv_RegAlloc.verifyOperationSignature] at cVerif <;>
+    replace cVerif := Except.ok_of_bind_ok cVerif <;> split at cVerif <;>
+    first | exact ⟨_, ‹_›⟩ | simp_all
 
 /--
 Running a verified spill or reload whose operand is defined returns. It gives its result the
@@ -168,12 +172,24 @@ theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : Returns
     sorry
   have hConf := VariableState.getOperandValues_conforms hOps
   have cVerif : c.Verified ctx cIn := by grind
-  have hTree := CTree.interpretOp'_regalloc hType (OperationPtr.interpretCTree_def! cIn _ _ ▸
-    interpretCTree_not_mayFail NoFail.noFail cVerif hConf state.memory)
+  -- The operand has a register type, so its value is a register value and the copy does not fail.
+  obtain ⟨value, rfl⟩ : ∃ value, xv = .reg value := by
+    obtain ⟨regType, hReg⟩ := ReturnsCopyOf.exists_getType!_eq_registerType ⟨cIn, hType, rfl⟩ cVerif
+    have := hConf.2 0 (by simp)
+    have hSize := hConf.1
+    simp only [OperationPtr.getOperandTypes!.size_eq_getNumOperands!, Array.size_singleton]
+      at hSize
+    have hTy : (c.getOperand! ctx.raw 0).getType! ctx.raw = TypeAttr.of RegisterType regType :=
+      Subtype.ext (by simpa using hReg)
+    rw [OperationPtr.getOperandTypes!.getElem!_eq (by omega), hTy] at this
+    simpa using this
+  have hTree := CTree.interpretOp'_regalloc (value := value) (mem := state.memory)
+    (properties := c.getProperties! ctx.raw (c.getOpType! ctx.raw))
+    (resultTypes := c.getResultTypes! ctx.raw) (blockOperands := c.getSuccessors! ctx.raw)
+    (regions := c.getRegions! ctx.raw) hType
   obtain ⟨vars', hSet⟩ := (VariableState.setResultValues?_isSome_iff_conforms state.variables
-    cIn).mp (interpretCTree_results_conform (results := #[xv]) (mem := state.memory)
-      (mem' := state.memory)
-      (act := none) ResultsConform.conform cVerif hConf
+    cIn).mp (interpretCTree_results_conform (results := #[.reg value]) (mem := state.memory)
+      (mem' := state.memory) (act := none) ResultsConform.conform cVerif hConf
       (by simp [OperationPtr.interpretCTree_def!, hTree]))
   have hnum : c.getNumResults! ctx.raw = 1 := by grind
   exact ⟨⟨vars', state.memory⟩,
