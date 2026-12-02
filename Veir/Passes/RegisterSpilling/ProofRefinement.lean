@@ -154,8 +154,8 @@ theorem ReturnsCopyOf.exists_getType!_eq_registerType (hc : ReturnsCopyOf ctx c 
     first | exact ⟨_, ‹_›⟩ | simp_all
 
 /--
-Running a verified spill or reload whose operand is defined returns. It gives its result the
-value of its operand and changes nothing else.
+  Running a verified spill or reload whose operand is defined returns. It gives its result the
+  value of its operand and changes nothing else.
 -/
 theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : ReturnsCopyOf ctx c x)
     (hx : state.variables.getVar? x = some xv) :
