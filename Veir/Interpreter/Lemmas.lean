@@ -1,6 +1,7 @@
 module
 
 public import Veir.Verifier
+import all Veir.Interpreter.RuntimeValue.Conforms -- `grind` uses the private matcher splitters.
 import all Veir.Interpreter.VariableState
 import all Veir.Interpreter.Basic
 public import Veir.Interpreter.Refinement.Basic

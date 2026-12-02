@@ -40,13 +40,13 @@ then calls `bv_decide` to automatically close the goal.
   `(tactic| ((veir_bv_normalize <;> bv_decide (config := { timeout := 300 }))))
 
 attribute [veir_bv_normalize] Bool.false_eq_true false_and or_self decide_false
-  dite_eq_ite Bool.if_false_right Bool.and_true implies_true
+  dite_eq_ite Bool.ite_false_right Bool.and_true implies_true
   BitVec.truncate_eq_setWidth BitVec.setWidth_eq forall_const true_and
-  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false Bool.if_true_left
+  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false Bool.ite_true_left
   BitVec.not_le Nat.sub_zero Bool.decide_or Bool.decide_eq_true
   Bool.or_eq_false_iff decide_eq_false_iff_not and_imp
   BitVec.udiv_eq
 
-attribute [veir_bv_normalize_post] dite_eq_ite Bool.if_true_left Bool.decide_or
+attribute [veir_bv_normalize_post] dite_eq_ite Bool.ite_true_left Bool.decide_or
   Bool.decide_eq_true Bool.or_eq_false_iff decide_eq_false_iff_not
   BitVec.not_le and_imp Bool.false_eq_true implies_true Decidable.not_not
