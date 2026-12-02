@@ -284,10 +284,19 @@ def normalize_args(argv: list[str]) -> list[str]:
     return result
 
 
+def version_text() -> str:
+    """vcc's version, the VeIR checkout it runs, then that of the clang it drives."""
+    rev = subprocess.run(["git", "-C", str(REPO_ROOT), "describe", "--always", "--dirty"],
+                         capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    veir = rev.stdout.strip() if rev.returncode == 0 else "unknown revision"
+    clang = run(["clang", *CLANG_TARGET_FLAGS, "--version"]).decode()
+    return f"vcc (VeIR {veir})\n{clang}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="vcc",
-        usage="vcc [-h] [-o OUTPUT] [-c | -S | -E | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] "
+        usage="vcc [-h] [--version] [-v] [-o OUTPUT] [-c | -S | -E | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] "
               "[gcc-style -D/-I/-std=/-W/-f/-M/-l/-L flags] source... [--debug]",
         description="Compile a C file via VeIR.",
     )
@@ -350,6 +359,17 @@ def main() -> None:
     parser.epilog = "-O0 disables VeIR optimization; -O and other numeric -O levels run the same optimizer."
     parser.set_defaults(emit="executable", debug=False)
     own_args, cpp_flags, link_flags = split_passthrough(normalize_args(sys.argv[1:]))
+    # Like gcc: --version reports on stdout and stops; -v reports on stderr and
+    # stops only if there is nothing to compile. Build systems run these to log
+    # or identify the compiler.
+    if "--version" in own_args:
+        sys.stdout.write(version_text())
+        return
+    if "-v" in own_args:
+        own_args = [a for a in own_args if a != "-v"]
+        sys.stderr.write(version_text())
+        if all(a.startswith("-") for a in own_args):
+            return
     args = parser.parse_args(own_args)
     global VEIR_STATS
     VEIR_STATS = args.veir_stats
