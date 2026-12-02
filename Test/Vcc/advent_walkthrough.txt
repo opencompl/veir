@@ -1,0 +1,318 @@
+no                  
+in                  
+get lamp            
+on                  
+plugh               
+plover              
+ne                  
+get axe
+get pyramid
+s                   
+u
+plover              
+s                   
+get silver
+n                   
+plugh               
+drop pyramid
+drop silver
+get water           
+plugh               
+s                   
+d                   
+bedquilt            
+slab                
+s                   
+d                   
+water plant
+u                   
+toss axe
+take axe
+w                   
+u                   
+reservoir           
+get water
+s                   
+s                   
+d                   
+s                   
+d                   
+water plant
+u                   
+e          
+toss axe
+take axe         
+toss axe
+take axe         
+d                   
+get oil
+u                   
+w                   
+d                   
+climb               
+w                   
+n                   
+oil door
+drop bottle         
+n                   
+get trident
+w                   
+d                   
+se                  
+n                   
+w                   
+drop trident        
+drop lamp
+drop axe
+drop axe
+e                   
+get emerald 
+w                   
+get trident
+get lamp
+get axe
+nw                  
+s                   
+get vase
+se                  
+get axe
+e                   
+get pillow          
+w                   
+ne                  
+toss axe
+take axe
+e                   
+n                   
+open clam           
+d                   
+d
+get pearl
+u
+u                   
+s                   
+u                   
+e                   
+u                   
+n                   
+toss axe
+take axe
+plugh               
+drop pillow         
+drop vase 
+drop trident
+drop pearl
+drop emerald
+xyzzy               
+get rod
+e                   
+get cage
+pit                 
+e                   
+drop rod            
+get bird
+get rod
+w                   
+d                   
+n                   
+free bird           
+drop cage           
+sw                  
+w                   
+kill dragon         
+yes                 
+get rug            
+e                   
+e                   
+w                   
+get coins     
+e                   
+s                   
+get jewelry
+n                   
+e                   
+w                   
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+wave rod            
+drop rod            
+w                   
+get diamonds
+e                   
+e                   
+s                   
+get gold
+n                   
+y2                  
+d                   
+plugh               
+drop rug
+drop coins
+drop jewelry
+drop diamonds
+drop gold
+get food            
+get keys            
+plugh               
+s                   
+d                   
+bedquilt            
+w                   
+w                   
+w                   
+d                   
+climb               
+w                   
+get eggs            
+n                   
+n                   
+w                   
+d                   
+sw                  
+u                   
+toss eggs           
+ne                  
+ne                  
+barren              
+in                  
+feed bear           
+unlock chain        
+get chain       
+get bear            
+w                   
+fork                
+ne                  
+e                   
+get spices
+fork                
+w                   
+w                   
+sw                  
+free bear           
+sw                  
+sw                  
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+toss axe
+take axe
+d                   
+se                  
+se                  
+w                   
+w                   
+d                   
+climb               
+w                   
+fee
+fie
+foe
+foo                 
+get eggs            
+s                   
+d                   
+u                   
+w                   
+u                   
+s                   
+e                   
+e                   
+n                   
+n                   
+plugh               
+drop spices
+drop chain
+drop eggs
+plugh               
+s                   
+s                   
+e                   
+w                   
+w                   
+w                   
+s                   
+e                   
+s                   
+s                   
+s                   
+n                   
+e                   
+e                   
+nw                  
+get chest 
+get rug
+get coins
+get jewelery
+drop axe
+get diamonds
+se                  
+n                   
+d                   
+e                   
+e                   
+xyzzy               
+drop chest
+plugh               
+s                   
+d                   
+w                   
+d                   
+e                   
+get magazine        
+e                   
+drop magazine       
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+n
+sw                  
+get rod             
+ne                  
+drop rod            
+sw                  
+blast               
+sw                  
+get rod             
+ne                  
+drop rod            
+sw                  
+blast               
+quit
+yes

@@ -220,6 +220,10 @@ riscv64-linux-gnu-gcc -O2 -static Test/Vcc/primes.c -o primes-rv-static; ./prime
 clang --target=riscv64-linux-gnu -O2 Test/Vcc/primes.c -o primes-clang; ./primes-clang; echo $?
 ```
 
+Once `qemu-riscv64` works (directly, or in the `rv64` VM), lit runs the tests
+marked `REQUIRES: rv64-exec`, which execute riscv64 programs through
+`%rv64-run` (`Tools/rv64-run`); otherwise it skips them.
+
 To debug a program, start it under QEMU's GDB stub and attach `gdb-multiarch`:
 ```bash
 qemu-riscv64 -g 1234 ./primes-rv-static &
