@@ -295,13 +295,13 @@ private def WfIRContext.verifyPDLPatternBodies (ctx : WfIRContext OpCode) :
 -/
 private def WfIRContext.verifyDominance
     (ctx : WfIRContext OpCode) (root : OperationPtr) : Except String Unit := do
-  let dfCtx := DominanceAnalysis root .empty ctx
+  let domInfo := DominanceAnalysis root ctx
   let positions := ctx.opPositions
   ctx.raw.forOpsDepM fun op opIn => do
     let some block := op.getParent ctx.raw opIn | return
-    if !block.isReachable dfCtx then return
+    if !block.isReachable domInfo then return
     for (value, index) in (op.getOperands ctx.raw opIn).zipIdx do
-      if !value.properlyDominatesUse op dfCtx positions ctx then
+      if !value.properlyDominatesUse op domInfo positions ctx then
         let opName := String.fromUTF8! (op.getOpType ctx.raw opIn).name
         throw s!"{opName}: operand #{index} does not dominate this use"
 
