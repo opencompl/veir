@@ -41,15 +41,15 @@ private def compareExpectedDominator
     (expectedDom : String)
     (recovered : RecoveredNames)
     (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let some expectedBlock := recovered.blocks[expectedDom]?
     | return #[s!"dominators {expected.name}: missing block label {expectedDom}"]
   let shouldProperlyDom := expectedDom ≠ expected.name || selfProperlyDominates block irCtx
   let mut report := #[]
-  if !expectedBlock.dominates block dfCtx irCtx then
+  if !expectedBlock.dominates block domInfo irCtx then
     report := report.push s!"dominators {expected.name}: missing expected dominator {expectedDom}"
-  if expectedBlock.properlyDominates block dfCtx irCtx ≠ shouldProperlyDom then
+  if expectedBlock.properlyDominates block domInfo irCtx ≠ shouldProperlyDom then
     report := report.push
       s!"dominators {expected.name}: unexpected properlyDominates result for {expectedDom}"
   return report
@@ -65,10 +65,10 @@ private def compareObservedDominator
     (observedName : String)
     (observedBlock : BlockPtr)
     (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
-  let observedByRelation := observedBlock.dominates block dfCtx irCtx
-  let observedProperly := observedBlock.properlyDominates block dfCtx irCtx
+  let observedByRelation := observedBlock.dominates block domInfo irCtx
+  let observedProperly := observedBlock.properlyDominates block domInfo irCtx
   let mut report := #[]
   let selfProper := selfProperlyDominates block irCtx
   if observedProperly ≠ (observedByRelation && (observedBlock ≠ block || selfProper)) then
@@ -88,14 +88,14 @@ Compare `BlockPtr.immediateDominator?` against the expected block label.
 private def compareImmediateDominator
     (recovered : RecoveredNames)
     (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (_irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let some block := recovered.blocks[expected.name]?
     | return #[s!"idom {expected.name}: missing block label"]
   if expected.doms.isEmpty then
-    return if (block.immediateDominator? dfCtx).isNone then #[]
+    return if (block.immediateDominator? domInfo).isNone then #[]
       else #[s!"idom {expected.name}: unreachable block has an immediate dominator"]
-  let some observedIDom := block.immediateDominator? dfCtx
+  let some observedIDom := block.immediateDominator? domInfo
     | return #[s!"idom {expected.name}: expected immediate dominator {expected.immediateDom}, observed none"]
   let some expectedIDom := recovered.blocks[expected.immediateDom]?
     | return #[s!"idom {expected.name}: missing block label {expected.immediateDom}"]
@@ -117,15 +117,15 @@ private def compareReachableDominators
     (block : BlockPtr)
     (recovered : RecoveredNames)
     (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let mut report := #[]
   for expectedDom in expected.doms.toArray do
     report := report ++ compareExpectedDominator
-      block expectedDom recovered expected dfCtx irCtx
+      block expectedDom recovered expected domInfo irCtx
   for (observedName, observedBlock) in recovered.blocks.toList do
     report := report ++ compareObservedDominator
-      block observedName observedBlock expected dfCtx irCtx
+      block observedName observedBlock expected domInfo irCtx
   report
 
 /--
@@ -137,11 +137,11 @@ An empty expected dominator set means the block should be unreachable.
 private def compareDominators
     (recovered : RecoveredNames)
     (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let some block := recovered.blocks[expected.name]?
     | return #[s!"dominators {expected.name}: missing block label"]
-  let observedReachable := block.isReachable dfCtx
+  let observedReachable := block.isReachable domInfo
   match expected.doms.isEmpty, observedReachable with
   | true, false =>
       return #[]
@@ -150,7 +150,7 @@ private def compareDominators
   | false, false =>
       return #[s!"dominators {expected.name}: expected initialized state, observed unreachable block"]
   | false, true =>
-      return compareReachableDominators block recovered expected dfCtx irCtx
+      return compareReachableDominators block recovered expected domInfo irCtx
 
 /--
 Compare the observed dominator relation against an expected map keyed by block
@@ -159,12 +159,12 @@ label.
 private def compareNamedDominators
     (recovered : RecoveredNames)
     (expectations : Array ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let mut report := #[]
   for expected in expectations do
-    report := report ++ compareDominators recovered expected dfCtx irCtx
-    report := report ++ compareImmediateDominator recovered expected dfCtx irCtx
+    report := report ++ compareDominators recovered expected domInfo irCtx
+    report := report ++ compareImmediateDominator recovered expected domInfo irCtx
   report
 
 /-- Resolve a named SSA value to the operation that defines it. -/
@@ -180,15 +180,15 @@ Compare one expected operation dominance relation.
 private def compareOperationDominance
     (recovered : RecoveredNames)
     (expected : ExpectedOperationDominance)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let some dominator := getNamedOperation? recovered expected.dominator
     | return #[s!"op dominance {expected.dominator}->{expected.dominated}: missing dominator"]
   let some dominated := getNamedOperation? recovered expected.dominated
     | return #[s!"op dominance {expected.dominator}->{expected.dominated}: missing dominated op"]
 
-  let observedDominates := dominator.dominates dominated dfCtx irCtx
-  let observedProperly := dominator.properlyDominates dominated dfCtx irCtx
+  let observedDominates := dominator.dominates dominated domInfo irCtx
+  let observedProperly := dominator.properlyDominates dominated domInfo irCtx
   let mut report := #[]
   if observedDominates ≠ expected.dominates then
     report := report.push
@@ -208,11 +208,11 @@ by SSA result names.
 private def compareNamedOperationDominance
     (recovered : RecoveredNames)
     (expectations : Array ExpectedOperationDominance)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
   let mut report := #[]
   for expected in expectations do
-    report := report ++ compareOperationDominance recovered expected dfCtx irCtx
+    report := report ++ compareOperationDominance recovered expected domInfo irCtx
   report
 
 namespace DominanceAnalysis
@@ -233,16 +233,16 @@ private def run
   | .error err =>
       return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-    let dfCtx := Veir.DominanceAnalysis top .empty ctx
+    let domInfo := Veir.DominanceAnalysis top ctx
     match recoverNames top ctx mlir with
     | Except.error err =>
         return renderReport #[err]
     | Except.ok recovered =>
         let report :=
           match expected with
-          | .blocks expected => compareNamedDominators recovered expected dfCtx ctx
+          | .blocks expected => compareNamedDominators recovered expected domInfo ctx
           | .operations expected =>
-              compareNamedOperationDominance recovered expected dfCtx ctx
+              compareNamedOperationDominance recovered expected domInfo ctx
         return renderReport report
 
 /-
@@ -662,7 +662,7 @@ def testOpDomUnreachableBlock : String :=
      ])
 
 /-
-  Test: dominance facts remain usable after deleting the first operation of an
+  Test: dominance information remains usable after deleting the first operation of an
   intermediate block without changing the CFG.
 -/
 def testDomAfterFirstOpErasure : String :=
@@ -682,7 +682,7 @@ def testDomAfterFirstOpErasure : String :=
     | .error err =>
         return s!"parse failed: {err}"
     | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
+      let domInfo := Veir.DominanceAnalysis top ctx
       let .ok recovered := recoverNames top ctx mlir
         | return renderReport #["failed to recover names"]
       let some dominator := getNamedOperation? recovered "dominator"
@@ -698,11 +698,11 @@ def testDomAfterFirstOpErasure : String :=
 
       let newCtx := WfRewriter.eraseOp! ctx erased
       let mut report := #[]
-      if !dominator.properlyDominates dominated dfCtx newCtx then
+      if !dominator.properlyDominates dominated domInfo newCtx then
         report := report.push
           "operation dominance was invalidated by erasing the first op of a block"
-      if middleBlock.immediateDominator? dfCtx ≠ some entryBlock then
-        report := report.push "intermediate block lost its immediate dominator fact"
+      if middleBlock.immediateDominator? domInfo ≠ some entryBlock then
+        report := report.push "intermediate block lost its immediate dominator"
       return renderReport report
 
 /-
@@ -726,7 +726,7 @@ def testUseDomSameBlockPositions : String :=
     | .error err =>
         return s!"parse failed: {err}"
     | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
+      let domInfo := Veir.DominanceAnalysis top ctx
       let .ok recovered := recoverNames top ctx mlir
         | return renderReport #["failed to recover names"]
       let some value := recovered.values["def"]?
@@ -740,9 +740,9 @@ def testUseDomSameBlockPositions : String :=
       let swapped :=
         (positions.insert defOp positions[useOp]!).insert useOp positions[defOp]!
       let mut report := #[]
-      if !value.properlyDominatesUse useOp dfCtx positions ctx then
+      if !value.properlyDominatesUse useOp domInfo positions ctx then
         report := report.push "a value does not dominate a later use in its block"
-      if value.properlyDominatesUse useOp dfCtx swapped ctx then
+      if value.properlyDominatesUse useOp domInfo swapped ctx then
         report := report.push "same-block order did not come from the positions"
       return renderReport report
 
@@ -801,21 +801,18 @@ def testDomUnreachablePredecessors : String :=
      , { name := "join",  doms := { "entry", "live", "join" }, immediateDom := "live" }
      ])
 
-/-- Empty regions produce no block dominance facts. -/
+/-- Empty regions produce no block dominance entries. -/
 def testDomEmptyRegion : String := Id.run do
   let mlir := r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({}) : () -> ()"#
   match parseSourceString mlir.toUTF8 with
   | .error err =>
       return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
-      for region in top.getRegions! ctx.raw do
-        if let some entry := region.getFirstBlock! ctx.raw then
-          if (entry.getDominatorFact? dfCtx).isSome then
-            return renderReport #["empty region has a dominance fact"]
-      return renderReport #[]
+      let domInfo := Veir.DominanceAnalysis top ctx
+      return if domInfo.blocks.isEmpty then renderReport #[]
+        else renderReport #["empty region has a block dominance entry"]
 
-/-- Check immediate dominators in a long chain of self-loops. -/
+/-- Check immediate dominators and reverse postorder in a long chain of self-loops. -/
 def testDomSelfLoopChain : String := Id.run do
   let count := 256
   let mut lines := #[
@@ -836,7 +833,7 @@ def testDomSelfLoopChain : String := Id.run do
   | .error err =>
       return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
+      let domInfo := Veir.DominanceAnalysis top ctx
       let .ok recovered := recoverNames top ctx mlir
         | return renderReport #["failed to recover names"]
       let mut report := #[]
@@ -845,8 +842,12 @@ def testDomSelfLoopChain : String := Id.run do
           | return renderReport #[s!"missing block bb{block}"]
         let some expectedIDom := recovered.blocks[s!"bb{block - 1}"]?
           | return renderReport #[s!"missing block bb{block - 1}"]
-        if blockPtr.immediateDominator? dfCtx ≠ some expectedIDom then
+        if blockPtr.immediateDominator? domInfo ≠ some expectedIDom then
           report := report.push s!"idom bb{block}: expected bb{block - 1}"
+        let expectedNext := recovered.blocks[s!"bb{block + 1}"]?
+        let observedNext := (domInfo.get? blockPtr).bind (·.nextInReversePostOrder)
+        if observedNext ≠ expectedNext then
+          report := report.push s!"unexpected reverse-postorder successor for bb{block}"
       return renderReport report
 /--
 info: "ok"
