@@ -7,6 +7,7 @@ import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import Veir.Passes.InstructionSelection.Common
 import Veir.Passes.LLVMToGMIR.Branches
+import Veir.Passes.LLVMToGMIR.Overflow
 import Veir.Passes.LLVMToGMIR.Switches
 import Veir.Passes.Matching
 import Veir.Passes.CastsReconciliation.Reconciliation
@@ -652,6 +653,9 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
   let ctx ← ExceptT.mk (pure (convertLLVMSwitches ctx))
   -- Branches are translated by a separate step, which is proved to refine the module.
   let ctx ← ExceptT.mk (pure (convertLLVMBranches ctx))
+  -- The overflow intrinsics and the `extractvalue`s of their results are unfolded by a separate
+  -- step, which is not proved: the LLVM operations have no semantics yet.
+  let ctx ← ExceptT.mk (pure (convertLLVMOverflowIntrinsics ctx))
   let pattern := RewritePattern.GreedyRewritePattern #[
     g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
     g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
