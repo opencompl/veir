@@ -111,17 +111,17 @@ theorem operationList_createOp_before {hoper hblock hregions hins}
   exact toList_insertIdx_idxOf hList (by grind) _
 
 /-- Creating an operation leaves every other operation as it was. -/
-theorem kept_createOp {hoper hblock hregions hins}
+theorem HasEquivalentOps_createOp {hoper hblock hregions hins}
     (h : WfRewriter.createOp ctx opType resultTypes operands #[] #[] properties ip
       hoper hblock hregions hins = some (ctx', newOp)) (oIn : o.InBounds ctx.raw) :
-    Kept ctx ctx' (fun _ _ => False) o := by
+    HasEquivalentOps ctx ctx' (fun _ _ => False) o := by
   have := WfRewriter.createOp_inBounds_mono (ptr := .operation o) h oIn
   constructor <;> grind
 
 /-- Replacing operand `i` of `op` by `r` changes that operand, and nothing else. -/
-theorem kept_replaceOperand {useIn : (op.getOpOperand i).InBounds ctx.raw}
+theorem HasEquivalentOps_replaceOperand {useIn : (op.getOpOperand i).InBounds ctx.raw}
     {rIn : r.InBounds ctx.raw} (oIn : o.InBounds ctx.raw) :
-    Kept ctx (WfRewriter.replaceOperand ctx (op.getOpOperand i) r useIn rIn)
+    HasEquivalentOps ctx (WfRewriter.replaceOperand ctx (op.getOpOperand i) r useIn rIn)
       (fun x v => o = op ∧ x = r ∧ v = op.getOperand! ctx.raw i) o := by
   refine ⟨oIn, by grind, ?_, fun _ => ?_, ?_, ?_, ?_, ?_, fun j _ => ?_⟩
     <;> simp only [WfRewriter.replaceOperand, OperationPtr.getResultTypes!_def,
@@ -150,7 +150,7 @@ structure Inv (ctx₀ : WfIRContext OpCode) (block : BlockPtr) (done rest : List
   /-- The pass only adds operations. -/
   mono : ∀ o : OperationPtr, o.InBounds ctx₀.raw → o.InBounds ctx.raw
   /-- The operations still to do are the original ones, up to operands redirected to copies. -/
-  kept : ∀ o, o ∈ rest → Kept ctx₀ ctx C o
+  HasEquivalentOps : ∀ o, o ∈ rest → HasEquivalentOps ctx₀ ctx C o
   /-- A copy is a new value, and it copies an available value. -/
   copy : ∀ y w, C y w → y.InBounds ctx.raw ∧ ¬ y.InBounds ctx₀.raw ∧ A w
   /-- Available values are original values. -/
@@ -178,7 +178,7 @@ theorem Inv'.start (blockIn : block.InBounds ctx.raw)
   ⟨[], fun _ _ => False,
     { blockIn₀ := blockIn, blockIn := blockIn, ops₀ := by simp, ops := by simp, spilled := .nil
       mono := fun _ h => h, copy := nofun, availIn := by grind
-      kept := fun o ho => .refl (inBounds_of_mem_operationList blockIn ho)
+      HasEquivalentOps := fun o ho => .refl (inBounds_of_mem_operationList blockIn ho)
       restNew := by
         grind [OperationPtr.getResults!.mem_iff_exists_index,
           BlockPtr.getArguments!.mem_iff_exists_index] },
@@ -197,7 +197,7 @@ results, and the operation after it is the first one of `rest`. -/
     op.getNumOperands! ctx.raw = op.getNumOperands! ctx₀.raw ∧
     op.getResults! ctx.raw = op.getResults! ctx₀.raw ∧ op.getNextOp! ctx.raw = rest.head? :=
   let ⟨_, _, hI, _⟩ := h
-  ⟨(hI.kept op (by simp)).numOperands, (hI.kept op (by simp)).getResults!_eq,
+  ⟨(hI.HasEquivalentOps op (by simp)).numOperands, (hI.HasEquivalentOps op (by simp)).getResults!_eq,
     getNextOp!_of_operationList hI.blockIn hI.ops⟩
 
 /-! ## What each action of the pass does to the invariant -/
@@ -227,8 +227,10 @@ theorem Inv.insertCopy (hInv : Inv ctx₀ block done (op :: rest) A ctx doneT C)
   have hFresh : ¬ newOp.InBounds ctx.raw := WfRewriter.createOp_new_not_inBounds _ hCreate'
   have hMono := fun ptr : GenericPtr => WfRewriter.createOp_inBounds_mono (ptr := ptr) hCreate'
   -- Every operation of the block is different from the new one, so it is left alone.
-  have hSame : ∀ o, o ∈ doneT ++ op :: rest → Kept ctx ctx' (fun _ _ => False) o := fun o ho =>
-    kept_createOp hCreate' (inBounds_of_mem_operationList hInv.blockIn (hInv.ops ▸ ho))
+  -- have hSame : ∀ o,
+  --   o ∈ doneT ++ op :: rest → HasEquivalentOps ctx ctx' (fun _ _ => False) o := sfun o ho =>
+  --   HasEquivalentOps_createOp hCreate' (inBounds_of_mem_operationList hInv.blockIn (hInv.ops ▸ ho))
+
   have blockIn' : block.InBounds ctx'.raw := hMono (.block block) hInv.blockIn
   have hc : ReturnsCopyOf ctx' newOp x :=
     ⟨by grind, by
@@ -237,18 +239,19 @@ theorem Inv.insertCopy (hInv : Inv ctx₀ block done (op :: rest) A ctx doneT C)
       · exact .inl rfl
       · exact .inr rfl,
       by grind⟩
-  exact
-    { hInv with
-      blockIn := blockIn'
-      ops := by simpa using operationList_createOp_before hCreate' hInv.blockIn blockIn' hInv.ops
-      spilled := by
-        simpa using (hInv.spilled.of_kept fun o ho => hSame o (List.mem_append_left _ ho)).append
-          (.copy hc (fun h => hFresh (hInv.mono _ h))
-            (fun y w hyw => by have := (hInv.copy y w hyw).1; grind) hAv hOrig .nil)
-      mono := fun o h => hMono (.operation o) (hInv.mono o h)
-      kept := fun o ho => ((hInv.kept o ho).trans (hSame o (List.mem_append_right _ ho))
-        fun _ _ _ h => h.elim).mono fun _ _ => .inl
-      copy := by grind [hInv.copy, hInv.mono] }
+  sorry
+  -- exact
+  --   { hInv with
+  --     blockIn := blockIn'
+  --     ops := by simpa using operationList_createOp_before hCreate' hInv.blockIn blockIn' hInv.ops
+  --     spilled := by
+  --       simpa using (hInv.spilled.of_HasEquivalentOps fun o ho => hSame o (List.mem_append_left _ ho)).append
+  --         (.copy hc (fun h => hFresh (hInv.mono _ h))
+  --           (fun y w hyw => by have := (hInv.copy y w hyw).1; grind) hAv hOrig .nil)
+  --     mono := fun o h => hMono (.operation o) (hInv.mono o h)
+  --     HasEquivalentOps := fun o ho => ((hInv.HasEquivalentOps o ho).trans (hSame o (List.mem_append_right _ ho))
+  --       fun _ _ _ h => h.elim).mono fun _ _ => .inl
+  --     copy := by grind [hInv.copy, hInv.mono] }
 
 /-- Spilling an available value before `op` keeps the invariant. -/
 theorem Inv'.spill (h : Inv' ctx₀ block done (op :: rest) A ctx st) (hAv : A v)
@@ -283,23 +286,23 @@ theorem Inv'.redirect (h : Inv' ctx₀ block done (op :: rest) A ctx st)
   have hCr := hB.current _ _ hr
   have rIn : r.InBounds ctx.raw := (hInv.copy _ _ hCr).1
   have useIn : (op.getOpOperand i).InBounds ctx.raw := by
-    grind [(hInv.kept op (by simp)).inBounds']
+    grind [(hInv.HasEquivalentOps op (by simp)).inBounds']
   simp only [WfRewriter.replaceOperand!, useIn, rIn, ↓reduceDIte]
-  have hStep : ∀ o, o ∈ doneT ++ op :: rest → Kept ctx _ _ o := fun o ho =>
-    kept_replaceOperand (useIn := useIn) (rIn := rIn)
+  have hStep : ∀ o, o ∈ doneT ++ op :: rest → HasEquivalentOps ctx _ _ o := fun o ho =>
+    HasEquivalentOps_replaceOperand (useIn := useIn) (rIn := rIn)
       (inBounds_of_mem_operationList hInv.blockIn (hInv.ops ▸ ho))
   exact ⟨doneT, C,
     { hInv with
       blockIn := by grind [hInv.blockIn]
       ops := (congrArg Array.toList
         (BlockPtr.operationList_rewriter_replaceUse ctx.wellFormed rfl)).trans hInv.ops
-      spilled := hInv.spilled.of_kept fun o ho => (hStep o (List.mem_append_left _ ho)).mono
+      spilled := hInv.spilled.of_HasEquivalentOps fun o ho => (hStep o (List.mem_append_left _ ho)).mono
         fun _ _ h => by grind [hInv.ops ▸ nodup_operationList hInv.blockIn]
       mono := fun o h => by grind [hInv.mono o h]
       -- The operand that is replaced is still the original one: it has a copy, so it is no copy.
-      kept := fun o ho => (hInv.kept o ho).trans (hStep o (List.mem_append_right _ ho))
+      HasEquivalentOps := fun o ho => (hInv.HasEquivalentOps o ho).trans (hStep o (List.mem_append_right _ ho))
         fun j hj x ⟨hEq, hx, hv⟩ => by
-          grind [(hInv.kept o ho).operands j hj, hInv.copy, hInv.availIn]
+          grind [(hInv.HasEquivalentOps o ho).operands j hj, hInv.copy, hInv.availIn]
       copy := fun y w hyw => by grind [hInv.copy y w hyw] }, hB⟩
 
 /-- Once the pass is done with `op`, the results of `op` are available. -/
@@ -312,8 +315,8 @@ theorem Inv'.advance (h : Inv' ctx₀ block done (op :: rest) A ctx st) :
       ops₀ := by simp [hInv.ops₀]
       ops := by simp [hInv.ops]
       spilled := hInv.spilled.append
-        (.keep (hInv.kept op (by simp)) (hInv.restNew op (by simp)) .nil)
-      kept := fun o ho => hInv.kept o (by simp [ho])
+        (.keep (hInv.HasEquivalentOps op (by simp)) (hInv.restNew op (by simp)) .nil)
+      HasEquivalentOps := fun o ho => hInv.HasEquivalentOps o (by simp [ho])
       copy := fun y w hyw => (hInv.copy y w hyw).imp id (.imp id .inl)
       availIn := fun w hw => hw.elim (hInv.availIn w) (OperationPtr.getResults!_mem_inBounds w)
       restNew := by

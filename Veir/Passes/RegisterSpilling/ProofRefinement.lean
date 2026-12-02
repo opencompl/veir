@@ -45,10 +45,10 @@ def CTree.interpretOpListF {ctx : WfIRContext OpCode} (ops : List OperationPtr)
 /-! ## The shape of a spilled block -/
 
 /--
-  An operation pointer `c` returns a copy of a value pointer `x` if and only if
+  An operation pointer `c` where
   (1) `c` is in bounds in the context
   (2) `c` is one of the two `riscv_regalloc` operations: `spill` or `reload`
-  (4) `c`'s (only) operand is exactly `x`
+  (3) `c`'s (only) operand is exactly `x`
 
   In SSA: `%c = riscv_regalloc.spill (%x)` or `%c = riscv_regalloc.reload (%x)`
 -/
@@ -59,10 +59,19 @@ structure ReturnsCopyOf (ctx : WfIRContext OpCode) (c : OperationPtr) (x : Value
   operand : c.getOperand! ctx.raw 0 = x
 
 /--
-`op` is in both contexts and looks the same in `ctx'` as in `ctx`, except that an operand may
-have been replaced by a copy of it. `C x v` reads "`x` is a copy of `v`".
+  An operation `op` present in two contexts `ctx` and `ctx'` where
+  (1) `op` is in bounds in the first context
+  (2) `op` is in bounds in the second context
+  (3) the type of `op` is the same across both contexts
+  (4) the properties remain the same across both contexts
+  (5) the result types remain the same across both contexts
+  (6) the successors remain the same across both contexts
+  (7) the regions remain the same across both contexts
+  (8) the number of operands remains the same across both contexts
+  (9) each operand in the second context is either identical to the corresponding one in the
+    first context, they are related by `C`.
 -/
-structure Kept (ctx ctx' : WfIRContext OpCode) (C : ValuePtr → ValuePtr → Prop)
+structure HasEquivalentOps (ctx ctx' : WfIRContext OpCode) (C : ValuePtr → ValuePtr → Prop)
     (op : OperationPtr) : Prop where
   inBounds : op.InBounds ctx.raw
   inBounds' : op.InBounds ctx'.raw
@@ -77,29 +86,45 @@ structure Kept (ctx ctx' : WfIRContext OpCode) (C : ValuePtr → ValuePtr → Pr
     C (op.getOperand! ctx'.raw i) (op.getOperand! ctx.raw i)
 
 /--
-`Spilled ctx ctx' C A src tgt C₁ A₁` relates the operations `src` of the original block (in
-`ctx`) to the operations `tgt` of the spilled block (in `ctx'`).
+  `Spilled ctx ctx' C A src tgt C₁ A₁` relates the operations `src` of the original block (in
+  `ctx`) to the operations `tgt` of the spilled block (in `ctx'`). Both lists are read front to back.
+  The relation stands on two auxilliary definitions that are necessary to interpret the operand:
+  · `C x v`: the value `x` of the spilled block is a copy of the original value `v`;
+  · `A v`: the original value `v` has been defined by this point (it is a
+    block argument or the result of an operation that was already read).
 
-It is read from left to right, and carries two pieces of bookkeeping:
-* `C x v`: the value `x` of the new block is a copy of the original value `v`;
-* `A v`: the original value `v` has been defined by this point.
+  The relation is built inductively, by reading the head of the lists which can be:
+  (1) `nil`, if both lists of operations are empty and nothing is left to relate, i.e.,
+    the relations between operations do not change (`C₁ = C` and `A₁ = A`);
+  (2) `keep`, both lists start with the same operation `op`, i.e, the spilled block still contains the
+    original operation. This case requires that
+    · `op` looks the same in both contexts, except that some of its operands may have been
+      replaced by copies of them (`HasEquivalentOps`, with the copies known so far, `C`);
+    · none of the results of `op` is available yet (`¬ A r`), since `op` defines them for the
+      first time;
+    · the rest of the lists are related, with the results of `op` added to the available values.
+  (3) `copy`, the spilled list starts with an operation `c`, the spilled block has an extra
+    spill or reload, and the original list is not consumed. This case requires that
+    - `c` is a spill or reload of some value `x` in the spilled context (`ReturnsCopyOf`);
+    - `c` is a new operation: it does not exist in the original context;
+    - the result of `c` is not yet a copy of anything (no `C y w` has `y = c.getResult 0`);
+    - `x` stands for an available original value `v`: it is `v` itself, or a copy of `v`
+      (`A v` and `x = v ∨ C x v`), so that copies of copies are still copies of the original;
+    - the rest of the lists are related, with `c.getResult 0` added as a further copy of `v`.
 
-`C` and `A` describe the start of the lists, `C₁` and `A₁` their end.
-
-* `keep`: the next original operation is still there. Its operands are the original ones or
-  copies of them, and its results were not available before.
-* `copy`: the new block has an extra spill or reload `c` of `x`, where `x` is an available
-  original value `v` or a copy of one. The result of `c` becomes a further copy of `v`.
 -/
 inductive Spilled (ctx ctx' : WfIRContext OpCode) :
     (ValuePtr → ValuePtr → Prop) → (ValuePtr → Prop) →
     List OperationPtr → List OperationPtr →
     (ValuePtr → ValuePtr → Prop) → (ValuePtr → Prop) → Prop where
   | nil : Spilled ctx ctx' C A [] [] C A
-  | keep : Kept ctx ctx' C op → (∀ r, r ∈ op.getResults! ctx.raw → ¬ A r) →
+  | keep :
+      HasEquivalentOps ctx ctx' C op →
+      (∀ r, r ∈ op.getResults! ctx.raw → ¬ A r) →
       Spilled ctx ctx' C (fun w => A w ∨ w ∈ op.getResults! ctx.raw) src tgt C₁ A₁ →
       Spilled ctx ctx' C A (op :: src) (op :: tgt) C₁ A₁
-  | copy : ReturnsCopyOf ctx' c x → ¬ c.InBounds ctx.raw →
+  | copy :
+      ReturnsCopyOf ctx' c x → ¬ c.InBounds ctx.raw →
       (∀ y w : ValuePtr, C y w → y ≠ c.getResult 0) → A v → (x = v ∨ C x v) →
       Spilled ctx ctx' (fun y w => C y w ∨ (y = c.getResult 0 ∧ w = v)) A src tgt C₁ A₁ →
       Spilled ctx ctx' C A src (c :: tgt) C₁ A₁
@@ -149,35 +174,35 @@ theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : Returns
     fun y hy => VariableState.getVar?_setResultValues?_of_notMem_getResults!
       (by grind [OperationPtr.getResults!.mem_iff_exists_index]) hSet⟩
 
-/-! ## Kept operations -/
+/-! ## HasEquivalentOps operations -/
 
-theorem Kept.refl (opIn : op.InBounds ctx.raw) : Kept ctx ctx C op :=
+theorem HasEquivalentOps.refl (opIn : op.InBounds ctx.raw) : HasEquivalentOps ctx ctx C op :=
   ⟨opIn, opIn, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ _ => .inl rfl⟩
 
-theorem Kept.mono (h : Kept ctx ctx' C op) (hSub : ∀ x v, C x v → C₁ x v) : Kept ctx ctx' C₁ op :=
+theorem HasEquivalentOps.mono (h : HasEquivalentOps ctx ctx' C op) (hSub : ∀ x v, C x v → C₁ x v) : HasEquivalentOps ctx ctx' C₁ op :=
   { h with operands := fun i hi => (h.operands i hi).imp id (hSub _ _) }
 
-/-- A kept operation that is kept again is kept, if its new copies are copies of the originals. -/
-theorem Kept.trans (h₁ : Kept ctx ctx₁ C op) (h₂ : Kept ctx₁ ctx₂ D op)
+/-- A HasEquivalentOps operation that is HasEquivalentOps again is HasEquivalentOps, if its new copies are copies of the originals. -/
+theorem HasEquivalentOps.trans (h₁ : HasEquivalentOps ctx ctx₁ C op) (h₂ : HasEquivalentOps ctx₁ ctx₂ D op)
     (hD : ∀ i, i < op.getNumOperands! ctx.raw → ∀ x, D x (op.getOperand! ctx₁.raw i) →
-      C x (op.getOperand! ctx.raw i)) : Kept ctx ctx₂ C op := by
+      C x (op.getOperand! ctx.raw i)) : HasEquivalentOps ctx ctx₂ C op := by
   cases h₁; cases h₂; constructor <;> grind
 
-/-- A kept operation has the same results in both contexts. -/
-theorem Kept.getResults!_eq (hKept : Kept ctx ctx' C op) :
+/-- A HasEquivalentOps operation has the same results in both contexts. -/
+theorem HasEquivalentOps.getResults!_eq (hHasEquivalentOps : HasEquivalentOps ctx ctx' C op) :
     op.getResults! ctx'.raw = op.getResults! ctx.raw := by
-  have := congrArg Array.size hKept.resultTypes
+  have := congrArg Array.size hHasEquivalentOps.resultTypes
   apply Array.ext <;> grind [OperationPtr.getResults!.size_eq_getNumResults!]
 
-theorem ReturnsCopyOf.of_kept (hc : ReturnsCopyOf ctx₁ c x) (h : Kept ctx₁ ctx₂ (fun _ _ => False) c) :
+theorem ReturnsCopyOf.of_HasEquivalentOps (hc : ReturnsCopyOf ctx₁ c x) (h : HasEquivalentOps ctx₁ ctx₂ (fun _ _ => False) c) :
     ReturnsCopyOf ctx₂ c x := by
   cases hc; cases h; constructor <;> sorry
 
-/-- A kept operation has the same tree in both contexts. -/
-theorem Kept.interpretCTree_eq {values : Array RuntimeValue} {mem : MemoryState}
-    (hKept : Kept ctx ctx' C op) :
-    op.interpretCTree hKept.inBounds' values mem = op.interpretCTree hKept.inBounds values mem := by
-  grind [OperationPtr.interpretCTree_def!, cases Kept]
+/-- A HasEquivalentOps operation has the same tree in both contexts. -/
+theorem HasEquivalentOps.interpretCTree_eq {values : Array RuntimeValue} {mem : MemoryState}
+    (hHasEquivalentOps : HasEquivalentOps ctx ctx' C op) :
+    op.interpretCTree hHasEquivalentOps.inBounds' values mem = op.interpretCTree hHasEquivalentOps.inBounds values mem := by
+  grind [OperationPtr.interpretCTree_def!, cases HasEquivalentOps]
 
 /-! ## Spilled blocks are refinements -/
 
@@ -204,18 +229,18 @@ theorem Related.isRefinedBy (h : Related C A state state')
   ⟨h.memory, fun v vIn sv hsv => by simpa [hmapping] using h.values v v (.inl rfl) vIn sv hsv⟩
 
 /--
-The step for a kept operation: if the two states are related, running `op` in the new context
+The step for a HasEquivalentOps operation: if the two states are related, running `op` in the new context
 simulates running it in the original context. The states they return are related again, with the
 results of `op` available.
 -/
-theorem Kept.sim_interpretOpF (hVerif : ctx.Verified root) (hKept : Kept ctx ctx' C op)
+theorem HasEquivalentOps.sim_interpretOpF (hVerif : ctx.Verified root) (hHasEquivalentOps : HasEquivalentOps ctx ctx' C op)
     (hNew : ∀ r, r ∈ op.getResults! ctx.raw → ¬ A r) (hRel : Related C A state state') :
     Sim (fun r' r => Related C (fun w => A w ∨ w ∈ op.getResults! ctx.raw) r.1 r'.1 ∧
         ControlFlowAction.optionIsRefinedBy r.2 r'.2)
-      (CTree.interpretOpF op state' hKept.inBounds')
-      (CTree.interpretOpF op state hKept.inBounds) := by
-  have hNum := hKept.numOperands
-  have opIn := hKept.inBounds
+      (CTree.interpretOpF op state' hHasEquivalentOps.inBounds')
+      (CTree.interpretOpF op state hHasEquivalentOps.inBounds) := by
+  have hNum := hHasEquivalentOps.numOperands
+  have opIn := hHasEquivalentOps.inBounds
   obtain ⟨hMem, hValues, hDefined, hFresh, hAvailIn⟩ := hRel
   simp only [CTree.interpretOpF]
   -- If the original operation cannot read its operands, it fails, and anything simulates it.
@@ -223,11 +248,11 @@ theorem Kept.sim_interpretOpF (hVerif : ctx.Verified root) (hKept : Kept ctx ctx
   · exact sim_fail _ _
   -- The operands of the new operation are defined, and refine the original ones.
   obtain ⟨hSize, hGet⟩ := VariableState.getOperandValues_eq_some_iff.mp hSrcOps
-  have hEach := fun i hi => hValues _ _ (hKept.operands i hi) (by grind) _ (hGet i hi)
+  have hEach := fun i hi => hValues _ _ (hHasEquivalentOps.operands i hi) (by grind) _ (hGet i hi)
   obtain ⟨operands', hTgtOps⟩ : ∃ r, state'.variables.getOperandValues op = some r :=
     Array.exists_mapM_option_eq_some_iff.mpr (by grind)
   obtain ⟨hSize', hGet'⟩ := VariableState.getOperandValues_eq_some_iff.mp hTgtOps
-  simp only [hTgtOps, hKept.interpretCTree_eq]
+  simp only [hTgtOps, hHasEquivalentOps.interpretCTree_eq]
   -- Both operations run the same tree, which is monotone.
   refine Sim.bind _ _ _ _ (OpCode.interpretCTree_monotone_of_opCode _ ctx op opIn rfl
     (by grind) operands operands' state.memory state'.memory
@@ -237,7 +262,7 @@ theorem Kept.sim_interpretOpF (hVerif : ctx.Verified root) (hKept : Kept ctx ctx
   · exact sim_fail _ _
   -- The new operation can store its results: they have the types of the original results.
   obtain ⟨vars₂', hSet'⟩ := (VariableState.setResultValues?_isSome_iff_conforms
-    state'.variables hKept.inBounds').mp (hKept.resultTypes ▸ hConf)
+    state'.variables hHasEquivalentOps.inBounds').mp (hHasEquivalentOps.resultTypes ▸ hConf)
   simp only [hSet', Sim.pure]
   -- Values that are not results of `op` are unchanged on both sides, and its results are new.
   refine ⟨⟨hMem', fun x v hxv vIn sv hsv => ?_, ?_, ?_, ?_⟩, hAct⟩ <;>
@@ -256,9 +281,9 @@ theorem Spilled.sim (hVerif : ctx.Verified root) (hVerif' : ctx'.Verified root)
   induction h generalizing state state' with
   | nil => simpa [CTree.interpretOpListF, ControlFlowAction.optionIsRefinedBy] using
       hRel.isRefinedBy hmapping
-  | @keep C op A src tgt C₁ A₁ hKept hNew _ ih =>
+  | @keep C op A src tgt C₁ A₁ hHasEquivalentOps hNew _ ih =>
     simp only [CTree.interpretOpListF]
-    refine Sim.bind _ _ _ _ (hKept.sim_interpretOpF hVerif hNew hRel) ?_
+    refine Sim.bind _ _ _ _ (hHasEquivalentOps.sim_interpretOpF hVerif hNew hRel) ?_
     rintro ⟨s', act'⟩ ⟨s, act⟩ ⟨hRel₂, hAct⟩
     -- Both runs stop at a terminator, or both go on.
     cases act <;> cases act' <;> simp only [ControlFlowAction.optionIsRefinedBy] at hAct
@@ -276,7 +301,7 @@ theorem Spilled.sim (hVerif : ctx.Verified root) (hVerif' : ctx'.Verified root)
 /-! ## Building the relation step by step
 
 The pass builds the new block from front to back, and it changes the context at every step. The
-lemmas below let a proof follow it: `append` extends the relation at the end, and `of_kept`
+lemmas below let a proof follow it: `append` extends the relation at the end, and `of_HasEquivalentOps`
 moves it to a later context that left the operations seen so far alone.
 -/
 
@@ -286,18 +311,18 @@ theorem Spilled.append (h₁ : Spilled ctx ctx' C A src tgt C₁ A₁)
     Spilled ctx ctx' C A (src ++ src') (tgt ++ tgt') C₂ A₂ := by
   induction h₁ with
   | nil => exact h₂
-  | keep hKept hNew _ ih => exact .keep hKept hNew (ih h₂)
+  | keep hHasEquivalentOps hNew _ ih => exact .keep hHasEquivalentOps hNew (ih h₂)
   | copy hc hFreshOp hNoClash hAv hOrig _ ih => exact .copy hc hFreshOp hNoClash hAv hOrig (ih h₂)
 
 /-- The relation survives a change of the new context that leaves the new operations alone. -/
-theorem Spilled.of_kept (h : Spilled ctx ctx₁ C A src tgt C₁ A₁)
-    (hSame : ∀ op ∈ tgt, Kept ctx₁ ctx₂ (fun _ _ => False) op) :
+theorem Spilled.of_HasEquivalentOps (h : Spilled ctx ctx₁ C A src tgt C₁ A₁)
+    (hSame : ∀ op ∈ tgt, HasEquivalentOps ctx₁ ctx₂ (fun _ _ => False) op) :
     Spilled ctx ctx₂ C A src tgt C₁ A₁ := by
   induction h with
   | nil => exact .nil
-  | keep hKept hNew _ ih =>
-    exact .keep (hKept.trans (hSame _ (by simp)) (by simp)) hNew (ih (by grind))
+  | keep hHasEquivalentOps hNew _ ih =>
+    exact .keep (hHasEquivalentOps.trans (hSame _ (by simp)) (by simp)) hNew (ih (by grind))
   | copy hc hFreshOp hNoClash hAv hOrig _ ih =>
-    exact .copy (hc.of_kept (hSame _ (by simp))) hFreshOp hNoClash hAv hOrig (ih (by grind))
+    exact .copy (hc.of_HasEquivalentOps (hSame _ (by simp))) hFreshOp hNoClash hAv hOrig (ih (by grind))
 
 end Veir
