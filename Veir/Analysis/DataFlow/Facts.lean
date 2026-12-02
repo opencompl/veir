@@ -80,7 +80,6 @@ deriving BEq, Hashable, Repr, DecidableEq
 Tags to match on for different fact types.
 -/
 inductive FactKind where
-  | dominator
   | liveness
   /-- Sparse fact tag reserved for dataflow framework unit tests. -/
   | test
@@ -133,11 +132,6 @@ def dequeue? (workList : WorkList) : Option WorkItem × WorkList :=
 
 end WorkList
 
-/-- Dominance information attached to a block. -/
-structure DominatorPayload where
-  iDom : Option BlockPtr := none
-  nextInReversePostOrder : Option BlockPtr := none
-
 /-- A sparse dataflow fact payload with analysis specific metadata. -/
 structure SparsePayload (Domain : Type) (Metadata : Type := Unit) where
   latticeElement : Domain
@@ -154,7 +148,6 @@ structure LivenessPayload where
 The fact specific data stored for each fact kind.
 -/
 @[expose] def FactPayload : FactKind → Type
-  | .dominator => DominatorPayload
   | .liveness => LivenessPayload
   | .test => SparsePayload TestDomain Unit
   | .sparseConstant => SparsePayload AbstractConstant (Option OpCode)
@@ -212,20 +205,6 @@ def enqueueDependents (fact : Fact kind) (workList : WorkList) : WorkList :=
       workList := workList.enqueue workItem
     workList
 
-def iDom (fact : Fact .dominator) : Option BlockPtr :=
-  fact.payload.iDom
-
-def setIDom (fact : Fact .dominator) (iDom : BlockPtr) : Fact .dominator :=
-  { fact with payload := { fact.payload with iDom := some iDom } }
-
-def nextInReversePostOrder (fact : Fact .dominator) : Option BlockPtr :=
-  fact.payload.nextInReversePostOrder
-
-def setNextInReversePostOrder
-    (fact : Fact .dominator)
-    (next : Option BlockPtr) : Fact .dominator :=
-  { fact with payload := { fact.payload with nextInReversePostOrder := next } }
-
 def live (fact : Fact .liveness) : Bool :=
   match fact.payload.latticeElement with
   | .dead => false
@@ -238,8 +217,6 @@ def setToLive (fact : Fact .liveness) : Fact .liveness :=
   { fact with payload := { fact.payload with latticeElement := .live } }
 
 end Fact
-
-abbrev DominatorFact := Fact .dominator
 
 abbrev LivenessFact := Fact .liveness
 
