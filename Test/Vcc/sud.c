@@ -1,6 +1,8 @@
-// REQUIRES: rv64-exec
+// REQUIRES: rv64-exec, llc
 // RUN: ./Tools/vcc -O %s -o %t.exe
 // RUN: %rv64-run %t.exe %S/sud3.txt | filecheck %s
+// RUN: ./Tools/vcc -O --llvm-O2 %s -o %t.llvm-O2.exe
+// RUN: %rv64-run %t.llvm-O2.exe %S/sud3.txt | filecheck %s
 // CHECK: |519|628|743|
 
 /*

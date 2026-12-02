@@ -29,11 +29,8 @@ VEIR_TOOLS = ("lake",)
 VEIR_BACKEND_TOOLS = ("llc",)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BIN_DIR = REPO_ROOT / ".lake" / "build" / "bin"
-CLANG_TARGET_FLAGS = [*riscv_target.CLANG_TARGET_FLAGS, "-fomit-frame-pointer"]
-# On Linux clang finds the riscv64 cross sysroot by itself; elsewhere (macOS)
-# RISCV_SYSROOT names a copy of it.
-if "RISCV_SYSROOT" in os.environ:
-    CLANG_TARGET_FLAGS.append(f"--sysroot={os.environ['RISCV_SYSROOT']}")
+CLANG_TARGET_FLAGS = [*riscv_target.CLANG_TARGET_FLAGS, *riscv_target.CLANG_SYSROOT_FLAGS,
+                      "-fomit-frame-pointer"]
 # Where --veir-stats appends a line for each run of a VeIR executable.
 VEIR_STATS: Path | None = None
 
@@ -59,7 +56,7 @@ def run(cmd: list[str], *, stdin: bytes | None = None, debug: bool = False) -> b
     result = subprocess.run(cmd, input=stdin, capture_output=True)
     if result.returncode != 0:
         err = result.stderr.decode("utf-8", errors="replace")
-        if cmd[0] == "clang" and not riscv_sysroot_found():
+        if cmd[0] == "clang" and not riscv_target.sysroot_found():
             err += MISSING_SYSROOT_HINT
         sys.exit(f"vcc: {cmd[0]} failed:\n{err}")
     return result.stdout
@@ -105,14 +102,6 @@ vcc: clang cannot find a riscv64 Linux sysroot, so it falls back to the host's
 headers and libraries. See "Setting up a RISC-V user-mode environment" in
 README.md.
 """
-
-
-def riscv_sysroot_found() -> bool:
-    # clang prints the bare file name when it can't locate the file in the
-    # target's sysroot.
-    result = subprocess.run(["clang", *CLANG_TARGET_FLAGS, "-print-file-name=crt1.o"],
-                            capture_output=True, stdin=subprocess.DEVNULL)
-    return result.returncode == 0 and os.path.isabs(result.stdout.decode().strip())
 
 
 # Flags handed through to clang's front end (and to -E), as gcc-style build
@@ -169,10 +158,8 @@ def compile_to_mlir(src: Path, veir_optimize: bool, llvm_o2: bool, debug: bool =
             # autovectorization.
             run(["opt", "-O2", "-vectorize-loops=false", "-vectorize-slp=false",
                  str(bc), "-o", str(bc_opt)], debug=debug)
-        else:
-            # TODO -- as soon as we have our own mem2reg, stop running LLVM's
-            run(["opt", "-passes=sroa", str(bc), "-o", str(bc_opt)], debug=debug)
-        translated = run(["mlir-translate", "--import-llvm", str(bc_opt)], debug=debug)
+            bc = bc_opt
+        translated = run(["mlir-translate", "--import-llvm", str(bc)], debug=debug)
         mlir = run(
             ["mlir-opt", "--mlir-print-op-generic", "--mlir-print-local-scope"],
             stdin=translated,
@@ -382,7 +369,7 @@ def main() -> None:
     # Linking always needs the riscv64 C library, so fail before compiling
     # rather than after. Other outputs may not need a sysroot at all; run()
     # adds the hint if clang fails for them.
-    if args.emit == "executable" and not riscv_sysroot_found():
+    if args.emit == "executable" and not riscv_target.sysroot_found():
         sys.exit(MISSING_SYSROOT_HINT.strip())
 
     if args.output == "-":
@@ -431,7 +418,7 @@ def main() -> None:
 
 def link_many(args: argparse.Namespace, c_sources: list[Path], link_flags: list[str]) -> None:
     """Compile each C source to an object by re-invoking vcc -c, then link everything."""
-    if not riscv_sysroot_found():
+    if not riscv_target.sysroot_found():
         sys.exit(MISSING_SYSROOT_HINT.strip())
     if c_sources and not args.no_build:
         # Build once here rather than in every per-source vcc.
