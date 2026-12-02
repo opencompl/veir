@@ -3,9 +3,11 @@ module
 public import Veir.Interpreter.Refinement.Basic
 public import Veir.Verifier
 public import Veir.Dialects.RISCV_RegAlloc.OpInfo
+public import Veir.Dialects.NoFail
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import Veir.Interpreter.Lemmas
 import Veir.Dialects.Monotonicity
+import Veir.Dialects.ResultsConform
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Interpreter.Refinement.Basic
 import all Veir.Interpreter.CTreeInterpreter
@@ -111,7 +113,6 @@ structure HasEquivalentOps (ctx ctx' : WfIRContext OpCode) (C : ValuePtr → Val
     - `x` stands for an available original value `v`: it is `v` itself, or a copy of `v`
       (`A v` and `x = v ∨ C x v`), so that copies of copies are still copies of the original;
     - the rest of the lists are related, with `c.getResult 0` added as a further copy of `v`.
-
 -/
 inductive Spilled (ctx ctx' : WfIRContext OpCode) :
     (ValuePtr → ValuePtr → Prop) → (ValuePtr → Prop) →
@@ -137,15 +138,19 @@ variable {ctx ctx' ctx₁ ctx₂ : WfIRContext OpCode} {root op c : OperationPtr
 /-! ## Spills and reloads are copies -/
 
 /-- A spill or a reload that does not fail returns its operand. -/
-theorem interpretOp'_regalloc {opType : OpCode} {properties : propertiesOf opType}
+theorem CTree.interpretOp'_regalloc {opType : OpCode} {properties : propertiesOf opType}
     (hOpType : opType = .riscv_regalloc .spill ∨ opType = .riscv_regalloc .reload)
-    (h : (interpretOp' opType properties resultTypes operands blockOperands mem).isFail = false) :
-    interpretOp' opType properties resultTypes operands blockOperands mem =
-        .ok (operands, mem, none) ∧
-      CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
-        pure (operands, mem, none) := by
+    (h : ¬ CTree.MayFail
+      (CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions)) :
+    CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
+      pure (operands, mem, none) := by
+  have hLift : CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
+      monadLift (Veir.interpretOp' opType properties resultTypes operands blockOperands mem) := by
+    rcases hOpType with rfl | rfl <;> rfl
+  rw [hLift] at h ⊢
+  replace h := CTree.MayFail.isFail_eq_false_of_not_monadLift h
   obtain ⟨list⟩ := operands
-  rcases hOpType with rfl | rfl <;> simp only [CTree.interpretOp', interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
+  rcases hOpType with rfl | rfl <;> simp only [Veir.interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
     split at h <;> simp_all [liftM, monadLift, MonadLift.monadLift, Interp.isFail]
 
 /--
@@ -163,10 +168,13 @@ theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : Returns
     sorry
   have hConf := VariableState.getOperandValues_conforms hOps
   have cVerif : c.Verified ctx cIn := by grind
-  obtain ⟨hRun, hTree⟩ := interpretOp'_regalloc (regions := c.getRegions! ctx.raw) hType
-    (interpretOp'_ne_fail cVerif hConf state.memory)
+  have hTree := CTree.interpretOp'_regalloc hType (OperationPtr.interpretCTree_def! cIn _ _ ▸
+    interpretCTree_not_mayFail NoFail.noFail cVerif hConf state.memory)
   obtain ⟨vars', hSet⟩ := (VariableState.setResultValues?_isSome_iff_conforms state.variables
-    cIn).mp (interpretOp'_results_conform cVerif hConf hRun)
+    cIn).mp (interpretCTree_results_conform (results := #[xv]) (mem := state.memory)
+      (mem' := state.memory)
+      (act := none) ResultsConform.conform cVerif hConf
+      (by simp [OperationPtr.interpretCTree_def!, hTree]))
   have hnum : c.getNumResults! ctx.raw = 1 := by grind
   exact ⟨⟨vars', state.memory⟩,
     by simp [CTree.interpretOpF, hOps, OperationPtr.interpretCTree_def!, hTree, hSet], rfl,
