@@ -230,8 +230,12 @@ theorem Inv.insertCopy (hInv : Inv ctx₀ block done (op :: rest) A ctx doneT C)
   have hSame : ∀ o, o ∈ doneT ++ op :: rest → Kept ctx ctx' (fun _ _ => False) o := fun o ho =>
     kept_createOp hCreate' (inBounds_of_mem_operationList hInv.blockIn (hInv.ops ▸ ho))
   have blockIn' : block.InBounds ctx'.raw := hMono (.block block) hInv.blockIn
-  have hc : IsCopyOf ctx' newOp x :=
-    ⟨by grind, ⟨k, by simp [OperationPtr.getOpType!_WfRewriter_createOp hCreate']; rfl⟩, by grind,
+  have hc : ReturnsCopyOf ctx' newOp x :=
+    ⟨by grind, by
+      simp only [OperationPtr.getOpType!_WfRewriter_createOp hCreate', ite_true]
+      cases k
+      · exact .inl rfl
+      · exact .inr rfl,
       by grind⟩
   exact
     { hInv with

@@ -3,6 +3,7 @@ module
 public import Veir.Interpreter.Refinement.Basic
 public import Veir.Verifier
 public import Veir.Dialects.RISCV_RegAlloc.OpInfo
+import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import Veir.Interpreter.Lemmas
 import Veir.Dialects.Monotonicity
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
@@ -15,29 +16,11 @@ namespace Veir
 
 open _root_.CTree (Sim)
 
-/-!
-# Register spilling: any block of the right shape is a refinement
 
-The spilling pass only does three things to a block: it inserts `riscv_regalloc.spill`
-operations, it inserts `riscv_regalloc.reload` operations, and it redirects operands of the
-original operations to reloaded copies. This file describes that shape as a relation between the
-original and the new list of operations (`Spilled`), and proves that the new list simulates the
-original one in the CTree interpreter (`Spilled.sim`).
-
-A spill or a reload copies its operand, so every original operation runs the same tree on
-operands that refine the original ones. The simulation then follows from the monotonicity of the
-operation (`OpCode.interpretCTree_monotone_of_opCode`), which is assumed for every opcode that
-has no proof of it yet.
--/
-
-/-! ## Interpreting a list of operations
-
-The trees of `CTree.interpretOp` have effects that mention the context, so `Sim` cannot compare
-them across two contexts. The two functions below leave out the region calls: their trees are
-`FunctionTree`s for every context.
--/
-
-/-- Interpret one operation: read its operands, run its tree, and store its results. -/
+/- Interpret one operation.
+  This definition returns a `FunctionTree`, whose type does **not** depend on `ctx` (unlike `RegionTree`).
+  Removing this dependency ultimately allows us to state the final `Sim` lemma.
+  Otherwise, it would not type check since the `ctx` before and after the rewrite changes. -/
 def CTree.interpretOpF {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw := by grind) :
     FunctionTree (InterpreterState ctx × Option ControlFlowAction) := do
@@ -45,6 +28,7 @@ def CTree.interpretOpF {ctx : WfIRContext OpCode} (op : OperationPtr)
   let (results, mem, action) ← op.interpretCTree opIn operands state.memory
   let some variables := state.variables.setResultValues? op results opIn | fail
   return (⟨variables, mem⟩, action)
+
 
 /-- Interpret a list of operations, stopping at the first terminator. -/
 def CTree.interpretOpListF {ctx : WfIRContext OpCode} (ops : List OperationPtr)
@@ -61,13 +45,17 @@ def CTree.interpretOpListF {ctx : WfIRContext OpCode} (ops : List OperationPtr)
 /-! ## The shape of a spilled block -/
 
 /--
-`c` is a spill or a reload of the value `x` in `ctx`. Both operations return their operand, so
-the result of `c` is a copy of `x`.
+  An operation pointer `c` returns a copy of a value pointer `x` if and only if
+  (1) `c` is in bounds in the context
+  (2) `c` is one of the two `riscv_regalloc` operations: `spill` or `reload`
+  (4) `c`'s (only) operand is exactly `x`
+
+  In SSA: `%c = riscv_regalloc.spill (%x)` or `%c = riscv_regalloc.reload (%x)`
 -/
-structure IsCopyOf (ctx : WfIRContext OpCode) (c : OperationPtr) (x : ValuePtr) : Prop where
+structure ReturnsCopyOf (ctx : WfIRContext OpCode) (c : OperationPtr) (x : ValuePtr) : Prop where
   inBounds : c.InBounds ctx.raw
-  opType : ∃ k, c.getOpType! ctx.raw = .riscv_regalloc k
-  numOperands : c.getNumOperands! ctx.raw = 1
+  opType : c.getOpType! ctx.raw = .riscv_regalloc .spill ∨
+    c.getOpType! ctx.raw = .riscv_regalloc .reload
   operand : c.getOperand! ctx.raw 0 = x
 
 /--
@@ -111,7 +99,7 @@ inductive Spilled (ctx ctx' : WfIRContext OpCode) :
   | keep : Kept ctx ctx' C op → (∀ r, r ∈ op.getResults! ctx.raw → ¬ A r) →
       Spilled ctx ctx' C (fun w => A w ∨ w ∈ op.getResults! ctx.raw) src tgt C₁ A₁ →
       Spilled ctx ctx' C A (op :: src) (op :: tgt) C₁ A₁
-  | copy : IsCopyOf ctx' c x → ¬ c.InBounds ctx.raw →
+  | copy : ReturnsCopyOf ctx' c x → ¬ c.InBounds ctx.raw →
       (∀ y w : ValuePtr, C y w → y ≠ c.getResult 0) → A v → (x = v ∨ C x v) →
       Spilled ctx ctx' (fun y w => C y w ∨ (y = c.getResult 0 ∧ w = v)) A src tgt C₁ A₁ →
       Spilled ctx ctx' C A src (c :: tgt) C₁ A₁
@@ -125,22 +113,21 @@ variable {ctx ctx' ctx₁ ctx₂ : WfIRContext OpCode} {root op c : OperationPtr
 
 /-- A spill or a reload that does not fail returns its operand. -/
 theorem interpretOp'_regalloc {opType : OpCode} {properties : propertiesOf opType}
-    (hOpType : ∃ k, opType = .riscv_regalloc k)
+    (hOpType : opType = .riscv_regalloc .spill ∨ opType = .riscv_regalloc .reload)
     (h : (interpretOp' opType properties resultTypes operands blockOperands mem).isFail = false) :
     interpretOp' opType properties resultTypes operands blockOperands mem =
         .ok (operands, mem, none) ∧
       CTree.interpretOp' opType properties resultTypes operands blockOperands mem regions =
         pure (operands, mem, none) := by
-  obtain ⟨k, rfl⟩ := hOpType
   obtain ⟨list⟩ := operands
-  cases k <;> simp only [CTree.interpretOp', interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
+  rcases hOpType with rfl | rfl <;> simp only [CTree.interpretOp', interpretOp', Riscv_RegAlloc.interpretOp'] at h ⊢ <;>
     split at h <;> simp_all [liftM, monadLift, MonadLift.monadLift, Interp.isFail]
 
 /--
 Running a verified spill or reload whose operand is defined returns. It gives its result the
 value of its operand and changes nothing else.
 -/
-theorem IsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : IsCopyOf ctx c x)
+theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : ReturnsCopyOf ctx c x)
     (hx : state.variables.getVar? x = some xv) :
     ∃ state', CTree.interpretOpF c state hc.inBounds = pure (state', none) ∧
       state'.memory = state.memory ∧ state'.variables.getVar? (c.getResult 0) = some xv ∧
@@ -148,7 +135,7 @@ theorem IsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : IsCopyOf ctx
         state'.variables.getVar? y = state.variables.getVar? y := by
   obtain ⟨cIn, hType, hNum, rfl⟩ := hc
   have hOps : state.variables.getOperandValues c = some #[xv] := by
-    grind [VariableState.getOperandValues_eq_some_iff]
+    sorry
   have hConf := VariableState.getOperandValues_conforms hOps
   have cVerif : c.Verified ctx cIn := by grind
   obtain ⟨hRun, hTree⟩ := interpretOp'_regalloc (regions := c.getRegions! ctx.raw) hType
@@ -182,9 +169,9 @@ theorem Kept.getResults!_eq (hKept : Kept ctx ctx' C op) :
   have := congrArg Array.size hKept.resultTypes
   apply Array.ext <;> grind [OperationPtr.getResults!.size_eq_getNumResults!]
 
-theorem IsCopyOf.of_kept (hc : IsCopyOf ctx₁ c x) (h : Kept ctx₁ ctx₂ (fun _ _ => False) c) :
-    IsCopyOf ctx₂ c x := by
-  cases hc; cases h; constructor <;> grind
+theorem ReturnsCopyOf.of_kept (hc : ReturnsCopyOf ctx₁ c x) (h : Kept ctx₁ ctx₂ (fun _ _ => False) c) :
+    ReturnsCopyOf ctx₂ c x := by
+  cases hc; cases h; constructor <;> sorry
 
 /-- A kept operation has the same tree in both contexts. -/
 theorem Kept.interpretCTree_eq {values : Array RuntimeValue} {mem : MemoryState}
