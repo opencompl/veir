@@ -21,5 +21,4 @@ def toExtRat : EDyadic → ExtRat
   | .infinity sign => .infinity sign
   | .nan => .nan
 
-  end
-
+end

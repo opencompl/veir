@@ -39,12 +39,10 @@ instance : LE Liveness where
 theorem le_def (a b : Liveness) : (a ≤ b) ↔ le a b := Iff.rfl
 
 @[simp, grind .]
-theorem le_top (a : Liveness) : a ≤ .live := by
-  cases a <;> trivial
+theorem le_top (a : Liveness) : a ≤ .live := by cases a <;> trivial
 
 @[simp, grind .]
-theorem bot_le (a : Liveness) : .dead ≤ a := by
-  cases a <;> trivial
+theorem bot_le (a : Liveness) : .dead ≤ a := by cases a <;> trivial
 
 instance : BoundedOrder Liveness where
   top := .live
@@ -52,7 +50,8 @@ instance : BoundedOrder Liveness where
   le_top := le_top
   bot_le := bot_le
 
-@[expose] def γ (absVal : Liveness) : Set Unit :=
+@[expose]
+def γ (absVal : Liveness) : Set Unit :=
   match absVal with
   | .dead => fun _ => False
   | .live => fun _ => True
@@ -74,8 +73,7 @@ theorem γ_monotone (a b : Liveness) : a ≤ b → γ a ⊆ γ b := by
   case live.live => exact hx
 
 @[simp, grind .]
-theorem le_refl (a : Liveness) : a ≤ a := by
-  cases a <;> simp
+theorem le_refl (a : Liveness) : a ≤ a := by cases a <;> simp
 
 @[grind →]
 theorem le_trans (a b c : Liveness) : a ≤ b → b ≤ c → a ≤ c := by
@@ -86,12 +84,10 @@ theorem le_antisymm (a b : Liveness) : a ≤ b → b ≤ a → a = b := by
   cases a <;> cases b <;> simp_all [le_def, le]
 
 @[simp, grind .]
-theorem le_join_left (a b : Liveness) : a ≤ a ⊔ b := by
-  cases a <;> cases b <;> simp [join]
+theorem le_join_left (a b : Liveness) : a ≤ a ⊔ b := by cases a <;> cases b <;> simp [join]
 
 @[simp, grind .]
-theorem le_join_right (a b : Liveness) : b ≤ a ⊔ b := by
-  cases a <;> cases b <;> simp [join]
+theorem le_join_right (a b : Liveness) : b ≤ a ⊔ b := by cases a <;> cases b <;> simp [join]
 
 theorem join_le (a b c : Liveness) : a ≤ c → b ≤ c → a ⊔ b ≤ c := by
   intros

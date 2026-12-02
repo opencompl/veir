@@ -7,7 +7,6 @@ Hand-written custom printers for `func` operations whose syntax cannot be
 expressed declaratively (mirroring MLIR's `hasCustomAssemblyFormat`), plus the
 `HasCustomPrinting` instance registering them.
 -/
-
 public import Veir.Printer.CustomPrinting
 public import Veir.Dialects.Func.OpInfo
 
@@ -31,8 +30,9 @@ def Func.printFuncFunc : Printer.CustomPrinter GlobalOpCode := fun op => do
   -- ` @name` with optional visibility, like MLIR's `printFunctionOp` does
   -- `visibility` is stored in `extra` if present (e.g. `"private"`).
   let visibility? := props.extra.entries.find? fun (k, _) => k == "sym_visibility".toUTF8
-  let extraWithoutVisibility := DictionaryAttr.fromArray (props.extra.entries.filter fun (k, value) =>
-    k != "sym_visibility".toUTF8 || !value.isa StringAttr)
+  let extraWithoutVisibility :=
+    DictionaryAttr.fromArray (props.extra.entries.filter fun (k, value) =>
+      k != "sym_visibility".toUTF8 || ! value.isa StringAttr)
   let operationAttrs := op.getAttributes! ctx
   printString " "
   if let some (_, .stringAttr vis) := visibility? then
@@ -78,15 +78,14 @@ def Func.printFuncFunc : Printer.CustomPrinter GlobalOpCode := fun op => do
     printString ")"
   -- Property attributes and operation attributes use separate dictionaries in VeIR.
   printOptionalAttrDictWithKeyword extraWithoutVisibility
-  printOptionalAttrDictWithKeyword operationAttrs
-    #["sym_name", "sym_visibility", "function_type"]
+  printOptionalAttrDictWithKeyword operationAttrs #["sym_name", "sym_visibility", "function_type"]
   -- Body if not external, like MLIR's `if (!body.empty()) p.printRegion(body, false)`
   if !isExternal then
     printString " "
     printRegion region
 
-instance {GlobalOpCode : Type} [IsOpCode GlobalOpCode]
-    [HasDialect GlobalOpCode Func] : HasCustomPrinting Func GlobalOpCode where
+instance {GlobalOpCode : Type} [IsOpCode GlobalOpCode] [HasDialect GlobalOpCode Func]
+    : HasCustomPrinting Func GlobalOpCode where
   customPrinter?
     | .func => some (Func.printFuncFunc (GlobalOpCode := GlobalOpCode))
     | _ => none

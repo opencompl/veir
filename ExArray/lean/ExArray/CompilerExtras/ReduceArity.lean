@@ -14,7 +14,6 @@ open Std (HashMap HashSet)
 
 public section
 
-
 namespace Lean.Compiler.LCNF.Extras
 /-!
 # Function arity reduction
@@ -46,9 +45,9 @@ We assume this limitation is irrelevant in practice.
 New features:
 - handle recursive functions (cf https://github.com/leanprover/lean4/issues/13355)
   ```
-    def ff (x y : Nat) : Nat := 
+    def ff (x y : Nat) : Nat :=
       match x with
-      | 0 => 0 
+      | 0 => 0
       | x + 1 => 1 + ff x (x + y)
   ```
 - add track dependencies for cases with a single alternative
@@ -58,8 +57,10 @@ whose name ends with Impl.
 
 namespace FindUsed
 
-/-- The context keeps track of the name and parameters of the function we are
-  compiling to handle recursive calls. -/
+/--
+The context keeps track of the name and parameters of the function we are
+compiling to handle recursive calls.
+-/
 structure Context where
   decl : Decl .pure
   params : FVarIdSet
@@ -87,12 +88,12 @@ abbrev FindUsedM := ReaderT Context <| StateRefT State CompilerM
 
 /-- Record the fact that `rhs` depends on `lhs` to the system. -/
 def emitEq (lhs : Array FVarId) (rhs : FVarId) : FindUsedM Unit :=
-  modify (fun s => {s with 
-    equations := s.equations.insert rhs <| (s.equations.getD rhs #[]) ++ lhs})
+  modify
+    (fun s => { s with equations := s.equations.insert rhs <| (s.equations.getD rhs #[]) ++ lhs })
 
 /-- Record the fact that `rhs` is needed. -/
 def emitFact (rhs : FVarId) : FindUsedM Unit :=
-  modify (fun s => {s with facts := s.facts.insert rhs})
+  modify (fun s => { s with facts := s.facts.insert rhs })
 
 def emitFactArg (rhs : Arg .pure) : FindUsedM Unit :=
   match rhs with
@@ -104,11 +105,14 @@ def emitEqArg (lhs : Arg .pure) (rhs : FVarId) : FindUsedM Unit := do
   | .fvar fvarId => emitEq #[fvarId] rhs
   | .erased | .type .. => return ()
 
-def addDecl (decl : FunDecl .pure) : FindUsedM Unit := 
-  modify (fun s => {s with decls := s.decls.insert decl.fvarId (decl.params.map (·.fvarId))})
+def addDecl (decl : FunDecl .pure) : FindUsedM Unit :=
+  modify (fun s => { s with decls := s.decls.insert decl.fvarId (decl.params.map (·.fvarId)) })
 
 def gatherArgs (init : Array FVarId := #[]) (args : Array (Arg .pure)) :=
-  args.foldl (init := init) (fun a v => match v with | .fvar fvar => a.push fvar | _ => a)
+  args.foldl (init := init) (fun a v =>
+    match v with
+    | .fvar fvar => a.push fvar
+    | _ => a)
 
 def visitLetValue (var : FVarId) (e : LetValue .pure) : FindUsedM Unit := do
   match e with
@@ -148,7 +152,7 @@ partial def visit (code : Code .pure) : FindUsedM Unit := do
     else
       emitFact c.discr
       c.alts.forM fun alt => visit alt.getCode
-  | .jmp id args => 
+  | .jmp id args =>
     let params ← getFunDecl (pu := .pure) id
     for param in params.params, arg in args do
       emitEqArg arg param.fvarId
@@ -168,9 +172,11 @@ partial def solve (eqs : State) : FVarIdHashSet := Id.run do
     pure <| go eqs state wl
 where
   go eqs state wl := Id.run do
-    let .some var := wl.back? | pure state
+    let .some var := wl.back?
+      | pure state
     let mut wl := wl.pop
-    let some vars := eqs[var]? | go eqs state wl
+    let some vars := eqs[var]?
+      | go eqs state wl
     let mut state := state
     for v in vars do
       if ¬ state.contains v then
@@ -199,8 +205,10 @@ abbrev ReduceM := ReaderT Context <| StateT State CompilerM
 partial def reduce (code : Code .pure) : ReduceM (Code .pure) := do
   match code with
   | .let decl k =>
-    let .const declName _ args := decl.value | do return code.updateLet! decl (← reduce k)
-    unless declName == (← read).decl.name do return code.updateLet! decl (← reduce k)
+    let .const declName _ args := decl.value
+      | do return code.updateLet! decl (← reduce k)
+    unless declName == (← read).decl.name do
+      return code.updateLet! decl (← reduce k)
     let liveVars := (← read).liveVars
     let params := (← read).decl.params
     let mut argsNew := #[]
@@ -212,7 +220,7 @@ partial def reduce (code : Code .pure) : ReduceM (Code .pure) := do
       argsNew := argsNew.push arg
     let decl ← decl.updateValue (.const (← read).auxDeclName [] argsNew)
     return code.updateLet! decl (← reduce k)
-  | .fun decl k  =>
+  | .fun decl k =>
     let decl ← decl.updateValue (← reduce decl.value)
     return code.updateFun! decl (← reduce k)
   | .jp decl k =>
@@ -236,7 +244,8 @@ partial def reduce (code : Code .pure) : ReduceM (Code .pure) := do
     else
       let alts ← c.alts.mapMonoM fun alt => return alt.updateCode (← reduce alt.getCode)
       return code.updateAlts! alts
-  | .unreach .. | .return .. => return code
+  | .unreach .. | .return .. =>
+    return code
   | .jmp fvarId args =>
     let liveVars := (← read).liveVars
     let used := (← get).used[fvarId]!
@@ -250,16 +259,20 @@ end ReduceArity
 
 open FindUsed ReduceArity Internalize
 
-/-- Emit an error in case the function is called `...Impl` and still has arguments
-whose names are of the form `GHOST...`. -/
+/--
+Emit an error in case the function is called `...Impl` and still has arguments
+whose names are of the form `GHOST...`.
+-/
 def checkParamsForGhosts (params : Array (Param .pure)) (decl : Decl .pure) : CompilerM Unit := do
-  let .str _ name := decl.name | return
-  unless name.endsWith "Impl" do return
+  let .str _ name := decl.name
+    | return
+  unless name.endsWith "Impl" do
+    return
   for param in params do
     trace[Compiler.reduceArity2] "vetting {param.binderName}"
     if let .str _ s := param.binderName then
       if s.startsWith "GHOST" then
-        logError  m!"Ghost parameter {param.binderName} has not been eliminated in {decl.name}!"
+        logError m!"Ghost parameter {param.binderName} has not been eliminated in {decl.name}!"
 
 def Decl.reduceArity (decl : Decl .pure) : CompilerM (Array (Decl .pure)) := do
   match decl.value with
@@ -277,7 +290,10 @@ def Decl.reduceArity (decl : Decl .pure) : CompilerM (Array (Decl .pure)) := do
       let mkAuxDecl : CompilerM (Decl .pure) := do
         let params := decl.params.filter fun param => used.contains param.fvarId
         checkParamsForGhosts params decl
-        let value  ← decl.value.mapCodeM reduce |>.run { liveVars := used, decl := decl, auxDeclName := auxName } |>.run' ⟨{}⟩
+        let value ←
+          decl.value.mapCodeM reduce
+            |>.run { liveVars := used, decl := decl, auxDeclName := auxName }
+            |>.run' ⟨{}⟩
         let type ← code.inferType
         let type ← mkForallParams params type
         let auxDecl := { decl with name := auxName, levelParams := [], type, params, value }
@@ -294,7 +310,7 @@ def Decl.reduceArity (decl : Decl .pure) : CompilerM (Array (Decl .pure)) := do
         let decl := { decl with params, value, inlineAttr? := some .inline, recursive := false }
         decl.saveMono
         return decl
-      let unusedParams := decl.params.filter fun param => !used.contains param.fvarId
+      let unusedParams := decl.params.filter fun param => ! used.contains param.fvarId
       let auxDecl ← mkAuxDecl
       let decl ← updateDecl |>.run' {}
       eraseParams unusedParams
@@ -305,8 +321,8 @@ def reduceArity (occ := 0) : Pass where
   phase := .mono
   phaseOut := .mono
   occurrence := occ
-  name  := `reduceArity2
-  run   := fun decls => do
+  name := `reduceArity2
+  run := fun decls => do
     let decls ← toposortDecls decls
     decls.foldlM (init := #[]) fun decls decl => return decls ++ (← Decl.reduceArity decl)
 

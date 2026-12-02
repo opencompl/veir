@@ -30,8 +30,9 @@ deriving DecidableEq, BEq, Hashable
 The constant-like operations nested (at any depth) under `op`, in program
 order, appended to `acc`. `op` itself is not included.
 -/
-partial def nestedConstantOps (op : OperationPtr) (ctx : IRContext OpCode)
-    (acc : Array OperationPtr := #[]) : Array OperationPtr := Id.run do
+partial def nestedConstantOps
+    (op : OperationPtr) (ctx : IRContext OpCode) (acc : Array OperationPtr := #[])
+    : Array OperationPtr := Id.run do
   let mut acc := acc
   for region in op.getRegions! ctx do
     let mut block? := region.getFirstBlock! ctx
@@ -46,25 +47,25 @@ partial def nestedConstantOps (op : OperationPtr) (ctx : IRContext OpCode)
   return acc
 
 /-- Unique and hoist every constant-like operation nested under `top`. -/
-public def run (ctx : WfIRContext OpCode) (top : OperationPtr) :
-    WfIRContext OpCode := Id.run do
+public def run (ctx : WfIRContext OpCode) (top : OperationPtr) : WfIRContext OpCode := Id.run do
   let mut ctx := ctx
   let mut canonical : Std.HashMap Key OperationPtr := {}
   let mut lastHoisted : Std.HashMap RegionPtr OperationPtr := {}
   for op in nestedConstantOps top ctx.raw do
     let opType := op.getOpType! ctx.raw
-    let some scope :=
-        (op.getParentRegion! ctx.raw).get!.nearestPossiblyIsolatedScope? ctx.raw
+    let some scope := (op.getParentRegion! ctx.raw).get!.nearestPossiblyIsolatedScope? ctx.raw
       | continue
     let key : Key := {
       kind := ⟨opType, op.getProperties! ctx.raw opType⟩
       resultType := (op.getResult 0 : ValuePtr).getType! ctx.raw
-      scope }
+      scope
+    }
     if let some existing := canonical[key]? then
       ctx := WfRewriter.replaceOp! ctx op existing
       continue
     canonical := canonical.insert key op
-    let ip := match lastHoisted[scope]? with
+    let ip :=
+      match lastHoisted[scope]? with
       | some last =>
         match last.getNextOp! ctx.raw with
         | some next => .before next

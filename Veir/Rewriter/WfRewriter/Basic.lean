@@ -11,18 +11,20 @@ variable {OpInfo : Type} [HasOpInfo OpInfo]
 
 /-- Insert an operation at a given location. -/
 @[inline]
-def WfRewriter.insertOp (wfCtx : WfIRContext OpInfo) (newOp : OperationPtr)
-    (insertionPoint : InsertPoint)
+def WfRewriter.insertOp
+    (wfCtx : WfIRContext OpInfo) (newOp : OperationPtr) (insertionPoint : InsertPoint)
     (newOpIn : newOp.InBounds wfCtx.raw := by grind)
     (insIn : insertionPoint.InBounds wfCtx.raw := by grind)
     : Option (WfIRContext OpInfo) := do
   rlet ctx ← Rewriter.insertOp wfCtx newOp insertionPoint newOpIn insIn (by grind)
   return ⟨ctx, by grind [Rewriter.insertOp_WellFormed]⟩
 
-/-- Insert an operation at a given location, panicking if the insertion point is out of bounds,
-if the new operation is out of bounds, or if the insertion point doesn't have a parent block. -/
-def WfRewriter.insertOp! (wfCtx : WfIRContext OpInfo) (newOp : OperationPtr)
-    (insertionPoint : InsertPoint)
+/--
+Insert an operation at a given location, panicking if the insertion point is out of bounds,
+if the new operation is out of bounds, or if the insertion point doesn't have a parent block.
+-/
+def WfRewriter.insertOp!
+    (wfCtx : WfIRContext OpInfo) (newOp : OperationPtr) (insertionPoint : InsertPoint)
     : WfIRContext OpInfo :=
   if newOpIn : newOp.InBounds wfCtx.raw then
     if insIn : insertionPoint.InBounds wfCtx.raw then
@@ -37,17 +39,17 @@ def WfRewriter.insertOp! (wfCtx : WfIRContext OpInfo) (newOp : OperationPtr)
 
 /-- Detach an operation from its parent. -/
 @[inline]
-def WfRewriter.detachOp (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
-    (hIn : op.InBounds wfCtx.raw)
-    (hasParent : (op.getParent! wfCtx.raw).isSome)
+def WfRewriter.detachOp
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+    (hIn : op.InBounds wfCtx.raw) (hasParent : (op.getParent! wfCtx.raw).isSome)
     : WfIRContext OpInfo :=
-  ⟨Rewriter.detachOp wfCtx op (by grind) hIn (by grind),
-    by grind [Rewriter.detachOp_WellFormed]⟩
+  ⟨Rewriter.detachOp wfCtx op (by grind) hIn (by grind), by grind [Rewriter.detachOp_WellFormed]⟩
 
-/-- Detach an operation from its parent, panicking if the operation is out of bounds or if it
-does not have a parent. -/
-def WfRewriter.detachOp! (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
-    : WfIRContext OpInfo :=
+/--
+Detach an operation from its parent, panicking if the operation is out of bounds or if it
+does not have a parent.
+-/
+def WfRewriter.detachOp! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) : WfIRContext OpInfo :=
   if hIn : op.InBounds wfCtx.raw then
     if hasParent : (op.getParent! wfCtx.raw).isSome then
       WfRewriter.detachOp wfCtx op hIn hasParent
@@ -61,11 +63,12 @@ Detach an operation from its parent if it has one.
 If it has no parent, return the context unchanged.
 -/
 @[inline]
-def WfRewriter.detachOpIfAttached (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
-    (hop : op.InBounds wfCtx.raw := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.detachOpIfAttached wfCtx op (by grind) hop,
-    by grind [Rewriter.detachOpIfAttached_WellFormed]⟩
+def WfRewriter.detachOpIfAttached
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (hop : op.InBounds wfCtx.raw := by grind)
+    : WfIRContext OpInfo := ⟨
+  Rewriter.detachOpIfAttached wfCtx op (by grind) hop,
+  by grind [Rewriter.detachOpIfAttached_WellFormed]
+⟩
 
 /--
 Detach an operation from its parent if it has one, panicking if the operation is out of bounds.
@@ -80,20 +83,18 @@ def WfRewriter.detachOpIfAttached! (wfCtx : WfIRContext OpInfo) (op : OperationP
 
 /-- Erase an operation. -/
 @[inline]
-def WfRewriter.eraseOp (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+def WfRewriter.eraseOp
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
     (opRegions : op.getNumRegions! wfCtx.raw = 0 := by grind)
-    (opUses : !op.hasUses! wfCtx.raw := by grind)
-    (hOp : op.InBounds wfCtx.raw := by grind)
+    (opUses : ! op.hasUses! wfCtx.raw := by grind) (hOp : op.InBounds wfCtx.raw := by grind)
     : WfIRContext OpInfo :=
-  ⟨Rewriter.eraseOp wfCtx op (by grind) hOp,
-    by grind [Rewriter.eraseOp_WellFormed]⟩
+  ⟨Rewriter.eraseOp wfCtx op (by grind) hOp, by grind [Rewriter.eraseOp_WellFormed]⟩
 
 /-- Erase an operation, panicking if the operation is out of bounds, has regions, or has uses. -/
-def WfRewriter.eraseOp! (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
-    : WfIRContext OpInfo :=
+def WfRewriter.eraseOp! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) : WfIRContext OpInfo :=
   if hOp : op.InBounds wfCtx.raw then
     if opRegions : op.getNumRegions! wfCtx.raw = 0 then
-      if opUses : !op.hasUses! wfCtx.raw then
+      if opUses : ! op.hasUses! wfCtx.raw then
         WfRewriter.eraseOp wfCtx op opRegions opUses hOp
       else
         panic! "WfRewriter.eraseOp! failed: operation has uses"
@@ -104,18 +105,20 @@ def WfRewriter.eraseOp! (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
 
 /-- Insert a block at a given location. -/
 @[inline]
-def WfRewriter.insertBlock (wfCtx : WfIRContext OpInfo) (newBlock : BlockPtr)
-    (insertionPoint : BlockInsertPoint)
+def WfRewriter.insertBlock
+    (wfCtx : WfIRContext OpInfo) (newBlock : BlockPtr) (insertionPoint : BlockInsertPoint)
     (newBlockIn : newBlock.InBounds wfCtx.raw := by grind)
     (insIn : insertionPoint.InBounds wfCtx.raw := by grind)
     : Option (WfIRContext OpInfo) := do
   rlet h: ctx ← Rewriter.insertBlock wfCtx newBlock insertionPoint newBlockIn insIn (by grind)
   return ⟨ctx, by grind [Rewriter.insertBlock_WellFormed]⟩
 
-/-- Insert a block at a given location, panicking if the insertion point is out of bounds,
-if the new block is out of bounds, or if the insertion point doesn't have a parent region. -/
-def WfRewriter.insertBlock! (wfCtx : WfIRContext OpInfo) (newBlock : BlockPtr)
-    (insertionPoint : BlockInsertPoint)
+/--
+Insert a block at a given location, panicking if the insertion point is out of bounds,
+if the new block is out of bounds, or if the insertion point doesn't have a parent region.
+-/
+def WfRewriter.insertBlock!
+    (wfCtx : WfIRContext OpInfo) (newBlock : BlockPtr) (insertionPoint : BlockInsertPoint)
     : WfIRContext OpInfo :=
   if newBlockIn : newBlock.InBounds wfCtx.raw then
     if insIn : insertionPoint.InBounds wfCtx.raw then
@@ -130,16 +133,20 @@ def WfRewriter.insertBlock! (wfCtx : WfIRContext OpInfo) (newBlock : BlockPtr)
 
 /-- Replace the operand of an operation with a new value. -/
 @[inline]
-def WfRewriter.replaceOperand (wfCtx : WfIRContext OpInfo) (use : OpOperandPtr) (newValue : ValuePtr)
-    (useIn : use.InBounds wfCtx.raw := by grind)
-    (newIn : newValue.InBounds wfCtx.raw := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.replaceUse wfCtx use newValue useIn newIn (by grind),
-    by grind [Rewriter.replaceUse_WellFormed]⟩
+def WfRewriter.replaceOperand
+    (wfCtx : WfIRContext OpInfo) (use : OpOperandPtr) (newValue : ValuePtr)
+    (useIn : use.InBounds wfCtx.raw := by grind) (newIn : newValue.InBounds wfCtx.raw := by grind)
+    : WfIRContext OpInfo := ⟨
+  Rewriter.replaceUse wfCtx use newValue useIn newIn (by grind),
+  by grind [Rewriter.replaceUse_WellFormed]
+⟩
 
-/-- Replace the operand of an operation with a new value, panicking if the operand use or the new
-value is out of bounds. -/
-def WfRewriter.replaceOperand! (wfCtx : WfIRContext OpInfo) (use : OpOperandPtr) (newValue : ValuePtr)
+/--
+Replace the operand of an operation with a new value, panicking if the operand use or the new
+value is out of bounds.
+-/
+def WfRewriter.replaceOperand!
+    (wfCtx : WfIRContext OpInfo) (use : OpOperandPtr) (newValue : ValuePtr)
     : WfIRContext OpInfo :=
   if useIn : use.InBounds wfCtx.raw then
     if newIn : newValue.InBounds wfCtx.raw then
@@ -151,13 +158,16 @@ def WfRewriter.replaceOperand! (wfCtx : WfIRContext OpInfo) (use : OpOperandPtr)
 
 /-- Set the attributes of an operation. -/
 @[inline]
-def WfRewriter.setAttributes (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (newAttrs : DictionaryAttr)
-    (opIn : op.InBounds wfCtx.raw := by grind) : WfIRContext OpInfo :=
-  ⟨Rewriter.setAttributes wfCtx.raw op newAttrs opIn,
-    by grind [Rewriter.setAttributes_WellFormed]⟩
+def WfRewriter.setAttributes
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+    (newAttrs : DictionaryAttr)
+    (opIn : op.InBounds wfCtx.raw := by grind)
+    : WfIRContext OpInfo :=
+  ⟨Rewriter.setAttributes wfCtx.raw op newAttrs opIn, by grind [Rewriter.setAttributes_WellFormed]⟩
 
 /-- Set the attributes of an operation, panicking if the operation is out of bounds. -/
-def WfRewriter.setAttributes! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (newAttrs : DictionaryAttr)
+def WfRewriter.setAttributes!
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (newAttrs : DictionaryAttr)
     : WfIRContext OpInfo :=
   if hop : op.InBounds wfCtx.raw then
     WfRewriter.setAttributes wfCtx op newAttrs hop
@@ -166,23 +176,26 @@ def WfRewriter.setAttributes! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (
 
 /-- Set the properties of an operation. -/
 @[inline]
-def WfRewriter.setProperties {Dialect : Type} [HasOpInfo Dialect]
-    [HasDialect OpInfo Dialect] (wfCtx : WfIRContext OpInfo)
-    (op : OperationPtr) (opCode : Dialect) (newProps : propertiesOf opCode)
+def WfRewriter.setProperties
+    {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialect]
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+    (opCode : Dialect) (newProps : propertiesOf opCode)
     (opIn : op.InBounds wfCtx.raw := by grind)
-    (hprop : op.getOpType! wfCtx.raw = opCode := by grind) :
-    WfIRContext OpInfo :=
-  ⟨Rewriter.setProperties wfCtx.raw op opCode newProps opIn hprop,
-    by grind [Rewriter.setProperties_WellFormed]⟩
+    (hprop : op.getOpType! wfCtx.raw = opCode := by grind)
+    : WfIRContext OpInfo := ⟨
+  Rewriter.setProperties wfCtx.raw op opCode newProps opIn hprop,
+  by grind [Rewriter.setProperties_WellFormed]
+⟩
 
 /--
 Set the properties of an operation, panicking if the operation is out of bounds, or if the
 property types don't match.
 -/
-def WfRewriter.setProperties! {Dialect : Type} [HasOpInfo Dialect]
-    [HasDialect OpInfo Dialect] (wfCtx : WfIRContext OpInfo)
-    (op : OperationPtr) (opCode : Dialect) (newProperties : propertiesOf opCode) :
-    WfIRContext OpInfo :=
+def WfRewriter.setProperties!
+    {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialect]
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+    (opCode : Dialect) (newProperties : propertiesOf opCode)
+    : WfIRContext OpInfo :=
   if opIn : op.InBounds wfCtx.raw then
     if hprop : op.getOpType! wfCtx.raw = opCode then
       WfRewriter.setProperties wfCtx op opCode newProperties opIn hprop
@@ -193,10 +206,14 @@ def WfRewriter.setProperties! {Dialect : Type} [HasOpInfo Dialect]
 
 /-- Set the type of a value. -/
 @[inline]
-def WfRewriter.setType (wfCtx : WfIRContext OpInfo) (value : ValuePtr) (newType : TypeAttr)
-    (hvalue : value.InBounds wfCtx.raw := by grind) : WfIRContext OpInfo :=
-  ⟨Rewriter.setType wfCtx.raw value newType hvalue,
-    by grind [IRContext.wellFormed_rewriter_setType]⟩
+def WfRewriter.setType
+    (wfCtx : WfIRContext OpInfo) (value : ValuePtr)
+    (newType : TypeAttr)
+    (hvalue : value.InBounds wfCtx.raw := by grind)
+    : WfIRContext OpInfo := ⟨
+  Rewriter.setType wfCtx.raw value newType hvalue,
+  by grind [IRContext.wellFormed_rewriter_setType]
+⟩
 
 /-- Set the type of a value, panicking if the value is out of bounds. -/
 def WfRewriter.setType! (wfCtx : WfIRContext OpInfo) (value : ValuePtr) (newType : TypeAttr)
@@ -207,24 +224,28 @@ def WfRewriter.setType! (wfCtx : WfIRContext OpInfo) (value : ValuePtr) (newType
     panic! "WfRewriter.setType! failed: value is out of bounds"
 
 /-- Replace a value with another value. -/
-def WfRewriter.replaceValue (ctx: WfIRContext OpInfo) (oldValue: ValuePtr) (newValue: ValuePtr)
-    (neValues : oldValue ≠ newValue := by grind)
-    (oldIn: oldValue.InBounds ctx.raw := by grind)
-    (newIn: newValue.InBounds ctx.raw := by grind) : WfIRContext OpInfo := Id.run do
+def WfRewriter.replaceValue
+    (ctx : WfIRContext OpInfo)
+    (oldValue : ValuePtr) (newValue : ValuePtr) (neValues : oldValue ≠ newValue := by grind)
+    (oldIn : oldValue.InBounds ctx.raw := by grind) (newIn : newValue.InBounds ctx.raw := by grind)
+    : WfIRContext OpInfo := Id.run do
   match h : oldValue.getFirstUse ctx.raw with
   | none => return ctx
   | some firstUse =>
     let ctx := Rewriter.replaceUse ctx.raw firstUse newValue
     replaceValue ⟨ctx, by grind [Rewriter.replaceUse_WellFormed]⟩ oldValue newValue
-  termination_by (ValuePtr.defUseArray oldValue ctx.raw ctx.wellFormed oldIn).size
-  decreasing_by
-    rename_i oldCtx
-    rw [ValuePtr.defUseArray_Rewriter_replaceUse_oldValue] <;>
-      grind [ValuePtr.defUseArray_contains_operand_use]
+termination_by (ValuePtr.defUseArray oldValue ctx.raw ctx.wellFormed oldIn).size
+decreasing_by
+  rename_i oldCtx
+  rw [ValuePtr.defUseArray_Rewriter_replaceUse_oldValue]
+    <;> grind [ValuePtr.defUseArray_contains_operand_use]
 
-/-- Replace a value with another value, panicking if the two values are equal, or if either value
-is out of bounds. -/
-def WfRewriter.replaceValue! (wfCtx : WfIRContext OpInfo) (oldValue : ValuePtr) (newValue : ValuePtr)
+/--
+Replace a value with another value, panicking if the two values are equal, or if either value
+is out of bounds.
+-/
+def WfRewriter.replaceValue!
+    (wfCtx : WfIRContext OpInfo) (oldValue : ValuePtr) (newValue : ValuePtr)
     : WfIRContext OpInfo :=
   if neValues : oldValue ≠ newValue then
     if oldIn : oldValue.InBounds wfCtx.raw then
@@ -242,12 +263,11 @@ Replace all results of an operation with the results of another.
 Erase the replaced operation.
 -/
 @[inline]
-def WfRewriter.replaceOp? (wfCtx : WfIRContext OpInfo) (oldOp newOp : OperationPtr)
-    (opNe : oldOp ≠ newOp := by grind)
+def WfRewriter.replaceOp?
+    (wfCtx : WfIRContext OpInfo) (oldOp newOp : OperationPtr) (opNe : oldOp ≠ newOp := by grind)
     (hpar : (oldOp.getParent! wfCtx.raw).isSome = true := by grind)
     (noRegions : oldOp.getNumRegions! wfCtx.raw = 0 := by grind)
-    (oldIn : oldOp.InBounds wfCtx.raw := by grind)
-    (newIn : newOp.InBounds wfCtx.raw := by grind)
+    (oldIn : oldOp.InBounds wfCtx.raw := by grind) (newIn : newOp.InBounds wfCtx.raw := by grind)
     : Option (WfIRContext OpInfo) := do
   rlet h: ctx ← Rewriter.replaceOp? wfCtx oldOp newOp oldIn newIn (by grind) (by grind)
   return ⟨ctx, by apply IRContext.wellFormed_replaceOp? (hNewCtx := h) <;> grind⟩
@@ -264,7 +284,8 @@ def WfRewriter.replaceOp! (wfCtx : WfIRContext OpInfo) (oldOp newOp : OperationP
       if noRegions : oldOp.getNumRegions! wfCtx.raw = 0 then
         if oldIn : oldOp.InBounds wfCtx.raw then
           if newIn : newOp.InBounds wfCtx.raw then
-            if let some ctx := WfRewriter.replaceOp? wfCtx oldOp newOp opNe hpar noRegions oldIn newIn then
+            if let some ctx :=
+                WfRewriter.replaceOp? wfCtx oldOp newOp opNe hpar noRegions oldIn newIn then
               ctx
             else
               panic! "WfRewriter.replaceOp! failed: operations have different numbers of results"
@@ -281,7 +302,8 @@ def WfRewriter.replaceOp! (wfCtx : WfIRContext OpInfo) (oldOp newOp : OperationP
 
 /-- Create a new block and insert it at a given location. -/
 @[inline]
-def WfRewriter.createBlock (wfCtx : WfIRContext OpInfo)
+def WfRewriter.createBlock
+    (wfCtx : WfIRContext OpInfo)
     (argTypes : Array TypeAttr)
     (insertionPoint : Option BlockInsertPoint)
     (hip : insertionPoint.maybe BlockInsertPoint.InBounds wfCtx.raw)
@@ -289,10 +311,12 @@ def WfRewriter.createBlock (wfCtx : WfIRContext OpInfo)
   rlet (ctx, blk) ← Rewriter.createBlock wfCtx argTypes insertionPoint (by grind) hip
   return (⟨ctx, by grind [Rewriter.createBlock_WellFormed]⟩, blk)
 
-/-- Create a new block and insert it at a given location, panicking if the insertion point is out
-of bounds or if the block could not be created. -/
-def WfRewriter.createBlock! (wfCtx : WfIRContext OpInfo)
-    (argTypes : Array TypeAttr)
+/--
+Create a new block and insert it at a given location, panicking if the insertion point is out
+of bounds or if the block could not be created.
+-/
+def WfRewriter.createBlock!
+    (wfCtx : WfIRContext OpInfo) (argTypes : Array TypeAttr)
     (insertionPoint : Option BlockInsertPoint)
     : WfIRContext OpInfo × BlockPtr :=
   match insertionPoint with
@@ -316,20 +340,23 @@ This replaces all existing block arguments with new ones of the given types, so 
 arguments must have no uses.
 -/
 @[inline]
-def WfRewriter.setBlockArguments (wfCtx : WfIRContext OpInfo) (blockPtr : BlockPtr)
+def WfRewriter.setBlockArguments
+    (wfCtx : WfIRContext OpInfo) (blockPtr : BlockPtr)
     (types : Array TypeAttr)
     (hblock : blockPtr.InBounds wfCtx.raw := by grind)
-    (noUses : ∀ blockArg ∈ blockPtr.getArguments! wfCtx.raw, ¬ blockArg.hasUses! wfCtx.raw := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.setBlockArguments wfCtx blockPtr types hblock,
-    by grind [IRContext.wellFormed_Rewriter_setBlockArguments]⟩
+    (noUses : ∀ blockArg ∈ blockPtr.getArguments! wfCtx.raw, ¬ blockArg.hasUses! wfCtx.raw := by
+      grind)
+    : WfIRContext OpInfo := ⟨
+  Rewriter.setBlockArguments wfCtx blockPtr types hblock,
+  by grind [IRContext.wellFormed_Rewriter_setBlockArguments]
+⟩
 
 /--
 Set the block arguments of a block, panicking if the block is out of bounds or if any existing
 block argument has uses.
 -/
-def WfRewriter.setBlockArguments! (wfCtx : WfIRContext OpInfo) (blockPtr : BlockPtr)
-    (types : Array TypeAttr)
+def WfRewriter.setBlockArguments!
+    (wfCtx : WfIRContext OpInfo) (blockPtr : BlockPtr) (types : Array TypeAttr)
     : WfIRContext OpInfo :=
   if hblock : blockPtr.InBounds wfCtx.raw then
     if noUses : ∀ blockArg ∈ blockPtr.getArguments! wfCtx.raw, ¬ blockArg.hasUses! wfCtx.raw then
@@ -347,8 +374,7 @@ def WfRewriter.createRegion (wfCtx : WfIRContext OpInfo)
   return (⟨ctx, by grind [IRContext.wellFormed_Rewriter_createRegion]⟩, reg)
 
 /-- Create a new region, panicking if the region could not be created. -/
-def WfRewriter.createRegion! (wfCtx : WfIRContext OpInfo)
-    : WfIRContext OpInfo × RegionPtr :=
+def WfRewriter.createRegion! (wfCtx : WfIRContext OpInfo) : WfIRContext OpInfo × RegionPtr :=
   if let some result := WfRewriter.createRegion wfCtx then
     result
   else
@@ -356,16 +382,19 @@ def WfRewriter.createRegion! (wfCtx : WfIRContext OpInfo)
 
 /-- Insert a region at the end of an operation's region list. -/
 @[inline]
-def WfRewriter.pushRegion (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (region : RegionPtr)
-    (hop : op.InBounds wfCtx.raw := by grind)
-    (hregion : region.InBounds wfCtx.raw := by grind)
+def WfRewriter.pushRegion
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (region : RegionPtr)
+    (hop : op.InBounds wfCtx.raw := by grind) (hregion : region.InBounds wfCtx.raw := by grind)
     (hRegionParent : region.getParent! wfCtx.raw = none := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.pushRegion wfCtx op region hop hregion hRegionParent,
-    by grind [IRContext.wellFormed_Rewriter_pushRegion]⟩
+    : WfIRContext OpInfo := ⟨
+  Rewriter.pushRegion wfCtx op region hop hregion hRegionParent,
+  by grind [IRContext.wellFormed_Rewriter_pushRegion]
+⟩
 
-/-- Insert a region at the end of an operation's region list, panicking if the operation or region
-is out of bounds, or if the region already has a parent. -/
+/--
+Insert a region at the end of an operation's region list, panicking if the operation or region
+is out of bounds, or if the region already has a parent.
+-/
 def WfRewriter.pushRegion! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (region : RegionPtr)
     : WfIRContext OpInfo :=
   if hop : op.InBounds wfCtx.raw then
@@ -381,14 +410,17 @@ def WfRewriter.pushRegion! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (reg
 
 /-- Insert a result at the end of an operation's result list. -/
 @[inline]
-def WfRewriter.pushResult (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (type : TypeAttr)
+def WfRewriter.pushResult
+    (wfCtx : WfIRContext OpInfo) (op : OperationPtr)
+    (type : TypeAttr)
     (hop : op.InBounds wfCtx.raw := by grind)
     : WfIRContext OpInfo :=
-  ⟨Rewriter.pushResult wfCtx op type hop,
-    by grind [IRContext.wellFormed_Rewriter_pushResult]⟩
+  ⟨Rewriter.pushResult wfCtx op type hop, by grind [IRContext.wellFormed_Rewriter_pushResult]⟩
 
-/-- Insert a result at the end of an operation's result list, panicking if the operation is out of
-bounds. -/
+/--
+Insert a result at the end of an operation's result list, panicking if the operation is out of
+bounds.
+-/
 def WfRewriter.pushResult! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (type : TypeAttr)
     : WfIRContext OpInfo :=
   if hop : op.InBounds wfCtx.raw then
@@ -398,16 +430,21 @@ def WfRewriter.pushResult! (wfCtx : WfIRContext OpInfo) (op : OperationPtr) (typ
 
 /-- Insert an operand at the end of an operation's operand list. -/
 @[inline]
-def WfRewriter.pushOperand (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (valuePtr : ValuePtr)
+def WfRewriter.pushOperand
+    (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (valuePtr : ValuePtr)
     (opPtrInBounds : opPtr.InBounds wfCtx.raw := by grind)
     (valueInBounds : valuePtr.InBounds wfCtx.raw := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.pushOperand wfCtx opPtr valuePtr opPtrInBounds valueInBounds (by grind),
-    by grind [Rewriter.pushOperand_WellFormed]⟩
+    : WfIRContext OpInfo := ⟨
+  Rewriter.pushOperand wfCtx opPtr valuePtr opPtrInBounds valueInBounds (by grind),
+  by grind [Rewriter.pushOperand_WellFormed]
+⟩
 
-/-- Insert an operand at the end of an operation's operand list, panicking if the operation or the
-value is out of bounds. -/
-def WfRewriter.pushOperand! (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (valuePtr : ValuePtr)
+/--
+Insert an operand at the end of an operation's operand list, panicking if the operation or the
+value is out of bounds.
+-/
+def WfRewriter.pushOperand!
+    (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (valuePtr : ValuePtr)
     : WfIRContext OpInfo :=
   if opPtrInBounds : opPtr.InBounds wfCtx.raw then
     if valueInBounds : valuePtr.InBounds wfCtx.raw then
@@ -419,16 +456,21 @@ def WfRewriter.pushOperand! (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) 
 
 /-- Insert a block operand at the end of an operation's block operand list. -/
 @[inline]
-def WfRewriter.pushBlockOperand (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (blockPtr : BlockPtr)
+def WfRewriter.pushBlockOperand
+    (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (blockPtr : BlockPtr)
     (opPtrInBounds : opPtr.InBounds wfCtx.raw := by grind)
     (blockInBounds : blockPtr.InBounds wfCtx.raw := by grind)
-    : WfIRContext OpInfo :=
-  ⟨Rewriter.pushBlockOperand wfCtx opPtr blockPtr opPtrInBounds blockInBounds (by grind),
-    by grind [Rewriter.pushBlockOperand_WellFormed]⟩
+    : WfIRContext OpInfo := ⟨
+  Rewriter.pushBlockOperand wfCtx opPtr blockPtr opPtrInBounds blockInBounds (by grind),
+  by grind [Rewriter.pushBlockOperand_WellFormed]
+⟩
 
-/-- Insert a block operand at the end of an operation's block operand list, panicking if the
-operation or the block is out of bounds. -/
-def WfRewriter.pushBlockOperand! (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (blockPtr : BlockPtr)
+/--
+Insert a block operand at the end of an operation's block operand list, panicking if the
+operation or the block is out of bounds.
+-/
+def WfRewriter.pushBlockOperand!
+    (wfCtx : WfIRContext OpInfo) (opPtr : OperationPtr) (blockPtr : BlockPtr)
     : WfIRContext OpInfo :=
   if opPtrInBounds : opPtr.InBounds wfCtx.raw then
     if blockInBounds : blockPtr.InBounds wfCtx.raw then
@@ -440,10 +482,13 @@ def WfRewriter.pushBlockOperand! (wfCtx : WfIRContext OpInfo) (opPtr : Operation
 
 /-- Create an operation and insert it at a given location. -/
 @[inline]
-def WfRewriter.createOp {Dialect : Type} [HasOpInfo Dialect]
-    [HasDialect OpInfo Dialect] (wfCtx : WfIRContext OpInfo) (opType : Dialect)
-    (resultTypes : Array TypeAttr) (operands : Array ValuePtr) (blockOperands : Array BlockPtr)
-    (regions : Array RegionPtr) (properties : propertiesOf opType)
+def WfRewriter.createOp
+    {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialect]
+    (wfCtx : WfIRContext OpInfo)
+    (opType : Dialect)
+    (resultTypes : Array TypeAttr)
+    (operands : Array ValuePtr) (blockOperands : Array BlockPtr) (regions : Array RegionPtr)
+    (properties : propertiesOf opType)
     (insertionPoint : Option InsertPoint)
     (hoper : ∀ oper, oper ∈ operands → oper.InBounds wfCtx.raw := by grind)
     (hblockOperands : ∀ oper, oper ∈ blockOperands → oper.InBounds wfCtx.raw := by grind)
@@ -459,8 +504,10 @@ Create an operation and insert it at a given location, panicking if any operand,
 or region is out of bounds, if the insertion point is out of bounds, or if the operation could
 not be created.
 -/
-def WfRewriter.createOp! {Dialect : Type} [HasOpInfo Dialect]
-    [HasDialect OpInfo Dialect] (wfCtx : WfIRContext OpInfo) (opType : Dialect)
+def WfRewriter.createOp!
+    {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpInfo Dialect]
+    (wfCtx : WfIRContext OpInfo)
+    (opType : Dialect)
     (resultTypes : Array TypeAttr) (operands : Array ValuePtr) (blockOperands : Array BlockPtr)
     (regions : Array RegionPtr) (properties : propertiesOf opType)
     (insertionPoint : Option InsertPoint)
@@ -470,12 +517,13 @@ def WfRewriter.createOp! {Dialect : Type} [HasOpInfo Dialect]
       if hregions : ∀ reg, reg ∈ regions → reg.InBounds wfCtx.raw then
         match insertionPoint with
         | none =>
-          WfRewriter.createOp wfCtx opType resultTypes operands blockOperands regions
-            properties none hoper hblockOperands hregions
+          WfRewriter.createOp wfCtx opType resultTypes operands blockOperands regions properties
+            none hoper hblockOperands hregions
         | some ip =>
           if hins : ip.InBounds wfCtx.raw then
-            if let some result := WfRewriter.createOp wfCtx opType resultTypes operands
-                blockOperands regions properties (some ip) hoper hblockOperands hregions then
+            if let some result :=
+                WfRewriter.createOp wfCtx opType resultTypes operands blockOperands regions
+                  properties (some ip) hoper hblockOperands hregions then
               result
             else
               panic! "WfRewriter.createOp! failed: could not insert operation at insertion point"

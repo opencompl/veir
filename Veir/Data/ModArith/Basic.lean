@@ -11,5 +11,4 @@ The value denoted by `mod_arith.constant` is the canonical representative of
 its integer attribute modulo `modulus`.
 -/
 @[expose]
-def constant (modulus value : Int) : Int :=
-  value % modulus
+def constant (modulus value : Int) : Int := value % modulus

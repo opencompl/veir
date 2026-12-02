@@ -21,8 +21,7 @@ example : diverge 0 = .ub none := by
     exact ih
 
 /-- `ub` is below every outcome. -/
-example (x : Interp Nat) : Lean.Order.PartialOrder.rel (.ub none) x :=
-  Interp.rel_iff.mpr (.inl rfl)
+example (x : Interp Nat) : Lean.Order.PartialOrder.rel (.ub none) x := Interp.rel_iff.mpr (.inl rfl)
 
 /-- Nothing else is. -/
 example : ¬ Lean.Order.PartialOrder.rel (.fail none : Interp Nat) (.ub none) := by

@@ -14,23 +14,35 @@ private def parseSymName? (s : String) : Option String :=
 
 -- Functions are symbols, and so are operations such as globals that are not functions.
 
-#guard parseSymName? r#""func.func"() <{function_type = () -> (), sym_name = "f"}> ({
-}) : () -> ()"# = some "f"
-#guard parseSymName? r#""llvm.mlir.global"() <{global_type = i32, linkage = #llvm.linkage<internal>, sym_name = "x"}> ({
-}) : () -> ()"# = some "x"
+#guard parseSymName?
+    r#""func.func"() <{function_type = () -> (), sym_name = "f"}> ({
+}) : () -> ()"#
+  = some "f"
+#guard parseSymName?
+    r#""llvm.mlir.global"() <{global_type = i32, linkage = #llvm.linkage<internal>, sym_name = "x"}> ({
+}) : () -> ()"#
+  = some "x"
 
 -- `pdl.pattern` and `builtin.module` are optional symbols: as in MLIR, they are only symbols
 -- when they have a name.
 
-#guard parseSymName? r#""pdl.pattern"() <{benefit = 1 : i16, sym_name = "p"}> ({
-}) : () -> ()"# = some "p"
-#guard parseSymName? r#""pdl.pattern"() <{benefit = 1 : i16}> ({
-}) : () -> ()"# = none
+#guard parseSymName?
+    r#""pdl.pattern"() <{benefit = 1 : i16, sym_name = "p"}> ({
+}) : () -> ()"#
+  = some "p"
+#guard parseSymName?
+    r#""pdl.pattern"() <{benefit = 1 : i16}> ({
+}) : () -> ()"#
+  = none
 
-#guard parseSymName? r#""builtin.module"() <{sym_name = "m"}> ({
-}) : () -> ()"# = some "m"
-#guard parseSymName? r#""builtin.module"() ({
-}) : () -> ()"# = none
+#guard parseSymName?
+    r#""builtin.module"() <{sym_name = "m"}> ({
+}) : () -> ()"#
+  = some "m"
+#guard parseSymName?
+    r#""builtin.module"() ({
+}) : () -> ()"#
+  = none
 
 -- An operation which is not a symbol.
 
@@ -42,7 +54,9 @@ private def parseSymName? (s : String) : Option String :=
 A module with a function `caller` calling a function `callee`, and a comdat, which is a nested
 symbol table with a selector.
 -/
-private def parsed := parseSourceString! r#""builtin.module"() ({
+private def parsed :=
+  parseSourceString!
+    r#""builtin.module"() ({
   "func.func"() <{function_type = () -> (), sym_name = "caller"}> ({
     "func.call"() <{callee = @callee}> : () -> ()
     "func.return"() : () -> ()
@@ -68,7 +82,7 @@ private def selector := comdat.body! ctx
 
 #guard moduleOp.isSymbolTable ctx
 #guard comdat.isSymbolTable ctx
-#guard !caller.isSymbolTable ctx
+#guard ! caller.isSymbolTable ctx
 
 -- A symbol table defines the symbols directly in its body, but not those of nested tables.
 

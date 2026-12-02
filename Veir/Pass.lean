@@ -26,39 +26,37 @@ abbrev PassOptions := Std.HashMap String Bool
 /-- A compilation pass. -/
 structure Pass (OpInfo : Type) [HasOpInfo OpInfo] where
   /--
-    Human-readable unique identifier for the pass,
-    used for registration and pipeline configuration.
+  Human-readable unique identifier for the pass,
+  used for registration and pipeline configuration.
   -/
   name : String
   /-- Brief explanation of what the pass does, for documentation and tooling. -/
   description : String
-  /--
-    The boolean options this pass accepts, mapping each option name to its declaration.
-  -/
+  /-- The boolean options this pass accepts, mapping each option name to its declaration. -/
   options : Std.HashMap String BoolPassOption := ∅
   /--
-    Execute the pass over the given IR context rooted at `op`, under the options this
-    instance of the pass was given.
-    Returns the context on success, or an error message on failure.
+  Execute the pass over the given IR context rooted at `op`, under the options this
+  instance of the pass was given.
+  Returns the context on success, or an error message on failure.
   -/
-  run :
-    PassOptions →
-    ∀ (ctx : WfIRContext OpInfo) (op : OperationPtr),
-    op.InBounds ctx.raw →
-    ExceptT String IO (WfIRContext OpInfo)
+  run
+    : PassOptions
+      → ∀ (ctx : WfIRContext OpInfo) (op : OperationPtr),
+        op.InBounds ctx.raw → ExceptT String IO (WfIRContext OpInfo)
 
 /--
-  Check the given option words against the options this pass accepts and return their values.
-  An option word is either `name`, shorthand for `name=true`, or `name=true|false`.
-  Options not named take their declared default value.
+Check the given option words against the options this pass accepts and return their values.
+An option word is either `name`, shorthand for `name=true`, or `name=true|false`.
+Options not named take their declared default value.
 -/
-def Pass.parseOptions {OpInfo : Type} [HasOpInfo OpInfo]
-    (pass : Pass OpInfo) (flags : List String) : Except String PassOptions := do
+def Pass.parseOptions {OpInfo : Type} [HasOpInfo OpInfo] (pass : Pass OpInfo) (flags : List String)
+    : Except String PassOptions := do
   let mut values : PassOptions := ∅
   for (name, option) in pass.options.toList do
     values := values.insert name option.defaultValue
   for flag in flags do
-    let (name, value?) ← match flag.splitOn "=" with
+    let (name, value?) ←
+      match flag.splitOn "=" with
       | [name] => pure (name, none)
       | [name, value] => pure (name, some value)
       | _ => throw s!"malformed boolean option '{flag}' for pass '{pass.name}'"
@@ -66,17 +64,18 @@ def Pass.parseOptions {OpInfo : Type} [HasOpInfo OpInfo]
       let known := String.intercalate ", " (pass.options.keys.toArray.qsort (· < ·)).toList
       let known := if known.isEmpty then "it accepts no options" else s!"it accepts: {known}"
       throw s!"pass '{pass.name}' has no option '{name}' ({known})"
-    let value ← match value? with
+    let value ←
+      match value? with
       | none | some "true" => pure true
       | some "false" => pure false
       | some value =>
-          throw s!"invalid value '{value}' for boolean option '{name}' of pass '{pass.name}'"
+        throw s!"invalid value '{value}' for boolean option '{name}' of pass '{pass.name}'"
     values := values.insert name value
   return values
 
 /--
-  Split one pipeline element, either `name` or `name{option1 option2 ...}`, into the name and
-  the (possibly empty) list of option words.
+Split one pipeline element, either `name` or `name{option1 option2 ...}`, into the name and
+the (possibly empty) list of option words.
 -/
 def splitPipelineElement (s : String) : Except String (String × List String) := do
   let s := s.trimAscii.toString
@@ -90,8 +89,8 @@ def splitPipelineElement (s : String) : Except String (String × List String) :=
   | _ => throw s!"unexpected nested opening brace in pipeline element '{s}'"
 
 /--
-  Print to stderr the time elapsed since `startNs`, a reading of `IO.monoNanosNow`, under `label`.
-  Reports are printed as they happen, so that a run that is stuck shows where it is.
+Print to stderr the time elapsed since `startNs`, a reading of `IO.monoNanosNow`, under `label`.
+Reports are printed as they happen, so that a run that is stuck shows where it is.
 -/
 def reportTime (label : String) (startNs : Nat) : IO Unit := do
   let elapsedMs := toString (((← IO.monoNanosNow) - startNs) / 1000000)
@@ -105,39 +104,42 @@ structure PassPipeline (OpInfo : Type) [HasOpInfo OpInfo] where
 namespace PassPipeline
 
 /--
-  Parse a comma-separated list of pipeline elements into a `PassPipeline`, looking each
-  name up in `registry`. An element is either `name` or `name{option1 option2 ...}`, where the
-  options are accepted boolean options in `name` or `name=true|false` form. Returns an error if
-  a name does not exist in the registry, or if an element requests an option the pass does not
-  accept.
+Parse a comma-separated list of pipeline elements into a `PassPipeline`, looking each
+name up in `registry`. An element is either `name` or `name{option1 option2 ...}`, where the
+options are accepted boolean options in `name` or `name=true|false` form. Returns an error if
+a name does not exist in the registry, or if an element requests an option the pass does not
+accept.
 -/
-def ofString? {OpInfo : Type} [HasOpInfo OpInfo]
-    (registry : Std.HashMap String (Pass OpInfo)) (s : String) :
-    Except String (PassPipeline OpInfo) := do
-  let passes ← (s.splitOn ",").mapM fun element => do
-    let (name, flags) ← splitPipelineElement element
-    let some pass := registry.get? name
-      | throw s!"unknown pass: '{name}'"
-    return (pass, ← pass.parseOptions flags)
+def ofString?
+    {OpInfo : Type} [HasOpInfo OpInfo] (registry : Std.HashMap String (Pass OpInfo)) (s : String)
+    : Except String (PassPipeline OpInfo) := do
+  let passes ←
+    (s.splitOn ",").mapM fun element => do
+      let (name, flags) ← splitPipelineElement element
+      let some pass := registry.get? name
+        | throw s!"unknown pass: '{name}'"
+      return (pass, ← pass.parseOptions flags)
   return { passes := passes.toArray }
 
 /--
-  Run each pass in the pipeline in order, verifying the IR after each pass.
-  If `timePasses` is set, report the time taken by each pass and verification to stderr.
-  Returns the final context on success, or an error message on failure.
+Run each pass in the pipeline in order, verifying the IR after each pass.
+If `timePasses` is set, report the time taken by each pass and verification to stderr.
+Returns the final context on success, or an error message on failure.
 -/
-def run (pipeline : PassPipeline OpCode)
-    (ctx : WfIRContext OpCode)
-    (moduleOp : OperationPtr)
+def run
+    (pipeline : PassPipeline OpCode) (ctx : WfIRContext OpCode) (moduleOp : OperationPtr)
     (disableVerifiers : Bool)
-    (timePasses : Bool := false) :
-    ExceptT String IO (WfIRContext OpCode) := do
+    (timePasses : Bool := false)
+    : ExceptT String IO (WfIRContext OpCode) := do
   let mut currentCtx := ctx
   for (pass, options) in pipeline.passes do
     if h : moduleOp.InBounds currentCtx.raw then
       let passStart ← IO.monoNanosNow
-      let ctx' ← try pass.run options currentCtx moduleOp h
-                 catch errMsg => throw s!"pass '{pass.name}' failed: {errMsg}"
+      let ctx' ←
+        try
+          pass.run options currentCtx moduleOp h
+        catch errMsg =>
+          throw s!"pass '{pass.name}' failed: {errMsg}"
       if timePasses then reportTime pass.name passStart
       if !disableVerifiers then
         let verifyStart ← IO.monoNanosNow

@@ -20,4 +20,3 @@ def iter {I X} (body : I -> CTree E C (I ⊕ X)) (i : I) : CTree E C X := do
 partial_fixpoint
 
 end CTree
-

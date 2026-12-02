@@ -6,8 +6,8 @@ open Veir
 open Veir.Input
 
 /-- Find the first in-bounds operation with the given opcode. -/
-private def findOp (ctx : IRContext OpCode) (opType : OpCode) :
-    Option { op : OperationPtr // op.InBounds ctx } := Id.run do
+private def findOp (ctx : IRContext OpCode) (opType : OpCode)
+    : Option {op : OperationPtr // op.InBounds ctx} := Id.run do
   for op in ctx.operations.keys do
     if op.getOpType! ctx = opType then
       if h : op.InBounds ctx then
@@ -15,14 +15,14 @@ private def findOp (ctx : IRContext OpCode) (opType : OpCode) :
   return none
 
 private def foldDecisionTestModule : String :=
-  "\"builtin.module\"() ({
-    \"func.func\"() <{function_type = () -> i32, sym_name = \"main\"}> ({
-      %c7 = \"arith.constant\"() <{ \"value\" = 7 : i32 }> : () -> i32
-      %c8 = \"arith.constant\"() <{ \"value\" = 8 : i32 }> : () -> i32
-      %sum = \"arith.addi\"(%c7, %c8) : (i32, i32) -> i32
-      \"func.return\"(%sum) : (i32) -> ()
-    }) : () -> ()
-  }) : () -> ()"
+  "\"builtin.module\"() ({\
+    \n    \"func.func\"() <{function_type = () -> i32, sym_name = \"main\"}> ({\
+    \n      %c7 = \"arith.constant\"() <{ \"value\" = 7 : i32 }> : () -> i32\
+    \n      %c8 = \"arith.constant\"() <{ \"value\" = 8 : i32 }> : () -> i32\
+    \n      %sum = \"arith.addi\"(%c7, %c8) : (i32, i32) -> i32\
+    \n      \"func.return\"(%sum) : (i32) -> ()\
+    \n    }) : () -> ()\
+    \n  }) : () -> ()"
 
 private def testFoldDecision : String := Id.run do
   match parseSourceString foldDecisionTestModule.toUTF8 with
@@ -48,15 +48,13 @@ private def testFoldDecision : String := Id.run do
 
     -- Interpreter UB becomes poison.
     match OpCode.foldsTo (.arith .ceildivui) default i32Types
-        #[some (.int 32 (.val 5)), some (.int 32 (.val 0))] with
+      #[some (.int 32 (.val 5)), some (.int 32 (.val 0))] with
     | some #[.useConstant (.int 32 .poison)] => pure ()
     | _ => return "arith.ceildivui by zero did not fold UB to poison"
 
     return "ok"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testFoldDecision
 
@@ -69,9 +67,7 @@ private def testArithConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "arith did not materialize arith.constant"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testArithConstantMaterialization
 
@@ -85,9 +81,7 @@ private def testRiscvConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "RISC-V did not materialize riscv.li"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testRiscvConstantMaterialization
 
@@ -100,9 +94,7 @@ private def testModArithConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "mod_arith did not materialize mod_arith.constant"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testModArithConstantMaterialization
 
@@ -116,9 +108,7 @@ private def testCombConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "comb did not materialize hw.constant"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testCombConstantMaterialization
 
@@ -131,9 +121,7 @@ private def testHWConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "hw did not materialize hw.constant"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testHWConstantMaterialization
 
@@ -146,9 +134,7 @@ private def testLlvmConstantMaterialization : String := Id.run do
     return "ok"
   | _ => return "LLVM did not materialize llvm.mlir.constant"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLlvmConstantMaterialization
 
@@ -159,9 +145,7 @@ private def testLlvmPoisonMaterialization : String := Id.run do
   | some ⟨.llvm .mlir__poison, _⟩ => return "ok"
   | _ => return "LLVM did not materialize llvm.mlir.poison"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLlvmPoisonMaterialization
 
@@ -172,9 +156,7 @@ private def testArithPoisonMaterialization : String := Id.run do
   | some ⟨.llvm .mlir__poison, _⟩ => return "ok"
   | _ => return "arith did not materialize llvm.mlir.poison"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testArithPoisonMaterialization
 
@@ -195,9 +177,7 @@ private def testNswOverflowFoldsToPoison : String := Id.run do
     | _ => return "nsw overflow did not materialize llvm.mlir.poison"
   | _ => return "nsw overflow did not fold"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testNswOverflowFoldsToPoison
 
@@ -221,9 +201,7 @@ private def testDialectsWithoutMaterializerDecline : String := Id.run do
       return s!"{name} materialized a constant but has no materializer"
   return "ok"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDialectsWithoutMaterializerDecline
 
@@ -234,8 +212,6 @@ private def testBitwidthMismatchIsRejected : String := Id.run do
   | none => return "ok"
   | some _ => return "arith materialized a constant of the wrong width"
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testBitwidthMismatchIsRejected

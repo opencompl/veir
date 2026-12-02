@@ -21,24 +21,24 @@ We narrow `FastFloat`'s underlying `Float` back to `Float32` by routing
 through the packed-float encoding (this is the round-trip that defines
 `FastFloat`'s precision contract). -/
 
-/-- Convert the underlying `Float` of a `FastFloat 8 23 mode` to a `Float32`
-via the packed encoding. -/
+/--
+Convert the underlying `Float` of a `FastFloat 8 23 mode` to a `Float32`
+via the packed encoding.
+-/
 def fastToFloat32 {mode : RoundingMode} (x : FastFloat 8 23 mode) : Float32 :=
-  PackedFloat.toFloat32 (PackedFloat.ofFloat x.value
-    |> PackedFloat.round mode 8 23)
+  PackedFloat.toFloat32 (PackedFloat.ofFloat x.value |> PackedFloat.round mode 8 23)
 
 /-- The simulated value via `FastFloat 8 23 .RNE`. -/
 def simF32
-    (op : ∀ {e s : Nat} {m : RoundingMode},
-      FastFloat e s m → FastFloat e s m → FastFloat e s m)
-    (a b : Float32) : Float32 :=
+    (op : ∀ {e s : Nat} {m : RoundingMode}, FastFloat e s m → FastFloat e s m → FastFloat e s m)
+    (a b : Float32)
+    : Float32 :=
   let af : FastFloat 8 23 .RNE := FastFloat.ofFloat32 a
   let bf : FastFloat 8 23 .RNE := FastFloat.ofFloat32 b
   fastToFloat32 (op af bf)
 
 /-- Bit-pattern equality on `Float32` (treats `NaN` bit patterns as ordered). -/
-def bitsEq (a b : Float32) : Bool :=
-  Float32.toBits a == Float32.toBits b
+def bitsEq (a b : Float32) : Bool := Float32.toBits a == Float32.toBits b
 
 /-! ### Addition matches `Float32 + Float32` -/
 

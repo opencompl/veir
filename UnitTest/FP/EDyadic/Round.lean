@@ -19,12 +19,12 @@ open Veir.Data.FP.PackedFloat
 A nonzero `Dyadic` whose precision already fits in the target format
 rounds to itself. (Zero is excluded by `Dyadic.round`'s precondition.) -/
 
-#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 1 0) 11 52 =
-  EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 0)
-#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 3 1) 11 52 =
-  EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 3 1)
-#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec (-3) 1) 11 52 =
-  EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (-3) 1)
+#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 1 0) 11 52
+  = EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 0)
+#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 3 1) 11 52
+  = EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 3 1)
+#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec (-3) 1) 11 52
+  = EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (-3) 1)
 
 /-! ## Tie-break to even (RNE)
 
@@ -79,14 +79,12 @@ Half-ulp = 2^3 = 8. RNE boundary = 248. -/
 #guard Dyadic.round .RNE (Dyadic.ofIntWithPrec (-1) (-8 : Int)) 4 3 = .infinity true
 
 -- RTN(256) = +maxFinite = 240 in (4, 3); RTP(256) = +∞.
-#guard Dyadic.round .RTN (Dyadic.ofIntWithPrec 1 (-8 : Int)) 4 3 =
-  EDyadic.ofDyadic false 240
+#guard Dyadic.round .RTN (Dyadic.ofIntWithPrec 1 (-8 : Int)) 4 3 = EDyadic.ofDyadic false 240
 #guard Dyadic.round .RTP (Dyadic.ofIntWithPrec 1 (-8 : Int)) 4 3 = .infinity false
 
 -- RTN(-256) = -∞; RTP(-256) = -maxFinite = -240.
 #guard Dyadic.round .RTN (Dyadic.ofIntWithPrec (-1) (-8 : Int)) 4 3 = .infinity true
-#guard Dyadic.round .RTP (Dyadic.ofIntWithPrec (-1) (-8 : Int)) 4 3 =
-  EDyadic.ofDyadic false (-240)
+#guard Dyadic.round .RTP (Dyadic.ofIntWithPrec (-1) (-8 : Int)) 4 3 = EDyadic.ofDyadic false (-240)
 
 /-! ## Subnormals
 
@@ -94,16 +92,16 @@ Format `(4, 3)`: bias = 7, smallest subnormal = `2^(1 − 7 − 3) = 2^(-9)`.
 A value smaller than half-min-subnormal rounds to `+0`. -/
 
 -- 2^(-9): the smallest representable positive value, rounds to itself.
-#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 1 9) 4 3 =
-  EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 9)
+#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 1 9) 4 3
+  = EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 9)
 
 -- 2^(-10) is half the smallest subnormal: tie between 0 and 2^(-9).
 -- Tie to even: 0 is even, so round to +0.
 #guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 1 10) 4 3 = .zero false
 
 -- 3 · 2^(-11) = 2^(-9) · 3/4: closer to 2^(-9) than to 0, rounds up.
-#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 3 11) 4 3 =
-  EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 9)
+#guard Dyadic.round .RNE (Dyadic.ofIntWithPrec 3 11) 4 3
+  = EDyadic.ofDyadic false (Dyadic.ofIntWithPrec 1 9)
 
 /-! ## Round-trip via `pack ∘ round` against IEEE-754 doubles.
 
@@ -119,15 +117,10 @@ def asDyadic (pf : PackedFloat 11 52) : Dyadic :=
   | .nonzeroFinite d _ => d
   | _ => 0
 
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) =
-  ofFloat 1.0
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) =
-  ofFloat 1.5
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) =
-  ofFloat (-1.5)
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) =
-  ofFloat 0.5
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
-  ofFloat 1024.0
+#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) = ofFloat 1.0
+#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) = ofFloat 1.5
+#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) = ofFloat (-1.5)
+#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) = ofFloat 0.5
+#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) = ofFloat 1024.0
 
 end UnitTest.Fp.EDyadic.Round

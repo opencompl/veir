@@ -27,8 +27,7 @@ abbrev TransferFn (Domain : Type) :=
   OperationPtr -> Array Domain -> WfIRContext OpCode -> Array Domain
 
 /-- Compute the analysis specific entry state when control flow loses precision. -/
-abbrev EntryStateFn (Domain : Type) :=
-  ValuePtr -> WfIRContext OpCode -> Domain
+abbrev EntryStateFn (Domain : Type) := ValuePtr -> WfIRContext OpCode -> Domain
 
 /--
 Join a sparse lattice fact into the target value state and propagate updates
@@ -38,12 +37,10 @@ This is the generic sparse analysis primitive that merges an incoming lattice
 element into the stored state for an SSA value.
 -/
 def joinAndPropagate
-    (kind : FactKind)
-    [spec : SparseFactSpec kind Domain]
-    (target : ValuePtr)
-    (incoming : SparsePayload Domain spec.Metadata)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (kind : FactKind) [spec : SparseFactSpec kind Domain]
+    (target : ValuePtr) (incoming : SparsePayload Domain spec.Metadata) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Bottom is implicit in the product lattice, so there is no fact to update.
   if incoming.latticeElement = ⊥ then
     return dfCtx
@@ -55,22 +52,22 @@ def joinAndPropagate
   if newValue = oldState.latticeElement then
     return dfCtx
   let newMetadata :=
-    if newValue = incoming.latticeElement then incoming.metadata
-    else default
+    if newValue = incoming.latticeElement then
+      incoming.metadata
+    else
+      default
   let newState := SparseFact.mkPayload newValue newMetadata
-  dfCtx.modifyFactAndPropagate kind (.ValuePtr target)
-    (SparseFact.setPayload · newState, true) irCtx
+  dfCtx.modifyFactAndPropagate kind (.ValuePtr target) (SparseFact.setPayload · newState, true)
+    irCtx
 
 /--
 Conservatively treat blocks as live when dead code analysis is
 not registered. Otherwise consult the liveness lattice, where points
 are not live by default.
 -/
-private def isBlockLive
-    (block : BlockPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : Bool :=
-  if !dfCtx.hasAnalysis .deadCode then
+private def isBlockLive (block : BlockPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : Bool :=
+  if ! dfCtx.hasAnalysis .deadCode then
     true
   else
     let blockPoint := InsertPoint.atStart! block irCtx.raw
@@ -83,10 +80,8 @@ Conservatively treat CFG edges as live when dead code analysis is
 not registered. Otherwise consult the liveness lattice, where points are
 not live by default.
 -/
-private def isEdgeLive
-    (edge : CFGEdge)
-    (dfCtx : DataFlowContext) : Bool :=
-  if !dfCtx.hasAnalysis .deadCode then
+private def isEdgeLive (edge : CFGEdge) (dfCtx : DataFlowContext) : Bool :=
+  if ! dfCtx.hasAnalysis .deadCode then
     true
   else
     match dfCtx.getFact? .liveness (.CFGEdge edge) with
@@ -95,45 +90,36 @@ private def isEdgeLive
 
 /-- Subscribe to block liveness updates if dead code analysis is registered. -/
 private def subscribeToBlockLiveness
-    (analysisKind : AnalysisKind)
-    (block : BlockPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext :=
-  if !dfCtx.hasAnalysis .deadCode then
+    (analysisKind : AnalysisKind) (block : BlockPtr) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : DataFlowContext :=
+  if ! dfCtx.hasAnalysis .deadCode then
     dfCtx
   else
     let blockPoint := InsertPoint.atStart! block irCtx.raw
-    dfCtx.modifyFact .liveness (.InsertPoint blockPoint) (fun state =>
-      state.subscribe analysisKind)
+    dfCtx.modifyFact .liveness (.InsertPoint blockPoint) (fun state => state.subscribe analysisKind)
 
 /-- Subscribe to edge liveness updates if dead code analysis is registered. -/
 private def subscribeToEdgeLiveness
-    (analysisKind : AnalysisKind)
-    (edge : CFGEdge)
-    (dfCtx : DataFlowContext) : DataFlowContext :=
-  if !dfCtx.hasAnalysis .deadCode then
+    (analysisKind : AnalysisKind) (edge : CFGEdge) (dfCtx : DataFlowContext)
+    : DataFlowContext :=
+  if ! dfCtx.hasAnalysis .deadCode then
     dfCtx
   else
-    dfCtx.modifyFact .liveness (.CFGEdge edge) (fun state =>
-      state.subscribe analysisKind)
+    dfCtx.modifyFact .liveness (.CFGEdge edge) (fun state => state.subscribe analysisKind)
 
-/--
-Visit a block during sparse initialization.
--/
+/-- Visit a block during sparse initialization. -/
 private def visitBlock
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (entryState : EntryStateFn Domain)
-    (block : BlockPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (kind : FactKind) [SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (entryState : EntryStateFn Domain) (block : BlockPtr)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Exit early on blocks with no arguments.
   if block.getNumArguments! irCtx.raw = 0 then
-    return dfCtx 
+    return dfCtx
 
   -- If the block is not live, bail out.
-  if !isBlockLive block dfCtx irCtx then
+  if ! isBlockLive block dfCtx irCtx then
     return dfCtx
 
   let some parentRegion := block.getParent! irCtx.raw
@@ -169,7 +155,7 @@ private def visitBlock
 
     -- If the predecessor's successor slot targeting this block is not live,
     -- bail out.
-    if !isEdgeLive edge dfCtx then
+    if ! isEdgeLive edge dfCtx then
       continue
 
     -- Check if we can reason about the dataflow from the predecessor.
@@ -217,13 +203,10 @@ Ensure an operand has a sparse lattice state and subscribe the current sparse
 analysis to its updates. This is what makes use-def driven revisitation work.
 -/
 partial def subscribeToOperand
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (operand : ValuePtr)
-    (dfCtx : DataFlowContext) : DataFlowContext :=
-  dfCtx.modifyFact kind (.ValuePtr operand) (fun state =>
-    state.subscribe analysisKind)
+    (kind : FactKind) [SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (operand : ValuePtr) (dfCtx : DataFlowContext)
+    : DataFlowContext :=
+  dfCtx.modifyFact kind (.ValuePtr operand) (fun state => state.subscribe analysisKind)
 
 /--
 Visit one operation in the sparse analysis.
@@ -232,13 +215,10 @@ operand lattice elements to the user provided transfer function. The framework
 applies any returned result updates itself.
 -/
 partial def visitOperation
-    (kind : FactKind)
-    [spec : SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (transfer : TransferFn Domain)
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (kind : FactKind) [spec : SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (transfer : TransferFn Domain) (op : OperationPtr)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Exit early on operations with no results.
   if op.getNumResults! irCtx.raw = 0 then
     return dfCtx
@@ -246,7 +226,7 @@ partial def visitOperation
   -- If the containing block is not live, bail out. Liveness is by default
   -- unreachable until proven live, so a missing state is treated as dead.
   if let some parentBlock := op.getParent! irCtx.raw then
-    if !isBlockLive parentBlock dfCtx irCtx then
+    if ! isBlockLive parentBlock dfCtx irCtx then
       return dfCtx
 
   -- TODO: Mirror MLIR more closely by `visitRegionSuccessors`
@@ -258,31 +238,27 @@ partial def visitOperation
   for operand in op.getOperands! irCtx.raw do
     dfCtx := subscribeToOperand kind analysisKind operand dfCtx
 
-  let operandLatticeElements := (op.getOperands! irCtx.raw).map (fun operand =>
-    SparseFact.getElement kind operand dfCtx)
+  let operandLatticeElements :=
+    (op.getOperands! irCtx.raw).map (fun operand => SparseFact.getElement kind operand dfCtx)
   let resultUpdates := transfer op operandLatticeElements irCtx
   let opType := op.getOpType! irCtx.raw
 
   for (result, latticeElement) in (op.getResults! irCtx.raw).zip resultUpdates do
-    let incoming := SparseFact.mkPayload latticeElement
-      (SparseFactSpec.metadataOfResult opType latticeElement)
+    let incoming :=
+      SparseFact.mkPayload latticeElement (SparseFactSpec.metadataOfResult opType latticeElement)
     dfCtx := joinAndPropagate kind result incoming dfCtx irCtx
   return dfCtx
 
 /--
 Recursively initialize an operation tree for sparse analysis.
-Visit the current operation first, then walk its nested regions, 
+Visit the current operation first, then walk its nested regions,
 blocks, and nested operations.
 -/
 partial def initializeRecursively
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (entryState : EntryStateFn Domain)
-    (transfer : TransferFn Domain)
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (kind : FactKind) [SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (entryState : EntryStateFn Domain) (transfer : TransferFn Domain)
+    (op : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Initialize the analysis by visiting every owner of an SSA value (all
   -- operations and blocks).
   let mut dfCtx := dfCtx
@@ -297,8 +273,7 @@ partial def initializeRecursively
       let mut maybeOp := block.getFirstOp! irCtx.raw
 
       while let some nestedOp := maybeOp do
-        dfCtx := initializeRecursively kind analysisKind entryState transfer
-          nestedOp dfCtx irCtx
+        dfCtx := initializeRecursively kind analysisKind entryState transfer nestedOp dfCtx irCtx
         maybeOp := nestedOp.getNextOp! irCtx.raw
 
       maybeBlock := block.getNextBlock! irCtx.raw
@@ -311,14 +286,10 @@ Initialize the analysis by visiting every owner of an SSA value: all
 operations and blocks.
 -/
 private def init
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (entryState : EntryStateFn Domain)
-    (transfer : TransferFn Domain)
-    (top : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (kind : FactKind) [SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (entryState : EntryStateFn Domain) (transfer : TransferFn Domain)
+    (top : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Mark the entry block arguments as having reached their entry-state fixpoints.
   let mut dfCtx := dfCtx
   for regionPtr in top.getRegions! irCtx.raw do
@@ -336,23 +307,16 @@ operation with region control-flow, then its result lattices are set
 accordingly. Otherwise, the operation transfer function is invoked.
 -/
 private def visit
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    (analysisKind : AnalysisKind)
-    (entryState : EntryStateFn Domain)
-    (transfer : TransferFn Domain)
-    (point : InsertPoint)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext :=
+    (kind : FactKind) [SparseFactSpec kind Domain]
+    (analysisKind : AnalysisKind) (entryState : EntryStateFn Domain) (transfer : TransferFn Domain)
+    (point : InsertPoint) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext :=
   match point.prev! irCtx.raw with
-  | some prevOp =>
-    visitOperation kind analysisKind transfer prevOp dfCtx irCtx
+  | some prevOp => visitOperation kind analysisKind transfer prevOp dfCtx irCtx
   | none =>
     match point.block! irCtx.raw with
-    | some block =>
-      visitBlock kind analysisKind entryState block dfCtx irCtx
-    | none =>
-      dfCtx
+    | some block => visitBlock kind analysisKind entryState block dfCtx irCtx
+    | none => dfCtx
 
 /--
 Build a sparse forward analysis over one abstract value domain.
@@ -363,16 +327,14 @@ to `⊤`; analyses only need to override it when they have a more precise analys
 state.
 -/
 def new
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    [Top Domain]
-    (analysisKind : AnalysisKind)
-    (transfer : TransferFn Domain)
+    (kind : FactKind) [SparseFactSpec kind Domain] [Top Domain]
+    (analysisKind : AnalysisKind) (transfer : TransferFn Domain)
     (entryState : EntryStateFn Domain := fun _ _ => ⊤)
-    : DataFlowAnalysis :=
-  { kind := analysisKind
-    init := init kind analysisKind entryState transfer
-    visit := visit kind analysisKind entryState transfer }
+    : DataFlowAnalysis := {
+  kind := analysisKind
+  init := init kind analysisKind entryState transfer
+  visit := visit kind analysisKind entryState transfer
+}
 
 end SparseForwardDataFlowAnalysis
 

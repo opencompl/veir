@@ -12,29 +12,26 @@ public section
 
 @[opcodes]
 inductive Func where
-| func
-| call
-| return
+  | func
+  | call
+  | return
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def Func.propertiesOf (op : Func) : Type :=
-match op with
-| .func => FuncFuncProperties
-| .call => FuncCallProperties
-| _ => Unit
+  match op with
+  | .func => FuncFuncProperties
+  | .call => FuncCallProperties
+  | _ => Unit
 
-def Func.fromAttrDict
-    (op : Func) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Func.propertiesOf op) := by
+def Func.fromAttrDict (op : Func) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Func.propertiesOf op) := by
   cases op
   case func => exact FuncFuncProperties.fromAttrDict attrDict
   case call => exact FuncCallProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
-def Func.toAttrDict
-    (op : Func) (props : Func.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def Func.toAttrDict (op : Func) (props : Func.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .call => Id.run do
     let mut dict := Std.HashMap.ofList props.extra.entries.toList
@@ -48,22 +45,19 @@ def Func.toAttrDict
   | _ => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Func.getEffects
-    (op : Func) (_props : Func.propertiesOf op) : MemoryEffects :=
+def Func.getEffects (op : Func) (_props : Func.propertiesOf op) : MemoryEffects :=
   match op with
   | .call => .unknown
   | .func | .return => .none
 
-def Func.isConstantLike (_op : Func) : Bool :=
-  false
+def Func.isConstantLike (_op : Func) : Bool := false
 
 def Func.isIsolatedFromAbove (op : Func) : Bool :=
   match op with
   | .func => true
   | _ => false
 
-def Func.hasSSADominance (_op : Func) (_index : Nat) : Bool :=
-  true
+def Func.hasSSADominance (_op : Func) (_index : Nat) : Bool := true
 
 @[is_terminator]
 def Func.isTerminator (op : Func) : Bool :=
@@ -88,10 +82,10 @@ def Func.symbolInterface? (op : Func) : Option (SymbolOpInterface (Func.properti
 def Func.functionInterface? (op : Func) : Option (FunctionOpInterface (Func.propertiesOf op)) :=
   match op with
   | .func =>
-    some
-      { getFunctionType := fun props => props.function_type
-        setFunctionType := fun props functionType =>
-          { props with function_type := functionType } }
+    some {
+      getFunctionType := fun props => props.function_type
+      setFunctionType := fun props functionType => { props with function_type := functionType }
+    }
   | _ => none
 
 /-- `func.call` calls the function it names on all its operands. -/
@@ -108,9 +102,10 @@ def Func.callOpInterface? (op : Func) : Option (CallOpInterface (Func.properties
 Check that a `func.return` returns the declared result types of its enclosing
 `func.func`.
 -/
-def OperationPtr.verifyFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Func] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def OperationPtr.verifyFuncReturnTypes
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Func]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "func.return"
   let some .func := toDialect? Func (funcOp.getOpType! ctx.raw)
     | throw "Expected func.return to be enclosed by func.func"
@@ -121,7 +116,7 @@ def OperationPtr.verifyFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     throw s!"Expected func.return to have {outputs.size} operand(s)"
   let opTypes := op.getOperandTypes! ctx.raw
   for i in [0:outputs.size] do
-    if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
+    if ! Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"func.return operand {i} type does not match the function's declared result type"
 
 /--
@@ -129,12 +124,13 @@ Verify the local invariants of a `func` operation in any operation-info type
 containing the `func` dialect.
 -/
 @[expose]
-def Func.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Func] (opType : Func) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def Func.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Func]
+    (opType : Func)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
-  | .func => do
-    op.verifyOpCounts ctx opIn 0 0 1 0
+  | .func => do op.verifyOpCounts ctx opIn 0 0 1 0
   | .call => do
     if op.getNumRegions ctx.raw opIn ≠ 0 then
       throw "Expected 0 regions"

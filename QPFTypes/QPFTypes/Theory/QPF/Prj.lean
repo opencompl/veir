@@ -18,7 +18,6 @@ functor `F` such that `F (α₀..αᵢ₋₁, αᵢ, αᵢ₊₁..αₙ₋₁) =
 
 @[expose] public section
 
-
 universe u v
 
 namespace QPFTypes.QPF
@@ -36,7 +35,8 @@ instance Prj.inhabited {v : TypeVec.{u} n} [Inhabited (v i)] : Inhabited (Prj i 
 /-- `map` on functor `Prj i` -/
 def Prj.map ⦃α β : TypeVec n⦄ (f : α ⟹ β) : Prj i α → Prj i β := f _
 
-instance Prj.mvfunctor : MvFunctor (Prj i) where map := @Prj.map _ i
+instance Prj.mvfunctor : MvFunctor (Prj i) where
+  map := @Prj.map _ i
 
 /-- Polynomial representation of the projection functor -/
 def Prj.P : MvPFunctor.{u} n where
@@ -62,7 +62,7 @@ instance Prj.qpf : QPF (Prj i) where
 instance Prj.instIsPolynomial : IsPolynomial (Prj i) where
   repr_abs := by
     rintro _ ⟨⟨⟩, f⟩
-    simp only [QPF.repr, repr, QPF.abs, abs];
+    simp only [QPF.repr, repr, QPF.abs, abs]
     congr 1
     funext j b
     grind

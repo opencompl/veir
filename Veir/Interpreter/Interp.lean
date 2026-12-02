@@ -8,9 +8,9 @@ public section
 namespace Veir
 
 /--
-  The interpreter monad. An interpretation step has three outcomes. UB is a property
-  of the execution, not of any value, so it lives here rather than inside
-  `RuntimeValue` or `LLVM.Int`.
+The interpreter monad. An interpretation step has three outcomes. UB is a property
+of the execution, not of any value, so it lives here rather than inside
+`RuntimeValue` or `LLVM.Int`.
 -/
 inductive Interp (α : Type) where
   /-- Interpreter could not proceed (malformed IR, unsupported op) at `op`, if known. -/
@@ -27,13 +27,17 @@ def Interp.map {α β : Type} (f : α → β) : Interp α → Interp β
   | .ub op => .ub op
   | .ok a => .ok (f a)
 
-@[simp, grind =] theorem Interp.map_fail : Interp.map f (.fail op) = .fail op := rfl
-@[simp, grind =] theorem Interp.map_ub : Interp.map f (.ub op) = .ub op := rfl
-@[simp, grind =] theorem Interp.map_ok : Interp.map f (.ok a) = .ok (f a) := rfl
+@[simp, grind =]
+theorem Interp.map_fail : Interp.map f (.fail op) = .fail op := rfl
+@[simp, grind =]
+theorem Interp.map_ub : Interp.map f (.ub op) = .ub op := rfl
+@[simp, grind =]
+theorem Interp.map_ok : Interp.map f (.ok a) = .ok (f a) := rfl
 
 instance : Monad Interp where
   pure x := .ok x
-  bind x f := match x with
+  bind x f :=
+    match x with
     | .fail op => .fail op
     | .ub op => .ub op
     | .ok a => f a
@@ -60,8 +64,8 @@ instance : Lean.Order.CCPO (Interp α) :=
   inferInstanceAs (Lean.Order.CCPO (Lean.Order.FlatOrder (.ub none : Interp α)))
 
 /-- `ub none` is below every outcome, and the other outcomes are only below themselves. -/
-theorem Interp.rel_iff {x y : Interp α} :
-    Lean.Order.PartialOrder.rel x y ↔ x = .ub none ∨ x = y := by
+theorem Interp.rel_iff {x y : Interp α}
+    : Lean.Order.PartialOrder.rel x y ↔ x = .ub none ∨ x = y := by
   constructor
   · intro h
     cases h
@@ -72,39 +76,46 @@ theorem Interp.rel_iff {x y : Interp α} :
     · exact Lean.Order.FlatOrder.rel.refl
 
 /--
-  A predicate that holds of `ub` is admissible, because `ub` is the least
-  element. This is what lets a `partial_fixpoint` induction discharge the
-  case of a run that never terminates.
+A predicate that holds of `ub` is admissible, because `ub` is the least
+element. This is what lets a `partial_fixpoint` induction discharge the
+case of a run that never terminates.
 -/
-theorem Interp.admissible_of_ub {α : Type} (P : Interp α → Prop) (hub : P (.ub none)) :
-    Lean.Order.admissible P := by
+theorem Interp.admissible_of_ub {α : Type} (P : Interp α → Prop) (hub : P (.ub none))
+    : Lean.Order.admissible P := by
   intro c hchain h
   by_cases hex : ∃ x, c x ∧ x ≠ .ub none
   · obtain ⟨x, hcx, hne⟩ := hex
     rcases Interp.rel_iff.mp (Lean.Order.le_csup hchain hcx) with rfl | rfl
     · exact absurd rfl hne
     · exact h _ hcx
-  · have hbelow : Lean.Order.PartialOrder.rel (Lean.Order.CCPO.csup hchain) (.ub none : Interp α) := by
+  · have hbelow
+        : Lean.Order.PartialOrder.rel (Lean.Order.CCPO.csup hchain) (.ub none : Interp α) := by
       apply Lean.Order.csup_le hchain
       intro y hy
       have : y = .ub none := Classical.byContradiction fun hne => hex ⟨y, hy, hne⟩
       exact this ▸ Lean.Order.PartialOrder.rel_refl
     rcases Interp.rel_iff.mp hbelow with heq | heq <;> exact heq ▸ hub
 
-@[simp, grind =] theorem Interp.pure_eq (a : α) : (pure a : Interp α) = .ok a := rfl
-@[simp, grind =] theorem Interp.bind_ok (a : α) (f : α → Interp β) :
-    (Interp.ok a >>= f) = f a := rfl
-@[simp, grind =] theorem Interp.bind_ub (f : α → Interp β) :
-    ((.ub op : Interp α) >>= f) = .ub op := rfl
-@[simp, grind =] theorem Interp.bind_fail (f : α → Interp β) :
-    ((.fail op : Interp α) >>= f) = .fail op := rfl
-@[grind =] theorem Interp.bind_def {α β : Type} (x : Interp α) (f : α → Interp β) :
-    (x >>= f) = match x with
-      | .fail op => .fail op
-      | .ub op => .ub op
-      | .ok a => f a := rfl
-@[simp, grind =] theorem Interp.liftOption_none : ((none : Option α) : Interp α) = .fail none := rfl
-@[simp, grind =] theorem Interp.liftOption_some (a : α) : ((some a : Option α) : Interp α) = .ok a := rfl
+@[simp, grind =]
+theorem Interp.pure_eq (a : α) : (pure a : Interp α) = .ok a := rfl
+@[simp, grind =]
+theorem Interp.bind_ok (a : α) (f : α → Interp β) : (Interp.ok a >>= f) = f a := rfl
+@[simp, grind =]
+theorem Interp.bind_ub (f : α → Interp β) : ((.ub op : Interp α) >>= f) = .ub op := rfl
+@[simp, grind =]
+theorem Interp.bind_fail (f : α → Interp β) : ((.fail op : Interp α) >>= f) = .fail op := rfl
+@[grind =]
+theorem Interp.bind_def {α β : Type} (x : Interp α) (f : α → Interp β)
+    : (x >>= f)
+      = match x with
+        | .fail op => .fail op
+        | .ub op => .ub op
+        | .ok a => f a :=
+  rfl
+@[simp, grind =]
+theorem Interp.liftOption_none : ((none : Option α) : Interp α) = .fail none := rfl
+@[simp, grind =]
+theorem Interp.liftOption_some (a : α) : ((some a : Option α) : Interp α) = .ok a := rfl
 
 instance : LawfulMonad Interp :=
   LawfulMonad.mk' Interp
@@ -113,12 +124,12 @@ instance : LawfulMonad Interp :=
     (bind_assoc := fun x _ _ => by cases x <;> rfl)
 
 /-- Running a computation twice runs it once: `Interp` has no state. -/
-theorem Interp.bind_bind_self {α β : Type} (x : Interp α) (k : α → α → Interp β) :
-    (x >>= fun a => x >>= fun b => k a b) = x >>= fun a => k a a := by
+theorem Interp.bind_bind_self {α β : Type} (x : Interp α) (k : α → α → Interp β)
+    : (x >>= fun a => x >>= fun b => k a b) = x >>= fun a => k a a := by
   cases x <;> rfl
 
-theorem Interp.bind_eq_bind_iff {α β : Type} {x : Interp α} {f g : α → Interp β} :
-    (x >>= f) = (x >>= g) ↔ ∀ a, x = .ok a → f a = g a := by
+theorem Interp.bind_eq_bind_iff {α β : Type} {x : Interp α} {f g : α → Interp β}
+    : (x >>= f) = (x >>= g) ↔ ∀ a, x = .ok a → f a = g a := by
   cases x <;> simp [Interp.bind_def]
 
 /-- Binding is monotone, so a `partial_fixpoint` may recurse under `do` notation. -/
@@ -153,18 +164,19 @@ def Interp.withBlame (op : OperationPtr) : Interp α → Interp α
   | .ub none => .ub (some op)
   | x => x
 
-@[simp, grind =] theorem Interp.withBlame_ok : (Interp.ok a).withBlame op = .ok a := rfl
+@[simp, grind =]
+theorem Interp.withBlame_ok : (Interp.ok a).withBlame op = .ok a := rfl
 
-@[simp, grind =] theorem Interp.withBlame_eq_ok_iff (x : Interp α) :
-    x.withBlame op = .ok a ↔ x = .ok a := by
+@[simp, grind =]
+theorem Interp.withBlame_eq_ok_iff (x : Interp α) : x.withBlame op = .ok a ↔ x = .ok a := by
   unfold Interp.withBlame; split <;> simp [reduceCtorEq]
 
-@[simp, grind =] theorem Interp.isFail_withBlame (x : Interp α) :
-    (x.withBlame op).isFail = x.isFail := by
+@[simp, grind =]
+theorem Interp.isFail_withBlame (x : Interp α) : (x.withBlame op).isFail = x.isFail := by
   unfold Interp.withBlame; split <;> rfl
 
-@[simp, grind =] theorem Interp.isUB_withBlame (x : Interp α) :
-    (x.withBlame op).isUB = x.isUB := by
+@[simp, grind =]
+theorem Interp.isUB_withBlame (x : Interp α) : (x.withBlame op).isUB = x.isUB := by
   unfold Interp.withBlame; split <;> rfl
 
 /-! ## Refinement -/
@@ -190,32 +202,33 @@ theorem Interp.isRefinedBy_eq_refl {α : Type} (x : Interp α) : Interp.isRefine
   cases x <;> simp [Interp.isRefinedBy]
 
 /-- A computation that succeeds with the same result, bound to a continuation. -/
-theorem Interp.isRefinedBy_eq_bind_left {α β : Type} {x y : Interp α}
-    (h : Interp.isRefinedBy Eq x y) (f : α → Interp β) :
-    Interp.isRefinedBy Eq (x >>= f) (y >>= f) := by
+theorem Interp.isRefinedBy_eq_bind_left
+    {α β : Type} {x y : Interp α} (h : Interp.isRefinedBy Eq x y) (f : α → Interp β)
+    : Interp.isRefinedBy Eq (x >>= f) (y >>= f) := by
   cases x <;> cases y <;> simp [Interp.isRefinedBy] at h ⊢
   subst h
   exact Interp.isRefinedBy_eq_refl _
 
 /-- A computation bound to continuations that succeed with the same results. -/
-theorem Interp.isRefinedBy_eq_bind_right {α β : Type} (x : Interp α) {f g : α → Interp β}
-    (h : ∀ a, Interp.isRefinedBy Eq (f a) (g a)) :
-    Interp.isRefinedBy Eq (x >>= f) (x >>= g) := by
+theorem Interp.isRefinedBy_eq_bind_right
+    {α β : Type} (x : Interp α) {f g : α → Interp β} (h : ∀ a, Interp.isRefinedBy Eq (f a) (g a))
+    : Interp.isRefinedBy Eq (x >>= f) (x >>= g) := by
   cases x with
   | ok a => exact h a
   | _ => simp [Interp.isRefinedBy]
 
 /-- A computation that succeeds wherever another does, with the same result. -/
-theorem Interp.isRefinedBy_eq_of_ok {α : Type} {x y : Interp α}
-    (h : ∀ a, x = .ok a → y = .ok a) : Interp.isRefinedBy Eq x y := by
+theorem Interp.isRefinedBy_eq_of_ok {α : Type} {x y : Interp α} (h : ∀ a, x = .ok a → y = .ok a)
+    : Interp.isRefinedBy Eq x y := by
   cases x with
   | ok a => rw [h a rfl]; exact Interp.isRefinedBy_eq_refl _
   | _ => simp [Interp.isRefinedBy]
 
 /-- A refinement followed by a computation that succeeds with the same result. -/
-theorem Interp.isRefinedBy_trans_eq {α β : Type} {R : α → β → Prop} {s : Interp α}
-    {t t' : Interp β} (h : Interp.isRefinedBy R s t) (h' : Interp.isRefinedBy Eq t t') :
-    Interp.isRefinedBy R s t' := by
+theorem Interp.isRefinedBy_trans_eq
+    {α β : Type} {R : α → β → Prop} {s : Interp α} {t t' : Interp β}
+    (h : Interp.isRefinedBy R s t) (h' : Interp.isRefinedBy Eq t t')
+    : Interp.isRefinedBy R s t' := by
   cases s <;> cases t <;> cases t' <;> simp_all [Interp.isRefinedBy]
 
 end Veir

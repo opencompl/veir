@@ -15,13 +15,15 @@ We recommend [2] for a comprehensive introduction.
 -/
 @[ext]
 structure PackedFloat (exWidth sigWidth : Nat) where
-    /-- Sign bit -/
-    sign : Bool
-    /-- Biased exponent -/
-    ex : BitVec exWidth
-    /-- Trailing significand (mantissa) of the packed float.
-     The leading bit of the significand is implicitly encoded in the biased exponent. -/
-    sig : BitVec sigWidth
+  /-- Sign bit -/
+  sign : Bool
+  /-- Biased exponent -/
+  ex : BitVec exWidth
+  /--
+  Trailing significand (mantissa) of the packed float.
+  The leading bit of the significand is implicitly encoded in the biased exponent.
+  -/
+  sig : BitVec sigWidth
 deriving DecidableEq, Repr, Inhabited
 
 namespace PackedFloat
@@ -33,21 +35,23 @@ and a nonzero significand.
 The IEEE-754 standard does not specify a unique NaN bit pattern,
 so this constructor returns one with significand `1`.
 -/
-def mkNaN (e s : Nat) : PackedFloat e s :=
-  { sign := false, ex := BitVec.allOnes e, sig := BitVec.ofNat s 1 }
+def mkNaN (e s : Nat) : PackedFloat e s := {
+  sign := false
+  ex := BitVec.allOnes e
+  sig := BitVec.ofNat s 1
+}
 
 /--
 A signed `PackedFloat` infinity: biased exponent all-ones with a zero
 trailing significand.
 -/
-def mkInfinity (e s : Nat) (sign : Bool) : PackedFloat e s :=
-  { sign := sign, ex := BitVec.allOnes e, sig := 0#s }
+def mkInfinity (e s : Nat) (sign : Bool) : PackedFloat e s := {
+  sign := sign
+  ex := BitVec.allOnes e
+  sig := 0#s
+}
 
-/--
-A signed `PackedFloat` zero: biased exponent and trailing significand both zero.
--/
-def mkZero (e s : Nat) (sign : Bool) : PackedFloat e s :=
-  { sign := sign, ex := 0#e, sig := 0#s }
-
+/-- A signed `PackedFloat` zero: biased exponent and trailing significand both zero. -/
+def mkZero (e s : Nat) (sign : Bool) : PackedFloat e s := { sign := sign, ex := 0#e, sig := 0#s }
 
 end PackedFloat

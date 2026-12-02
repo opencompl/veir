@@ -5,36 +5,33 @@ import Veir.Analysis.DataFlow.SparseConstantPropagationAnalysis
 
 open Veir
 
-private def state
-    (latticeElement : AbstractConstant)
-    (opCode : Option OpCode := none) : SparsePayload AbstractConstant (Option OpCode) :=
-  { latticeElement, metadata := opCode }
+private def state (latticeElement : AbstractConstant) (opCode : Option OpCode := none)
+    : SparsePayload AbstractConstant (Option OpCode) := {
+  latticeElement
+  metadata := opCode
+}
 
-private def constInt (bitwidth : Nat) (value : Int)
-    (opCode : OpCode := .arith .constant) : SparsePayload AbstractConstant (Option OpCode) :=
+private def constInt (bitwidth : Nat) (value : Int) (opCode : OpCode := .arith .constant)
+    : SparsePayload AbstractConstant (Option OpCode) :=
   state (.constant (.int bitwidth (Data.LLVM.Int.constant bitwidth value))) (some opCode)
 
-private def poisonInt (bitwidth : Nat)
-    (opCode : OpCode := .llvm .mlir__poison) : SparsePayload AbstractConstant (Option OpCode) :=
+private def poisonInt (bitwidth : Nat) (opCode : OpCode := .llvm .mlir__poison)
+    : SparsePayload AbstractConstant (Option OpCode) :=
   state (.constant (.int bitwidth .poison)) (some opCode)
 
-private def constReg (value : Int)
-    (opCode : OpCode := .riscv .li) : SparsePayload AbstractConstant (Option OpCode) :=
+private def constReg (value : Int) (opCode : OpCode := .riscv .li)
+    : SparsePayload AbstractConstant (Option OpCode) :=
   state (.constant (.reg ⟨BitVec.ofInt 64 value⟩)) (some opCode)
 
-private def unknown : SparsePayload AbstractConstant (Option OpCode) :=
-  state ⊤
+private def unknown : SparsePayload AbstractConstant (Option OpCode) := state ⊤
 
 private def run
-    (mlir : String)
-    (expected : Array (String × SparsePayload AbstractConstant (Option OpCode))) : String :=
-  runWithAnalyses mlir #[Veir.SparseConstantPropagationAnalysis]
-  (fun top dfCtx ctx => Id.run do
-      match recoverNames top ctx mlir with
-      | Except.error err =>
-          return #[err]
-      | Except.ok recovered =>
-          checkNamedConstants dfCtx recovered.values expected)
+    (mlir : String) (expected : Array (String × SparsePayload AbstractConstant (Option OpCode)))
+    : String :=
+  runWithAnalyses mlir #[Veir.SparseConstantPropagationAnalysis] (fun top dfCtx ctx => Id.run do
+    match recoverNames top ctx mlir with
+    | Except.error err => return #[err]
+    | Except.ok recovered => checkNamedConstants dfCtx recovered.values expected)
 
 private def testConstantPropagatesAcrossEdge : String :=
   run
@@ -45,13 +42,9 @@ private def testConstantPropagatesAcrossEdge : String :=
 ^bb1(%forwarded : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("source", constInt 32 5)
-     , ("forwarded", constInt 32 5)
-     ]
+    #[("source", constInt 32 5), ("forwarded", constInt 32 5)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testConstantPropagatesAcrossEdge
 
@@ -64,13 +57,9 @@ private def testPoisonConstantPropagatesAcrossEdge : String :=
 ^bb1(%forwarded : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("source", poisonInt 32)
-     , ("forwarded", poisonInt 32)
-     ]
+    #[("source", poisonInt 32), ("forwarded", poisonInt 32)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testPoisonConstantPropagatesAcrossEdge
 
@@ -82,14 +71,9 @@ private def testPoisonConstantFoldsWithUnknownOperand : String :=
   %poison = "llvm.mlir.poison"() : () -> i32
   %result = "arith.addi"(%unknown, %poison) : (i32, i32) -> i32
 }) : () -> ()"#
-    #[ ("unknown", unknown)
-     , ("poison", poisonInt 32)
-     , ("result", poisonInt 32 (.arith .addi))
-     ]
+    #[("unknown", unknown), ("poison", poisonInt 32), ("result", poisonInt 32 (.arith .addi))]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testPoisonConstantFoldsWithUnknownOperand
 
@@ -100,13 +84,9 @@ private def testRiscvRuntimeValueFolds : String :=
   %unknown = "test.test"() : () -> !riscv.reg
   %result = "riscv.andi"(%unknown) <{value = 0 : i64}> : (!riscv.reg) -> !riscv.reg
 }) : () -> ()"#
-    #[ ("unknown", unknown)
-     , ("result", constReg 0 (.riscv .andi))
-     ]
+    #[("unknown", unknown), ("result", constReg 0 (.riscv .andi))]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testRiscvRuntimeValueFolds
 
@@ -118,13 +98,9 @@ private def testFoldedConstantTracksFoldingDialect : String :=
   %zero = "arith.constant"() <{value = 0 : i32}> : () -> i32
   %result = "arith.addi"(%source, %zero) : (i32, i32) -> i32
 }) : () -> ()"#
-    #[ ("source", constInt 32 5 (.llvm .mlir__constant))
-     , ("result", constInt 32 5 (.arith .addi))
-     ]
+    #[("source", constInt 32 5 (.llvm .mlir__constant)), ("result", constInt 32 5 (.arith .addi))]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testFoldedConstantTracksFoldingDialect
 
@@ -138,13 +114,9 @@ private def testConstantsPropagateByArgumentPosition : String :=
 ^bb1(%forwardedSecond : i32, %forwardedFirst : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("forwardedSecond", constInt 32 7)
-     , ("forwardedFirst", constInt 32 3)
-     ]
+    #[("forwardedSecond", constInt 32 7), ("forwardedFirst", constInt 32 3)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testConstantsPropagateByArgumentPosition
 
@@ -159,13 +131,9 @@ private def testConstantPropagatesAcrossBlockChain : String :=
 ^bb2(%destination : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("middle", constInt 32 (-25))
-     , ("destination", constInt 32 (-25))
-     ]
+    #[("middle", constInt 32 (-25)), ("destination", constInt 32 (-25))]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testConstantPropagatesAcrossBlockChain
 
@@ -183,13 +151,9 @@ private def testConditionalSuccessorOperandsPropagateIndependently : String :=
 ^bb2(%fromFalseEdge : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("fromTrueEdge", constInt 32 12)
-     , ("fromFalseEdge", constInt 32 37)
-     ]
+    #[("fromTrueEdge", constInt 32 12), ("fromFalseEdge", constInt 32 37)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testConditionalSuccessorOperandsPropagateIndependently
 
@@ -207,9 +171,7 @@ private def testSameConstantJoinsAcrossPredecessors : String :=
 }) : () -> ()"#
     #[("joined", constInt 32 42)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testSameConstantJoinsAcrossPredecessors
 
@@ -227,9 +189,7 @@ private def testSameConstantFromDifferentDialectsKeepsOneDialect : String :=
 }) : () -> ()"#
     #[("joined", constInt 32 42 (.llvm .mlir__constant))]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testSameConstantFromDifferentDialectsKeepsOneDialect
 
@@ -247,9 +207,7 @@ private def testDifferentConstantsJoinToTop : String :=
 }) : () -> ()"#
     #[("joined", unknown)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDifferentConstantsJoinToTop
 
@@ -265,13 +223,9 @@ private def testConstantAndUnknownJoinToTop : String :=
 ^bb2(%joined : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("unknown", unknown)
-     , ("joined", unknown)
-     ]
+    #[("unknown", unknown), ("joined", unknown)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testConstantAndUnknownJoinToTop
 
@@ -283,13 +237,9 @@ private def testEntryArgumentPropagatesAsTop : String :=
 ^bb1(%forwarded : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("input", unknown)
-     , ("forwarded", unknown)
-     ]
+    #[("input", unknown), ("forwarded", unknown)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testEntryArgumentPropagatesAsTop
 
@@ -304,13 +254,9 @@ private def testLatePredecessorUpdateRevisitsBlock : String :=
   %late = "arith.constant"() <{ value = 19 : i32 }> : () -> i32
   "cf.br"(%late) [^bb1] : (i32) -> ()
 }) : () -> ()"#
-    #[ ("late", constInt 32 19)
-     , ("forwarded", constInt 32 19)
-     ]
+    #[("late", constInt 32 19), ("forwarded", constInt 32 19)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLatePredecessorUpdateRevisitsBlock
 
@@ -328,12 +274,8 @@ private def testLateConflictPropagatesTopThroughSuccessorChain : String :=
 ^bb3(%downstream : i32):
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[ ("joined", unknown)
-     , ("downstream", unknown)
-     ]
+    #[("joined", unknown), ("downstream", unknown)]
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLateConflictPropagatesTopThroughSuccessorChain

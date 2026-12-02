@@ -19,7 +19,7 @@ def getPCFrom (c : Option String) :=
     | none => 100
     | some n => n
 
-def bench (f: IO Unit) (count : Nat) : IO Unit := do
+def bench (f : IO Unit) (count : Nat) : IO Unit := do
   let startTime ← IO.monoMsNow
   f
   let endTime ← IO.monoMsNow

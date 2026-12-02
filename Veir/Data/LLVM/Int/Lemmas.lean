@@ -13,8 +13,7 @@ namespace Veir.Data.LLVM.Int
 /- # add -/
 
 @[simp, grind =]
-theorem poison_add {w : Nat} (x : Int w) : add poison x = poison := by
-  simp only [add, Id.run]
+theorem poison_add {w : Nat} (x : Int w) : add poison x = poison := by simp only [add, Id.run]
 
 @[simp, grind =]
 theorem add_poison {w : Nat} (x : Int w) : add x poison = poison := by
@@ -22,8 +21,7 @@ theorem add_poison {w : Nat} (x : Int w) : add x poison = poison := by
   grind
 
 @[grind =]
-theorem add_assoc {w : Nat} (x y z : Int w) :
-    add (add x y) z = add x (add y z) := by
+theorem add_assoc {w : Nat} (x y z : Int w) : add (add x y) z = add x (add y z) := by
   simp only [add, Id.run]
   cases x <;> cases y <;> cases z <;> simp [BitVec.add_assoc]
 
@@ -35,8 +33,7 @@ theorem add_comm {w : Nat} (x y : Int w) : add x y = add y x := by
 /- # mul -/
 
 @[simp, grind =]
-theorem poison_mul {w : Nat} (x : Int w) : mul poison x = poison := by
-  simp only [mul, Id.run]
+theorem poison_mul {w : Nat} (x : Int w) : mul poison x = poison := by simp only [mul, Id.run]
 
 @[simp, grind =]
 theorem mul_poison {w : Nat} (x : Int w) : mul x poison = poison := by
@@ -44,83 +41,70 @@ theorem mul_poison {w : Nat} (x : Int w) : mul x poison = poison := by
   grind
 
 @[grind =]
-theorem mul_assoc {w : Nat} (x y z : Int w) :
-    mul x (mul y z) = mul (mul x y) z := by
+theorem mul_assoc {w : Nat} (x y z : Int w) : mul x (mul y z) = mul (mul x y) z := by
   simp only [HMul.hMul, Mul.mul, mul, Id.run]
   cases x <;> cases y <;> cases z <;> simp [BitVec.mul_assoc]
 
 @[grind =]
-theorem mul_comm {w : Nat} {nsw nuw : Bool} (x y : Int w) :
-    mul x y nsw nuw = mul y x nsw nuw := by
+theorem mul_comm {w : Nat} {nsw nuw : Bool} (x y : Int w) : mul x y nsw nuw = mul y x nsw nuw := by
   simp only [Id.run, Veir.Data.LLVM.Int.mul]
-  cases x <;> cases y <;>
-  simp [BitVec.mul_comm, BitVec.smulOverflow_comm, BitVec.umulOverflow_comm]
+  cases x <;> cases y <;> simp [BitVec.mul_comm, BitVec.smulOverflow_comm, BitVec.umulOverflow_comm]
 
-theorem IntPred.eq_cases (p : IntPred) :
-    p = .eq ∨ p = .ne ∨ p = .ugt ∨ p = .uge ∨ p = .ult ∨ p = .ule ∨
-      p = .sgt ∨ p = .sge ∨ p = .slt ∨ p = .sle := by
+theorem IntPred.eq_cases (p : IntPred)
+    : p = .eq ∨ p = .ne ∨ p = .ugt ∨ p = .uge ∨ p = .ult ∨ p = .ule ∨ p = .sgt ∨ p = .sge ∨ p = .slt
+      ∨ p = .sle := by
   cases p <;> simp
 
 @[simp]
-theorem poison_ext {w₁ w₂ : Nat} {msb : BitVec (w₂-w₁)} {h : w₁ < w₂} :
-    (poison : Int w₁).ext w₂ msb h = poison := by
+theorem poison_ext {w₁ w₂ : Nat} {msb : BitVec (w₂ - w₁)} {h : w₁ < w₂}
+    : (poison : Int w₁).ext w₂ msb h = poison := by
   rfl
 
 @[simp, grind =]
-theorem IntPred.eval_eq {w : Nat} (x y : BitVec w) :
-    IntPred.eq.eval x y = (x == y) := by
+theorem IntPred.eval_eq {w : Nat} (x y : BitVec w) : IntPred.eq.eval x y = (x == y) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_ne {w : Nat} (x y : BitVec w) :
-    IntPred.ne.eval x y = (x != y) := by
+theorem IntPred.eval_ne {w : Nat} (x y : BitVec w) : IntPred.ne.eval x y = (x != y) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_ugt {w : Nat} (x y : BitVec w) :
-    IntPred.ugt.eval x y = (y.ult x) := by
+theorem IntPred.eval_ugt {w : Nat} (x y : BitVec w) : IntPred.ugt.eval x y = (y.ult x) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_uge {w : Nat} (x y : BitVec w) :
-    IntPred.uge.eval x y = (y.ule x) := by
+theorem IntPred.eval_uge {w : Nat} (x y : BitVec w) : IntPred.uge.eval x y = (y.ule x) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_ult {w : Nat} (x y : BitVec w) :
-    IntPred.ult.eval x y = (x.ult y) := by
+theorem IntPred.eval_ult {w : Nat} (x y : BitVec w) : IntPred.ult.eval x y = (x.ult y) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_ule {w : Nat} (x y : BitVec w) :
-    IntPred.ule.eval x y = (x.ule y) := by
+theorem IntPred.eval_ule {w : Nat} (x y : BitVec w) : IntPred.ule.eval x y = (x.ule y) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_sgt {w : Nat} (x y : BitVec w) :
-    IntPred.sgt.eval x y = (y.slt x) := by
+theorem IntPred.eval_sgt {w : Nat} (x y : BitVec w) : IntPred.sgt.eval x y = (y.slt x) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_sge {w : Nat} (x y : BitVec w) :
-    IntPred.sge.eval x y = (y.sle x) := by
+theorem IntPred.eval_sge {w : Nat} (x y : BitVec w) : IntPred.sge.eval x y = (y.sle x) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_slt {w : Nat} (x y : BitVec w) :
-    IntPred.slt.eval x y = (x.slt y) := by
+theorem IntPred.eval_slt {w : Nat} (x y : BitVec w) : IntPred.slt.eval x y = (x.slt y) := by
   simp only [IntPred.eval]
 
 @[simp, grind =]
-theorem IntPred.eval_sle {w : Nat} (x y : BitVec w) :
-    IntPred.sle.eval x y = (x.sle y) := by
+theorem IntPred.eval_sle {w : Nat} (x y : BitVec w) : IntPred.sle.eval x y = (x.sle y) := by
   simp only [IntPred.eval]
 
 /- # icmp -/
 
 @[simp, grind =]
-theorem icmp_val {w : Nat} (x y : BitVec w) (p : IntPred) :
-    icmp (val x) (val y) p = val (BitVec.ofBool (p.eval x y)) := by
+theorem icmp_val {w : Nat} (x y : BitVec w) (p : IntPred)
+    : icmp (val x) (val y) p = val (BitVec.ofBool (p.eval x y)) := by
   simp only [icmp, Id.run]
 
 @[simp, grind =]
@@ -134,15 +118,14 @@ theorem icmp_poison {w : Nat} (x : Int w) (p : IntPred) : icmp x poison p = pois
 /- # zext -/
 
 @[simp, grind =]
-theorem zext_val {w₁ w₂ : Nat} (v : BitVec w₁) (h : w₁ < w₂) :
-    zext (val v) w₂ false h = val (v.zeroExtend w₂) := by
+theorem zext_val {w₁ w₂ : Nat} (v : BitVec w₁) (h : w₁ < w₂)
+    : zext (val v) w₂ false h = val (v.zeroExtend w₂) := by
   simp only [zext, Id.run]
   simp
 
 @[simp, grind =]
-theorem poison_zext {w₁ w₂ : Nat} {nneg : Bool} (h : w₁ < w₂) :
-    zext (poison : Int w₁) w₂ nneg h = poison := by
+theorem poison_zext {w₁ w₂ : Nat} {nneg : Bool} (h : w₁ < w₂)
+    : zext (poison : Int w₁) w₂ nneg h = poison := by
   simp only [zext, Id.run]
-
 
 end Int

@@ -14,34 +14,31 @@ namespace LLZK
 
 @[opcodes]
 inductive Include where
-| from
+  | from
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 end LLZK
 
 @[expose, implicit_reducible, properties_of]
 def LLZK.Include.propertiesOf (op : LLZK.Include) : Type :=
-match op with
-| .from => IncludeFromProperties
+  match op with
+  | .from => IncludeFromProperties
 
-def LLZK.Include.fromAttrDict
-    (op : LLZK.Include) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (LLZK.Include.propertiesOf op) :=
+def LLZK.Include.fromAttrDict (op : LLZK.Include) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (LLZK.Include.propertiesOf op) :=
   match op with
   | .from => IncludeFromProperties.fromAttrDict attrDict
 
-def LLZK.Include.toAttrDict
-    (op : LLZK.Include) (props : LLZK.Include.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def LLZK.Include.toAttrDict (op : LLZK.Include) (props : LLZK.Include.propertiesOf op)
+    : Std.HashMap ByteArray Attribute :=
   match op with
   | .from =>
-    ((Std.HashMap.emptyWithCapacity 2).insert
-      "sym_name".toUTF8 (Attribute.stringAttr props.sym_name)).insert
-      "path".toUTF8 (Attribute.stringAttr props.path)
+    ((Std.HashMap.emptyWithCapacity 2).insert "sym_name".toUTF8
+      (Attribute.stringAttr props.sym_name)).insert "path".toUTF8 (Attribute.stringAttr props.path)
 
 @[get_effects]
-def LLZK.Include.getEffects
-    (_op : LLZK.Include) (_props : LLZK.Include.propertiesOf _op) : MemoryEffects :=
+def LLZK.Include.getEffects (_op : LLZK.Include) (_props : LLZK.Include.propertiesOf _op)
+    : MemoryEffects :=
   .unknown
 
 def LLZK.Include.isConstantLike (_op : LLZK.Include) : Bool := false
@@ -57,9 +54,11 @@ instance : IsOpCode LLZK.Include where
   fromAttrDict := LLZK.Include.fromAttrDict
   toAttrDict := LLZK.Include.toAttrDict
 
-def LLZK.Include.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo LLZK.Include] (opType : LLZK.Include) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def LLZK.Include.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo LLZK.Include]
+    (opType : LLZK.Include)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .from => do
     op.verifyPlainOpCounts ctx opIn 0 0
@@ -69,8 +68,8 @@ def LLZK.Include.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         throw "include.from: Expected the parent operation to be a builtin.module"
     | none => throw "include.from: Expected the parent operation to be a builtin.module"
 
-def LLZK.Include.symbolInterface? (op : LLZK.Include) :
-    Option (SymbolOpInterface (LLZK.Include.propertiesOf op)) :=
+def LLZK.Include.symbolInterface? (op : LLZK.Include)
+    : Option (SymbolOpInterface (LLZK.Include.propertiesOf op)) :=
   match op with
   | .from => some { getSymName := fun props => some props.sym_name }
 

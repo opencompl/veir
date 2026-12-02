@@ -35,18 +35,24 @@ universe u
 inductive DelayShape (R : Type u) (X : Type u) where
   | now (r : R)
   | later (x : X)
-  deriving Inhabited
+deriving Inhabited
 
-/-- `DelayShape R` as a function on type vectors. The single type-vector slot is the
-recursive one. -/
+/--
+`DelayShape R` as a function on type vectors. The single type-vector slot is the
+recursive one.
+-/
 def DelayF (R : Type u) : TypeVec.{u} 1 → Type u := fun v => DelayShape R (v 0)
 
-/-- The shapes of `DelayShape R`: `now r` carries an `R` and has no children, `later` has
-exactly one child. -/
+/--
+The shapes of `DelayShape R`: `now r` carries an `R` and has no children, `later` has
+exactly one child.
+-/
 abbrev DelayHead (R : Type u) : Type u := R ⊕ PUnit
 
-/-- `DelayShape R` as a polynomial functor: `now r` has no recursive position, `later` has
-one. -/
+/--
+`DelayShape R` as a polynomial functor: `now r` has no recursive position, `later` has
+one.
+-/
 def delayP (R : Type u) : MvPFunctor.{u} 1 where
   A := DelayHead R
   B
@@ -67,8 +73,7 @@ instance (R : Type u) : QPF (DelayF R) where
     | .now r => ⟨.inl r, splitFun nilFun (fun e => e.elim)⟩
     | .later x => ⟨.inr ⟨⟩, splitFun nilFun (fun _ => x)⟩
   abs_repr := by rintro v (_ | _) <;> rfl
-  abs_map := by
-    rintro v w f ⟨(_ | _), g⟩ <;> rfl
+  abs_map := by rintro v w f ⟨(_ | _), g⟩ <;> rfl
 
 instance (R : Type u) : IsPolynomial (DelayF R) where
   repr_abs := by
@@ -88,10 +93,11 @@ instance (R : Type u) : IsPolynomial (DelayF R) where
 /-- The delay (partiality) monad: a result after finitely many steps, or divergence. -/
 abbrev Delay (R : Type u) : Type u := Cofix (DelayF R) TypeVec.nil
 
-/-- The bottom shape: `later`, which carries no `R`. This is what makes `⊥` — the
-everywhere-`later` tree, i.e. divergence — available without assuming `R` inhabited. -/
-instance (R : Type u) : Inhabited (DelayF R (TypeVec.nil ::: PUnit)) :=
-  ⟨.later ⟨⟩⟩
+/--
+The bottom shape: `later`, which carries no `R`. This is what makes `⊥` — the
+everywhere-`later` tree, i.e. divergence — available without assuming `R` inhabited.
+-/
+instance (R : Type u) : Inhabited (DelayF R (TypeVec.nil ::: PUnit)) := ⟨.later ⟨⟩⟩
 
 variable {R S : Type u}
 
@@ -101,9 +107,10 @@ def Delay.now (r : R) : Delay R := Cofix.mk (.now r)
 /-- Take one step of delay. -/
 def Delay.later (t : Delay R) : Delay R := Cofix.mk (.later t)
 
-@[simp] theorem Delay.dest_now (r : R) : Cofix.dest (Delay.now r) = .now r := Cofix.dest_mk _
-@[simp] theorem Delay.dest_later (t : Delay R) :
-    Cofix.dest (Delay.later t) = .later t := Cofix.dest_mk _
+@[simp]
+theorem Delay.dest_now (r : R) : Cofix.dest (Delay.now r) = .now r := Cofix.dest_mk _
+@[simp]
+theorem Delay.dest_later (t : Delay R) : Cofix.dest (Delay.later t) = .later t := Cofix.dest_mk _
 
 /-! ## Monotonicity of `later`
 
@@ -111,21 +118,26 @@ This is the only thing `partial_fixpoint` needs beyond the `CCPO` instance, and 
 direct instance of the generic `Cofix.mk_mono`. -/
 
 @[partial_fixpoint_monotone]
-theorem Delay.later_mono {γ : Type v} [PartialOrder γ] (f : γ → Delay R)
-    (hf : monotone f) : monotone (fun x => Delay.later (f x)) :=
-  Cofix.mk_mono (F := DelayF R) (Sum.inr ⟨⟩ : DelayHead R) nilFun (fun x _ => f x) (fun x y h _ => hf x y h)
+theorem Delay.later_mono {γ : Type v} [PartialOrder γ] (f : γ → Delay R) (hf : monotone f)
+    : monotone (fun x => Delay.later (f x)) :=
+  Cofix.mk_mono (F := DelayF R) (Sum.inr ⟨⟩ : DelayHead R) nilFun
+    (fun x _ => f x)
+    (fun x y h _ => hf x y h)
 
 /-! ## The acceptance test: `partial_fixpoint` -/
 
 /-- Destructor at the `DelayShape` type, so that `match` sees the constructors. -/
 def Delay.dest (x : Delay R) : DelayShape R (Delay R) := Cofix.dest x
 
-@[simp] theorem Delay.dest_eq_now (r : R) : Delay.dest (Delay.now r) = .now r := Cofix.dest_mk _
-@[simp] theorem Delay.dest_eq_later (t : Delay R) :
-    Delay.dest (Delay.later t) = .later t := Cofix.dest_mk _
+@[simp]
+theorem Delay.dest_eq_now (r : R) : Delay.dest (Delay.now r) = .now r := Cofix.dest_mk _
+@[simp]
+theorem Delay.dest_eq_later (t : Delay R) : Delay.dest (Delay.later t) = .later t := Cofix.dest_mk _
 
-/-- Divergence: `later` forever. `partial_fixpoint` accepts this given `CCPO (Delay R)`
-and `Delay.later_mono`; it is `⊥`. -/
+/--
+Divergence: `later` forever. `partial_fixpoint` accepts this given `CCPO (Delay R)`
+and `Delay.later_mono`; it is `⊥`.
+-/
 def Delay.spin : Delay R := Delay.later Delay.spin
 partial_fixpoint
 
@@ -141,22 +153,24 @@ theorem Delay.bind_now (r : R) (f : R → Delay S) : Delay.bind (Delay.now r) f 
   rw [Delay.bind]; simp
 
 @[simp]
-theorem Delay.bind_later (t : Delay R) (f : R → Delay S) :
-    Delay.bind (Delay.later t) f = Delay.later (Delay.bind t f) := by
+theorem Delay.bind_later (t : Delay R) (f : R → Delay S)
+    : Delay.bind (Delay.later t) f = Delay.later (Delay.bind t f) := by
   rw [Delay.bind]; simp
 
-/-- The case that `Cofix.corec` cannot express: the recursive call is **not** guarded by a
+/--
+The case that `Cofix.corec` cannot express: the recursive call is **not** guarded by a
 constructor, so this definition is not productive. On input where `p` never holds it
 denotes `⊥`.
 
 This needs nothing beyond `CCPO (Delay Nat)` — the recursive occurrence is a bare
-application, which Lean's own monotonicity lemmas handle. -/
+application, which Lean's own monotonicity lemmas handle.
+-/
 def Delay.forever (p : Nat → Bool) (k : Nat) : Delay Nat :=
   if p k then Delay.now k else Delay.forever p (k + 1)
 partial_fixpoint
 
-theorem Delay.forever_eq (p : Nat → Bool) (k : Nat) :
-    Delay.forever p k = if p k then Delay.now k else Delay.forever p (k + 1) := by
+theorem Delay.forever_eq (p : Nat → Bool) (k : Nat)
+    : Delay.forever p k = if p k then Delay.now k else Delay.forever p (k + 1) := by
   rw [Delay.forever]
 
 /-! ## The instances really are there -/
@@ -174,18 +188,17 @@ this one coinducts with `Cofix.le_coinduct`.
 -/
 
 /-- The polynomial decomposition of a `later` node. -/
-theorem Delay.repr_dest_later (y : Delay R) :
-    QPF.repr (Cofix.dest (Delay.later y))
-      = (⟨Sum.inr ⟨⟩, splitFun nilFun (fun _ => y)⟩ :
-          (QPF.P (DelayF R)) (TypeVec.nil ::: Delay R)) := by
+theorem Delay.repr_dest_later (y : Delay R)
+    : QPF.repr (Cofix.dest (Delay.later y))
+      = (⟨Sum.inr ⟨⟩, splitFun nilFun (fun _ => y)⟩
+        : (QPF.P (DelayF R)) (TypeVec.nil ::: Delay R)) := by
   rw [Delay.dest_later]
   rfl
 
-theorem Delay.bind_mono_right (x : Delay R) {u₁ u₂ : R → Delay S}
-    (hu : ∀ r, u₁ r ⊑ u₂ r) : Delay.bind x u₁ ⊑ Delay.bind x u₂ := by
+theorem Delay.bind_mono_right (x : Delay R) {u₁ u₂ : R → Delay S} (hu : ∀ r, u₁ r ⊑ u₂ r)
+    : Delay.bind x u₁ ⊑ Delay.bind x u₂ := by
   refine Cofix.le_coinduct
-    (fun p₁ p₂ => (p₁ ⊑ p₂) ∨
-      ∃ z : Delay R, p₁ = Delay.bind z u₁ ∧ p₂ = Delay.bind z u₂)
+    (fun p₁ p₂ => (p₁ ⊑ p₂) ∨ ∃ z : Delay R, p₁ = Delay.bind z u₁ ∧ p₂ = Delay.bind z u₂)
     ?_ (Or.inr ⟨x, rfl, rfl⟩)
   rintro p₁ p₂ (h | ⟨z, rfl, rfl⟩)
   · -- already related: re-use one step of the order itself
@@ -203,19 +216,28 @@ theorem Delay.bind_mono_right (x : Delay R) {u₁ u₂ : R → Delay S}
     · -- `later t`: same shape on both sides, children are again a `bind` pair
       rw [show Delay.bind z u₁ = Delay.later (Delay.bind t u₁) by rw [Delay.bind, hz],
         show Delay.bind z u₂ = Delay.later (Delay.bind t u₂) by rw [Delay.bind, hz]]
-      exact Or.inr ⟨Sum.inr ⟨⟩, nilFun,
-        (fun _ => Delay.bind t u₁), (fun _ => Delay.bind t u₂),
-        Delay.repr_dest_later _, Delay.repr_dest_later _, fun _ => Or.inr ⟨t, rfl, rfl⟩⟩
+      exact Or.inr ⟨
+        Sum.inr ⟨⟩,
+        nilFun,
+        (fun _ => Delay.bind t u₁),
+        (fun _ => Delay.bind t u₂),
+        Delay.repr_dest_later _,
+        Delay.repr_dest_later _,
+        fun _ => Or.inr ⟨t, rfl, rfl⟩
+      ⟩
 
 @[partial_fixpoint_monotone]
-theorem Delay.bind_mono {γ : Type v} [PartialOrder γ] (x : Delay R) (k : γ → R → Delay S)
-    (hk : monotone k) : monotone (fun y => Delay.bind x (k y)) :=
-  fun y₁ y₂ h => Delay.bind_mono_right x (fun r => hk y₁ y₂ h r)
+theorem Delay.bind_mono
+    {γ : Type v} [PartialOrder γ] (x : Delay R) (k : γ → R → Delay S) (hk : monotone k)
+    : monotone (fun y => Delay.bind x (k y)) := fun y₁ y₂ h =>
+  Delay.bind_mono_right x (fun r => hk y₁ y₂ h r)
 
-/-- The non-productive loop combinator: `iter g` feeds `inl` results back into `g`. The
-recursive call sits inside the continuation of a `bind`, with no guarding constructor. -/
-def Delay.iter {α β : Type u} (g : α → Delay (α ⊕ β)) : α → Delay β :=
-  fun a => Delay.bind (g a) (fun s =>
+/--
+The non-productive loop combinator: `iter g` feeds `inl` results back into `g`. The
+recursive call sits inside the continuation of a `bind`, with no guarding constructor.
+-/
+def Delay.iter {α β : Type u} (g : α → Delay (α ⊕ β)) : α → Delay β := fun a =>
+  Delay.bind (g a) (fun s =>
     match s with
     | .inl a' => Delay.iter g a'
     | .inr b => Delay.now b)

@@ -14,41 +14,33 @@ public section
 
 @[opcodes]
 inductive SMT where
-| bv__add
-| bv__neg
-| eq
+  | bv__add
+  | bv__neg
+  | eq
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def SMT.propertiesOf (op : SMT) : Type :=
-match op with
-| .bv__add | .bv__neg | .eq => Unit
+  match op with
+  | .bv__add | .bv__neg | .eq => Unit
 
-def SMT.fromAttrDict
-    (op : SMT) (_attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (SMT.propertiesOf op) := by
+def SMT.fromAttrDict (op : SMT) (_attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (SMT.propertiesOf op) := by
   cases op <;> exact .ok ()
 
-def SMT.toAttrDict
-    (op : SMT) (_props : SMT.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def SMT.toAttrDict (op : SMT) (_props : SMT.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .bv__add | .bv__neg | .eq => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def SMT.getEffects
-    (_op : SMT) (_props : SMT.propertiesOf _op) : MemoryEffects :=
-  .none
+def SMT.getEffects (_op : SMT) (_props : SMT.propertiesOf _op) : MemoryEffects := .none
 
 /-- SMT terms are symbolic, so poison never flows through an SMT operation. -/
-def SMT.propagatesPoison (_op : SMT) : Bool :=
-  false
+def SMT.propagatesPoison (_op : SMT) : Bool := false
 
-def SMT.isConstantLike (_op : SMT) : Bool :=
-  false
+def SMT.isConstantLike (_op : SMT) : Bool := false
 
-def SMT.hasSSADominance (_op : SMT) (_index : Nat) : Bool :=
-  true
+def SMT.hasSSADominance (_op : SMT) (_index : Nat) : Bool := true
 
 #generate_dialect SMT
 
@@ -66,16 +58,18 @@ def TypeAttr.smtSort? (ty : TypeAttr) : Option SMT.SortType :=
   | _ => none
 
 /--
-  Verify the local invariants of an `smt` operation in any operation-info type
-  containing the `smt` dialect.
+Verify the local invariants of an `smt` operation in any operation-info type
+containing the `smt` dialect.
 
-  `smt.bv.add` and `smt.bv.neg` preserve the sort of their operands, while
-  `smt.eq` takes two terms of the same sort and produces an `!smt.bool`.
+`smt.bv.add` and `smt.bv.neg` preserve the sort of their operands, while
+`smt.eq` takes two terms of the same sort and produces an `!smt.bool`.
 -/
 @[expose]
-def SMT.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo SMT]
-    (opType : SMT) (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def SMT.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo SMT]
+    (opType : SMT)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   match opType with
   | .bv__add => do
@@ -105,8 +99,8 @@ def SMT.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
       throw s!"{instrName}: Expected operand 0 to have an SMT sort"
     if rhsType.smtSort?.isNone then
       throw s!"{instrName}: Expected operand 1 to have an SMT sort"
-    let _ ← op.verifyOperandTypesMatch ctx 0 1
-      s!"{instrName}: Expected operands to have the same sort"
+    let _ ←
+      op.verifyOperandTypesMatch ctx 0 1 s!"{instrName}: Expected operands to have the same sort"
     let expected : TypeAttr := TypeAttr.of SMT.SortType .bool
     op.verifyResultTypeMatches ctx expected
       s!"{instrName}: Expected result 0 to have type !smt.bool"

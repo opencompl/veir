@@ -41,17 +41,14 @@ def mk (x : P (fun i => Q i α)) : comp P Q α :=
 def get (x : comp P Q α) : P (fun i => Q i α) :=
   ⟨x.1.1, fun i a => ⟨x.1.2 i a, fun j b => x.2 j ⟨i, ⟨a, b⟩⟩⟩⟩
 
-theorem get_map (f : α ⟹ β) (x : comp P Q α) :
-    comp.get ((comp P Q).map f x) =
-    P.map (fun i (y : Q i α) => (Q i).map f y) (comp.get x) :=
+theorem get_map (f : α ⟹ β) (x : comp P Q α)
+    : comp.get ((comp P Q).map f x) = P.map (fun i (y : Q i α) => (Q i).map f y) (comp.get x) :=
   rfl
 
 @[simp]
-theorem get_mk (x : P (fun i => Q i α)) : comp.get (comp.mk x) = x :=
-  rfl
+theorem get_mk (x : P (fun i => Q i α)) : comp.get (comp.mk x) = x := rfl
 
 @[simp]
-theorem mk_get (x : comp P Q α) : comp.mk (comp.get x) = x :=
-  rfl
+theorem mk_get (x : comp P Q α) : comp.mk (comp.get x) = x := rfl
 
 end MvPFunctor.comp

@@ -4,10 +4,7 @@ namespace Veir.Data.FP.FloatFormat
 
 public section
 
-
-/--
-The IEEE-754 exponent bias for `e` exponent bits: `bias e = 2^(e-1) - 1`.
--/
+/-- The IEEE-754 exponent bias for `e` exponent bits: `bias e = 2^(e-1) - 1`. -/
 def bias (e : Nat) : Nat := 2 ^ (e - 1) - 1
 
 -- Single precision: `bias 8 = 2^7 - 1 = 127`.
@@ -45,14 +42,12 @@ The mathematical (unbiased) base-2 exponent of `n* 2^(-k)`
 This gives us the exponent of `n * 2^(-k) = s * 2^unbiasedExp`,
 where `s ∈ [1, 2)` is the significand after normalizing `n`.
 -/
-def unbiasedExp (n : Int) (k : Int) : Int :=
-  (n.natAbs.log2 : Int) - k
+def unbiasedExp (n : Int) (k : Int) : Int := (n.natAbs.log2 : Int) - k
 /--
 The IEEE-754 biased exponent, corresponding to a given unbiased exponent.
 Obtained by adding the bias to the unbiased exponent.
 -/
-def biasedExp (e : Nat) (n : Int) (k : Int) : Int :=
-  (bias e : Int) + unbiasedExp n k
+def biasedExp (e : Nat) (n : Int) (k : Int) : Int := (bias e : Int) + unbiasedExp n k
 
 /--
 Left shift required to `n` such that when interpreted as an `s`-bit bitvector,
@@ -66,8 +61,7 @@ This is because:
   = 00011#5  <<< 4
   = 11000#5` [the leading `1` is at the `msb`]
 -/
-def normalSigShift (s : Nat) (n : Int) : Nat :=
-  s - n.natAbs.log2
+def normalSigShift (s : Nat) (n : Int) : Nat := s - n.natAbs.log2
 
 /--
 Left shift required to align a subnormal number `n * 2^(-k)` to the `s`-bits.
@@ -79,8 +73,7 @@ Solving for `sig`:
   sig = n <<< (bias e + s - 1 - k)
                subnormal sig shift
 -/
-def subnormalSigShift (e s : Nat) (k : Int) : Int :=
-  (bias e : Int) + (s : Int) - 1 - k
+def subnormalSigShift (e s : Nat) (k : Int) : Int := (bias e : Int) + (s : Int) - 1 - k
 
 /--
 Bitmask of the low `s` bits: `2^s - 1`.
@@ -96,4 +89,3 @@ def trailingSigMask (s : Nat) : Nat := 2 ^ s - 1
 end
 
 end Veir.Data.FP.FloatFormat
-

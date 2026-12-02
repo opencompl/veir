@@ -22,30 +22,31 @@ query API.
 namespace BlockPtr
 
 /-- Look up the dominator fact attached to `block`. -/
-def getDominatorFact? [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Option DominatorFact :=
+def getDominatorFact? [FactSpec .dominator] (block : BlockPtr) (dfCtx : DataFlowContext)
+    : Option DominatorFact :=
   dfCtx.getFact? .dominator (.BlockPtr block)
 
 /-- Return the immediate dominator recorded for `block`. -/
-def getIDom? [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Option BlockPtr :=
+def getIDom? [FactSpec .dominator] (block : BlockPtr) (dfCtx : DataFlowContext) : Option BlockPtr :=
   block.getDominatorFact? dfCtx >>= (·.iDom)
 
 /-- Return whether dominance analysis reached `block`. -/
-def isReachable [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Bool :=
+def isReachable [FactSpec .dominator] (block : BlockPtr) (dfCtx : DataFlowContext) : Bool :=
   (block.getIDom? dfCtx).isSome
 
 end BlockPtr
 
 namespace DominatorFact
 
-def mkDefault : DominatorFact :=
-  { payload := {} }
+def mkDefault : DominatorFact := { payload := {} }
 
-def propagate (fact : DominatorFact) (_anchor : LatticeAnchor)
-    (dfCtx : DataFlowContext) (_irCtx : WfIRContext OpCode) : DataFlowContext :=
-  { dfCtx with workList := fact.enqueueDependents dfCtx.workList }
+def propagate
+    (fact : DominatorFact) (_anchor : LatticeAnchor) (dfCtx : DataFlowContext)
+    (_irCtx : WfIRContext OpCode)
+    : DataFlowContext := {
+  dfCtx with
+  workList := fact.enqueueDependents dfCtx.workList
+}
 
 instance : FactSpec .dominator where
   mkDefault := mkDefault
@@ -56,9 +57,8 @@ end DominatorFact
 namespace DominanceAnalysis
 
 /-- Collect the reachable blocks of `region` in CFG postorder. -/
-private def collectPostOrder
-    (region : RegionPtr)
-    (irCtx : WfIRContext OpCode) : Array BlockPtr := Id.run do
+private def collectPostOrder (region : RegionPtr) (irCtx : WfIRContext OpCode)
+    : Array BlockPtr := Id.run do
   let mut postOrder : Array BlockPtr := #[]
   let some entry := region.getFirstBlock! irCtx.raw
     | return postOrder
@@ -79,14 +79,13 @@ private def collectPostOrder
 
       if let some terminator := block.getLastOp! irCtx.raw then
         for successor in terminator.getSuccessors! irCtx.raw do
-          if !seen.contains successor then
+          if ! seen.contains successor then
             stack := stack.push (successor, false)
   postOrder
 
 /-- Collect reachable predecessor indices for each block. -/
-private def collectPredecessors
-    (reversePostOrder : Array BlockPtr)
-    (irCtx : WfIRContext OpCode) : Array (Array Nat) := Id.run do
+private def collectPredecessors (reversePostOrder : Array BlockPtr) (irCtx : WfIRContext OpCode)
+    : Array (Array Nat) := Id.run do
   let mut blockIndex : HashMap BlockPtr Nat := {}
   for (block, index) in reversePostOrder.zipIdx do
     blockIndex := blockIndex.insert block index
@@ -106,9 +105,7 @@ private def collectPredecessors
   preds
 
 /-- Find the nearest common dominator of two reverse postorder indices. -/
-private def intersect
-    (index1 index2 : Nat)
-    (iDoms : Array Nat) : Nat := Id.run do
+private def intersect (index1 index2 : Nat) (iDoms : Array Nat) : Nat := Id.run do
   let mut finger1 := index1
   let mut finger2 := index2
   while finger1 != finger2 do
@@ -119,9 +116,8 @@ private def intersect
   finger1
 
 /-- CHK fixpoint loop -/
-private def fixpoint
-    (reversePostOrder : Array BlockPtr)
-    (preds : Array (Array Nat)) : Array Nat := Id.run do
+private def fixpoint (reversePostOrder : Array BlockPtr) (preds : Array (Array Nat))
+    : Array Nat := Id.run do
   -- Initialize dominators array
   let mut iDoms := Array.replicate reversePostOrder.size reversePostOrder.size
   -- Start node
@@ -148,9 +144,8 @@ private def fixpoint
 
 /-- Solve one region to a fixpoint, then dominator facts to the dataflow context. -/
 private def computeRegionDominance
-    (region : RegionPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (region : RegionPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Cache the post order of blocks
   let reversePostOrder := (collectPostOrder region irCtx).reverse
   if reversePostOrder.isEmpty then
@@ -164,8 +159,9 @@ private def computeRegionDominance
   let mut dfCtx := dfCtx
   for (block, index) in reversePostOrder.zipIdx do
     let iDom := reversePostOrder[iDoms[index]!]!
-    dfCtx := dfCtx.modifyFact .dominator (.BlockPtr block) fun fact =>
-      (fact.setIDom iDom).setNextInReversePostOrder reversePostOrder[index + 1]?
+    dfCtx :=
+      dfCtx.modifyFact .dominator (.BlockPtr block) fun fact =>
+        (fact.setIDom iDom).setNextInReversePostOrder reversePostOrder[index + 1]?
   dfCtx
 
 end DominanceAnalysis
@@ -181,10 +177,8 @@ The operation worklist traverses the nested operation tree rooted at `top`. Beca
 operation has a unique parent, each operation is added at most once, so the number of operations in
 the context bounds the traversal.
 -/
-def DominanceAnalysis
-    (top : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+def DominanceAnalysis (top : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   let mut dfCtx := dfCtx
   let mut worklist := #[top]
   for _ in [:irCtx.raw.operations.size] do

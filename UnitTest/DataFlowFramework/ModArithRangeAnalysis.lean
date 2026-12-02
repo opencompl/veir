@@ -12,9 +12,8 @@ private structure ExpectedRange where
   range : IntegerRangeLattice
 
 private def compareRanges
-    (dfCtx : DataFlowContext)
-    (recovered : RecoveredNames)
-    (expected : Array ExpectedRange) : MismatchReport := Id.run do
+    (dfCtx : DataFlowContext) (recovered : RecoveredNames) (expected : Array ExpectedRange)
+    : MismatchReport := Id.run do
   let mut report := #[]
   for e in expected do
     let some value := recovered.values[e.name]?
@@ -22,8 +21,7 @@ private def compareRanges
         continue
     let observed := ModArithRangeAnalysis.getRange value dfCtx
     if observed != e.range then
-      report := report.push
-        s!"range {e.name}: expected {e.range}, observed {observed}"
+      report := report.push s!"range {e.name}: expected {e.range}, observed {observed}"
   report
 
 private def interval (lower upper : Int) (h : lower ≤ upper := by omega) : IntegerRangeLattice :=
@@ -51,7 +49,8 @@ When the reduction attribute is missing, it is treated as full reduction, so eac
 operation result is folded back into the canonical range `[0, q)`.
 -/
 def runModArithDefaultReductionExample : String :=
-  let mlir := r#""builtin.module"() ({
+  let mlir :=
+    r#""builtin.module"() ({
 ^bb0:
   "func.func"() <{function_type = (!mod_arith.int<12289 : i32>, !mod_arith.int<12289 : i32>) -> !mod_arith.int<12289 : i32>, sym_name = "mod_arith_add_chain"}> ({
   ^bb1(%a : !mod_arith.int<12289 : i32>, %b : !mod_arith.int<12289 : i32>):
@@ -65,17 +64,13 @@ def runModArithDefaultReductionExample : String :=
     "func.return"(%out) : (!mod_arith.int<12289 : i32>) -> ()
   }) : () -> ()
 }) : () -> ()"#
-  let expected :=
-    #[ { name := "a",     range := interval 0 12288 }
-      , { name := "b",     range := interval 0 12288 }
-      , { name := "c",     range := interval 46 46 }
-      , { name := "small", range := interval 3 3 }
-      , { name := "add0",  range := interval 0 12288 }
-      , { name := "sub",   range := interval 0 12288 }
-      , { name := "add1",  range := interval 0 12288 }
-      , { name := "add2",  range := interval 0 12288 }
-      , { name := "out",   range := interval 0 12288 }
-      ]
+  let expected := #[
+    { name := "a", range := interval 0 12288 }, { name := "b", range := interval 0 12288 },
+    { name := "c", range := interval 46 46 }, { name := "small", range := interval 3 3 },
+    { name := "add0", range := interval 0 12288 }, { name := "sub", range := interval 0 12288 },
+    { name := "add1", range := interval 0 12288 }, { name := "add2", range := interval 0 12288 },
+    { name := "out", range := interval 0 12288 }
+  ]
   run mlir expected
 
 /--
@@ -95,10 +90,9 @@ Since every operation in this example has `reduction = "none"`, operation result
 keep their raw integer ranges instead of being folded back to `[0, q)`.
 Constants are tracked exactly.
 -/
-
-
 def runModArithNoneReductionExample : String :=
-  let mlir := r#""builtin.module"() ({
+  let mlir :=
+    r#""builtin.module"() ({
 ^bb0:
   "func.func"() <{function_type = (!mod_arith.int<12289 : i32>, !mod_arith.int<12289 : i32>) -> !mod_arith.int<12289 : i32>, sym_name = "mod_arith_add_chain"}> ({
   ^bb1(%a : !mod_arith.int<12289 : i32>, %b : !mod_arith.int<12289 : i32>):
@@ -112,22 +106,20 @@ def runModArithNoneReductionExample : String :=
     "func.return"(%out) : (!mod_arith.int<12289 : i32>) -> ()
   }) : () -> ()
 }) : () -> ()"#
-  let expected :=
-    #[ { name := "a",     range := interval 0 12288 }
-     , { name := "b",     range := interval 0 12288 }
-     , { name := "c",     range := interval 46 46 }
-     , { name := "small", range := interval 3 3 }
-     , { name := "add0",  range := interval 46 12334 }
-     , { name := "sub",   range := interval 12243 24531 }
-     , { name := "add1",  range := interval 46 24622 }
-     , { name := "add2",  range := interval 46 36910 }
-     , { name := "out",   range := interval 138 110730 }
-     ]
+  let expected := #[
+    { name := "a", range := interval 0 12288 }, { name := "b", range := interval 0 12288 },
+    { name := "c", range := interval 46 46 }, { name := "small", range := interval 3 3 },
+    { name := "add0", range := interval 46 12334 },
+    { name := "sub", range := interval 12243 24531 },
+    { name := "add1", range := interval 46 24622 }, { name := "add2", range := interval 46 36910 },
+    { name := "out", range := interval 138 110730 }
+  ]
   run mlir expected
 
 /-- Raw results are not bounded by the result's storage type. -/
 def runModArithUnboundedStorageExample : String :=
-  let mlir := r#""builtin.module"() ({
+  let mlir :=
+    r#""builtin.module"() ({
 ^bb0:
   "func.func"() <{
     function_type = (!mod_arith.int<251 : i8>, !mod_arith.int<251 : i8>) -> (),
@@ -141,29 +133,21 @@ def runModArithUnboundedStorageExample : String :=
     "func.return"() : () -> ()
   }) : () -> ()
 }) : () -> ()"#
-  let expected :=
-    #[ { name := "a",       range := interval 0 250 }
-     , { name := "b",       range := interval 0 250 }
-     , { name := "sum",     range := interval 0 500 }
-     , { name := "product", range := interval 0 62500 }
-     ]
+  let expected := #[
+    { name := "a", range := interval 0 250 }, { name := "b", range := interval 0 250 },
+    { name := "sum", range := interval 0 500 }, { name := "product", range := interval 0 62500 }
+  ]
   run mlir expected
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! runModArithDefaultReductionExample
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! runModArithNoneReductionExample
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! runModArithUnboundedStorageExample
 

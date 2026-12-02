@@ -22,17 +22,18 @@ following the IEEE-754 interpretation:
 Unlike `toExtRat`, this preserves the sign of `±0`.
 -/
 def toEDyadic {e s : Nat} (pf : PackedFloat e s) : EDyadic :=
-  if pf.state = .nan then .nan
-  else if pf.state = .infinite then .infinity pf.sign
-  else if pf.state = .zero then .zero pf.sign
+  if pf.state = .nan then
+    .nan
+  else if pf.state = .infinite then
+    .infinity pf.sign
+  else if pf.state = .zero then
+    .zero pf.sign
   else
     -- normal, subnormal.
-    EDyadic.ofDyadic pf.sign
-      (Dyadic.ofIntWithPrec (signToInt pf.sign * sig) prec)
-  where
-    sig := pf.sig.toNat  + 2 ^ s * (decide (pf.state = .normal)).toNat
-    prec := (FloatFormat.bias e : Int) + (s : Int) - (Nat.max pf.ex.toNat 1)
-
+    EDyadic.ofDyadic pf.sign (Dyadic.ofIntWithPrec (signToInt pf.sign * sig) prec)
+where
+  sig := pf.sig.toNat + 2 ^ s * (decide (pf.state = .normal)).toNat
+  prec := (FloatFormat.bias e : Int) + (s : Int) - (Nat.max pf.ex.toNat 1)
 
 end
 

@@ -12,8 +12,8 @@ public section
 
 @[opcodes]
 inductive Verif where
-| assume
-| assert
+  | assume
+  | assert
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
@@ -22,17 +22,15 @@ def Verif.propertiesOf (op : Verif) : Type :=
   | .assume => VerifAssumeAssertProperties
   | .assert => VerifAssumeAssertProperties
 
-def Verif.fromAttrDict
-    (op : Verif) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Verif.propertiesOf op) := by
+def Verif.fromAttrDict (op : Verif) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Verif.propertiesOf op) := by
   cases op
   case assume => exact VerifAssumeAssertProperties.fromAttrDict attrDict
   case assert => exact VerifAssumeAssertProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
-def Verif.toAttrDict
-    (op : Verif) (props : Verif.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def Verif.toAttrDict (op : Verif) (props : Verif.propertiesOf op)
+    : Std.HashMap ByteArray Attribute :=
   match op with
   | .assume | .assert => Id.run do
     match props.label with
@@ -40,22 +38,16 @@ def Verif.toAttrDict
     | none => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Verif.getEffects
-    (_op : Verif) (_props : Verif.propertiesOf _op) : MemoryEffects :=
-  .none
+def Verif.getEffects (_op : Verif) (_props : Verif.propertiesOf _op) : MemoryEffects := .none
 
-def Verif.isConstantLike (_op : Verif) : Bool :=
-  false
+def Verif.isConstantLike (_op : Verif) : Bool := false
 
-def Verif.isIsolatedFromAbove (_op : Verif) : Bool :=
-  false
+def Verif.isIsolatedFromAbove (_op : Verif) : Bool := false
 
-def Verif.hasSSADominance (_op : Verif) (_index : Nat) : Bool :=
-  true
+def Verif.hasSSADominance (_op : Verif) (_index : Nat) : Bool := true
 
 @[is_terminator]
-def Verif.isTerminator (_op : Verif) : Bool :=
-  false
+def Verif.isTerminator (_op : Verif) : Bool := false
 
 #generate_dialect Verif
 
@@ -66,9 +58,11 @@ instance : IsOpCode Verif where
   fromAttrDict := Verif.fromAttrDict
   toAttrDict := Verif.toAttrDict
 
-def Verif.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Verif] (opType : Verif) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def Verif.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Verif]
+    (opType : Verif)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .assume | .assert => do
     let numOps := op.getNumOperands ctx.raw opIn

@@ -44,13 +44,15 @@ def prod : ∀ {n}, TypeVec.{u} n → TypeVec.{u} n → TypeVec n
   | n + 1, α, β => (@prod n (drop α) (drop β)) ::: (last α × last β)
 
 -- TODO: this ought to be scoped to the parent QPFTypes namespace
-@[inherit_doc] scoped infixl:45 " ⊗ " => TypeVec.prod
+@[inherit_doc]
+scoped infixl:45 " ⊗ " => TypeVec.prod
 
 /-- left projection of a `prod` vector -/
 def prod.fst : ∀ {n} {α β : TypeVec.{u} n}, α ⊗ β ⟹ α
   | 0, _, _, i => i.elim0
   | .succ _, α, β, i =>
-    Fin.cases (motive := fun i => (α ⊗ β) i → α i)
+    Fin.cases
+      (motive := fun i => (α ⊗ β) i → α i)
       Prod.fst
       (fun j => @prod.fst _ (drop α) (drop β) j)
       i
@@ -59,7 +61,8 @@ def prod.fst : ∀ {n} {α β : TypeVec.{u} n}, α ⊗ β ⟹ α
 def prod.snd : ∀ {n} {α β : TypeVec.{u} n}, α ⊗ β ⟹ β
   | 0, _, _, i => i.elim0
   | .succ _, α, β, i =>
-    Fin.cases (motive := fun i => (α ⊗ β) i → β i)
+    Fin.cases
+      (motive := fun i => (α ⊗ β) i → β i)
       Prod.snd
       (fun j => @prod.snd _ (drop α) (drop β) j)
       i
@@ -68,7 +71,8 @@ def prod.snd : ∀ {n} {α β : TypeVec.{u} n}, α ⊗ β ⟹ β
 def prod.diag : ∀ {n} {α : TypeVec.{u} n}, α ⟹ α ⊗ α
   | 0, _, i => i.elim0
   | .succ _, α, i =>
-    Fin.cases (motive := fun i => α i → (α ⊗ α) i)
+    Fin.cases
+      (motive := fun i => α i → (α ⊗ α) i)
       (fun x => (x, x))
       (fun j => @prod.diag _ (drop α) j)
       i
@@ -77,21 +81,22 @@ def prod.diag : ∀ {n} {α : TypeVec.{u} n}, α ⟹ α ⊗ α
 def prod.mk : ∀ {n} {α β : TypeVec.{u} n} (i : Fin n), α i → β i → (α ⊗ β) i
   | 0, _, _, i => i.elim0
   | .succ _, α, β, i =>
-    Fin.cases (motive := fun i => α i → β i → (α ⊗ β) i)
+    Fin.cases
+      (motive := fun i => α i → β i → (α ⊗ β) i)
       Prod.mk
       (fun j => @prod.mk _ (drop α) (drop β) j)
       i
 
 @[simp]
-theorem prod_fst_mk {α β : TypeVec n} (i : Fin n) (a : α i) (b : β i) :
-    TypeVec.prod.fst i (prod.mk i a b) = a := by
+theorem prod_fst_mk {α β : TypeVec n} (i : Fin n) (a : α i) (b : β i)
+    : TypeVec.prod.fst i (prod.mk i a b) = a := by
   induction i using Fin.succRecOn with
   | zero n => rfl
   | succ n j ih => exact @ih (drop α) (drop β) a b
 
 @[simp]
-theorem prod_snd_mk {α β : TypeVec n} (i : Fin n) (a : α i) (b : β i) :
-    TypeVec.prod.snd i (prod.mk i a b) = b := by
+theorem prod_snd_mk {α β : TypeVec n} (i : Fin n) (a : α i) (b : β i)
+    : TypeVec.prod.snd i (prod.mk i a b) = b := by
   induction i using Fin.succRecOn with
   | zero n => rfl
   | succ n j ih => exact @ih (drop α) (drop β) a b
@@ -100,23 +105,25 @@ theorem prod_snd_mk {α β : TypeVec n} (i : Fin n) (a : α i) (b : β i) :
 protected def prod.map : ∀ {n} {α α' β β' : TypeVec.{u} n}, α ⟹ β → α' ⟹ β' → α ⊗ α' ⟹ β ⊗ β'
   | 0, _, _, _, _, _, _, i => i.elim0
   | .succ _, α, α', β, β', x, y, i =>
-    Fin.cases (motive := fun i => (α ⊗ α') i → (β ⊗ β') i)
+    Fin.cases
+      (motive := fun i => (α ⊗ α') i → (β ⊗ β') i)
       (fun a => (x 0 a.1, y 0 a.2))
       (fun j => @prod.map _ (drop α) (drop α') (drop β) (drop β') (dropFun x) (dropFun y) j)
       i
 
 -- TODO: this ought to be scoped to the parent QPFTypes namespace
-@[inherit_doc] scoped infixl:45 " ⊗' " => TypeVec.prod.map
+@[inherit_doc]
+scoped infixl:45 " ⊗' " => TypeVec.prod.map
 
-theorem fst_prod_mk {α α' β β' : TypeVec n} (f : α ⟹ β) (g : α' ⟹ β') :
-    TypeVec.prod.fst ⊚ (f ⊗' g) = f ⊚ TypeVec.prod.fst := by
+theorem fst_prod_mk {α α' β β' : TypeVec n} (f : α ⟹ β) (g : α' ⟹ β')
+    : TypeVec.prod.fst ⊚ (f ⊗' g) = f ⊚ TypeVec.prod.fst := by
   funext i
   induction i using Fin.succRecOn with
   | zero n => funext a; cases a; rfl
   | succ n j ih => exact ih (dropFun f) (dropFun g)
 
-theorem snd_prod_mk {α α' β β' : TypeVec n} (f : α ⟹ β) (g : α' ⟹ β') :
-    TypeVec.prod.snd ⊚ (f ⊗' g) = g ⊚ TypeVec.prod.snd := by
+theorem snd_prod_mk {α α' β β' : TypeVec n} (f : α ⟹ β) (g : α' ⟹ β')
+    : TypeVec.prod.snd ⊚ (f ⊗' g) = g ⊚ TypeVec.prod.snd := by
   funext i
   induction i using Fin.succRecOn with
   | zero n => funext a; cases a; rfl
@@ -141,26 +148,26 @@ theorem prod_id : ∀ {n} {α β : TypeVec.{u} n}, (id ⊗' id) = (id : α ⊗ �
   | zero n => funext a; cases a; rfl
   | succ n j ih => exact @ih (drop α) (drop β)
 
-theorem append_prod_appendFun {n} {α α' β β' : TypeVec.{u} n} {p p' q q' : Type u}
-    {f₀ : α ⟹ α'} {g₀ : β ⟹ β'} {f₁ : p → p'} {g₁ : q → q'} :
-    ((f₀ ⊗' g₀) ::: (_root_.Prod.map f₁ g₁)) = ((f₀ ::: f₁) ⊗' (g₀ ::: g₁)) := by
+theorem append_prod_appendFun
+    {n} {α α' β β' : TypeVec.{u} n} {p p' q q' : Type u}
+    {f₀ : α ⟹ α'} {g₀ : β ⟹ β'} {f₁ : p → p'} {g₁ : q → q'}
+    : ((f₀ ⊗' g₀) ::: (_root_.Prod.map f₁ g₁)) = ((f₀ ::: f₁) ⊗' (g₀ ::: g₁)) := by
   funext i
   refine Fin.cases ?_ (fun j => ?_) i
   · funext a; cases a; rfl
   · rfl
 
 @[simp]
-theorem dropFun_diag {α} : dropFun (@prod.diag (n + 1) α) = prod.diag := by
+theorem dropFun_diag {α} : dropFun (@prod.diag (n + 1) α) = prod.diag := by rfl
+
+@[simp]
+theorem dropFun_prod {α α' β β' : TypeVec (n + 1)} (f : α ⟹ β) (f' : α' ⟹ β')
+    : dropFun (f ⊗' f') = (dropFun f ⊗' dropFun f') := by
   rfl
 
 @[simp]
-theorem dropFun_prod {α α' β β' : TypeVec (n + 1)} (f : α ⟹ β) (f' : α' ⟹ β') :
-    dropFun (f ⊗' f') = (dropFun f ⊗' dropFun f') := by
-  rfl
-
-@[simp]
-theorem lastFun_prod {α α' β β' : TypeVec (n + 1)} (f : α ⟹ β) (f' : α' ⟹ β') :
-    lastFun (f ⊗' f') = Prod.map (lastFun f) (lastFun f') := by
+theorem lastFun_prod {α α' β β' : TypeVec (n + 1)} (f : α ⟹ β) (f' : α' ⟹ β')
+    : lastFun (f ⊗' f') = Prod.map (lastFun f) (lastFun f') := by
   rfl
 
 @[simp]
@@ -168,13 +175,17 @@ theorem prod_map_id {α β : TypeVec n} : (@TypeVec.id _ α ⊗' @TypeVec.id _ �
 
 section curry
 
-/-- given `F : TypeVec.{u} (n+1) → Type u`, `curry F : Type u → TypeVec.{u} → Type u`,
-i.e. its first argument can be fed in separately from the rest of the vector of arguments -/
+/--
+given `F : TypeVec.{u} (n+1) → Type u`, `curry F : Type u → TypeVec.{u} → Type u`,
+i.e. its first argument can be fed in separately from the rest of the vector of arguments
+-/
 def Curry (F : TypeVec.{u} (n + 1) → Type _) (α : Type u) (β : TypeVec.{u} n) : Type _ :=
   F (β ::: α)
 
-instance Curry.inhabited (F : TypeVec.{u} (n + 1) → Type _) (α : Type u) (β : TypeVec.{u} n)
-    [I : Inhabited (F <| (β ::: α))] : Inhabited (Curry F α β) :=
+instance Curry.inhabited
+    (F : TypeVec.{u} (n + 1) → Type _) (α : Type u) (β : TypeVec.{u} n)
+    [I : Inhabited (F <| (β ::: α))]
+    : Inhabited (Curry F α β) :=
   I
 
 end curry

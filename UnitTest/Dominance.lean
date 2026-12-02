@@ -28,7 +28,7 @@ a graph region: there is no ordering between points in such a region.
 private def selfProperlyDominates (block : BlockPtr) (irCtx : WfIRContext OpCode) : Bool :=
   match block.getParent! irCtx.raw with
   | none => false
-  | some region => !region.hasSSADominance irCtx
+  | some region => ! region.hasSSADominance irCtx
 
 /--
 Compare one expected dominator label against the observed dominance information.
@@ -37,21 +37,19 @@ This is the completeness half of the reachable block check: every expected
 dominator must be observed.
 -/
 private def compareExpectedDominator
-    (block : BlockPtr)
-    (expectedDom : String)
-    (recovered : RecoveredNames)
-    (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (block : BlockPtr) (expectedDom : String) (recovered : RecoveredNames)
+    (expected : ExpectedBlockDominators) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let some expectedBlock := recovered.blocks[expectedDom]?
     | return #[s!"dominators {expected.name}: missing block label {expectedDom}"]
   let shouldProperlyDom := expectedDom ≠ expected.name || selfProperlyDominates block irCtx
   let mut report := #[]
-  if !expectedBlock.dominates block dfCtx irCtx then
+  if ! expectedBlock.dominates block dfCtx irCtx then
     report := report.push s!"dominators {expected.name}: missing expected dominator {expectedDom}"
   if expectedBlock.properlyDominates block dfCtx irCtx ≠ shouldProperlyDom then
-    report := report.push
-      s!"dominators {expected.name}: unexpected properlyDominates result for {expectedDom}"
+    report :=
+      report.push
+        s!"dominators {expected.name}: unexpected properlyDominates result for {expectedDom}"
   return report
 
 /--
@@ -61,42 +59,41 @@ This is the soundness half of the reachable block check: every observed
 dominator must be expected.
 -/
 private def compareObservedDominator
-    (block : BlockPtr)
-    (observedName : String)
-    (observedBlock : BlockPtr)
-    (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (block : BlockPtr) (observedName : String) (observedBlock : BlockPtr)
+    (expected : ExpectedBlockDominators) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let observedByRelation := observedBlock.dominates block dfCtx irCtx
   let observedProperly := observedBlock.properlyDominates block dfCtx irCtx
   let mut report := #[]
   let selfProper := selfProperlyDominates block irCtx
   if observedProperly ≠ (observedByRelation && (observedBlock ≠ block || selfProper)) then
-    report := report.push
-      s!"dominators {expected.name}: dominates/properlyDominates disagree on {observedName}"
-  if observedByRelation && !expected.doms.contains observedName then
+    report :=
+      report.push
+        s!"dominators {expected.name}: dominates/properlyDominates disagree on {observedName}"
+  if observedByRelation && ! expected.doms.contains observedName then
     report := report.push s!"dominators {expected.name}: unexpected dominator {observedName}"
-  if observedProperly &&
-      (!expected.doms.contains observedName || (observedName = expected.name && !selfProper)) then
+  if observedProperly
+      && (! expected.doms.contains observedName
+        || (observedName = expected.name && !selfProper)) then
     report := report.push s!"dominators {expected.name}: unexpected proper dominator {observedName}"
   report
 
-
-/--
-Compare `BlockPtr.immediateDominator?` against the expected block label.
--/
+/-- Compare `BlockPtr.immediateDominator?` against the expected block label. -/
 private def compareImmediateDominator
-    (recovered : RecoveredNames)
-    (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (_irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (recovered : RecoveredNames) (expected : ExpectedBlockDominators) (dfCtx : DataFlowContext)
+    (_irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let some block := recovered.blocks[expected.name]?
     | return #[s!"idom {expected.name}: missing block label"]
   if expected.doms.isEmpty then
-    return if (block.immediateDominator? dfCtx).isNone then #[]
-      else #[s!"idom {expected.name}: unreachable block has an immediate dominator"]
+    return
+      if (block.immediateDominator? dfCtx).isNone then
+        #[]
+      else
+        #[s!"idom {expected.name}: unreachable block has an immediate dominator"]
   let some observedIDom := block.immediateDominator? dfCtx
-    | return #[s!"idom {expected.name}: expected immediate dominator {expected.immediateDom}, observed none"]
+    | return #[s!"idom {expected.name}: expected immediate dominator {expected.immediateDom}, \
+        observed none"]
   let some expectedIDom := recovered.blocks[expected.immediateDom]?
     | return #[s!"idom {expected.name}: missing block label {expected.immediateDom}"]
   if observedIDom = expectedIDom then
@@ -114,18 +111,15 @@ This runs both passes of the reachable block check: every expected dominator mus
 be observed, and every observed dominator must be expected.
 -/
 private def compareReachableDominators
-    (block : BlockPtr)
-    (recovered : RecoveredNames)
-    (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (block : BlockPtr) (recovered : RecoveredNames) (expected : ExpectedBlockDominators)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let mut report := #[]
   for expectedDom in expected.doms.toArray do
-    report := report ++ compareExpectedDominator
-      block expectedDom recovered expected dfCtx irCtx
+    report := report ++ compareExpectedDominator block expectedDom recovered expected dfCtx irCtx
   for (observedName, observedBlock) in recovered.blocks.toList do
-    report := report ++ compareObservedDominator
-      block observedName observedBlock expected dfCtx irCtx
+    report :=
+      report ++ compareObservedDominator block observedName observedBlock expected dfCtx irCtx
   report
 
 /--
@@ -135,32 +129,28 @@ expected dominator information for one named block.
 An empty expected dominator set means the block should be unreachable.
 -/
 private def compareDominators
-    (recovered : RecoveredNames)
-    (expected : ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (recovered : RecoveredNames) (expected : ExpectedBlockDominators) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let some block := recovered.blocks[expected.name]?
     | return #[s!"dominators {expected.name}: missing block label"]
   let observedReachable := block.isReachable dfCtx
   match expected.doms.isEmpty, observedReachable with
-  | true, false =>
-      return #[]
+  | true, false => return #[]
   | true, true =>
-      return #[s!"dominators {expected.name}: expected unreachable block, observed initialized state"]
+    return #[s!"dominators {expected.name}: expected unreachable block, observed initialized state"]
   | false, false =>
-      return #[s!"dominators {expected.name}: expected initialized state, observed unreachable block"]
-  | false, true =>
-      return compareReachableDominators block recovered expected dfCtx irCtx
+    return #[s!"dominators {expected.name}: expected initialized state, observed unreachable block"]
+  | false, true => return compareReachableDominators block recovered expected dfCtx irCtx
 
 /--
 Compare the observed dominator relation against an expected map keyed by block
 label.
 -/
 private def compareNamedDominators
-    (recovered : RecoveredNames)
-    (expectations : Array ExpectedBlockDominators)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (recovered : RecoveredNames) (expectations : Array ExpectedBlockDominators)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let mut report := #[]
   for expected in expectations do
     report := report ++ compareDominators recovered expected dfCtx irCtx
@@ -168,20 +158,16 @@ private def compareNamedDominators
   report
 
 /-- Resolve a named SSA value to the operation that defines it. -/
-private def getNamedOperation?
-    (recovered : RecoveredNames)
-    (name : String) : Option OperationPtr := do
+private def getNamedOperation? (recovered : RecoveredNames) (name : String)
+    : Option OperationPtr := do
   let value ← recovered.values[name]?
   value.definingOp?
 
-/--
-Compare one expected operation dominance relation.
--/
+/-- Compare one expected operation dominance relation. -/
 private def compareOperationDominance
-    (recovered : RecoveredNames)
-    (expected : ExpectedOperationDominance)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (recovered : RecoveredNames) (expected : ExpectedOperationDominance) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let some dominator := getNamedOperation? recovered expected.dominator
     | return #[s!"op dominance {expected.dominator}->{expected.dominated}: missing dominator"]
   let some dominated := getNamedOperation? recovered expected.dominated
@@ -191,14 +177,17 @@ private def compareOperationDominance
   let observedProperly := dominator.properlyDominates dominated dfCtx irCtx
   let mut report := #[]
   if observedDominates ≠ expected.dominates then
-    report := report.push
-      s!"op dominance {expected.dominator}->{expected.dominated}: expected dominates={expected.dominates}, observed {observedDominates}"
+    report :=
+      report.push s!"op dominance {expected.dominator}->{expected.dominated}: expected \
+        dominates={expected.dominates}, observed {observedDominates}"
   if observedProperly ≠ expected.properDom then
-    report := report.push
-      s!"op dominance {expected.dominator}->{expected.dominated}: expected properlyDominates={expected.properDom}, observed {observedProperly}"
+    report :=
+      report.push s!"op dominance {expected.dominator}->{expected.dominated}: expected \
+        properlyDominates={expected.properDom}, observed {observedProperly}"
   if observedProperly && !observedDominates then
-    report := report.push
-      s!"op dominance {expected.dominator}->{expected.dominated}: properlyDominates without dominates"
+    report :=
+      report.push s!"op dominance {expected.dominator}->{expected.dominated}: properlyDominates \
+        without dominates"
   report
 
 /--
@@ -206,10 +195,9 @@ Compare the observed operation dominance relation against an expected list keyed
 by SSA result names.
 -/
 private def compareNamedOperationDominance
-    (recovered : RecoveredNames)
-    (expectations : Array ExpectedOperationDominance)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : MismatchReport := Id.run do
+    (recovered : RecoveredNames) (expectations : Array ExpectedOperationDominance)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : MismatchReport := Id.run do
   let mut report := #[]
   for expected in expectations do
     report := report ++ compareOperationDominance recovered expected dfCtx irCtx
@@ -222,44 +210,37 @@ private inductive Expectations where
   | blocks (expected : Array ExpectedBlockDominators)
   | operations (expected : Array ExpectedOperationDominance)
 
-/--
-Run the dominance analysis test harness on one MLIR snippet.
--/
-private def run
-    (mlir : String)
-    (expected : Expectations)
-    (verifyAfterParse : Bool := true) : String := Id.run do
+/-- Run the dominance analysis test harness on one MLIR snippet. -/
+private def run (mlir : String) (expected : Expectations) (verifyAfterParse : Bool := true)
+    : String := Id.run do
   match parseSourceString mlir.toUTF8 (verifyAfterParse := verifyAfterParse) with
-  | .error err =>
-      return s!"parse failed: {err}"
+  | .error err => return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
     let dfCtx := Veir.DominanceAnalysis top .empty ctx
     match recoverNames top ctx mlir with
-    | Except.error err =>
-        return renderReport #[err]
+    | Except.error err => return renderReport #[err]
     | Except.ok recovered =>
-        let report :=
-          match expected with
-          | .blocks expected => compareNamedDominators recovered expected dfCtx ctx
-          | .operations expected =>
-              compareNamedOperationDominance recovered expected dfCtx ctx
-        return renderReport report
+      let report :=
+        match expected with
+        | .blocks expected => compareNamedDominators recovered expected dfCtx ctx
+        | .operations expected => compareNamedOperationDominance recovered expected dfCtx ctx
+      return renderReport report
 
 /-
-  Test: loop with a backedge
-            ┌───┐
-            │ 0 │
-            └─┬─┘
-              │
-              │
-            ┌─▼─┐
-            │ 1 ◄──┐
-            └─┬─┘  │
-              │    │
-              │    │
-            ┌─▼─┐  │
-            │ 2 ├──┘
-            └───┘
+Test: loop with a backedge
+          ┌───┐
+          │ 0 │
+          └─┬─┘
+            │
+            │
+          ┌─▼─┐
+          │ 1 ◄──┐
+          └─┬─┘  │
+            │    │
+            │    │
+          ┌─▼─┐  │
+          │ 2 ├──┘
+          └───┘
 -/
 def testDomLoop : String :=
   run
@@ -271,23 +252,23 @@ def testDomLoop : String :=
 ^bb2:
   "cf.br"() [^bb1] : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },               immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },        immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb1", "bb2" }, immediateDom := "bb1" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb1", "bb2"}, immediateDom := "bb1" }
+    ])
 
 /-
-  Test: diamond
-         ┌───┐
-      ┌──┤ 0 ├──┐
-      │  └───┘  │
-    ┌─▼─┐     ┌─▼─┐
-    │ 1 │     │ 2 │
-    └─┬─┘     └─┬─┘
-      │  ┌───┐  │
-      └──► 3 ◄──┘
-         └───┘
+Test: diamond
+       ┌───┐
+    ┌──┤ 0 ├──┐
+    │  └───┘  │
+  ┌─▼─┐     ┌─▼─┐
+  │ 1 │     │ 2 │
+  └─┬─┘     └─┬─┘
+    │  ┌───┐  │
+    └──► 3 ◄──┘
+       └───┘
 -/
 def testDomDiamond : String :=
   run
@@ -302,30 +283,30 @@ def testDomDiamond : String :=
 ^bb3:
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },        immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" }, immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb2" }, immediateDom := "bb0" }
-     , { name := "bb3", doms := { "bb0", "bb3" }, immediateDom := "bb0" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb2"}, immediateDom := "bb0" },
+      { name := "bb3", doms := {"bb0", "bb3"}, immediateDom := "bb0" }
+    ])
 
 /-
-  Test: straight line
-        ┌───┐
-        │ 0 │
-        └─┬─┘
-          │
-        ┌─▼─┐
-        │ 1 │
-        └─┬─┘
-          │
-        ┌─▼─┐
-        │ 2 │
-        └─┬─┘
-          │
-        ┌─▼─┐
-        │ 3 │
-        └───┘
+Test: straight line
+      ┌───┐
+      │ 0 │
+      └─┬─┘
+        │
+      ┌─▼─┐
+      │ 1 │
+      └─┬─┘
+        │
+      ┌─▼─┐
+      │ 2 │
+      └─┬─┘
+        │
+      ┌─▼─┐
+      │ 3 │
+      └───┘
 -/
 def testDomLine : String :=
   run
@@ -339,30 +320,30 @@ def testDomLine : String :=
 ^bb3:
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },                      immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },               immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb1", "bb2" },        immediateDom := "bb1" }
-     , { name := "bb3", doms := { "bb0", "bb1", "bb2", "bb3" }, immediateDom := "bb2" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb1", "bb2"}, immediateDom := "bb1" },
+      { name := "bb3", doms := {"bb0", "bb1", "bb2", "bb3"}, immediateDom := "bb2" }
+    ])
 
 /-
-  Test: entry branches to a while-loop or to an if-statement, then join.
-                      ┌───┐
-                  ┌───┤ 0 ├───┐
-                  │   └───┘   │
-                ┌─▼─┐       ┌─▼─┐
-              ┌─► 1 │    ┌──┤ 2 ├──┐
-              │ └─┬─┘    │  └───┘  │
-              │   │    ┌─▼─┐     ┌─▼─┐
-              │ ┌─▼─┐  │ 3 │     │ 4 │
-              └─┤ 5 │  └─┬─┘     └─┬─┘
-                └─┬─┘    │  ┌───┐  │
-                  │      └──► 6 ◄──┘
-                  │         └─┬─┘
-                  │   ┌───┐   │
-                  └───► 7 ◄───┘
-                      └───┘
+Test: entry branches to a while-loop or to an if-statement, then join.
+                    ┌───┐
+                ┌───┤ 0 ├───┐
+                │   └───┘   │
+              ┌─▼─┐       ┌─▼─┐
+            ┌─► 1 │    ┌──┤ 2 ├──┐
+            │ └─┬─┘    │  └───┘  │
+            │   │    ┌─▼─┐     ┌─▼─┐
+            │ ┌─▼─┐  │ 3 │     │ 4 │
+            └─┤ 5 │  └─┬─┘     └─┬─┘
+              └─┬─┘    │  ┌───┐  │
+                │      └──► 6 ◄──┘
+                │         └─┬─┘
+                │   ┌───┐   │
+                └───► 7 ◄───┘
+                    └───┘
 -/
 def testDomIfLoopIf : String :=
   run
@@ -387,31 +368,32 @@ def testDomIfLoopIf : String :=
 ^bb7:
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },               immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },        immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb2" },        immediateDom := "bb0" }
-     , { name := "bb3", doms := { "bb0", "bb2", "bb3" }, immediateDom := "bb2" }
-     , { name := "bb4", doms := { "bb0", "bb2", "bb4" }, immediateDom := "bb2" }
-     , { name := "bb5", doms := { "bb0", "bb1", "bb5" }, immediateDom := "bb1" }
-     , { name := "bb6", doms := { "bb0", "bb2", "bb6" }, immediateDom := "bb2" }
-     , { name := "bb7", doms := { "bb0", "bb7" },        immediateDom := "bb0" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb2"}, immediateDom := "bb0" },
+      { name := "bb3", doms := {"bb0", "bb2", "bb3"}, immediateDom := "bb2" },
+      { name := "bb4", doms := {"bb0", "bb2", "bb4"}, immediateDom := "bb2" },
+      { name := "bb5", doms := {"bb0", "bb1", "bb5"}, immediateDom := "bb1" },
+      { name := "bb6", doms := {"bb0", "bb2", "bb6"}, immediateDom := "bb2" },
+      { name := "bb7", doms := {"bb0", "bb7"}, immediateDom := "bb0" }
+    ])
 
 /-
-  Test: nested sibling regions inside the same outer block.
+Test: nested sibling regions inside the same outer block.
 
-          ┌───────────────┐
-          │ ┌───┐   ┌───┐ │
-          │ │ 1 │ 0 │ 2 │ │
-          │ └───┘   └───┘ │
-          └───────────────┘
+        ┌───────────────┐
+        │ ┌───┐   ┌───┐ │
+        │ │ 1 │ 0 │ 2 │ │
+        │ └───┘   └───┘ │
+        └───────────────┘
 
-  The outer block dominates both nested entry blocks, but sibling nested blocks
-  do not dominate each other.
+The outer block dominates both nested entry blocks, but sibling nested blocks
+do not dominate each other.
 -/
 def testDomNestedRegions : String :=
-  run r#""builtin.module"() ({
+  run
+    r#""builtin.module"() ({
 ^bb0:
   "test.test"() ({
   ^bb1:
@@ -422,29 +404,30 @@ def testDomNestedRegions : String :=
     "test.test"() : () -> ()
   }) : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },        immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" }, immediateDom := "bb1" }
-     , { name := "bb2", doms := { "bb0", "bb2" }, immediateDom := "bb2" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb1" },
+      { name := "bb2", doms := {"bb0", "bb2"}, immediateDom := "bb2" }
+    ])
 
 /-
-  Test: diamond, nested region inside the join block.
-            ┌───┐
-        ┌───┤ 0 ├───┐
-        │   └───┘   │
-      ┌─▼─┐       ┌─▼─┐
-      │ 1 │       │ 2 │
-      └─┬─┘       └─┬─┘
-        │ ┌───────┐ │
-        │ │   3   │ │
-        │ │ ┌───┐ │ │
-        └─► │ 4 │ ◄─┘
-          │ └───┘ │
-          └───────┘
+Test: diamond, nested region inside the join block.
+          ┌───┐
+      ┌───┤ 0 ├───┐
+      │   └───┘   │
+    ┌─▼─┐       ┌─▼─┐
+    │ 1 │       │ 2 │
+    └─┬─┘       └─┬─┘
+      │ ┌───────┐ │
+      │ │   3   │ │
+      │ │ ┌───┐ │ │
+      └─► │ 4 │ ◄─┘
+        │ └───┘ │
+        └───────┘
 -/
 def testDomDiamondNestedJoin : String :=
-  run r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
+  run
+    r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
 ^bb0(%cond : i1):
   "cf.cond_br"(%cond) [^bb1, ^bb2]
     <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()
@@ -459,28 +442,29 @@ def testDomDiamondNestedJoin : String :=
   }) : () -> ()
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },               immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },        immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb2" },        immediateDom := "bb0" }
-     , { name := "bb3", doms := { "bb0", "bb3" },        immediateDom := "bb0" }
-     , { name := "bb4", doms := { "bb0", "bb3", "bb4" }, immediateDom := "bb4" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb2"}, immediateDom := "bb0" },
+      { name := "bb3", doms := {"bb0", "bb3"}, immediateDom := "bb0" },
+      { name := "bb4", doms := {"bb0", "bb3", "bb4"}, immediateDom := "bb4" }
+    ])
 
 /-
-  Test: two levels of nesting.
-        ┌───────────┐
-        │     0     │
-        │ ┌───────┐ │
-        │ │   1   │ │
-        │ │ ┌───┐ │ │
-        │ │ │ 2 │ │ │
-        │ │ └───┘ │ │
-        │ └───────┘ │
-        └───────────┘
+Test: two levels of nesting.
+      ┌───────────┐
+      │     0     │
+      │ ┌───────┐ │
+      │ │   1   │ │
+      │ │ ┌───┐ │ │
+      │ │ │ 2 │ │ │
+      │ │ └───┘ │ │
+      │ └───────┘ │
+      └───────────┘
 -/
 def testDomTwoLevelNested : String :=
-  run r#""builtin.module"() ({
+  run
+    r#""builtin.module"() ({
 ^bb0:
   "test.test"() : () -> ()
   "test.test"() ({
@@ -492,27 +476,28 @@ def testDomTwoLevelNested : String :=
     }) : () -> ()
   }) : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },               immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },        immediateDom := "bb1" }
-     , { name := "bb2", doms := { "bb0", "bb1", "bb2" }, immediateDom := "bb2" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb1" },
+      { name := "bb2", doms := {"bb0", "bb1", "bb2"}, immediateDom := "bb2" }
+    ])
 /-
-  Test: Diamond with a loop
-  ┌────────┐
-  │      ┌─▼─┐
-  │   ┌──┤ 0 ├──┐
-  │   │  └───┘  │
-  │ ┌─▼─┐     ┌─▼─┐
-  │ │ 1 │     │ 2 ├──┐
-  │ └─┬─┘     └─┬─┘  │
-  │   │  ┌───┐  │  ┌─▼─┐
-  │   └──► 3 ◄──┘  │ 4 │
-  │      └─┬─┘     └───┘
-  └────────┘
+Test: Diamond with a loop
+┌────────┐
+│      ┌─▼─┐
+│   ┌──┤ 0 ├──┐
+│   │  └───┘  │
+│ ┌─▼─┐     ┌─▼─┐
+│ │ 1 │     │ 2 ├──┐
+│ └─┬─┘     └─┬─┘  │
+│   │  ┌───┐  │  ┌─▼─┐
+│   └──► 3 ◄──┘  │ 4 │
+│      └─┬─┘     └───┘
+└────────┘
 -/
-def testDomDiamondLoop: String :=
-  run r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
+def testDomDiamondLoop : String :=
+  run
+    r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
 ^entry(%cond : i1):
   "cf.br"() [^bb0] : () -> ()
 ^bb0:
@@ -528,21 +513,22 @@ def testDomDiamondLoop: String :=
 ^bb4:
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "entry", doms := { "entry" },                      immediateDom := "entry" }
-     , { name := "bb0",   doms := { "entry", "bb0" },               immediateDom := "entry" }
-     , { name := "bb1",   doms := { "entry", "bb0", "bb1" },        immediateDom := "bb0" }
-     , { name := "bb2",   doms := { "entry", "bb0", "bb2" },        immediateDom := "bb0" }
-     , { name := "bb3",   doms := { "entry", "bb0", "bb3" },        immediateDom := "bb0" }
-     , { name := "bb4",   doms := { "entry", "bb0", "bb2", "bb4" }, immediateDom := "bb2" }
-     ])
+    (.blocks #[
+      { name := "entry", doms := {"entry"}, immediateDom := "entry" },
+      { name := "bb0", doms := {"entry", "bb0"}, immediateDom := "entry" },
+      { name := "bb1", doms := {"entry", "bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"entry", "bb0", "bb2"}, immediateDom := "bb0" },
+      { name := "bb3", doms := {"entry", "bb0", "bb3"}, immediateDom := "bb0" },
+      { name := "bb4", doms := {"entry", "bb0", "bb2", "bb4"}, immediateDom := "bb2" }
+    ])
 
 /-
-  Test: changing an ancestor in an immediate dominator chain revisits every
-  computation that read that ancestor.
+Test: changing an ancestor in an immediate dominator chain revisits every
+computation that read that ancestor.
 -/
 def testDomAncestorUpdate : String :=
-  run r#""func.func"() <{sym_name = "f", function_type = (i1, i1, i1) -> ()}> ({
+  run
+    r#""func.func"() <{sym_name = "f", function_type = (i1, i1, i1) -> ()}> ({
 ^entry(%a : i1, %b : i1, %c : i1):
   "cf.cond_br"(%a, %a) [^left, ^def] <{operandSegmentSizes = array<i32: 1, 0, 1>}> : (i1, i1) -> ()
 ^left:
@@ -558,22 +544,21 @@ def testDomAncestorUpdate : String :=
 ^tail:
   "cf.cond_br"(%c) [^join, ^use] <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "entry", doms := { "entry" },                immediateDom := "entry" }
-     , { name := "left",  doms := { "entry", "left" },        immediateDom := "entry" }
-     , { name := "def",   doms := { "entry", "def" },         immediateDom := "entry" }
-     , { name := "mid",   doms := { "entry", "mid" },         immediateDom := "entry" }
-     , { name := "use",   doms := { "entry", "use" },         immediateDom := "entry" }
-     , { name := "join",  doms := { "entry", "join" },        immediateDom := "entry" }
-     , { name := "tail",  doms := { "entry", "mid", "tail" }, immediateDom := "mid" }
-     ])
+    (.blocks #[
+      { name := "entry", doms := {"entry"}, immediateDom := "entry" },
+      { name := "left", doms := {"entry", "left"}, immediateDom := "entry" },
+      { name := "def", doms := {"entry", "def"}, immediateDom := "entry" },
+      { name := "mid", doms := {"entry", "mid"}, immediateDom := "entry" },
+      { name := "use", doms := {"entry", "use"}, immediateDom := "entry" },
+      { name := "join", doms := {"entry", "join"}, immediateDom := "entry" },
+      { name := "tail", doms := {"entry", "mid", "tail"}, immediateDom := "mid" }
+    ])
     (verifyAfterParse := false)
 
-/-
-  Test: operation dominance across nested regions
--/
+/- Test: operation dominance across nested regions -/
 def testOpDomNestedRegions : String :=
-  run r#""builtin.module"() ({
+  run
+    r#""builtin.module"() ({
 ^bb0:
   %outer = "test.test"() ({
   ^bb1:
@@ -584,21 +569,25 @@ def testOpDomNestedRegions : String :=
     %siblingInner = "test.test"() : () -> i32
   }) : () -> i32
 }) : () -> ()"#
-    (.operations
-    #[ { dominator := "outer",      dominated := "outer",        dominates := true,  properDom := true  }
-     , { dominator := "outer",      dominated := "inner",        dominates := true,  properDom := true  }
-     , { dominator := "outer",      dominated := "otherOuter",   dominates := true,  properDom := true  }
-     , { dominator := "outer",      dominated := "siblingInner", dominates := true,  properDom := true  }
-     , { dominator := "inner",      dominated := "siblingInner", dominates := false, properDom := false }
-     , { dominator := "otherOuter", dominated := "inner",        dominates := true,  properDom := true  }
-     , { dominator := "otherOuter", dominated := "siblingInner", dominates := true,  properDom := true  }
-     ])
+    (.operations #[
+      { dominator := "outer", dominated := "outer", dominates := true, properDom := true },
+      { dominator := "outer", dominated := "inner", dominates := true, properDom := true },
+      { dominator := "outer", dominated := "otherOuter", dominates := true, properDom := true },
+      { dominator := "outer", dominated := "siblingInner", dominates := true, properDom := true },
+      { dominator := "inner", dominated := "siblingInner", dominates := false, properDom := false },
+      { dominator := "otherOuter", dominated := "inner", dominates := true, properDom := true },
+      {
+        dominator := "otherOuter"
+        dominated := "siblingInner"
+        dominates := true
+        properDom := true
+      }
+    ])
 
-/-
-  Test: two levels of nested operation dominance.
--/
+/- Test: two levels of nested operation dominance. -/
 def testOpDomTwoLevelNested : String :=
-  run r#""builtin.module"() ({
+  run
+    r#""builtin.module"() ({
 ^bb0:
   %top = "test.test"() ({
   ^bb1:
@@ -608,18 +597,17 @@ def testOpDomTwoLevelNested : String :=
     }) : () -> i32
   }) : () -> i32
 }) : () -> ()"#
-    (.operations
-    #[ { dominator := "top",    dominated := "middle", dominates := true, properDom := true  }
-     , { dominator := "top",    dominated := "leaf",   dominates := true, properDom := true  }
-     , { dominator := "middle", dominated := "leaf",   dominates := true, properDom := true  }
-     , { dominator := "leaf",   dominated := "leaf",   dominates := true, properDom := true  }
-     ])
+    (.operations #[
+      { dominator := "top", dominated := "middle", dominates := true, properDom := true },
+      { dominator := "top", dominated := "leaf", dominates := true, properDom := true },
+      { dominator := "middle", dominated := "leaf", dominates := true, properDom := true },
+      { dominator := "leaf", dominated := "leaf", dominates := true, properDom := true }
+    ])
 
-/-
-  Test: operation dominance across two blocks in the same nested function region.
--/
+/- Test: operation dominance across two blocks in the same nested function region. -/
 def testOpDomSameRegionTwoBlocks : String :=
-  run r#""builtin.module"() ({
+  run
+    r#""builtin.module"() ({
 ^bb0:
   %outer = "test.test"() ({
   ^nested:
@@ -633,21 +621,22 @@ def testOpDomSameRegionTwoBlocks : String :=
     }) : () -> ()
   }) : () -> i32
 }) : () -> ()"#
-    (.operations
-    #[ { dominator := "entry", dominated := "entry", dominates := true,  properDom := false }
-     , { dominator := "entry", dominated := "exit",  dominates := true,  properDom := true  }
-     , { dominator := "exit",  dominated := "entry", dominates := false, properDom := false }
-     , { dominator := "outer", dominated := "entry", dominates := true,  properDom := true  }
-     , { dominator := "outer", dominated := "exit",  dominates := true,  properDom := true  }
-     ])
+    (.operations #[
+      { dominator := "entry", dominated := "entry", dominates := true, properDom := false },
+      { dominator := "entry", dominated := "exit", dominates := true, properDom := true },
+      { dominator := "exit", dominated := "entry", dominates := false, properDom := false },
+      { dominator := "outer", dominated := "entry", dominates := true, properDom := true },
+      { dominator := "outer", dominated := "exit", dominates := true, properDom := true }
+    ])
 
 /-
-  Test: an operation in the entry block properly dominates an operation in an
-  unreachable block, which has no immediate dominator. The reverse is false,
-  and an operation in the unreachable block dominates itself only non-properly.
+Test: an operation in the entry block properly dominates an operation in an
+unreachable block, which has no immediate dominator. The reverse is false,
+and an operation in the unreachable block dominates itself only non-properly.
 -/
 def testOpDomUnreachableBlock : String :=
-  run r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({
+  run
+    r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({
 ^bb0:
   %entry = "test.test"() : () -> i32
   "func.return"() : () -> ()
@@ -655,18 +644,19 @@ def testOpDomUnreachableBlock : String :=
   %dead = "test.test"() : () -> i32
   "func.return"() : () -> ()
 }) : () -> ()"#
-    (.operations
-    #[ { dominator := "entry", dominated := "dead",  dominates := true,  properDom := true  }
-     , { dominator := "dead",  dominated := "entry", dominates := false, properDom := false }
-     , { dominator := "dead",  dominated := "dead",  dominates := true,  properDom := false }
-     ])
+    (.operations #[
+      { dominator := "entry", dominated := "dead", dominates := true, properDom := true },
+      { dominator := "dead", dominated := "entry", dominates := false, properDom := false },
+      { dominator := "dead", dominated := "dead", dominates := true, properDom := false }
+    ])
 
 /-
-  Test: dominance facts remain usable after deleting the first operation of an
-  intermediate block without changing the CFG.
+Test: dominance facts remain usable after deleting the first operation of an
+intermediate block without changing the CFG.
 -/
 def testDomAfterFirstOpErasure : String :=
-  let mlir := r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({
+  let mlir :=
+    r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({
 ^bb0:
   %dominator = "test.test"() : () -> i32
   "cf.br"() [^bb1] : () -> ()
@@ -679,8 +669,7 @@ def testDomAfterFirstOpErasure : String :=
 }) : () -> ()"#
   Id.run do
     match parseSourceString mlir.toUTF8 with
-    | .error err =>
-        return s!"parse failed: {err}"
+    | .error err => return s!"parse failed: {err}"
     | .ok (ctx, top, _) =>
       let dfCtx := Veir.DominanceAnalysis top .empty ctx
       let .ok recovered := recoverNames top ctx mlir
@@ -698,21 +687,22 @@ def testDomAfterFirstOpErasure : String :=
 
       let newCtx := WfRewriter.eraseOp! ctx erased
       let mut report := #[]
-      if !dominator.properlyDominates dominated dfCtx newCtx then
-        report := report.push
-          "operation dominance was invalidated by erasing the first op of a block"
+      if ! dominator.properlyDominates dominated dfCtx newCtx then
+        report :=
+          report.push "operation dominance was invalidated by erasing the first op of a block"
       if middleBlock.immediateDominator? dfCtx ≠ some entryBlock then
         report := report.push "intermediate block lost its immediate dominator fact"
       return renderReport report
 
 /-
-  Test: the verifier's use check orders two operations of the same block by the
-  positions it is given, instead of walking the block. `%def` dominates its use
-  at the actual positions, and no longer does once the two positions are
-  swapped.
+Test: the verifier's use check orders two operations of the same block by the
+positions it is given, instead of walking the block. `%def` dominates its use
+at the actual positions, and no longer does once the two positions are
+swapped.
 -/
 def testUseDomSameBlockPositions : String :=
-  let mlir := r#""builtin.module"() ({
+  let mlir :=
+    r#""builtin.module"() ({
 ^bb0:
   "func.func"() <{function_type = () -> (), sym_name = "f"}> ({
   ^bb1:
@@ -723,8 +713,7 @@ def testUseDomSameBlockPositions : String :=
 }) : () -> ()"#
   Id.run do
     match parseSourceString mlir.toUTF8 with
-    | .error err =>
-        return s!"parse failed: {err}"
+    | .error err => return s!"parse failed: {err}"
     | .ok (ctx, top, _) =>
       let dfCtx := Veir.DominanceAnalysis top .empty ctx
       let .ok recovered := recoverNames top ctx mlir
@@ -737,10 +726,9 @@ def testUseDomSameBlockPositions : String :=
         | return renderReport #["missing using operation"]
 
       let positions := ctx.opPositions
-      let swapped :=
-        (positions.insert defOp positions[useOp]!).insert useOp positions[defOp]!
+      let swapped := (positions.insert defOp positions[useOp]!).insert useOp positions[defOp]!
       let mut report := #[]
-      if !value.properlyDominatesUse useOp dfCtx positions ctx then
+      if ! value.properlyDominatesUse useOp dfCtx positions ctx then
         report := report.push "a value does not dominate a later use in its block"
       if value.properlyDominatesUse useOp dfCtx swapped ctx then
         report := report.push "same-block order did not come from the positions"
@@ -753,7 +741,8 @@ incorrectly retains bb4 as its immediate dominator: bb3's chain changes when
 bb5's immediate dominator changes, but bb3's own immediate dominator does not.
 -/
 def testDomIrreducibleAncestorChange : String :=
-  run r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
+  run
+    r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
 ^bb0(%cond : i1):
   "cf.cond_br"(%cond) [^bb1, ^bb4]
     <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()
@@ -771,18 +760,19 @@ def testDomIrreducibleAncestorChange : String :=
   "cf.cond_br"(%cond) [^bb3, ^bb5]
     <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "bb0", doms := { "bb0" },               immediateDom := "bb0" }
-     , { name := "bb1", doms := { "bb0", "bb1" },        immediateDom := "bb0" }
-     , { name := "bb2", doms := { "bb0", "bb2" },        immediateDom := "bb0" }
-     , { name := "bb3", doms := { "bb0", "bb5", "bb3" }, immediateDom := "bb5" }
-     , { name := "bb4", doms := { "bb0", "bb4" },        immediateDom := "bb0" }
-     , { name := "bb5", doms := { "bb0", "bb5" },        immediateDom := "bb0" }
-     ])
+    (.blocks #[
+      { name := "bb0", doms := {"bb0"}, immediateDom := "bb0" },
+      { name := "bb1", doms := {"bb0", "bb1"}, immediateDom := "bb0" },
+      { name := "bb2", doms := {"bb0", "bb2"}, immediateDom := "bb0" },
+      { name := "bb3", doms := {"bb0", "bb5", "bb3"}, immediateDom := "bb5" },
+      { name := "bb4", doms := {"bb0", "bb4"}, immediateDom := "bb0" },
+      { name := "bb5", doms := {"bb0", "bb5"}, immediateDom := "bb0" }
+    ])
 
 /-- Ignore unreachable predecessors, including a dead cycle, and handle repeated edges. -/
 def testDomUnreachablePredecessors : String :=
-  run r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
+  run
+    r#""func.func"() <{sym_name = "f", function_type = (i1) -> ()}> ({
 ^entry(%cond : i1):
   "cf.br"() [^live] : () -> ()
 ^dead:
@@ -794,26 +784,25 @@ def testDomUnreachablePredecessors : String :=
   "cf.cond_br"(%cond) [^join, ^join]
     <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()
 }) : () -> ()"#
-    (.blocks
-    #[ { name := "entry", doms := { "entry" },                 immediateDom := "entry" }
-     , { name := "dead",  doms := {},                          immediateDom := "" }
-     , { name := "live",  doms := { "entry", "live" },         immediateDom := "entry" }
-     , { name := "join",  doms := { "entry", "live", "join" }, immediateDom := "live" }
-     ])
+    (.blocks #[
+      { name := "entry", doms := {"entry"}, immediateDom := "entry" },
+      { name := "dead", doms := {}, immediateDom := "" },
+      { name := "live", doms := {"entry", "live"}, immediateDom := "entry" },
+      { name := "join", doms := {"entry", "live", "join"}, immediateDom := "live" }
+    ])
 
 /-- Empty regions produce no block dominance facts. -/
 def testDomEmptyRegion : String := Id.run do
   let mlir := r#""func.func"() <{sym_name = "f", function_type = () -> ()}> ({}) : () -> ()"#
   match parseSourceString mlir.toUTF8 with
-  | .error err =>
-      return s!"parse failed: {err}"
+  | .error err => return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
-      for region in top.getRegions! ctx.raw do
-        if let some entry := region.getFirstBlock! ctx.raw then
-          if (entry.getDominatorFact? dfCtx).isSome then
-            return renderReport #["empty region has a dominance fact"]
-      return renderReport #[]
+    let dfCtx := Veir.DominanceAnalysis top .empty ctx
+    for region in top.getRegions! ctx.raw do
+      if let some entry := region.getFirstBlock! ctx.raw then
+        if (entry.getDominatorFact? dfCtx).isSome then
+          return renderReport #["empty region has a dominance fact"]
+    return renderReport #[]
 
 /-- Check immediate dominators in a long chain of self-loops. -/
 def testDomSelfLoopChain : String := Id.run do
@@ -821,120 +810,91 @@ def testDomSelfLoopChain : String := Id.run do
   let mut lines := #[
     "\"func.func\"() <{sym_name = \"f\", function_type = (i1) -> ()}> ({",
     "^bb0(%cond : i1):",
-    "  \"cf.br\"() [^bb1] : () -> ()"]
+    "  \"cf.br\"() [^bb1] : () -> ()"
+  ]
   for offset in [:count - 1] do
     let block := count - 1 - offset
     lines := lines.push s!"^bb{block}:"
     if block = count - 1 then
       lines := lines.push "  \"func.return\"() : () -> ()"
     else
-      lines := lines.push
-        (s!"  \"cf.cond_br\"(%cond) [^bb{block}, ^bb{block + 1}] " ++
-          "<{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()")
+      lines :=
+        lines.push
+          (s!"  \"cf.cond_br\"(%cond) [^bb{block}, ^bb{block + 1}] "
+            ++ "<{operandSegmentSizes = array<i32: 1, 0, 0>}> : (i1) -> ()")
   let mlir := String.intercalate "\n" (lines.push "}) : () -> ()").toList
   match parseSourceString mlir.toUTF8 with
-  | .error err =>
-      return s!"parse failed: {err}"
+  | .error err => return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-      let dfCtx := Veir.DominanceAnalysis top .empty ctx
-      let .ok recovered := recoverNames top ctx mlir
-        | return renderReport #["failed to recover names"]
-      let mut report := #[]
-      for block in [:count] do
-        let some blockPtr := recovered.blocks[s!"bb{block}"]?
-          | return renderReport #[s!"missing block bb{block}"]
-        let some expectedIDom := recovered.blocks[s!"bb{block - 1}"]?
-          | return renderReport #[s!"missing block bb{block - 1}"]
-        if blockPtr.immediateDominator? dfCtx ≠ some expectedIDom then
-          report := report.push s!"idom bb{block}: expected bb{block - 1}"
-      return renderReport report
-/--
-info: "ok"
--/
+    let dfCtx := Veir.DominanceAnalysis top .empty ctx
+    let .ok recovered := recoverNames top ctx mlir
+      | return renderReport #["failed to recover names"]
+    let mut report := #[]
+    for block in [:count] do
+      let some blockPtr := recovered.blocks[s!"bb{block}"]?
+        | return renderReport #[s!"missing block bb{block}"]
+      let some expectedIDom := recovered.blocks[s!"bb{block - 1}"]?
+        | return renderReport #[s!"missing block bb{block - 1}"]
+      if blockPtr.immediateDominator? dfCtx ≠ some expectedIDom then
+        report := report.push s!"idom bb{block}: expected bb{block - 1}"
+    return renderReport report
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomLoop
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomDiamond
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomLine
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomIfLoopIf
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomNestedRegions
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomDiamondNestedJoin
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomTwoLevelNested
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomDiamondLoop
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomAncestorUpdate
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testOpDomNestedRegions
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testOpDomTwoLevelNested
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testOpDomSameRegionTwoBlocks
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testOpDomUnreachableBlock
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDomAfterFirstOpErasure
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testUseDomSameBlockPositions
 

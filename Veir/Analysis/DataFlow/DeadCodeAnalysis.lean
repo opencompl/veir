@@ -12,11 +12,12 @@ namespace Veir
 
 namespace LivenessFact
 
-def mkDefault : LivenessFact :=
-  { payload := { latticeElement := .dead } }
+def mkDefault : LivenessFact := { payload := { latticeElement := .dead } }
 
-def propagate (state : LivenessFact) (anchor : LatticeAnchor)
-  (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+def propagate
+    (state : LivenessFact) (anchor : LatticeAnchor) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   let mut dfCtx := { dfCtx with workList := state.enqueueDependents dfCtx.workList }
   match anchor with
   | .InsertPoint point =>
@@ -44,8 +45,7 @@ def propagate (state : LivenessFact) (anchor : LatticeAnchor)
     let target := edge.terminator.getSuccessor! irCtx.raw edge.successorIndex
     for analysisKind in state.subscribers do
       dfCtx := dfCtx.enqueue (InsertPoint.atStart! target irCtx.raw, analysisKind)
-  | _ =>
-    pure ()
+  | _ => pure ()
   dfCtx
 
 instance : FactSpec .liveness where
@@ -58,38 +58,40 @@ namespace DeadCodeAnalysis
 
 variable [FactSpec .liveness]
 
-def kind : AnalysisKind :=
-  .deadCode
+def kind : AnalysisKind := .deadCode
 
 /--
 Mark the specified successor slot as live.
 This also marks the destination block entry point as live.
 -/
 def markEdgeLive
-    (terminator : OperationPtr)
-    (successorIndex : Nat)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (terminator : OperationPtr) (successorIndex : Nat) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   let mut dfCtx := dfCtx
   let dst := terminator.getSuccessor! irCtx.raw successorIndex
   let point := InsertPoint.atStart! dst irCtx.raw
-  dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point) (fun fact =>
-    (fact.setToLive, !fact.live)) irCtx
-  dfCtx := dfCtx.modifyFactAndPropagate .liveness (.CFGEdge { terminator, successorIndex }) (fun fact =>
-    (fact.setToLive, !fact.live)) irCtx
+  dfCtx :=
+    dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point)
+      (fun fact => (fact.setToLive, !fact.live))
+      irCtx
+  dfCtx :=
+    dfCtx.modifyFactAndPropagate .liveness (.CFGEdge { terminator, successorIndex })
+      (fun fact => (fact.setToLive, !fact.live))
+      irCtx
   dfCtx
 
 /-- Mark the entry blocks of all regions attached to `op` as live. -/
-def markEntryBlocksLive
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+def markEntryBlocksLive (op : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   let mut dfCtx := dfCtx
   for region in op.getRegions! irCtx.raw do
     if let some block := region.getFirstBlock! irCtx.raw then
       let point := InsertPoint.atStart! block irCtx.raw
-      dfCtx := dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point) (fun fact =>
-        (fact.setToLive, !fact.live)) irCtx
+      dfCtx :=
+        dfCtx.modifyFactAndPropagate .liveness (.InsertPoint point)
+          (fun fact => (fact.setToLive, !fact.live))
+          irCtx
   dfCtx
 
 /--
@@ -105,31 +107,24 @@ code analysis to the operand lattice facts so the branch is revisited when those
 facts change.
 -/
 private def getOperandValues
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) :
-    DataFlowContext × Option (Array (Option RuntimeValue)) := Id.run do
+    (op : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext × Option (Array (Option RuntimeValue)) := Id.run do
   let mut dfCtx := dfCtx
   let mut operands : Array (Option RuntimeValue) := #[]
   for operand in op.getOperands! irCtx.raw do
     match operand.constantValue irCtx.raw with
-    | some literal =>
-        operands := operands.push (some literal)
+    | some literal => operands := operands.push (some literal)
     | none =>
-      if !dfCtx.hasAnalysis .sparseConstantPropagation then
+      if ! dfCtx.hasAnalysis .sparseConstantPropagation then
         operands := operands.push none
       else
-        dfCtx := dfCtx.modifyFact .sparseConstant (.ValuePtr operand) (fun fact =>
-          fact.subscribe kind)
-        let latticeElement :=
-          SparseFact.getElement .sparseConstant operand dfCtx
+        dfCtx :=
+          dfCtx.modifyFact .sparseConstant (.ValuePtr operand) (fun fact => fact.subscribe kind)
+        let latticeElement := SparseFact.getElement .sparseConstant operand dfCtx
         match latticeElement with
-        | .bottom =>
-          return (dfCtx, none)
-        | .top =>
-          operands := operands.push none
-        | .constant value =>
-          operands := operands.push (some value)
+        | .bottom => return (dfCtx, none)
+        | .top => operands := operands.push none
+        | .constant value => operands := operands.push (some value)
   (dfCtx, some operands)
 
 /--
@@ -137,30 +132,24 @@ Mark the selected successor slot live when operands determine it;
 otherwise mark all successor slots live.
 -/
 def visitBranchOperation
-    (branch : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (branch : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Try to deduce a single successor for the branch.
   let (dfCtx, operands?) := getOperandValues branch dfCtx irCtx
   let some operands := operands?
     | return dfCtx
 
   match BranchOpInterface.getSuccessorIndexForOperands? branch operands irCtx.raw with
-  | some index =>
-    markEdgeLive branch index dfCtx irCtx
+  | some index => markEdgeLive branch index dfCtx irCtx
   | none =>
     -- Otherwise, mark all successors as executable and outgoing edges.
     let mut dfCtx := dfCtx
     for index in [0:branch.getNumSuccessors! irCtx.raw] do
       dfCtx := markEdgeLive branch index dfCtx irCtx
     dfCtx
-/--
-Visit an operation and deduce which of its successors are live.
--/
-private def visitOp
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+/-- Visit an operation and deduce which of its successors are live. -/
+private def visitOp (op : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- If the parent block is not live, there is nothing to do.
   if hParent : (op.getParent! irCtx.raw).isSome then
     let parentBlock := (op.getParent! irCtx.raw).get hParent
@@ -172,8 +161,7 @@ private def visitOp
         return dfCtx
     -- Liveness is false by default, so also return here as the parent block is
     -- not live.
-    | none =>
-      return dfCtx
+    | none => return dfCtx
 
   let mut dfCtx := dfCtx
 
@@ -203,10 +191,8 @@ private def visitOp
 
   dfCtx
 
-def visit
-    (point : InsertPoint)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+def visit (point : InsertPoint) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   match point.prev! irCtx.raw with
   | none => dfCtx
   | some op => visitOp op dfCtx irCtx
@@ -217,9 +203,8 @@ Visit operations that may affect control-flow, subscribe them to parent-block
 liveness, then recurse into nested regions.
 -/
 partial def initializeRecursively
-    (op : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (op : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   let mut dfCtx := dfCtx
 
   -- Initialize the analysis by visiting every op with control-flow semantics.
@@ -231,8 +216,8 @@ partial def initializeRecursively
     if h : (op.getParent! irCtx.raw).isSome then
       let parentBlock := (op.getParent! irCtx.raw).get h
       let blockPoint := InsertPoint.atStart! parentBlock irCtx.raw
-      dfCtx := dfCtx.modifyFact .liveness (.InsertPoint blockPoint) (fun fact =>
-        fact.subscribe kind)
+      dfCtx :=
+        dfCtx.modifyFact .liveness (.InsertPoint blockPoint) (fun fact => fact.subscribe kind)
 
     -- Visit the op.
     dfCtx := visitOp op dfCtx irCtx
@@ -251,10 +236,8 @@ partial def initializeRecursively
       maybeBlock := block.getNextBlock! irCtx.raw
   dfCtx
 
-def init
-    (top : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+def init (top : OperationPtr) (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : DataFlowContext := Id.run do
   -- Mark the top level blocks as live.
   let dfCtx := markEntryBlocksLive top dfCtx irCtx
 
@@ -265,18 +248,20 @@ def init
 
 end DeadCodeAnalysis
 
-private def printer : DataFlowPrinter :=
-  { name := "liveness"
-    format? := fun anchor dfCtx _ =>
-      match anchor with
-      | .InsertPoint _ | .CFGEdge _ =>
-        some (toString (dfCtx.getOrMkFact .liveness anchor).latticeElement)
-      | _ => none }
+private def printer : DataFlowPrinter := {
+  name := "liveness"
+  format? := fun anchor dfCtx _ =>
+    match anchor with
+    | .InsertPoint _ | .CFGEdge _ =>
+      some (toString (dfCtx.getOrMkFact .liveness anchor).latticeElement)
+    | _ => none
+}
 
-def DeadCodeAnalysis [FactSpec .liveness] : DataFlowAnalysis :=
-  { kind := DeadCodeAnalysis.kind
-    init := DeadCodeAnalysis.init
-    visit := DeadCodeAnalysis.visit
-    printer? := some printer }
+def DeadCodeAnalysis [FactSpec .liveness] : DataFlowAnalysis := {
+  kind := DeadCodeAnalysis.kind
+  init := DeadCodeAnalysis.init
+  visit := DeadCodeAnalysis.visit
+  printer? := some printer
+}
 
 end Veir

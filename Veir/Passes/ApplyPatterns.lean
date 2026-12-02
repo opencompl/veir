@@ -37,21 +37,24 @@ def applyPatterns : List (String × RewritePattern OpCode) := [
   ("de-morgan-or-to-and", deMorganOrToAnd)
 ]
 
-def ApplyPatternsPass.impl (options : PassOptions) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
-  let patterns := applyPatterns.foldl (init := #[]) fun selected (name, pattern) =>
-    if (options.get? name).getD false then selected.push pattern else selected
+def ApplyPatternsPass.impl
+    (options : PassOptions) (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw)
+    : ExceptT String IO (WfIRContext OpCode) := do
+  let patterns :=
+    applyPatterns.foldl (init := #[]) fun selected (name, pattern) =>
+      if (options.get? name).getD false then selected.push pattern else selected
   let pattern := RewritePattern.GreedyRewritePattern patterns
   match RewritePattern.applyInContext pattern ctx op with
   | none => throw "Error while applying pattern rewrites"
   | some ctx => pure ctx
 
-public def ApplyPatternsPass : Pass OpCode :=
-  { name := "apply-patterns"
-    description := "Apply a selected set of peephole rewrite patterns."
-    options := .ofList (applyPatterns.map fun (name, _) =>
+public def ApplyPatternsPass : Pass OpCode := {
+  name := "apply-patterns"
+  description := "Apply a selected set of peephole rewrite patterns."
+  options :=
+    .ofList (applyPatterns.map fun (name, _) =>
       (name, { description := s!"Enable the '{name}' rewrite pattern." }))
-    run := ApplyPatternsPass.impl }
+  run := ApplyPatternsPass.impl
+}
 
 end Veir

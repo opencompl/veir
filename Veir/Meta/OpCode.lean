@@ -13,10 +13,10 @@ meta structure Dialect where
   leanName : Name
   mnemonic : String
   operations : Array String
-  deriving Inhabited, Repr
+deriving Inhabited, Repr
 
-meta def mkDialect
-    (env : Environment) (currNamespace n : Name) (info : InductiveVal) : Dialect := Id.run do
+meta def mkDialect (env : Environment) (currNamespace n : Name) (info : InductiveVal)
+    : Dialect := Id.run do
   let mut ops := #[]
   for ctor in info.ctors do
     ops := ops.push ctor.getString!
@@ -27,30 +27,20 @@ meta def mkCtor (n : Name) : TermElabM (TSyntax `Lean.Parser.Command.ctor) :=
   `(Lean.Parser.Command.ctor | | $(mkIdent n):ident)
 
 meta def mkCtorWithType (n : Name × Name) : TermElabM (TSyntax `Lean.Parser.Command.ctor) :=
-    `(Lean.Parser.Command.ctor | | $(mkIdent n.1):ident (op : $(mkIdent n.2)))
+  `(Lean.Parser.Command.ctor | | $(mkIdent n.1):ident (op : $(mkIdent n.2)))
 
 namespace Dialect
 
-meta def getName (d : Dialect) : String :=
-  d.mnemonic
+meta def getName (d : Dialect) : String := d.mnemonic
 
-/--
-The dialect name as a Lean `Name` in lowercase for the `OpCode` inductive.
--/
-meta def mkDialectCode (d : Dialect) : Name :=
-  .mkSimple <| d.getName
+/-- The dialect name as a Lean `Name` in lowercase for the `OpCode` inductive. -/
+meta def mkDialectCode (d : Dialect) : Name := .mkSimple <| d.getName
 
-/--
-The dialect name as a Lean `Name`.
--/
-meta def mkDialectCodeSimple (d : Dialect) : Name :=
-  d.leanName
+/-- The dialect name as a Lean `Name`. -/
+meta def mkDialectCodeSimple (d : Dialect) : Name := d.leanName
 
-/--
-The name of an operation as a `String`. Used for `fromByteArray` and `fromName`.
--/
-meta def mkOpName (d : Dialect) (op : String) : String :=
-  d.getName ++ "." ++ (op.replace "__" ".") -- we replace "__" with "." to work around issues with '.' in constructor names.
+/-- The name of an operation as a `String`. Used for `fromByteArray` and `fromName`. -/
+meta def mkOpName (d : Dialect) (op : String) : String := d.getName ++ "." ++ (op.replace "__" ".") -- we replace "__" with "." to work around issues with '.' in constructor names.
 
 end Dialect
 
@@ -94,9 +84,10 @@ inductive representing the operation opcodes of a dialect.
 meta def emitDialectName (d : Dialect) : TermElabM Command := do
   let mut alts := #[]
   for op in d.operations do
-    alts := alts.push <| ←
-      `(Lean.Parser.Term.matchAltExpr |
-         | $(mkIdent (.str d.leanName op)) => $(Syntax.mkStrLit (d.mkOpName op)).toByteArray)
+    alts :=
+      alts.push <|
+        ← `(Lean.Parser.Term.matchAltExpr |
+             | $(mkIdent (.str d.leanName op)) => $(Syntax.mkStrLit (d.mkOpName op)).toByteArray)
   `(def $(mkIdent (.str d.leanName "name"))
       (op : $(mkIdent d.mkDialectCodeSimple)) : ByteArray := match op with $alts:matchAlt* )
 
@@ -115,9 +106,10 @@ meta def emitGlobalFromName (ds : Array Dialect) : TermElabM Command := do
 meta def emitGlobalName (ds : Array Dialect) : TermElabM Command := do
   let mut alts := #[]
   for d in ds do
-    alts := alts.push <| ←
-      `(Lean.Parser.Term.matchAltExpr |
-         | $(mkIdent d.mkDialectCode) op => $(mkIdent (.str d.leanName "name")) op)
+    alts :=
+      alts.push <|
+        ← `(Lean.Parser.Term.matchAltExpr |
+             | $(mkIdent d.mkDialectCode) op => $(mkIdent (.str d.leanName "name")) op)
   `(def $(mkIdent `OpCode.name)
       (op : $(mkIdent `OpCode)) : ByteArray := match op with $alts:matchAlt* )
 
@@ -218,5 +210,4 @@ elab "#generate_has_dialect_instances" opInfo:ident : command => do
       | throwError m!"Constructor {ctorName} must have exactly one dialect opcode argument."
     unless resultType.isConstOf opInfoName do
       throwError m!"Constructor {ctorName} does not construct {opInfoName}."
-    elabCommand <| ← Command.liftTermElabM <|
-      mkHasDialectInstance opInfoName ctorName dialectName
+    elabCommand <| ← Command.liftTermElabM <| mkHasDialectInstance opInfoName ctorName dialectName

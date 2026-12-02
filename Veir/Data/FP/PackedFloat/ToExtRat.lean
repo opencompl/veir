@@ -17,8 +17,7 @@ The fractional contribution of the trailing significand: `sig.toNat / 2^s`.
 For a normal float this lies in `[0, 1)` and is added to the implicit leading
 `1`; for a subnormal float this is multiplied by the minimum exponent directly.
 -/
-def sigFrac {s : Nat} (sig : BitVec s) : Rat :=
-  (sig.toNat : Rat) / ((2 ^ s : Nat) : Rat)
+def sigFrac {s : Nat} (sig : BitVec s) : Rat := (sig.toNat : Rat) / ((2 ^ s : Nat) : Rat)
 
 /--
 Convert a `PackedFloat e s` to its precise mathematical value as an `ExtRat`,
@@ -34,12 +33,15 @@ https://standards.ieee.org/ieee/754/6210/):
 -/
 def toExtRat {e s : Nat} (pf : PackedFloat e s) : ExtRat :=
   if pf.ex = BitVec.allOnes e then
-    if pf.sig = 0#s then .infinity pf.sign
-    else .nan
+    if pf.sig = 0#s then
+      .infinity pf.sign
+    else
+      .nan
   else if pf.ex = 0#e then
-    if pf.sig = 0#s then .number 0
+    if pf.sig = 0#s then
+      .number 0
     else
       .number (signToInt pf.sign * Rat.twoPow (-(bias e : Int) + 1) * sigFrac pf.sig)
   else
-    .number (signToInt pf.sign *
-      Rat.twoPow ((pf.ex.toNat : Int) - (bias e : Int)) * (1 + sigFrac pf.sig))
+    .number
+      (signToInt pf.sign * Rat.twoPow ((pf.ex.toNat : Int) - (bias e : Int)) * (1 + sigFrac pf.sig))

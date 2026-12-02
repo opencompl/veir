@@ -7,9 +7,7 @@ namespace Veir.Data.LLVM
 
 public section
 
-/--
-  A pointer-typed value: a pointer, or poison.
--/
+/-- A pointer-typed value: a pointer, or poison. -/
 inductive Ptr where
   /-- A pointer. -/
   | val (p : Pointer)
@@ -27,7 +25,8 @@ def isRefinedBy : Ptr → Ptr → Prop
   | .val p, .val p' => p ⊒ p'
   | .val _, .poison => False
 
-@[inherit_doc] infix:50 " ⊒ " => LLVM.Ptr.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => LLVM.Ptr.isRefinedBy
 
 /--
 The greatest lower bound of two pointer values under refinement: the least defined value both

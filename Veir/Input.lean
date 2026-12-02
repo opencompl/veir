@@ -20,19 +20,19 @@ public section
 
 namespace Veir.Input
 
-/-- Read the input program from `filename`, or from standard input when it is
-    `none`. -/
+/--
+Read the input program from `filename`, or from standard input when it is
+`none`.
+-/
 def getFileContent (filename : Option String) : ExceptT String IO ByteArray := do
   if let some f := filename then
     try
       return ← IO.FS.readBinFile f
     catch e =>
       throw s!"Error reading file '{f}': {e}"
-  return ← IO.FS.Stream.readBinToEnd (←IO.getStdin)
+  return ← IO.FS.Stream.readBinToEnd (← IO.getStdin)
 
-/--
-  The source input of a parsed program, along with the location of each parsed operation.
--/
+/-- The source input of a parsed program, along with the location of each parsed operation. -/
 structure SourceInfo where
   /-- The name of the source. -/
   sourceName : String
@@ -42,19 +42,22 @@ structure SourceInfo where
   opLocations : Std.HashMap OperationPtr Parser.Location
 
 /--
-  Format a caret-style diagnostic about `op`.
-  The location is <unknown location> if `op` was not parsed from the source.
+Format a caret-style diagnostic about `op`.
+The location is <unknown location> if `op` was not parsed from the source.
 -/
 def SourceInfo.formatAt (info : SourceInfo) (op : OperationPtr) (severity msg : String) : String :=
   ParserError.formatLabel info.sourceName info.content severity info.opLocations[op]? msg
 
-/-- Parse program bytes starting at `start` into a well-formed IR context and its top-level
-    operation, formatting parse errors caret-style against `sourceName`.
-    Unless `verifyAfterParse` is false, the program is also verified. -/
-def parseSourceString (content : ByteArray) (sourceName : String := "<string>")
-    (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true)
-    (start : Parser.Location := { byteOffset := 0 }) :
-    Except String (WfIRContext OpCode × OperationPtr × SourceInfo) := do
+/--
+Parse program bytes starting at `start` into a well-formed IR context and its top-level
+operation, formatting parse errors caret-style against `sourceName`.
+Unless `verifyAfterParse` is false, the program is also verified.
+-/
+def parseSourceString
+    (content : ByteArray)
+    (sourceName : String := "<string>") (allowUnregisteredDialect : Bool := false)
+    (verifyAfterParse : Bool := true) (start : Parser.Location := { byteOffset := 0 })
+    : Except String (WfIRContext OpCode × OperationPtr × SourceInfo) := do
   let some (ctx, _) := WfIRContext.create OpCode
     | throw "Failed to create IR context"
   match ParserState.fromInput content start with
@@ -66,33 +69,40 @@ def parseSourceString (content : ByteArray) (sourceName : String := "<string>")
         if let .error err := state.ctx.verify op then
           throw s!"Error verifying input program: {err}"
       return (state.ctx, op, { sourceName, content, opLocations := state.opLocations })
-    | .error err =>
-      throw (err.format sourceName content)
-  | .error err =>
-    throw (err.format sourceName content)
+    | .error err => throw (err.format sourceName content)
+  | .error err => throw (err.format sourceName content)
 
-/-- Parse program bytes into a well-formed IR context and its top-level
-    operation, formatting parse errors caret-style against `sourceName`, panicking
-    on errors and dropping the source locations of the parsed operations. Unless
-    `verifyAfterParse` is false, the program is also verified. -/
-def parseSourceString! (content : ByteArray) (sourceName : String := "<string>")
-    (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true) :
-    WfIRContext OpCode × OperationPtr :=
+/--
+Parse program bytes into a well-formed IR context and its top-level
+operation, formatting parse errors caret-style against `sourceName`, panicking
+on errors and dropping the source locations of the parsed operations. Unless
+`verifyAfterParse` is false, the program is also verified.
+-/
+def parseSourceString!
+    (content : ByteArray)
+    (sourceName : String := "<string>") (allowUnregisteredDialect : Bool := false)
+    (verifyAfterParse : Bool := true)
+    : WfIRContext OpCode × OperationPtr :=
   match parseSourceString content sourceName allowUnregisteredDialect verifyAfterParse with
   | .ok (ctx, op, _) => (ctx, op)
   | .error err => panic! err
 
-/-- Read and parse the input program, naming the source `<stdin>` when it comes
-    from standard input. -/
-def parseSourceFile (filename : Option String) (allowUnregisteredDialect : Bool := false)
-    (verifyAfterParse : Bool := true) :
-    ExceptT String IO (WfIRContext OpCode × OperationPtr × SourceInfo) := do
+/--
+Read and parse the input program, naming the source `<stdin>` when it comes
+from standard input.
+-/
+def parseSourceFile
+    (filename : Option String)
+    (allowUnregisteredDialect : Bool := false) (verifyAfterParse : Bool := true)
+    : ExceptT String IO (WfIRContext OpCode × OperationPtr × SourceInfo) := do
   let content ← getFileContent filename
   let sourceName := if let some f := filename then f else "<stdin>"
   liftExcept (parseSourceString content sourceName allowUnregisteredDialect verifyAfterParse)
 
-/-- Map positional CLI arguments to an input source: `[]` means standard input;
-    a single argument names the input file. -/
+/--
+Map positional CLI arguments to an input source: `[]` means standard input;
+a single argument names the input file.
+-/
 def inputSourceOfArgs (positional : List String) : Except String (Option String) :=
   match positional with
   | [] => .ok none
@@ -102,8 +112,10 @@ def inputSourceOfArgs (positional : List String) : Except String (Option String)
 /-- The marker separating the chunks of a split input by default. -/
 def defaultSplitMarker : String := "// -----"
 
-/-- The start and end byte offsets of the chunks of `content` separated by `splitMarker`.
-    Without `splitMarker`, all of `content` is one chunk. -/
+/--
+The start and end byte offsets of the chunks of `content` separated by `splitMarker`.
+Without `splitMarker`, all of `content` is one chunk.
+-/
 def splitInput (content : ByteArray) : (splitMarker : Option String) → Array (Nat × Nat)
   | none => #[(0, content.size)]
   | some marker =>

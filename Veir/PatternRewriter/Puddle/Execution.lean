@@ -34,10 +34,10 @@ eliminated by the compiler when the pattern is known at compile time.
 
 /-- Runtime values bound by Puddle handles. -/
 inductive Binding (OpInfo : Type) [HasOpInfo OpInfo] where
-| op (operation : OperationPtr)
-| value (value : ValuePtr)
-| type (type : TypeAttr)
-| property (opCode : OpInfo) (value : propertiesOf opCode)
+  | op (operation : OperationPtr)
+  | value (value : ValuePtr)
+  | type (type : TypeAttr)
+  | property (opCode : OpInfo) (value : propertiesOf opCode)
 deriving DecidableEq
 
 /--
@@ -62,47 +62,47 @@ def empty (OpInfo : Type) [HasOpInfo OpInfo] (size : Nat := 0) : Assignment OpIn
 
 /-- Get the binding for a given handle. -/
 @[expose]
-def getBinding (assignment : Assignment OpInfo) {handleType : HandleType OpInfo}
-    (handle : Handle OpInfo handleType) : Option (Binding OpInfo) :=
+def getBinding
+    (assignment : Assignment OpInfo)
+    {handleType : HandleType OpInfo} (handle : Handle OpInfo handleType)
+    : Option (Binding OpInfo) :=
   assignment.bindings[handle.id]?.join
 
 @[simp]
-theorem getBinding_eq_some_iff (assignment : Assignment OpInfo)
+theorem getBinding_eq_some_iff
+    (assignment : Assignment OpInfo)
     {handleType : HandleType OpInfo} (handle : Handle OpInfo handleType)
-    (binding : Binding OpInfo) :
-    assignment.getBinding handle = some binding ↔
-      assignment.bindings[handle.id]? = some (some binding) := by
+    (binding : Binding OpInfo)
+    : assignment.getBinding handle = some binding
+      ↔ assignment.bindings[handle.id]? = some (some binding) := by
   unfold getBinding
   cases assignment.bindings[handle.id]? <;> simp_all
 
 /-- Get the binding for a given operation handle. -/
 @[expose]
-def getOp (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .op) : Option OperationPtr :=
+def getOp (assignment : Assignment OpInfo) (handle : Handle OpInfo .op) : Option OperationPtr :=
   match assignment.getBinding handle with
   | some (.op operation) => some operation
   | _ => none
 
 /-- Get the binding for a given value handle. -/
 @[expose]
-def getValue (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .value) : Option ValuePtr :=
+def getValue (assignment : Assignment OpInfo) (handle : Handle OpInfo .value) : Option ValuePtr :=
   match assignment.getBinding handle with
   | some (.value value) => some value
   | _ => none
 
 /-- Get the binding for a given type handle. -/
 @[expose]
-def getType (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .type) : Option TypeAttr :=
+def getType (assignment : Assignment OpInfo) (handle : Handle OpInfo .type) : Option TypeAttr :=
   match assignment.getBinding handle with
   | some (.type type) => some type
   | _ => none
 
 /-- Get the binding for a given property handle. -/
 @[expose]
-def getProperty (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo (.prop opCode)) : Option (propertiesOf opCode) :=
+def getProperty (assignment : Assignment OpInfo) (handle : Handle OpInfo (.prop opCode))
+    : Option (propertiesOf opCode) :=
   match assignment.getBinding handle with
   | some (.property actualOpCode value) =>
     if h : actualOpCode = opCode then some (h ▸ value) else none
@@ -110,54 +110,59 @@ def getProperty (assignment : Assignment OpInfo)
 
 /-- Get the bindings for an array of type handles. -/
 @[expose]
-def getTypes (assignment : Assignment OpInfo)
-    (types : Array (Handle OpInfo .type)) : Option (Array TypeAttr) :=
+def getTypes (assignment : Assignment OpInfo) (types : Array (Handle OpInfo .type))
+    : Option (Array TypeAttr) :=
   types.mapM (Assignment.getType assignment)
 
 /-- Get the bindings for an array of value handles. -/
 @[expose]
-def getValues (assignment : Assignment OpInfo)
-    (values : Array (Handle OpInfo .value)) : Option (Array ValuePtr) :=
+def getValues (assignment : Assignment OpInfo) (values : Array (Handle OpInfo .value))
+    : Option (Array ValuePtr) :=
   values.mapM (Assignment.getValue assignment)
 
 /--
 Binds a handle. If it is already bound, check that its existing binding agrees, otherwise fail.
 -/
 @[expose]
-def bind (assignment : Assignment OpInfo) {handleType : HandleType OpInfo}
-    (handle : Handle OpInfo handleType) (binding : Binding OpInfo) : Option (Assignment OpInfo) :=
+def bind
+    (assignment : Assignment OpInfo)
+    {handleType : HandleType OpInfo} (handle : Handle OpInfo handleType)
+    (binding : Binding OpInfo)
+    : Option (Assignment OpInfo) :=
   if h : handle.id < assignment.bindings.size then
     match assignment.bindings[handle.id] with
     | none => some ⟨assignment.bindings.set handle.id (some binding)⟩
     | some existing => if existing = binding then some assignment else none
   else
     /- The backing array is extended when the handle is out of bounds. -/
-    some ⟨(assignment.bindings ++
-      Array.replicate (handle.id - assignment.bindings.size) none).push (some binding)⟩
+    some
+      ⟨(assignment.bindings ++ Array.replicate (handle.id - assignment.bindings.size) none).push
+        (some binding)⟩
 
 /-- Bind an operation handle, or check that it already denotes the same operation. -/
 @[expose, inline]
-def bindOp (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .op) (operation : OperationPtr) : Option (Assignment OpInfo) :=
+def bindOp (assignment : Assignment OpInfo) (handle : Handle OpInfo .op) (operation : OperationPtr)
+    : Option (Assignment OpInfo) :=
   Assignment.bind assignment handle (.op operation)
 
 /-- Bind a value handle, or check that it already denotes the same value. -/
 @[expose, inline]
-def bindValue (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .value) (value : ValuePtr) : Option (Assignment OpInfo) :=
+def bindValue (assignment : Assignment OpInfo) (handle : Handle OpInfo .value) (value : ValuePtr)
+    : Option (Assignment OpInfo) :=
   Assignment.bind assignment handle (.value value)
 
 /-- Bind a type handle, or check that it already denotes the same type. -/
 @[expose, inline]
-def bindType (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo .type) (type : TypeAttr) : Option (Assignment OpInfo) :=
+def bindType (assignment : Assignment OpInfo) (handle : Handle OpInfo .type) (type : TypeAttr)
+    : Option (Assignment OpInfo) :=
   Assignment.bind assignment handle (.type type)
 
 /-- Bind a property handle, or check that it already denotes the same property. -/
 @[expose, inline]
-def bindProperty (assignment : Assignment OpInfo)
-    (handle : Handle OpInfo (.prop opCode)) (value : propertiesOf opCode) :
-    Option (Assignment OpInfo) :=
+def bindProperty
+    (assignment : Assignment OpInfo) (handle : Handle OpInfo (.prop opCode))
+    (value : propertiesOf opCode)
+    : Option (Assignment OpInfo) :=
   Assignment.bind assignment handle (.property opCode value)
 
 /--
@@ -165,9 +170,10 @@ Bind a list of value handles to values, or check that it already denotes the sam
 Return `none` if the lists have different lengths.
 -/
 @[expose, inline, specialize handles]
-def bindValues (assignment : Assignment OpInfo)
-    (handles : List (Handle OpInfo .value)) (values : List ValuePtr) :
-    Option (Assignment OpInfo) :=
+def bindValues
+    (assignment : Assignment OpInfo) (handles : List (Handle OpInfo .value))
+    (values : List ValuePtr)
+    : Option (Assignment OpInfo) :=
   match handles, values with
   | [], [] => some assignment
   | handle :: handles, value :: values => do
@@ -180,8 +186,9 @@ Bind a list of type handles to types, or check that it already denotes the same 
 Return `none` if the lists have different lengths.
 -/
 @[expose, inline, specialize handles]
-def bindTypes (assignment : Assignment OpInfo)
-    (handles : List (Handle OpInfo .type)) (types : List TypeAttr) : Option (Assignment OpInfo) :=
+def bindTypes
+    (assignment : Assignment OpInfo) (handles : List (Handle OpInfo .type)) (types : List TypeAttr)
+    : Option (Assignment OpInfo) :=
   match handles, types with
   | [], [] => some assignment
   | handle :: handles, type :: types => do
@@ -201,13 +208,16 @@ this function should always succeed for any well-formed match program. If it fai
 that the match program is invalid because the operation is unreachable from the root.
 -/
 @[expose, inline_if_reduce]
-def findOp (assignment : Assignment OpInfo) (opHandle : Handle OpInfo .op)
-    (results : Array (Handle OpInfo .value)) : Option OperationPtr :=
+def findOp
+    (assignment : Assignment OpInfo) (opHandle : Handle OpInfo .op)
+    (results : Array (Handle OpInfo .value))
+    : Option OperationPtr :=
   match Assignment.getOp assignment opHandle with
   | some operation => some operation
   | none => do
     let firstBoundResult ← results.findSome? assignment.getValue
-    let .opResult resultPtr := firstBoundResult | none
+    let .opResult resultPtr := firstBoundResult
+      | none
     return resultPtr.op
 
 end Assignment
@@ -216,16 +226,19 @@ namespace MetadataTuple.Atom
 
 /-- Resolve a metadata atom's handle against a concrete assignment. -/
 @[expose]
-def resolve (metadataAtom : MetadataTuple.Atom OpInfo T) (assignment : Assignment OpInfo)
-    (handle : T) : Option metadataAtom.Value :=
+def resolve
+    (metadataAtom : MetadataTuple.Atom OpInfo T) (assignment : Assignment OpInfo) (handle : T)
+    : Option metadataAtom.Value :=
   match metadataAtom with
   | .type => assignment.getType handle
   | .property _ => assignment.getProperty handle
 
 /-- Bind a metadata atom's handle in a concrete assignment. -/
 @[expose]
-def bind (metadataAtom : MetadataTuple.Atom OpInfo T) (assignment : Assignment OpInfo)
-    (handle : T) (value : metadataAtom.Value) : Option (Assignment OpInfo) :=
+def bind
+    (metadataAtom : MetadataTuple.Atom OpInfo T)
+    (assignment : Assignment OpInfo) (handle : T) (value : metadataAtom.Value)
+    : Option (Assignment OpInfo) :=
   match metadataAtom with
   | .type => assignment.bindType handle value
   | .property _ => assignment.bindProperty handle value
@@ -236,24 +249,28 @@ namespace MetadataTuple.Shape
 
 /-- Resolve every handle in a metadata-tuple shape against a concrete assignment. -/
 @[expose]
-def resolve (shape : MetadataTuple.Shape OpInfo Handles) (assignment : Assignment OpInfo)
-  (handles : Handles) : Option shape.Values :=
-match shape with
-| .unit => some ()
-| .atom metadataAtom => metadataAtom.resolve assignment handles
-| .cons head tail => do
+def resolve
+    (shape : MetadataTuple.Shape OpInfo Handles) (assignment : Assignment OpInfo)
+    (handles : Handles)
+    : Option shape.Values :=
+  match shape with
+  | .unit => some ()
+  | .atom metadataAtom => metadataAtom.resolve assignment handles
+  | .cons head tail => do
     let headValue ← head.resolve assignment handles.1
     let tailValues ← tail.resolve assignment handles.2
     return (headValue, tailValues)
 
 /-- Bind every handle in a metadata-tuple shape in a concrete assignment. -/
 @[expose]
-def bind (shape : MetadataTuple.Shape OpInfo Handles) (assignment : Assignment OpInfo)
-    (handles : Handles) (values : shape.Values) : Option (Assignment OpInfo) :=
-match shape with
-| .unit => some assignment
-| .atom metadataAtom => metadataAtom.bind assignment handles values
-| .cons head tail => do
+def bind
+    (shape : MetadataTuple.Shape OpInfo Handles)
+    (assignment : Assignment OpInfo) (handles : Handles) (values : shape.Values)
+    : Option (Assignment OpInfo) :=
+  match shape with
+  | .unit => some assignment
+  | .atom metadataAtom => metadataAtom.bind assignment handles values
+  | .cons head tail => do
     let assignment ← head.bind assignment handles.1 values.1
     tail.bind assignment handles.2 values.2
 
@@ -263,70 +280,76 @@ namespace MetadataTuple
 
 /-- Resolve all handles in a metadata tuple against a concrete assignment. -/
 @[expose]
-def resolve {Handles : Type} [self : IsMetadataTuple OpInfo Handles]
-    (assignment : Assignment OpInfo) (handles : Handles) : Option (MetadataValues OpInfo Handles) :=
+def resolve
+    {Handles : Type} [self : IsMetadataTuple OpInfo Handles]
+    (assignment : Assignment OpInfo) (handles : Handles)
+    : Option (MetadataValues OpInfo Handles) :=
   self.shape.resolve assignment handles
 
 /-- Bind all handles in a metadata tuple in a concrete assignment. -/
 @[expose]
-def bind {Handles : Type} [self : IsMetadataTuple OpInfo Handles]
-    (assignment : Assignment OpInfo) (handles : Handles) (values : MetadataValues OpInfo Handles) :
-    Option (Assignment OpInfo) :=
+def bind
+    {Handles : Type} [self : IsMetadataTuple OpInfo Handles]
+    (assignment : Assignment OpInfo) (handles : Handles) (values : MetadataValues OpInfo Handles)
+    : Option (Assignment OpInfo) :=
   self.shape.bind assignment handles values
-
 
 /-! Canonical tuple equations used when reducing inline native declarations in proofs. -/
 
 @[simp]
-theorem resolve_unit (assignment : Assignment OpInfo) (handles : Unit) :
-    resolve assignment handles = some () := by
+theorem resolve_unit (assignment : Assignment OpInfo) (handles : Unit)
+    : resolve assignment handles = some () := by
   rfl
 
 @[simp]
-theorem resolve_type (assignment : Assignment OpInfo) (handle : Handle OpInfo .type) :
-    resolve assignment handle = assignment.getType handle := by
+theorem resolve_type (assignment : Assignment OpInfo) (handle : Handle OpInfo .type)
+    : resolve assignment handle = assignment.getType handle := by
   rfl
 
 @[simp]
-theorem resolve_property (assignment : Assignment OpInfo) {opCode : OpInfo}
-    (handle : Handle OpInfo (.prop opCode)) :
-    resolve assignment handle = assignment.getProperty handle := by
+theorem resolve_property
+    (assignment : Assignment OpInfo) {opCode : OpInfo} (handle : Handle OpInfo (.prop opCode))
+    : resolve assignment handle = assignment.getProperty handle := by
   rfl
 
 @[simp]
-theorem resolve_type_cons {Tail : Type} [IsMetadataTuple OpInfo Tail]
-    (assignment : Assignment OpInfo) (handles : Handle OpInfo .type × Tail) :
-    resolve assignment handles = do
-      let headValue ← assignment.getType handles.1
-      let tailValues ← resolve assignment handles.2
-      return (headValue, tailValues) := by
+theorem resolve_type_cons
+    {Tail : Type} [IsMetadataTuple OpInfo Tail]
+    (assignment : Assignment OpInfo) (handles : Handle OpInfo .type × Tail)
+    : resolve assignment handles
+      = do
+        let headValue ← assignment.getType handles.1
+        let tailValues ← resolve assignment handles.2
+        return (headValue, tailValues) := by
   rfl
 
 @[simp]
-theorem resolve_property_cons {Tail : Type} [IsMetadataTuple OpInfo Tail]
-    (assignment : Assignment OpInfo) {opCode : OpInfo}
-    (handles : Handle OpInfo (.prop opCode) × Tail) :
-    resolve assignment handles = do
-      let headValue ← assignment.getProperty handles.1
-      let tailValues ← resolve assignment handles.2
-      return (headValue, tailValues) := by
+theorem resolve_property_cons
+    {Tail : Type} [IsMetadataTuple OpInfo Tail]
+    (assignment : Assignment OpInfo)
+    {opCode : OpInfo} (handles : Handle OpInfo (.prop opCode) × Tail)
+    : resolve assignment handles
+      = do
+        let headValue ← assignment.getProperty handles.1
+        let tailValues ← resolve assignment handles.2
+        return (headValue, tailValues) := by
   rfl
 
 @[simp]
-theorem bind_unit (assignment : Assignment OpInfo) (handles values : Unit) :
-    bind assignment handles values = some assignment := by
+theorem bind_unit (assignment : Assignment OpInfo) (handles values : Unit)
+    : bind assignment handles values = some assignment := by
   rfl
 
 @[simp]
-theorem bind_type (assignment : Assignment OpInfo) (handle : Handle OpInfo .type)
-    (value : TypeAttr) :
-    bind assignment handle value = assignment.bindType handle value := by
+theorem bind_type (assignment : Assignment OpInfo) (handle : Handle OpInfo .type) (value : TypeAttr)
+    : bind assignment handle value = assignment.bindType handle value := by
   rfl
 
 @[simp]
-theorem bind_property (assignment : Assignment OpInfo) {opCode : OpInfo}
-    (handle : Handle OpInfo (.prop opCode)) (value : propertiesOf opCode) :
-    bind assignment handle value = assignment.bindProperty handle value := by
+theorem bind_property
+    (assignment : Assignment OpInfo)
+    {opCode : OpInfo} (handle : Handle OpInfo (.prop opCode)) (value : propertiesOf opCode)
+    : bind assignment handle value = assignment.bindProperty handle value := by
   rfl
 
 end MetadataTuple
@@ -336,8 +359,9 @@ Interpret a single declarative match instruction, returning `none` if the match 
 assignment if it succeeds.
 -/
 @[expose, inline_if_reduce]
-def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo)
-    (assignment : Assignment OpInfo) : Option (Assignment OpInfo) := do
+def MatchDecl.run
+    (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo) (assignment : Assignment OpInfo)
+    : Option (Assignment OpInfo) := do
   match decl with
   | .operation opCode operands resultTypes property propertyHandle opHandle results _ =>
     /- First, find the matched operation through its handle or one of its result handles. -/
@@ -355,8 +379,7 @@ def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo)
     let actualResultTypes := matchedOp.getResultTypes! ctx
     /- Check that the result types are valid and bind them. -/
     guard (actualResultTypes.size = resultTypes.size)
-    let assignment ← Assignment.bindTypes assignment
-      resultTypes.toList actualResultTypes.toList
+    let assignment ← Assignment.bindTypes assignment resultTypes.toList actualResultTypes.toList
     /- Check that the operands are valid and bind them. -/
     let actualOperands := matchedOp.getOperands! ctx
     guard (actualOperands.size = operands.size)
@@ -387,8 +410,9 @@ Interpret a list of declarative match instructions, returning `none` if any matc
 updated assignment if all matches succeed.
 -/
 @[expose, inline_if_reduce]
-def MatchProg.runDecls (decls : List (MatchDecl OpInfo)) (ctx : IRContext OpInfo)
-    (assignment : Assignment OpInfo) : Option (Assignment OpInfo) :=
+def MatchProg.runDecls
+    (decls : List (MatchDecl OpInfo)) (ctx : IRContext OpInfo) (assignment : Assignment OpInfo)
+    : Option (Assignment OpInfo) :=
   match decls with
   | [] => some assignment
   | decl :: decls => do
@@ -400,30 +424,32 @@ Interpret a match program, returning `none` if any match fails, or an updated as
 match succeeds.
 -/
 @[expose, inline]
-def MatchProg.run (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo)
-    (root : OperationPtr) : Option (Assignment OpInfo) :=
-  do
-    /- Early exit speeds things up substantially, but remove this when we get
-       per-opcode dispatch -/
-    if let .operation opCode .. :: _ := prog.decls then
-      guard (root.getOpType! ctx = opCode)
-    let assignment ← Assignment.bindOp
-      (Assignment.empty OpInfo prog.numHandles) prog.rootHandle root
-    MatchProg.runDecls prog.decls ctx assignment
+def MatchProg.run (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo) (root : OperationPtr)
+    : Option (Assignment OpInfo) := do
+  /-
+  Early exit speeds things up substantially, but remove this when we get
+  per-opcode dispatch
+  -/
+  if let .operation opCode .. :: _ := prog.decls then
+    guard (root.getOpType! ctx = opCode)
+  let assignment ← Assignment.bindOp (Assignment.empty OpInfo prog.numHandles) prog.rootHandle root
+  MatchProg.runDecls prog.decls ctx assignment
 
 /-- Successful matching of `root` by `prog`. -/
 @[expose]
-def MatchProg.Matches (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo)
-    (root : OperationPtr) (assignment : Assignment OpInfo) : Prop :=
+def MatchProg.Matches
+    (prog : MatchProg OpInfo α) (ctx : IRContext OpInfo) (root : OperationPtr)
+    (assignment : Assignment OpInfo)
+    : Prop :=
   prog.run ctx root = some assignment
 
 /--
 Execute one creation declaration, returning any operations it creates and the updated assignment.
 -/
 @[expose]
-def CreateDecl.run (decl : CreateDecl OpInfo) (assignment : Assignment OpInfo)
-    (ctx : WfIRContext OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) := do
+def CreateDecl.run
+    (decl : CreateDecl OpInfo) (assignment : Assignment OpInfo) (ctx : WfIRContext OpInfo)
+    : Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) := do
   match decl with
   | .property _ value result =>
     let assignment ← Assignment.bindProperty assignment result value
@@ -439,8 +465,8 @@ def CreateDecl.run (decl : CreateDecl OpInfo) (assignment : Assignment OpInfo)
       let (ctx, newOp) ←
         WfRewriter.createOp ctx opCode resultTypes operands #[] #[] properties none hoper
       let assignment ← Assignment.bindOp assignment opHandle newOp
-      let assignment ← Assignment.bindValues assignment resultHandles.toList
-        (newOp.getResults! ctx.raw).toList
+      let assignment ←
+        Assignment.bindValues assignment resultHandles.toList (newOp.getResults! ctx.raw).toList
       return (ctx, #[newOp], assignment)
     else
       none
@@ -458,9 +484,9 @@ Execute creation declarations in program order, returning newly created operatio
 updated assignment.
 -/
 @[expose]
-def CreateProg.runDecls (decls : List (CreateDecl OpInfo)) (ctx : WfIRContext OpInfo)
-    (assignment : Assignment OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
+def CreateProg.runDecls
+    (decls : List (CreateDecl OpInfo)) (ctx : WfIRContext OpInfo) (assignment : Assignment OpInfo)
+    : Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
   match decls with
   | [] => some (ctx, #[], assignment)
   | decl :: decls => do
@@ -472,30 +498,31 @@ def CreateProg.runDecls (decls : List (CreateDecl OpInfo)) (ctx : WfIRContext Op
 Execute a Puddle creation program. Operations that are created in the process are left uninserted.
 -/
 @[expose]
-def CreateProg.run (prog : CreateProg OpInfo α) (assignment : Assignment OpInfo)
-    (ctx : WfIRContext OpInfo) :
-    Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
+def CreateProg.run
+    (prog : CreateProg OpInfo α) (assignment : Assignment OpInfo) (ctx : WfIRContext OpInfo)
+    : Option (WfIRContext OpInfo × Array OperationPtr × Assignment OpInfo) :=
   CreateProg.runDecls prog.decls ctx assignment
 
-/-- Interpret a Puddle pattern.
+/--
+Interpret a Puddle pattern.
 
 Matcher rejection returns a nonfatal no-match result. After matching succeeds, any failure
-is a fatal rewrite error. -/
+is a fatal rewrite error.
+-/
 @[expose, specialize rule]
-def Pattern.interpret (rule : Pattern OpInfo) : LocalRewritePattern OpInfo :=
-  fun ctx root =>
-    /- First, run the matcher. -/
-    match rule.matcher.run ctx.raw root with
-    | none => some (ctx, none)
-    | some assignment =>
-      /- If it succeeds, create the new operations. -/
-      match rule.creation.run assignment ctx with
+def Pattern.interpret (rule : Pattern OpInfo) : LocalRewritePattern OpInfo := fun ctx root =>
+  /- First, run the matcher. -/
+  match rule.matcher.run ctx.raw root with
+  | none => some (ctx, none)
+  | some assignment =>
+    /- If it succeeds, create the new operations. -/
+    match rule.creation.run assignment ctx with
+    | none => none
+    | some (newCtx, newOps, assignment) =>
+      /- Finally, extract the replacement values. -/
+      match assignment.getValues rule.replacement.values with
       | none => none
-      | some (newCtx, newOps, assignment) =>
-        /- Finally, extract the replacement values. -/
-        match assignment.getValues rule.replacement.values with
-        | none => none
-        | some newValues => some (newCtx, some (newOps, newValues))
+      | some newValues => some (newCtx, some (newOps, newValues))
 
 /--
 A compiled Puddle pattern stored as data rather than exposed directly as a function-valued

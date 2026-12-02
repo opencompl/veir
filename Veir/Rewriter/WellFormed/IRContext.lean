@@ -14,14 +14,19 @@ namespace Veir
 variable {OpInfo : Type} [HasOpInfo OpInfo]
 variable {ctx : IRContext OpInfo}
 
-theorem IRContext.wellFormed_IRContext_create [HasDialect OpInfo Builtin] :
-    IRContext.create OpInfo = some (ctx, op) →
-    ctx.WellFormed := by
+theorem IRContext.wellFormed_IRContext_create [HasDialect OpInfo Builtin]
+    : IRContext.create OpInfo = some (ctx, op) → ctx.WellFormed := by
   simp only [create]
-  split; grind; rename_i ctx₁ region hctx₁
+  split
+  grind
+  rename_i ctx₁ region hctx₁
   have : ctx₁.WellFormed := by
     exact IRContext.wellFormed_Rewriter_createRegion IRContext.empty_wellFormed hctx₁
-  split; grind; rename_i ctx₂ op' hctx₂
+  split
+  grind
+  rename_i ctx₂ op' hctx₂
   have : ctx₂.WellFormed := by grind [Rewriter.createOp_WellFormed]
-  split; grind; rename_i ctx₃ op'' hctx₃
+  split
+  grind
+  rename_i ctx₃ op'' hctx₃
   grind [Rewriter.createBlock_WellFormed]

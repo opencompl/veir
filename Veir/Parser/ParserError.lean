@@ -1,13 +1,12 @@
 module
 
 /-
-  # Source-location utilities and structured parse errors.
+# Source-location utilities and structured parse errors.
 
-  This file contains the `ParserError` and `ParserErrorNote` type and related utilities for
-  formatting this error into a clang/MLIR-style caret diagnostic that prints the offending
-  source line with a `^` pointing to the error column.
+This file contains the `ParserError` and `ParserErrorNote` type and related utilities for
+formatting this error into a clang/MLIR-style caret diagnostic that prints the offending
+source line with a `^` pointing to the error column.
 -/
-
 public import Veir.Parser.Location
 
 namespace Veir.Parser
@@ -36,8 +35,10 @@ structure ParserError where
   notes : List ParserErrorNote := []
 deriving Inhabited, DecidableEq, Repr
 
-def ParserError.addNote (e : ParserError) (pos : Location) (msg : String) : ParserError :=
-  { e with notes := e.notes ++ [{ msg, pos }] }
+def ParserError.addNote (e : ParserError) (pos : Location) (msg : String) : ParserError := {
+  e with
+  notes := e.notes ++ [{ msg, pos }]
+}
 
 end
 
@@ -53,11 +54,11 @@ namespace ParserError
 -/
 
 /--
-  Compute the 1-based line and 1-based column for `loc`.
+Compute the 1-based line and 1-based column for `loc`.
 
-  The line is one plus the number of `\n` bytes strictly before the offset.
-  The column is the byte distance from the start of the current line, plus one.
-  This assumes that only ASCII characters are present.
+The line is one plus the number of `\n` bytes strictly before the offset.
+The column is the byte distance from the start of the current line, plus one.
+This assumes that only ASCII characters are present.
 -/
 def byteOffsetToLineCol (input : ByteArray) (loc : Location) : Nat × Nat := Id.run do
   let offset := min loc.byteOffset input.size
@@ -70,9 +71,9 @@ def byteOffsetToLineCol (input : ByteArray) (loc : Location) : Nat × Nat := Id.
   return (line, offset - lineStart + 1)
 
 /--
-  The line containing `loc` in the source code: the bytes after the previous
-  `\n` (or the start of input) up to the next `\n` (or end of input), decoded as
-  UTF-8. Returns `none` if the bytes are not valid UTF-8.
+The line containing `loc` in the source code: the bytes after the previous
+`\n` (or the start of input) up to the next `\n` (or end of input), decoded as
+UTF-8. Returns `none` if the bytes are not valid UTF-8.
 -/
 def lineContaining (input : ByteArray) (loc : Location) : Option String := Id.run do
   let offset := min loc.byteOffset input.size
@@ -88,28 +89,30 @@ def lineContaining (input : ByteArray) (loc : Location) : Option String := Id.ru
   return String.fromUTF8? (input.extract start stop)
 
 /--
-  Emit a single diagnostic label:
+Emit a single diagnostic label:
 
-  ```
-  filename:line:col: <severity>: msg
-  <source line>
-  <caret line>
-  ```
+```
+filename:line:col: <severity>: msg
+<source line>
+<caret line>
+```
 
-  `severity` is usually `"error"` or `"note"`. The caret line reuses the source
-  line's prefix, replacing every non-tab character with a space while keeping
-  tabs intact, so the `^` aligns with the offending column even on
-  tab-indented lines.
+`severity` is usually `"error"` or `"note"`. The caret line reuses the source
+line's prefix, replacing every non-tab character with a space while keeping
+tabs intact, so the `^` aligns with the offending column even on
+tab-indented lines.
 
-  When the offending line cannot be decoded as UTF-8 (the parser only handles
-  ASCII, so this means a stray non-ASCII byte), the source line and caret are
-  replaced by an explanatory line, since neither can be rendered meaningfully.
+When the offending line cannot be decoded as UTF-8 (the parser only handles
+ASCII, so this means a stray non-ASCII byte), the source line and caret are
+replaced by an explanatory line, since neither can be rendered meaningfully.
 
-  When `loc` is `none`, the header uses `<unknown location>` and no source line
-  is printed.
+When `loc` is `none`, the header uses `<unknown location>` and no source line
+is printed.
 -/
-public def formatLabel (filename : String) (input : ByteArray) (severity : String) (loc : Option Location)
-    (msg : String) : String :=
+public def formatLabel
+    (filename : String) (input : ByteArray) (severity : String) (loc : Option Location)
+    (msg : String)
+    : String :=
   match loc with
   | none => s!"<unknown location>: {severity}: {msg}"
   | some loc =>
@@ -119,15 +122,18 @@ public def formatLabel (filename : String) (input : ByteArray) (severity : Strin
     | some srcLine =>
       let prefixChars := srcLine.toList.take (col - 1)
       let caretPrefix := String.ofList (prefixChars.map (fun c => if c == '\t' then '\t' else ' '))
-      s!"{header}\n{srcLine}\n{caretPrefix}^"
+      s!"{header}\
+        \n{srcLine}\
+        \n{caretPrefix}^"
     | none =>
-      s!"{header}\n    <source line not shown: it contains a non-ASCII byte>"
+      s!"{header}\
+        \n    <source line not shown: it contains a non-ASCII byte>"
 
 public section
 
 /--
-  Render one primary `error` label followed by a `note` label per entry in
-  `e.notes`, each via `formatLabel`. The primary location is taken from `e.pos`.
+Render one primary `error` label followed by a `note` label per entry in
+`e.notes`, each via `formatLabel`. The primary location is taken from `e.pos`.
 -/
 def format (e : ParserError) (filename : String) (input : ByteArray) : String :=
   let primary := formatLabel filename input "error" e.pos e.msg
@@ -144,21 +150,20 @@ def format (e : ParserError) (filename : String) (input : ByteArray) : String :=
 -/
 
 /--
-  Print a `ParserError` as just its message, so existing `#guard_msgs` /
-  FileCheck output are unchanged until all parser errors are enriched with source locations
-  and notes.
+Print a `ParserError` as just its message, so existing `#guard_msgs` /
+FileCheck output are unchanged until all parser errors are enriched with source locations
+and notes.
 -/
 instance : ToString ParserError := ⟨ParserError.msg⟩
 
 /--
-  Throws a `ParserError` with no source location or notes, given the error message.
+Throws a `ParserError` with no source location or notes, given the error message.
 
-  This function is just temporary to avoid moving all existing `throw "msg"` to the new `ParserError`
-  at once, and will be removed once all call sites have been updated to provide source locations and
-  notes.
+This function is just temporary to avoid moving all existing `throw "msg"` to the new `ParserError`
+at once, and will be removed once all call sites have been updated to provide source locations and
+notes.
 -/
-def throwString [Monad M] [MonadExcept ParserError M] (msg : String) : M α :=
-  throw { msg }
+def throwString [Monad M] [MonadExcept ParserError M] (msg : String) : M α := throw { msg }
 
 end -- public section
 

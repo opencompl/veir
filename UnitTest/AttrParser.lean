@@ -7,19 +7,15 @@ open Veir.Parser.ParserError
 open Veir.AttrParser
 open Veir.Attribute
 
-/--
-  Run parseOptionalType on the given input string.
--/
-def testOptionalType (s : String) (allowUnregisteredDialect : Bool := false) :
-    Except ParserError (Option TypeAttr) := do
+/-- Run parseOptionalType on the given input string. -/
+def testOptionalType (s : String) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError (Option TypeAttr) := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseOptionalType.run' { allowUnregisteredDialect } parser
 
-/--
-  Run parseType on the given input string.
--/
-def testType (s : String) (allowUnregisteredDialect : Bool := false) :
-    Except ParserError TypeAttr := do
+/-- Run parseType on the given input string. -/
+def testType (s : String) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError TypeAttr := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseType.run' { allowUnregisteredDialect } parser
 
@@ -27,110 +23,98 @@ def testType (s : String) (allowUnregisteredDialect : Bool := false) :
 def aliasMap (aliases : List (String × TypeAttr)) : Std.HashMap ByteArray TypeAttr :=
   aliases.foldl (fun map (name, type) => map.insert name.toByteArray type) {}
 
-/--
-  Run parseType on the given input string with the given type aliases in scope.
--/
-def testTypeWithAliases (s : String) (aliases : List (String × TypeAttr))
-    (allowUnregisteredDialect : Bool := false) : Except ParserError TypeAttr := do
+/-- Run parseType on the given input string with the given type aliases in scope. -/
+def testTypeWithAliases
+    (s : String) (aliases : List (String × TypeAttr)) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError TypeAttr := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseType.run' { allowUnregisteredDialect, typeAliases := aliasMap aliases } parser
 
-/--
-  Run parseAttribute on the given input string with the given type aliases in scope.
--/
-def testAttrWithAliases (s : String) (aliases : List (String × TypeAttr))
-    (allowUnregisteredDialect : Bool := false) : Except ParserError Attribute := do
+/-- Run parseAttribute on the given input string with the given type aliases in scope. -/
+def testAttrWithAliases
+    (s : String) (aliases : List (String × TypeAttr)) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError Attribute := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseAttribute.run' { allowUnregisteredDialect, typeAliases := aliasMap aliases } parser
 
-/--
-  Run parseOptionalAttr on the given input string.
--/
-def testOptionalAttr (s : String) (allowUnregisteredDialect : Bool := false) :
-    Except ParserError (Option Attribute) := do
+/-- Run parseOptionalAttr on the given input string. -/
+def testOptionalAttr (s : String) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError (Option Attribute) := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseOptionalAttribute.run' { allowUnregisteredDialect } parser
 
-/--
-  Run parseType on the given input string.
--/
-def testAttr (s : String) (allowUnregisteredDialect : Bool := false) :
-    Except ParserError Attribute := do
+/-- Run parseType on the given input string. -/
+def testAttr (s : String) (allowUnregisteredDialect : Bool := false)
+    : Except ParserError Attribute := do
   let parser ← ParserState.fromInput (s.toByteArray)
   parseAttribute.run' { allowUnregisteredDialect } parser
 
-/--
-  Test that parsing a type in the given string succeeds and matches the expected type.
--/
-def expectSuccessType (s : String) (expected : TypeAttr)
-    (allowUnregisteredDialect : Bool := false) : Bool :=
-  testOptionalType s allowUnregisteredDialect = .ok (some expected) ∧
-  testType s allowUnregisteredDialect = .ok expected
+/-- Test that parsing a type in the given string succeeds and matches the expected type. -/
+def expectSuccessType (s : String) (expected : TypeAttr) (allowUnregisteredDialect : Bool := false)
+    : Bool :=
+  testOptionalType s allowUnregisteredDialect = .ok (some expected)
+    ∧ testType s allowUnregisteredDialect = .ok expected
 
 /--
-   Test that parsing an attribute in the given string succeeds and matches the expected attribute.
+Test that parsing an attribute in the given string succeeds and matches the expected attribute.
 -/
-def expectSuccessAttr (s : String) (expected : Attribute)
-    (allowUnregisteredDialect : Bool := false) : Bool :=
-  testOptionalAttr s allowUnregisteredDialect = .ok (some expected) ∧
-  testAttr s allowUnregisteredDialect = .ok expected
+def expectSuccessAttr (s : String) (expected : Attribute) (allowUnregisteredDialect : Bool := false)
+    : Bool :=
+  testOptionalAttr s allowUnregisteredDialect = .ok (some expected)
+    ∧ testAttr s allowUnregisteredDialect = .ok expected
+
+/-- Build a `FloatAttr` from an IEEE-754 bit pattern (given as a `Nat`), for use in assertions. -/
+def fpAttr (type : FloatType) (bits : Nat) : FloatAttr := FloatAttr.mk type (.ofNat _ bits)
 
 /--
-   Build a `FloatAttr` from an IEEE-754 bit pattern (given as a `Nat`), for use in assertions.
+Extract the message and byte offset of a parser error, so tests can assert
+both the message and the source location.
 -/
-def fpAttr (type : FloatType) (bits : Nat) : FloatAttr :=
-  FloatAttr.mk type (.ofNat _ bits)
+def errorInfo (e : ParserError) : String × Option Nat := (e.msg, e.pos.map (·.byteOffset))
 
 /--
-  Extract the message and byte offset of a parser error, so tests can assert
-  both the message and the source location.
--/
-def errorInfo (e : ParserError) : String × Option Nat :=
-  (e.msg, e.pos.map (·.byteOffset))
-
-/--
-  Test that parsing a type in the given string returns none in the parseOptional variant,
-  and returns the expected error and byte offset in the parse variant.
+Test that parsing a type in the given string returns none in the parseOptional variant,
+and returns the expected error and byte offset in the parse variant.
 -/
 def expectMissingType (s : String) : Bool :=
   testOptionalType s = .ok none
     && (testType s).mapError errorInfo = .error ("type expected", some 0)
 
 /--
-  Test that parsing an attribute in the given string returns none in the parseOptional variant,
-  and returns the expected error and byte offset in the parse variant.
+Test that parsing an attribute in the given string returns none in the parseOptional variant,
+and returns the expected error and byte offset in the parse variant.
 -/
 def expectMissingAttr (s : String) : Bool :=
   testOptionalAttr s = .ok none
     && (testAttr s).mapError errorInfo = .error ("attribute expected", some 0)
 
 /--
-  Test that parsing a type in the given string returns the expected error and byte offset
-  in both variants.
+Test that parsing a type in the given string returns the expected error and byte offset
+in both variants.
 -/
-def expectErrorType (s : String) (expected : String) (pos : Option Nat)
-    (allowUnregisteredDialect : Bool := false) : Bool :=
+def expectErrorType
+    (s : String) (expected : String) (pos : Option Nat) (allowUnregisteredDialect : Bool := false)
+    : Bool :=
   (testOptionalType s allowUnregisteredDialect).mapError errorInfo = .error (expected, pos)
     && (testType s allowUnregisteredDialect).mapError errorInfo = .error (expected, pos)
 
 /--
-  Test that parsing an attribute in the given string returns the expected error and byte offset
-  in both variants.
+Test that parsing an attribute in the given string returns the expected error and byte offset
+in both variants.
 -/
-def expectErrorAttr (s : String) (expected : String) (pos : Option Nat)
-    (allowUnregisteredDialect : Bool := false) : Bool :=
+def expectErrorAttr
+    (s : String) (expected : String) (pos : Option Nat) (allowUnregisteredDialect : Bool := false)
+    : Bool :=
   (testOptionalAttr s allowUnregisteredDialect).mapError errorInfo = .error (expected, pos)
     && (testAttr s allowUnregisteredDialect).mapError errorInfo = .error (expected, pos)
 
-/--
-  Test that parsing an attribute and printing it back reproduces the input text exactly.
--/
+/-- Test that parsing an attribute and printing it back reproduces the input text exactly. -/
 def expectRoundTripAttr (s : String) (allowUnregisteredDialect : Bool := false) : Bool :=
   (testAttr s allowUnregisteredDialect).map Attribute.toString = .ok s
 
 /--
-  Macro to simplify test assertions. Wraps the test in #guard_msgs and #eval,
-  expecting the result to be `true`.
+Macro to simplify test assertions. Wraps the test in #guard_msgs and #eval,
+expecting the result to be `true`.
 -/
 macro "#assert " e:term : command =>
   `(command| /--
@@ -368,14 +352,13 @@ macro "#assert " e:term : command =>
 #assert expectErrorAttr "1.0e1e1 : f32"
   "Expected punctuation ':'" (some 5)
 
-
 /-! ## String attributes -/
 
 #assert expectSuccessAttr "\"hello\"" (StringAttr.mk "hello".toByteArray)
 #assert expectSuccessAttr "\"\"" (StringAttr.mk "".toByteArray)
 #assert expectSuccessAttr "\"\\\"\"" (StringAttr.mk "\"".toByteArray)
 #assert expectSuccessAttr "\"hello world\"" (StringAttr.mk "hello world".toByteArray)
-#assert expectMissingAttr "hello"  -- bare identifier, not a string attribute
+#assert expectMissingAttr "hello" -- bare identifier, not a string attribute
 
 /-! ## Unit attribute -/
 
@@ -429,7 +412,6 @@ macro "#assert " e:term : command =>
 #assert expectErrorType "!foo.bar" "type '!foo.bar' is not registered. Consider using --allow-unregistered-dialect." (some 0) false
 #assert expectErrorType "!foo<bar>" "type '!foo' is not registered. Consider using --allow-unregistered-dialect." (some 0) false
 #assert expectErrorType "!test.test<bar>" "type '!test.test' is not registered. Consider using --allow-unregistered-dialect." (some 0) false
-
 
 /-! ## Type aliases -/
 
@@ -514,7 +496,6 @@ macro "#assert " e:term : command =>
 
 #assert expectErrorAttr "#foo<bar>" "attribute '#foo' is not registered. Consider using --allow-unregistered-dialect." (some 0) false
 #assert expectErrorAttr "#test.test<bar>" "attribute '#test.test' is not registered. Consider using --allow-unregistered-dialect." (some 0) false
-
 
 /-! ## Location attribute -/
 
@@ -647,7 +628,6 @@ macro "#assert " e:term : command =>
 -- The opaque fallback still requires balanced delimiters.
 #assert !(testType "!llvm.struct<(foo<1>, i32]>").isOk
 #assert !(testType "!llvm.struct<(foo<1>, i32)").isOk
-
 
 /-! ## LLVM parameterless types -/
 #assert expectSuccessType "!llvm.x86_amx"
@@ -820,8 +800,10 @@ macro "#assert " e:term : command =>
 /-! ## Seq clock and FIRRTL memory types -/
 #assert expectSuccessType "!seq.clock" Seq.ClockType.mk
 #assert expectSuccessType "!seq.firmem<4 x 8>" (Seq.FirMemType.mk 4 8 none)
-/- The lexer fuses `x8` into one identifier, so the separator is re-lexed rather than matched as
-   a keyword; both spellings have to give the same type. -/
+/-
+The lexer fuses `x8` into one identifier, so the separator is re-lexed rather than matched as
+a keyword; both spellings have to give the same type.
+-/
 #assert expectSuccessType "!seq.firmem<4x8>" (Seq.FirMemType.mk 4 8 none)
 #assert expectSuccessType "!seq.firmem<16 x 32, mask 8>" (Seq.FirMemType.mk 16 32 (some 8))
 #assert expectSuccessType "!seq.firmem<1 x 1>" (Seq.FirMemType.mk 1 1 none)

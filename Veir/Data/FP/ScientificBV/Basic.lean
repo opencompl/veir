@@ -1,4 +1,5 @@
 module
+
 import Veir.Data.FP.Sign
 
 namespace Veir.Data.FP
@@ -28,9 +29,9 @@ structure ScientificBV (e s : Nat) where
   sign : Bool
   /-- Unbiased exponent, interpreted as an integer. -/
   ex : BitVec e
-  /-- Significand, interpreted as a number in [1, 2).-/
+  /-- Significand, interpreted as a number in [1, 2). -/
   sig : BitVec s
-  deriving Inhabited, Repr
+deriving Inhabited, Repr
 
 namespace ScientificBV
 
@@ -38,15 +39,13 @@ namespace ScientificBV
 Treat a significand bitvector as a rational number in [1, 2),
 where the leading bit is implicitly 1 and the trailing bits are interpreted as a fraction.
 -/
-def sigToRat {s : Nat} (sig : BitVec s) : Rat :=
-  1 + sig.toNat / (2 ^ s)
+def sigToRat {s : Nat} (sig : BitVec s) : Rat := 1 + sig.toNat / (2 ^ s)
 
 /--
 Treat an exponent bitvector as a rational number,
 power of two where the exponent is the bitvector interpreted as an integer.
 -/
-def exToRat {e : Nat} (ex : BitVec e) : Rat :=
-  2 ^ ex.toInt
+def exToRat {e : Nat} (ex : BitVec e) : Rat := 2 ^ ex.toInt
 
 /--
 Convert a scientific bv to a rational number.

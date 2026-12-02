@@ -14,8 +14,5 @@ instance (w : Nat) : ToString (BvInt w) where
 
 /-! # CIRCT HW Dialect Semantics -/
 
-/--
-  The constant operation produces a constant value of standard integer type without a sign.
--/
-def constant {w : Nat} (imm : BitVec w) : BvInt w :=
-  ⟨imm⟩
+/-- The constant operation produces a constant value of standard integer type without a sign. -/
+def constant {w : Nat} (imm : BitVec w) : BvInt w := ⟨imm⟩

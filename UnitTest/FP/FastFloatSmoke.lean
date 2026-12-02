@@ -22,16 +22,14 @@ Total cost: with 59 values, every operator runs over `59 × 59 = 3481`
 pairs at elaboration. -/
 
 /-- Round-trip a `FastFloat 8 23 mode`'s underlying `Float` to `Float32`. -/
-private def fastToFloat32 {mode : RoundingMode}
-    (x : FastFloat 8 23 mode) : Float32 :=
-  PackedFloat.toFloat32
-    (PackedFloat.round mode 8 23 (PackedFloat.ofFloat x.value))
+private def fastToFloat32 {mode : RoundingMode} (x : FastFloat 8 23 mode) : Float32 :=
+  PackedFloat.toFloat32 (PackedFloat.round mode 8 23 (PackedFloat.ofFloat x.value))
 
 /-- Run `op` on `Float32` inputs via the `FastFloat 8 23 .RNE` path. -/
 private def viaFast
-    (op : ∀ {e s : Nat} {m : RoundingMode},
-      FastFloat e s m → FastFloat e s m → FastFloat e s m)
-    (a b : Float32) : Float32 :=
+    (op : ∀ {e s : Nat} {m : RoundingMode}, FastFloat e s m → FastFloat e s m → FastFloat e s m)
+    (a b : Float32)
+    : Float32 :=
   let af : FastFloat 8 23 .RNE := FastFloat.ofFloat32 a
   let bf : FastFloat 8 23 .RNE := FastFloat.ofFloat32 b
   fastToFloat32 (op af bf)
@@ -53,15 +51,15 @@ The smoke-test sample of `Float32` values:
 -/
 private def smokeValues : List Float32 :=
   let specials : List Float32 := [
-    f32 0x7fc00000,  -- NaN (canonical quiet)
-    f32 0x7f800000,  -- +∞
-    f32 0xff800000,  -- −∞
-    f32 0x00000000,  -- +0
-    f32 0x80000000,  -- −0
-    f32 0x00000001,  -- +minSubnormal
-    f32 0x80000001,  -- −minSubnormal
-    f32 0x7f7fffff,  -- +maxNormal
-    f32 0xff7fffff   -- −maxNormal
+    f32 0x7fc00000, -- NaN (canonical quiet)
+    f32 0x7f800000, -- +∞
+    f32 0xff800000, -- −∞
+    f32 0x00000000, -- +0
+    f32 0x80000000, -- −0
+    f32 0x00000001, -- +minSubnormal
+    f32 0x80000001, -- −minSubnormal
+    f32 0x7f7fffff, -- +maxNormal
+    f32 0xff7fffff -- −maxNormal
   ]
   let logSpaced : List Float32 :=
     (List.range 50).map fun i =>
@@ -75,16 +73,12 @@ private def smokePairs : List (Float32 × Float32) :=
 
 /-! ### Each operator agrees with native `Float32` on every pair -/
 
-#guard smokePairs.all fun (a, b) =>
-  f32eq (viaFast (· + ·) a b) (a + b)
+#guard smokePairs.all fun (a, b) => f32eq (viaFast (· + ·) a b) (a + b)
 
-#guard smokePairs.all fun (a, b) =>
-  f32eq (viaFast (· - ·) a b) (a - b)
+#guard smokePairs.all fun (a, b) => f32eq (viaFast (· - ·) a b) (a - b)
 
-#guard smokePairs.all fun (a, b) =>
-  f32eq (viaFast (· * ·) a b) (a * b)
+#guard smokePairs.all fun (a, b) => f32eq (viaFast (· * ·) a b) (a * b)
 
-#guard smokePairs.all fun (a, b) =>
-  f32eq (viaFast (· / ·) a b) (a / b)
+#guard smokePairs.all fun (a, b) => f32eq (viaFast (· / ·) a b) (a / b)
 
 end UnitTest.Fp.FastFloatSmoke

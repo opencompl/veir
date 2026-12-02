@@ -15,65 +15,57 @@ public section
 
 @[opcodes]
 inductive Comb where
-| add
-| and
-| concat
-| divs
-| divu
-| extract
-| icmp
-| mods
-| modu
-| mul
-| mux
-| or
-| parity
-| replicate
-| reverse
-| shl
-| shrs
-| shru
-| sub
-| xor
+  | add
+  | and
+  | concat
+  | divs
+  | divu
+  | extract
+  | icmp
+  | mods
+  | modu
+  | mul
+  | mux
+  | or
+  | parity
+  | replicate
+  | reverse
+  | shl
+  | shrs
+  | shru
+  | sub
+  | xor
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def Comb.propertiesOf (op : Comb) : Type :=
-match op with
-| .extract => CombExtractProperties
-| .icmp => CombIcmpProperties
-| _ => Unit
+  match op with
+  | .extract => CombExtractProperties
+  | .icmp => CombIcmpProperties
+  | _ => Unit
 
-def Comb.fromAttrDict
-    (op : Comb) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Comb.propertiesOf op) := by
+def Comb.fromAttrDict (op : Comb) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Comb.propertiesOf op) := by
   cases op
   case extract => exact CombExtractProperties.fromAttrDict attrDict
   case icmp => exact CombIcmpProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
-def Comb.toAttrDict
-    (op : Comb) (props : Comb.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def Comb.toAttrDict (op : Comb) (props : Comb.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .extract =>
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "lowBit".toUTF8 (Attribute.integerAttr props.lowBit)
+    (Std.HashMap.emptyWithCapacity 1).insert "lowBit".toUTF8 (Attribute.integerAttr props.lowBit)
   | .icmp =>
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr props.predicate)
+    (Std.HashMap.emptyWithCapacity 1).insert "predicate".toUTF8
+      (Attribute.integerAttr props.predicate)
   | _ => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Comb.getEffects
-    (_op : Comb) (_props : Comb.propertiesOf _op) : MemoryEffects :=
-  .none
+def Comb.getEffects (_op : Comb) (_props : Comb.propertiesOf _op) : MemoryEffects := .none
 
-def Comb.isConstantLike (_op : Comb) : Bool :=
-  false
+def Comb.isConstantLike (_op : Comb) : Bool := false
 
-def Comb.hasSSADominance (_op : Comb) (_index : Nat) : Bool :=
-  true
+def Comb.hasSSADominance (_op : Comb) (_index : Nat) : Bool := true
 
 #generate_dialect Comb
 
@@ -85,22 +77,27 @@ instance : IsOpCode Comb where
   toAttrDict := Comb.toAttrDict
 
 /-- CIRCT combinational folds use the HW dialect's integer constant. -/
-def Comb.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo HW]
-    (_op : Comb) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
+def Comb.materializeConstant
+    {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo HW]
+    (_op : Comb) (value : RuntimeValue) (type : TypeAttr)
+    : Option (Materialized OpInfo) :=
   match value, type.val with
   | .int bw (.val value), .integerType intType =>
     if bw = intType.bitwidth then
       some (.of HW.constant (HWConstantProperties.mk (IntegerAttr.ofInt value.toInt intType)))
-    else none
+    else
+      none
   | _, _ => none
 
 /--
 Verify the local invariants of a `comb` operation in any operation-info type
 containing the `comb` dialect.
 -/
-def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Comb] (opType : Comb) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def Comb.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Comb]
+    (opType : Comb)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .add | .and | .mul | .or | .xor => do
     if op.getNumOperands ctx.raw opIn < 1 then
@@ -130,18 +127,24 @@ def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyPlainOpCounts ctx opIn 3 1
     pure ()
 
-def Comb.interpretOp' (opType : Veir.Comb) (properties : propertiesOf opType)
+def Comb.interpretOp'
+    (opType : Veir.Comb) (properties : propertiesOf opType)
     (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=
   match opType with
   | .add => do
     let l : List _ := operands.toList
-    let .int w fst := l[0]! | none
-    let some nl := l.mapM (
-        fun e => do
-          let .int w' val := e | none
-          if h : w' ≠ w then none else
-          return val.cast (by simpa using h)) | none
+    let .int w fst := l[0]!
+      | none
+    let some nl :=
+        l.mapM (fun e => do
+          let .int w' val := e
+            | none
+          if h : w' ≠ w then
+            none
+          else
+            return val.cast (by simpa using h))
+      | none
     return (#[.int w (Veir.Data.Comb.add nl)], none)
   | _ => none
 

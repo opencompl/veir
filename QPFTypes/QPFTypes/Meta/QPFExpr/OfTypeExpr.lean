@@ -55,8 +55,8 @@ such that the prefix:
 If found, the prefix is returned, as a `QPFExpr`, together with the remaining
 arguments. Otherwise, an error is thrown.
 -/
-private def parseApp (u : Level) (isLiveVar : FVarId → Bool) (target : Expr) :
-    MetaM ((k : Nat) × QPFExpr k × Vector Expr k) := do
+private def parseApp (u : Level) (isLiveVar : FVarId → Bool) (target : Expr)
+    : MetaM ((k : Nat) × QPFExpr k × Vector Expr k) := do
   let fn := target.getAppFn
   let args := target.getAppArgs
   let mut liveVarError? := none
@@ -70,9 +70,10 @@ private def parseApp (u : Level) (isLiveVar : FVarId → Bool) (target : Expr) :
 
     if head.hasAnyFVar isLiveVar then
       -- Keep going; a smaller head may avoid the live variables.
-      liveVarError? := some m!"\
-        the head of the application still contains live variables:\
-        {indentExpr head}"
+      liveVarError? :=
+        some m!"\
+          the head of the application still contains live variables:\
+          {indentExpr head}"
       continue
 
     let typefun := mkApp2 (mkConst ``TypeFun.ofCurried [u]) (toExpr k) head
@@ -102,27 +103,22 @@ private def parseApp (u : Level) (isLiveVar : FVarId → Bool) (target : Expr) :
       must be a type function with a `QPF` instance"
 
 /-- Implementation of `ofTypeExpr` -/
-partial def ofTypeExprCore (u : Level) (liveVars : Vector FVarId n) (target : Expr) :
-    MetaM (QPFExpr n) :=
+partial def ofTypeExprCore (u : Level) (liveVars : Vector FVarId n) (target : Expr)
+    : MetaM (QPFExpr n) :=
   withTraceNode `QPFTypes (fun _ => return m!"pipeline: {target}") do
     let isLiveVar (fvarId : FVarId) : Bool := liveVars.contains fvarId
 
     let target ← whnfR target
     if let some fvarIdx := target.fvarId? >>= liveVars.finIdxOf? then
       return mkProj u fvarIdx.rev
-
-    else if !target.hasAnyFVar isLiveVar then
+    else if ! target.hasAnyFVar isLiveVar then
       return mkConstant u n target
-
     else if let some (A, family) := target.app2? ``Sigma then
       ofSigma A family
-
     else if target.isApp then
       ofApp target
-
     else if let .forallE _ A body _ := target then
       ofForall A body
-
     else
       throwError "unexpected target expression:{indentExpr target}"
 where
@@ -162,9 +158,7 @@ where
     trace[QPFTypes] "{A} → ⋯ is a dependent product"
     mkPi u n w A fun a => ofTypeExprCore u liveVars (body.instantiate1 a)
 
-  /--
-  Translate a dependent sum `($binderName : $A) × $body` into a `QPF.Sigma`.
-  -/
+  /-- Translate a dependent sum `($binderName : $A) × $body` into a `QPF.Sigma`. -/
   ofSigma (A family : Expr) : MetaM (QPFExpr n) := do
     if A.hasAnyFVar (liveVars.contains ·) then
       throwError "\
@@ -204,8 +198,8 @@ abstracts `target` over the given (live) free variables.
 Concretely, this checks that `TypeFun.curry $q.typefun` is definitionally equal
 to `fun $liveVars... => $target`.
 -/
-private def assertCurriedDefEq (qpf : QPFExpr n)
-    (liveVars : Array FVarId) (target : Expr) : MetaM Unit := do
+private def assertCurriedDefEq (qpf : QPFExpr n) (liveVars : Array FVarId) (target : Expr)
+    : MetaM Unit := do
   let q ← qpf.unifyLevels
   let curried := mkApp2 (mkConst ``TypeFun.curry [q.domLevel]) (toExpr n) q.typefun
   let expected ← mkLambdaFVars (liveVars.map Expr.fvar) target
@@ -214,11 +208,9 @@ private def assertCurriedDefEq (qpf : QPFExpr n)
       debug assertion failed, the derived type function{indentExpr curried}\n\
       is not definitionally equal to{indentExpr expected}"
 
-/--
-Call `assertCurriedDefEq` only if the `QPFTypes.debug` option is set.
--/
-private def debugAssertCurriedDefEq (qpf : QPFExpr n)
-    (liveVars : Array FVarId) (target : Expr) : MetaM Unit := do
+/-- Call `assertCurriedDefEq` only if the `QPFTypes.debug` option is set. -/
+private def debugAssertCurriedDefEq (qpf : QPFExpr n) (liveVars : Array FVarId) (target : Expr)
+    : MetaM Unit := do
   if ← getBoolOption `QPFTypes.debug false then
     qpf.assertCurriedDefEq liveVars target
 
@@ -235,8 +227,7 @@ private def assertLiveVarInUniverse (x : FVarId) (u : Level) : MetaM Unit := do
     throwError "\
       Live parameter '{x}' \
       {← mkHasTypeButIsExpectedMsg actual expected'
-        (some m!"\nNote that all live variables must live in the same universe.")
-      }"
+        (some m!"\nNote that all live variables must live in the same universe.")}"
 
 /-- Throw an error if `target` is not of type `Type $u`. -/
 @[inline]
@@ -246,9 +237,8 @@ private def assertTargetInUniverse (target : Expr) (u : Level) : MetaM Unit := d
   unless ← isDefEq targetType expected do
     throwError "The expression:{indentExpr target}\n\
       {← mkHasTypeButIsExpectedMsg targetType expected
-          (some m!"\nNote that the result of a QPF must live in the same type universe \
-                    as it's arguments")
-      }"
+        (some m!"\nNote that the result of a QPF must live in the same type universe \
+          as it's arguments")}"
 
 /--
 Construct a QPFExpr from a type expression `$target : Type u` and given the free
@@ -276,8 +266,7 @@ definitionally equal to this abstracted expression.
 
 All live variables are assumed to of type `Type v`, for the same universe `v`.
 -/
-public def ofTypeExpr (liveVars : Vector FVarId n) (target : Expr) :
-    MetaM (QPFExpr n) :=
+public def ofTypeExpr (liveVars : Vector FVarId n) (target : Expr) : MetaM (QPFExpr n) :=
   try
     let u ← mkFreshLevelMVar
     liveVars.forM (assertLiveVarInUniverse · u)
@@ -290,9 +279,9 @@ public def ofTypeExpr (liveVars : Vector FVarId n) (target : Expr) :
     let liveVars := toMessageData liveVars.toList
     throwError "\
       While deriving a QPF from type expression:{indentExpr target}\n\
-      With live free variables:{indentD liveVars}\n\n\
-      {err.toMessageData}
-      "
+      With live free variables:{indentD liveVars}\
+      \n\n\
+      {err.toMessageData}\n      "
 
 /--
 Check whether a local declaration represents a live parameter.
@@ -345,9 +334,9 @@ public def collectLiveParams (fvars : Array FVarId) : MetaM QPFParams := do
   let deadVars := fvars.take (fvars.size - liveVars.size)
   return { liveVarLevel := u, liveVars, deadVars }
 
-variable [Monad m] [MonadEnv m] [MonadError m] [MonadLiftT MetaM m] [MonadControlT MetaM m]
-              [MonadTrace m] [AddMessageContext m] [MonadOptions m] [MonadAlwaysExcept ε m]
-              [MonadLiftT BaseIO m] in
+variable
+  [Monad m] [MonadEnv m] [MonadError m] [MonadLiftT MetaM m] [MonadControlT MetaM m] [MonadTrace m]
+  [AddMessageContext m] [MonadOptions m] [MonadAlwaysExcept ε m] [MonadLiftT BaseIO m] in
 /--
 Run a continuation with a QPFExpr constructed from the given name of a
 declaration whose definition unfolds to a type function `⋯ → Type`.
@@ -365,28 +354,36 @@ universe level parameters.
 
 See also `ofTypeExpr` for details on how the QPFExpr is constructed.
 -/
-public def ofTypeDef (defn : Name)
-    (k : {n : Nat} → (q : QPFExpr n) →
-      (levelParams : List Name) → (deadVars : Array FVarId) → m α) : m α := withErrContext do
-  let info ← getConstInfoDefn defn
-  trace[QPFTypes] "Defined as: {info.value}"
-  forallTelescopeReducing info.type fun fvars _type => do
-    let { liveVars, deadVars, liveVarLevel := u } ← collectLiveParams (fvars.map Expr.fvarId!)
-    trace[QPFTypes] "Identified:\nLive variables: {liveVars}\nDead variables: {deadVars}"
+public def ofTypeDef
+    (defn : Name)
+    (k : {n : Nat} → (q : QPFExpr n) → (levelParams : List Name) → (deadVars : Array FVarId) → m α)
+    : m α :=
+  withErrContext do
+    let info ← getConstInfoDefn defn
+    trace[QPFTypes] "Defined as: {info.value}"
+    forallTelescopeReducing info.type fun fvars _type => do
+      let { liveVars, deadVars, liveVarLevel := u } ← collectLiveParams (fvars.map Expr.fvarId!)
+      trace[QPFTypes] "Identified:\
+        \nLive variables: {liveVars}\
+        \nDead variables: {deadVars}"
 
-    let target := mkAppN info.value fvars
-    assertTargetInUniverse target u
-    let qpf ← ofTypeExprCore u ⟨liveVars, rfl⟩ target
-    qpf.debugAssertCurriedDefEq liveVars target
-    k qpf info.levelParams deadVars
+      let target := mkAppN info.value fvars
+      assertTargetInUniverse target u
+      let qpf ← ofTypeExprCore u ⟨liveVars, rfl⟩ target
+      qpf.debugAssertCurriedDefEq liveVars target
+      k qpf info.levelParams deadVars
 where
   @[inline]
   withErrContext {α} (x : m α) : m α :=
     let defn := MessageData.ofConstName defn
-    withTraceNode `QPFTypes (fun _ => pure m!"Building a QPF expression from definition '{defn}'") <|
-      try x catch err =>
+    withTraceNode `QPFTypes
+        (fun _ => pure m!"Building a QPF expression from definition '{defn}'") <|
+      try
+        x
+      catch err =>
         throwError "\
-          While deriving a QPF from definition:{indentD defn}\n\n\
+          While deriving a QPF from definition:{indentD defn}\
+          \n\n\
           {err.toMessageData}"
 
 end QPFTypes.QPFExpr

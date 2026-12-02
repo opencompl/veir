@@ -1,11 +1,11 @@
 module
 
 /-
-  # Source locations in the parser.
+# Source locations in the parser.
 
-  A `Location` is a typed wrapper around a byte offset into the parser input.
-  Using a dedicated type instead of `Nat` prevents accidentally mixing
-  positions with sizes, counts, indices, or other numeric quantities.
+A `Location` is a typed wrapper around a byte offset into the parser input.
+Using a dedicated type instead of `Nat` prevents accidentally mixing
+positions with sizes, counts, indices, or other numeric quantities.
 -/
 
 namespace Veir.Parser
@@ -25,8 +25,7 @@ instance : LE Location := ⟨fun a b => a.byteOffset ≤ b.byteOffset⟩
 
 /-- Advance a location forward by `n` bytes. -/
 @[grind, expose]
-def advance (loc : Location) (n : Nat) : Location :=
-  { byteOffset := loc.byteOffset + n }
+def advance (loc : Location) (n : Nat) : Location := { byteOffset := loc.byteOffset + n }
 
 /-- `loc + n` advances `loc` forward by `n` bytes. -/
 instance : HAdd Location Nat Location := ⟨Location.advance⟩

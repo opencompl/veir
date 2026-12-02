@@ -33,8 +33,7 @@ pattern are such that the operation has no memory effects, but this is only happ
 -/
 @[expose]
 def SupportedOpCode (opCode : OpInfo) : Prop :=
-  HasOpInfo.isTerminator opCode = false ∧
-    ∀ property, HasOpInfo.getEffects opCode property = .none
+  HasOpInfo.isTerminator opCode = false ∧ ∀ property, HasOpInfo.getEffects opCode property = .none
 
 /-- A match declaration is supported when the opcode of an operation declaration is supported. -/
 @[expose]
@@ -45,8 +44,7 @@ def MatchDecl.Supported (decl : MatchDecl OpInfo) : Prop :=
 
 /-- Every declaration in a match program uses supported opcodes. -/
 @[expose]
-def MatchProg.Supported (prog : MatchProg OpInfo α) : Prop :=
-  ∀ decl ∈ prog.decls, decl.Supported
+def MatchProg.Supported (prog : MatchProg OpInfo α) : Prop := ∀ decl ∈ prog.decls, decl.Supported
 
 /-- A creation declaration is supported when the opcode of an operation declaration is supported. -/
 @[expose]
@@ -56,8 +54,7 @@ def CreateDecl.Supported : CreateDecl OpInfo → Prop
 
 /-- Every declaration in a creation program uses supported opcodes. -/
 @[expose]
-def CreateProg.Supported (prog : CreateProg OpInfo α) : Prop :=
-  ∀ decl ∈ prog.decls, decl.Supported
+def CreateProg.Supported (prog : CreateProg OpInfo α) : Prop := ∀ decl ∈ prog.decls, decl.Supported
 
 /-- The pattern only references supported opcodes. -/
 @[expose]
@@ -83,8 +80,7 @@ The root is assumed to be the first declaration in the match program. If it is n
 function returns `none`.
 -/
 @[expose]
-def MatchProg.rootResults? (prog : MatchProg OpCode α) :
-    Option (Array (Handle OpCode .value)) :=
+def MatchProg.rootResults? (prog : MatchProg OpCode α) : Option (Array (Handle OpCode .value)) :=
   match prog.decls with
   | .operation _ _ _ _ _ opHandle results _ :: _ =>
     if opHandle = prog.rootHandle then some results else none
@@ -128,8 +124,7 @@ def empty : HandleContext := ⟨[], []⟩
 def lookup (handles : HandleContext) (id : Nat) : Option (HandleType OpCode) :=
   let rec lookupBindings : List (Nat × HandleType OpCode) → Option (HandleType OpCode)
     | [] => none
-    | (definedId, kind) :: rest =>
-        if definedId = id then some kind else lookupBindings rest
+    | (definedId, kind) :: rest => if definedId = id then some kind else lookupBindings rest
   lookupBindings handles.bindings
 
 /-- Succeed exactly when a typed handle has already been defined with precisely that kind. -/
@@ -171,8 +166,9 @@ namespace MetadataTuple.Shape
 
 /-- Require every handle described by a metadata tuple shape to be available. -/
 @[expose]
-def requireBindings (shape : MetadataTuple.Shape OpCode Handles) (ctx : HandleContext)
-    (handles : Handles) : Bool :=
+def requireBindings
+    (shape : MetadataTuple.Shape OpCode Handles) (ctx : HandleContext) (handles : Handles)
+    : Bool :=
   match shape with
   | .unit => true
   | .atom .type => ctx.require handles
@@ -182,18 +178,19 @@ def requireBindings (shape : MetadataTuple.Shape OpCode Handles) (ctx : HandleCo
 
 /-- Insert every handle described by a metadata tuple shape, requiring each one to be fresh. -/
 @[expose]
-def insertFreshBindings (shape : MetadataTuple.Shape OpCode Handles) (ctx : HandleContext)
-    (handles : Handles) : Option HandleContext :=
+def insertFreshBindings
+    (shape : MetadataTuple.Shape OpCode Handles) (ctx : HandleContext) (handles : Handles)
+    : Option HandleContext :=
   match shape with
   | .unit => some ctx
   | .atom .type => ctx.insertFresh handles
   | .atom (.property _) => ctx.insertFresh handles
   | .cons .type tail => do
-      let ctx ← ctx.insertFresh handles.1
-      tail.insertFreshBindings ctx handles.2
+    let ctx ← ctx.insertFresh handles.1
+    tail.insertFreshBindings ctx handles.2
   | .cons (.property _) tail => do
-      let ctx ← ctx.insertFresh handles.1
-      tail.insertFreshBindings ctx handles.2
+    let ctx ← ctx.insertFresh handles.1
+    tail.insertFreshBindings ctx handles.2
 
 end MetadataTuple.Shape
 
@@ -202,46 +199,46 @@ Collect the handles that a matcher declaration binds during a successful match.
 Requires that all inputs are available in the context, and that all outputs are fresh.
 -/
 @[expose]
-def MatchDecl.collectBindings (decl : MatchDecl OpCode)
-    (defined : HandleContext) : Option HandleContext := do
+def MatchDecl.collectBindings (decl : MatchDecl OpCode) (defined : HandleContext)
+    : Option HandleContext := do
   match decl with
   | .operation _ operands resultTypes _ propertyHandle opHandle results _ =>
-      guard (defined.requireMany operands.toList)
-      guard (defined.requireMany resultTypes.toList)
-      let defined ← defined.insertManyFresh results.toList
-      let defined ← defined.insertFresh propertyHandle
-      defined.insertFresh opHandle
+    guard (defined.requireMany operands.toList)
+    guard (defined.requireMany resultTypes.toList)
+    let defined ← defined.insertManyFresh results.toList
+    let defined ← defined.insertFresh propertyHandle
+    defined.insertFresh opHandle
   | .value typeHandle result =>
-      guard (defined.require typeHandle)
-      defined.insertFresh result
+    guard (defined.require typeHandle)
+    defined.insertFresh result
   | .type _ result =>
-      defined.insertFresh result
+    defined.insertFresh result
   | @MatchDecl.inspectOperation _ _ _ outputBundle opHandle _ outputs => do
-      guard (defined.require opHandle)
-      outputBundle.shape.insertFreshBindings defined outputs
+    guard (defined.require opHandle)
+    outputBundle.shape.insertFreshBindings defined outputs
   | @MatchDecl.applyNative _ _ _ inputBundle inputs _ => do
-      guard (inputBundle.shape.requireBindings defined inputs)
-      return defined
+    guard (inputBundle.shape.requireBindings defined inputs)
+    return defined
 
 /--
 Collect all the handles that a list of matcher declarations bind during a successful match.
 In particular, this includes the root result handles.
 -/
 @[expose]
-def MatchProg.collectDeclBindings :
-    List (MatchDecl OpCode) → HandleContext → Option HandleContext
+def MatchProg.collectDeclBindings : List (MatchDecl OpCode) → HandleContext → Option HandleContext
   | [], defined => some defined
   | decl :: decls, defined => do
-      let defined ← decl.collectBindings defined
-      MatchProg.collectDeclBindings decls defined
+    let defined ← decl.collectBindings defined
+    MatchProg.collectDeclBindings decls defined
 
 /-- Order the matching declarations from leaves to root, then native guards. -/
 @[expose]
 def MatchProg.bindingDecls (prog : MatchProg OpInfo α) : List (MatchDecl OpInfo) :=
-  let (structural, guards) := prog.decls.partition fun
-    | @MatchDecl.applyNative _ _ _ _ _ _ => false
-    | @MatchDecl.inspectOperation _ _ _ _ _ _ _ => false
-    | _ => true
+  let (structural, guards) :=
+    prog.decls.partition fun
+      | @MatchDecl.applyNative _ _ _ _ _ _ => false
+      | @MatchDecl.inspectOperation _ _ _ _ _ _ _ => false
+      | _ => true
   structural.reverse ++ guards
 
 /--
@@ -249,12 +246,11 @@ Collect every available handle that can be bound by a successful matcher, and ma
 the root operation handle and its result handles.
 -/
 @[expose]
-def MatchProg.collectBindings (prog : MatchProg OpCode α) : Option HandleContext :=
-  do
-    let rootResults ← prog.rootResults?
-    let defined ← MatchProg.collectDeclBindings prog.bindingDecls .empty
-    let defined := defined.forbid prog.rootHandle
-    return defined.forbidMany rootResults.toList
+def MatchProg.collectBindings (prog : MatchProg OpCode α) : Option HandleContext := do
+  let rootResults ← prog.rootResults?
+  let defined ← MatchProg.collectDeclBindings prog.bindingDecls .empty
+  let defined := defined.forbid prog.rootHandle
+  return defined.forbidMany rootResults.toList
 
 /--
 Check one creation declaration and extend the context with its outputs. Inputs must be available at
@@ -264,20 +260,18 @@ this exact program point, while all outputs must have globally fresh identifiers
 def CreateDecl.checkBindings (ctx : HandleContext) (decl : CreateDecl OpCode)
     : Option HandleContext := do
   match decl with
-  | .type _ result =>
-      ctx.insertFresh result
-  | .property _ _ result =>
-      ctx.insertFresh result
+  | .type _ result => ctx.insertFresh result
+  | .property _ _ result => ctx.insertFresh result
   | .operation _ operands resultTypes properties opHandle resultHandles =>
-      guard (ctx.requireMany operands.toList)
-      guard (ctx.requireMany resultTypes.toList)
-      guard (ctx.require properties)
-      guard (resultHandles.size = resultTypes.size)
-      let defined ← ctx.insertFresh opHandle
-      defined.insertManyFresh resultHandles.toList
+    guard (ctx.requireMany operands.toList)
+    guard (ctx.requireMany resultTypes.toList)
+    guard (ctx.require properties)
+    guard (resultHandles.size = resultTypes.size)
+    let defined ← ctx.insertFresh opHandle
+    defined.insertManyFresh resultHandles.toList
   | @CreateDecl.applyNative _ _ _ _ inputBundle outputBundle inputs _ outputs => do
-      guard (inputBundle.shape.requireBindings ctx inputs)
-      outputBundle.shape.insertFreshBindings ctx outputs
+    guard (inputBundle.shape.requireBindings ctx inputs)
+    outputBundle.shape.insertFreshBindings ctx outputs
 
 /-- Validate a creation program from a matcher-defined handle context. -/
 @[expose]
@@ -287,8 +281,7 @@ def CreateProg.checkBindings (ctx : HandleContext) (prog : CreateProg OpCode α)
 
 /-- Require every replacement value to be available after the creation program. -/
 @[expose]
-def Replacement.checkBindings (replacement : Replacement OpCode)
-    (ctx : HandleContext) : Bool :=
+def Replacement.checkBindings (replacement : Replacement OpCode) (ctx : HandleContext) : Bool :=
   ctx.requireMany replacement.values.toList
 
 /-- Run the complete structural checker on a pattern. -/
@@ -331,9 +324,9 @@ program produces an assignment that refines the root operation's results.
 
 /-- The denotation of a value or metadata handle for a particular program execution. -/
 inductive SemanticBinding where
-| value (value : RuntimeValue) (type : TypeAttr)
-| type (type : TypeAttr)
-| property (opCode : OpCode) (value : propertiesOf opCode)
+  | value (value : RuntimeValue) (type : TypeAttr)
+  | type (type : TypeAttr)
+  | property (opCode : OpCode) (value : propertiesOf opCode)
 
 /--
 An assignment from handle identifiers to semantic values.
@@ -344,81 +337,89 @@ abbrev SemanticAssignment := Nat → Option SemanticBinding
 
 /-- The empty assignment. -/
 @[expose]
-def SemanticAssignment.empty : SemanticAssignment :=
-  fun _ => none
+def SemanticAssignment.empty : SemanticAssignment := fun _ => none
 
 /-- Binds a value to a handle, possibly erasing the existing binding. -/
 @[expose]
-def SemanticAssignment.bind (assignment : SemanticAssignment)
-    (id : Nat) (binding : SemanticBinding) : SemanticAssignment :=
-  fun queried => if queried = id then some binding else assignment queried
+def SemanticAssignment.bind (assignment : SemanticAssignment) (id : Nat) (binding : SemanticBinding)
+    : SemanticAssignment := fun queried =>
+  if queried = id then some binding else assignment queried
 
 @[simp]
-theorem SemanticAssignment.empty_apply (id : Nat) :
-    SemanticAssignment.empty id = none := rfl
+theorem SemanticAssignment.empty_apply (id : Nat) : SemanticAssignment.empty id = none := rfl
 
 @[simp]
-theorem SemanticAssignment.bind_same_eq (assignment : SemanticAssignment)
-    (id : Nat) (binding : SemanticBinding) :
-    assignment.bind id binding id = some binding := by
+theorem SemanticAssignment.bind_same_eq
+    (assignment : SemanticAssignment) (id : Nat) (binding : SemanticBinding)
+    : assignment.bind id binding id = some binding := by
   simp [SemanticAssignment.bind]
 
 @[simp]
-theorem SemanticAssignment.bind_of_ne_eq (assignment : SemanticAssignment)
-    (id queried : Nat) (binding : SemanticBinding) (hne : queried ≠ id) :
-    assignment.bind id binding queried = assignment queried := by
+theorem SemanticAssignment.bind_of_ne_eq
+    (assignment : SemanticAssignment)
+    (id queried : Nat)
+    (binding : SemanticBinding) (hne : queried ≠ id)
+    : assignment.bind id binding queried = assignment queried := by
   simp [SemanticAssignment.bind, hne]
 
 /-- Bind a runtime value together with its declared IR type. -/
 @[expose]
-def SemanticAssignment.bindValue (assignment : SemanticAssignment)
-    (handle : Handle OpCode .value) (value : RuntimeValue)
-    (type : TypeAttr) : SemanticAssignment :=
+def SemanticAssignment.bindValue
+    (assignment : SemanticAssignment) (handle : Handle OpCode .value) (value : RuntimeValue)
+    (type : TypeAttr)
+    : SemanticAssignment :=
   assignment.bind handle.id (.value value type)
 
 /-- Bind operation results with one declared type per handle, rejecting mismatched lengths. -/
 @[expose]
-def SemanticAssignment.bindValues (values : Array RuntimeValue)
-    (assignment : SemanticAssignment) (handles : List (Handle OpCode .value))
-    (types : List TypeAttr) (index : Nat := 0) : Option SemanticAssignment :=
+def SemanticAssignment.bindValues
+    (values : Array RuntimeValue) (assignment : SemanticAssignment)
+    (handles : List (Handle OpCode .value)) (types : List TypeAttr)
+    (index : Nat := 0)
+    : Option SemanticAssignment :=
   match handles, types with
   | [], [] => some assignment
   | handle :: handles, type :: types =>
-      bindValues values (assignment.bindValue handle values[index]! type) handles types (index + 1)
+    bindValues values (assignment.bindValue handle values[index]! type) handles types (index + 1)
   | _, _ => none
 
 /-- Binds a concrete type to a type handle. -/
 @[expose]
-def SemanticAssignment.bindType (assignment : SemanticAssignment)
-    (handle : Handle OpCode .type) (type : TypeAttr) : SemanticAssignment :=
+def SemanticAssignment.bindType
+    (assignment : SemanticAssignment) (handle : Handle OpCode .type) (type : TypeAttr)
+    : SemanticAssignment :=
   assignment.bind handle.id (.type type)
 
 /-- Binds a property to a property handle. -/
 @[expose]
-def SemanticAssignment.bindProperty (assignment : SemanticAssignment)
-    (handle : Handle OpCode (.prop opCode)) (value : propertiesOf opCode) : SemanticAssignment :=
+def SemanticAssignment.bindProperty
+    (assignment : SemanticAssignment) (handle : Handle OpCode (.prop opCode))
+    (value : propertiesOf opCode)
+    : SemanticAssignment :=
   assignment.bind handle.id (.property opCode value)
 
 /-- Get the binding of a value handle. -/
 @[expose]
-def SemanticAssignment.getValue (assignment : SemanticAssignment)
-    (handle : Handle OpCode .value) : Option RuntimeValue :=
+def SemanticAssignment.getValue (assignment : SemanticAssignment) (handle : Handle OpCode .value)
+    : Option RuntimeValue :=
   match assignment handle.id with
   | some (.value value _) => some value
   | _ => none
 
 /-- The declared IR type attached to a value handle, independent of its runtime representation. -/
 @[expose]
-def SemanticAssignment.getValueType (assignment : SemanticAssignment)
-    (handle : Handle OpCode .value) : Option TypeAttr :=
+def SemanticAssignment.getValueType
+    (assignment : SemanticAssignment) (handle : Handle OpCode .value)
+    : Option TypeAttr :=
   match assignment handle.id with
   | some (.value _ type) => some type
   | _ => none
 
 /-- Resolve the declared operand types; unbound or non-value handles reject the model. -/
 @[expose]
-def SemanticAssignment.getValueTypes (assignment : SemanticAssignment)
-    (handles : List (Handle OpCode .value)) : Option (List TypeAttr) :=
+def SemanticAssignment.getValueTypes
+    (assignment : SemanticAssignment) (handles : List (Handle OpCode .value))
+    : Option (List TypeAttr) :=
   handles.mapM assignment.getValueType
 
 /--
@@ -426,8 +427,8 @@ Get the binding of a type handle.
 If the handle is unbound or bound with a different type, return none.
 -/
 @[expose]
-def SemanticAssignment.getType (assignment : SemanticAssignment)
-    (handle : Handle OpCode .type) : Option TypeAttr :=
+def SemanticAssignment.getType (assignment : SemanticAssignment) (handle : Handle OpCode .type)
+    : Option TypeAttr :=
   match assignment handle.id with
   | some (.type type) => some type
   | _ => none
@@ -437,13 +438,15 @@ Get the binding of a property handle.
 If the handle is unbound or bound with a different property, return none.
 -/
 @[expose]
-def SemanticAssignment.getProperty (assignment : SemanticAssignment)
-    (handle : Handle OpCode (.prop opCode)) : Option (propertiesOf opCode) :=
+def SemanticAssignment.getProperty
+    (assignment : SemanticAssignment) (handle : Handle OpCode (.prop opCode))
+    : Option (propertiesOf opCode) :=
   match assignment handle.id with
   | some (.property actualOpCode value) =>
     if h : actualOpCode = opCode then
       some (h ▸ value)
-    else none
+    else
+      none
   | _ => none
 
 /--
@@ -451,8 +454,9 @@ Get the bindings of multiple value handles.
 If any handle is unbound or bound with a different kind, return none.
 -/
 @[expose]
-def SemanticAssignment.getValues (assignment : SemanticAssignment)
-    (handles : List (Handle OpCode .value)) : Option (List RuntimeValue) :=
+def SemanticAssignment.getValues
+    (assignment : SemanticAssignment) (handles : List (Handle OpCode .value))
+    : Option (List RuntimeValue) :=
   handles.mapM assignment.getValue
 
 /--
@@ -460,24 +464,29 @@ Get the bindings of multiple type handles.
 If any handle is unbound or bound with a different kind, return none.
 -/
 @[expose]
-def SemanticAssignment.getTypes (assignment : SemanticAssignment)
-    (handles : List (Handle OpCode .type)) : Option (List TypeAttr) :=
+def SemanticAssignment.getTypes
+    (assignment : SemanticAssignment) (handles : List (Handle OpCode .type))
+    : Option (List TypeAttr) :=
   handles.mapM assignment.getType
 
 namespace MetadataTuple.Atom
 
 /-- Resolve a metadata atom's handle against a semantic assignment. -/
 @[expose]
-def resolveSemantic (assignment : SemanticAssignment) (handle : HandleRep)
-    (atom : MetadataTuple.Atom OpCode HandleRep) : Option atom.Value :=
+def resolveSemantic
+    (assignment : SemanticAssignment) (handle : HandleRep)
+    (atom : MetadataTuple.Atom OpCode HandleRep)
+    : Option atom.Value :=
   match atom with
   | .type => assignment.getType handle
   | .property _ => assignment.getProperty handle
 
 /-- Bind a metadata atom's handle in a semantic assignment. -/
 @[expose]
-def bindSemantic (assignment : SemanticAssignment) (handle : HandleRep)
-  (atom : MetadataTuple.Atom OpCode HandleRep) (value : atom.Value) : SemanticAssignment :=
+def bindSemantic
+    (assignment : SemanticAssignment) (handle : HandleRep)
+    (atom : MetadataTuple.Atom OpCode HandleRep) (value : atom.Value)
+    : SemanticAssignment :=
   match atom with
   | .type => assignment.bindType handle value
   | .property _ => assignment.bindProperty handle value
@@ -488,8 +497,10 @@ namespace MetadataTuple.Shape
 
 /-- Resolve every handle in a metadata-tuple shape against a semantic assignment. -/
 @[expose]
-def resolveSemantic (assignment : SemanticAssignment)
-    (shape : MetadataTuple.Shape OpCode Handles) (handles : Handles) : Option shape.Values :=
+def resolveSemantic
+    (assignment : SemanticAssignment) (shape : MetadataTuple.Shape OpCode Handles)
+    (handles : Handles)
+    : Option shape.Values :=
   match shape with
   | .unit => some ()
   | .atom metadataAtom => metadataAtom.resolveSemantic assignment handles
@@ -500,8 +511,10 @@ def resolveSemantic (assignment : SemanticAssignment)
 
 /-- Bind every handle in a metadata-tuple shape in a semantic assignment. -/
 @[expose]
-def bindSemantic (assignment : SemanticAssignment)
-    (shape : MetadataTuple.Shape OpCode Handles) (handles : Handles) (values : shape.Values)
+def bindSemantic
+    (assignment : SemanticAssignment)
+    (shape : MetadataTuple.Shape OpCode Handles)
+    (handles : Handles) (values : shape.Values)
     : SemanticAssignment :=
   match shape with
   | .unit => assignment
@@ -516,26 +529,31 @@ namespace MetadataTuple
 
 /-- Resolve all handles in a metadata tuple against a semantic assignment. -/
 @[expose]
-def resolveSemantic {Handles : Type} [self : IsMetadataTuple OpCode Handles]
-    (assignment : SemanticAssignment) (handles : Handles) :
-    Option (MetadataValues OpCode Handles) :=
+def resolveSemantic
+    {Handles : Type} [self : IsMetadataTuple OpCode Handles]
+    (assignment : SemanticAssignment) (handles : Handles)
+    : Option (MetadataValues OpCode Handles) :=
   self.shape.resolveSemantic assignment handles
 
 /-- Bind all handles in a metadata tuple in a semantic assignment. -/
 @[expose]
-def bindSemantic {Handles : Type} [self : IsMetadataTuple OpCode Handles]
-    (assignment : SemanticAssignment) (handles : Handles) (values : MetadataValues OpCode Handles) :
-    SemanticAssignment :=
+def bindSemantic
+    {Handles : Type} [self : IsMetadataTuple OpCode Handles]
+    (assignment : SemanticAssignment) (handles : Handles) (values : MetadataValues OpCode Handles)
+    : SemanticAssignment :=
   self.shape.bindSemantic assignment handles values
 
 end MetadataTuple
 
 /-- The interpretation of a pure operation succeeds with the given results of given types. -/
 @[expose]
-def InterpretsTo (opCode : OpCode) (property : propertiesOf opCode)
-    (resultTypes : Array TypeAttr) (operands results : Array RuntimeValue) : Prop :=
-  RuntimeValue.ArrayConforms results resultTypes ∧
-    ∀ memory, interpretOp' opCode property resultTypes operands #[] memory = .ok (results, memory, none)
+def InterpretsTo
+    (opCode : OpCode) (property : propertiesOf opCode)
+    (resultTypes : Array TypeAttr) (operands results : Array RuntimeValue)
+    : Prop :=
+  RuntimeValue.ArrayConforms results resultTypes
+    ∧ ∀ memory,
+      interpretOp' opCode property resultTypes operands #[] memory = .ok (results, memory, none)
 
 /-!
 ### Matcher semantics
@@ -551,13 +569,15 @@ Universally bind one runtime value for every handle, in handle order.
 Then, call the continuation with the list of values and the updated assignment.
 -/
 @[expose]
-def SemanticAssignment.ForallValues (assignment : SemanticAssignment)
-    (handles : List (Handle OpCode .value)) (types : List TypeAttr)
-    (k : List RuntimeValue → SemanticAssignment → Prop) : Prop :=
+def SemanticAssignment.ForallValues
+    (assignment : SemanticAssignment) (handles : List (Handle OpCode .value))
+    (types : List TypeAttr) (k : List RuntimeValue → SemanticAssignment → Prop)
+    : Prop :=
   match handles, types with
   | [], [] => k [] assignment
   | handle :: handles, type :: types =>
-      ∀ value, SemanticAssignment.ForallValues (assignment.bindValue handle value type) handles types
+    ∀ value,
+      SemanticAssignment.ForallValues (assignment.bindValue handle value type) handles types
         (fun values assignment => k (value :: values) assignment)
   | _, _ => False
 
@@ -566,11 +586,11 @@ Collect the constraints of a matching declaration on the given assignment,
 and call the continuation with the updated assignment.
 -/
 @[expose]
-def MatchDecl.Models (decl : MatchDecl OpCode) (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def MatchDecl.Models
+    (decl : MatchDecl OpCode) (assignment : SemanticAssignment) (k : SemanticAssignment → Prop)
+    : Prop :=
   match decl with
-  | .type matcher handle =>
-    ∀ type, matcher type → k (assignment.bindType handle type)
+  | .type matcher handle => ∀ type, matcher type → k (assignment.bindType handle type)
   | .value typeHandle handle =>
     match assignment.getType typeHandle with
     | some ty => ∀ value, value.Conforms ty → k (assignment.bindValue handle value ty)
@@ -581,15 +601,18 @@ def MatchDecl.Models (decl : MatchDecl OpCode) (assignment : SemanticAssignment)
       assignment.getValueTypes operandHandles.toList,
       assignment.getTypes resultTypeHandles.toList with
     | some operands, some operandTypes, some resultTypes =>
-      ∀ property, assignment.ForallValues resultHandles.toList resultTypes fun results assignment =>
-        propertyMatcher property = true →
-        IsFromVerifiedOp opCode operandTypes.toArray resultTypes.toArray property →
-        InterpretsTo opCode property resultTypes.toArray operands.toArray results.toArray →
-        k (assignment.bindProperty propertyHandle property)
-      | _, _, _ => False
+      ∀ property,
+        assignment.ForallValues resultHandles.toList resultTypes fun results assignment =>
+          propertyMatcher property = true
+            → IsFromVerifiedOp opCode operandTypes.toArray resultTypes.toArray property
+            → InterpretsTo opCode property resultTypes.toArray operands.toArray results.toArray
+            → k (assignment.bindProperty propertyHandle property)
+    | _, _, _ => False
   | @MatchDecl.inspectOperation _ _ _ outputBundle _ _ outputs =>
-    /- Contextual inspection are not reasoned about in our current model, so we only bind the
-    matched metadata without constraining it. -/
+    /-
+    Contextual inspection are not reasoned about in our current model, so we only bind the
+    matched metadata without constraining it.
+    -/
     ∀ values, k (MetadataTuple.bindSemantic (self := outputBundle) assignment outputs values)
   | MatchDecl.applyNative (hInputs := inputBundle) inputs predicate =>
     match MetadataTuple.resolveSemantic (self := inputBundle) assignment inputs with
@@ -598,18 +621,18 @@ def MatchDecl.Models (decl : MatchDecl OpCode) (assignment : SemanticAssignment)
 
 /-- Generates matcher semantics for the given declarations, then call the continuation. -/
 @[expose]
-def MatchProg.ModelsDecls (decls : List (MatchDecl OpCode)) (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def MatchProg.ModelsDecls
+    (decls : List (MatchDecl OpCode)) (assignment : SemanticAssignment)
+    (k : SemanticAssignment → Prop)
+    : Prop :=
   match decls with
   | [] => k assignment
   | decl :: decls =>
-      decl.Models assignment fun assignment =>
-        MatchProg.ModelsDecls decls assignment k
+    decl.Models assignment fun assignment => MatchProg.ModelsDecls decls assignment k
 
 /-- Generate matcher semantics in binding order, then call the continuation. -/
 @[expose]
-def MatchProg.Models (prog : MatchProg OpCode α)
-    (k : SemanticAssignment → Prop) : Prop :=
+def MatchProg.Models (prog : MatchProg OpCode α) (k : SemanticAssignment → Prop) : Prop :=
   MatchProg.ModelsDecls prog.bindingDecls SemanticAssignment.empty k
 
 /-!
@@ -623,13 +646,15 @@ proposition.
 
 /-- Existentially bind one runtime value for every handle, in handle order. -/
 @[expose]
-def SemanticAssignment.ExistsValues (assignment : SemanticAssignment)
-    (handles : List (Handle OpCode .value)) (types : List TypeAttr)
-    (k : List RuntimeValue → SemanticAssignment → Prop) : Prop :=
+def SemanticAssignment.ExistsValues
+    (assignment : SemanticAssignment) (handles : List (Handle OpCode .value))
+    (types : List TypeAttr) (k : List RuntimeValue → SemanticAssignment → Prop)
+    : Prop :=
   match handles, types with
   | [], [] => k [] assignment
   | handle :: handles, type :: types =>
-      ∃ value, SemanticAssignment.ExistsValues (assignment.bindValue handle value type) handles types
+    ∃ value,
+      SemanticAssignment.ExistsValues (assignment.bindValue handle value type) handles types
         (fun values assignment => k (value :: values) assignment)
   | _, _ => False
 
@@ -638,41 +663,41 @@ Collect the constraints of a creation declaration on the given assignment,
 and call the continuation with the updated assignment.
 -/
 @[expose]
-def CreateDecl.semantics (decl : CreateDecl OpCode) (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def CreateDecl.semantics
+    (decl : CreateDecl OpCode) (assignment : SemanticAssignment) (k : SemanticAssignment → Prop)
+    : Prop :=
   match decl with
-  | .type value result =>
-    k (assignment.bindType result value)
-  | .property _ value result =>
-    k (assignment.bindProperty result value)
+  | .type value result => k (assignment.bindType result value)
+  | .property _ value result => k (assignment.bindProperty result value)
   | .operation opCode operandHandles resultTypeHandles propertyHandle _ resultHandles =>
-    match assignment.getValues operandHandles.toList,
-      assignment.getTypes resultTypeHandles.toList, assignment.getProperty propertyHandle with
+    match assignment.getValues operandHandles.toList, assignment.getTypes resultTypeHandles.toList,
+      assignment.getProperty propertyHandle with
     | some operands, some resultTypes, some actualProperty =>
       assignment.ExistsValues resultHandles.toList resultTypes fun results assignment =>
-        InterpretsTo opCode actualProperty resultTypes.toArray operands.toArray results.toArray ∧
-          k assignment
+        InterpretsTo opCode actualProperty resultTypes.toArray operands.toArray results.toArray
+          ∧ k assignment
     | _, _, _ => False
   | @CreateDecl.applyNative _ _ _ _ inputBundle outputBundle inputs rewrite outputs =>
     match MetadataTuple.resolveSemantic (self := inputBundle) assignment inputs >>= rewrite with
     | none => False
-    | some values =>
-        k (MetadataTuple.bindSemantic (self := outputBundle) assignment outputs values)
+    | some values => k (MetadataTuple.bindSemantic (self := outputBundle) assignment outputs values)
 
 /-- Generate creation semantics for the declaration list, then call the continuation. -/
 @[expose]
-def CreateProg.semanticsDecls (decls : List (CreateDecl OpCode)) (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def CreateProg.semanticsDecls
+    (decls : List (CreateDecl OpCode)) (assignment : SemanticAssignment)
+    (k : SemanticAssignment → Prop)
+    : Prop :=
   match decls with
   | [] => k assignment
   | decl :: decls =>
-    decl.semantics assignment fun assignment =>
-      CreateProg.semanticsDecls decls assignment k
+    decl.semantics assignment fun assignment => CreateProg.semanticsDecls decls assignment k
 
 /-- Generate creation semantics in execution order, then call the continuation. -/
 @[expose]
-def CreateProg.semantics (prog : CreateProg OpCode α) (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def CreateProg.semantics
+    (prog : CreateProg OpCode α) (assignment : SemanticAssignment) (k : SemanticAssignment → Prop)
+    : Prop :=
   CreateProg.semanticsDecls prog.decls assignment k
 
 /--
@@ -680,9 +705,10 @@ Check that the root results of the matcher assignment refine the replacement val
 in the assignment after the creation phase.
 -/
 @[expose]
-def Replacement.RefinesRoot (replacement : Replacement OpCode)
-    (rootResults : Option (Array (Handle OpCode .value)))
-    (matched final : SemanticAssignment) : Prop :=
+def Replacement.RefinesRoot
+    (replacement : Replacement OpCode) (rootResults : Option (Array (Handle OpCode .value)))
+    (matched final : SemanticAssignment)
+    : Prop :=
   match rootResults.bind (fun handles => matched.getValues handles.toList),
     final.getValues replacement.values.toList with
   | some rootValues, some replacementValues => rootValues.toArray ⊒ replacementValues.toArray
@@ -723,8 +749,8 @@ are intended to be used in the proof of `Pattern.Valid` for a specific Puddle pa
 -/
 
 /-- Avoid expanding the global default-properties dispatcher for conversion casts. -/
-public theorem conversion_cast_default_properties :
-    (default : propertiesOf (OpCode.builtin .unrealized_conversion_cast)) = () := by
+public theorem conversion_cast_default_properties
+    : (default : propertiesOf (OpCode.builtin .unrealized_conversion_cast)) = () := by
   rfl
 
 /-- Unfold and simplify the builders used to construct a concrete Puddle pattern. -/
@@ -798,8 +824,10 @@ macro "simpPuddleSemantics" : tactic =>
 
 namespace PuddleCbv
 
-/- Evaluate arrays through their list representation even when Array.Basic's
-implementation is hidden by module imports. -/
+/-
+Evaluate arrays through their list representation even when Array.Basic's
+implementation is hidden by module imports.
+-/
 attribute [scoped cbv_eval ←] List.toArray_range
 
 end PuddleCbv

@@ -66,5 +66,4 @@ test precisely that it is the machine epsilon.
 -/
 #guard toFloat smallestPositiveSubnormal > 0.0
 
-#guard toExtRat smallestPositiveSubnormal =
-  .number (1 / ((2 ^ 1074 : Nat) : Rat))
+#guard toExtRat smallestPositiveSubnormal = .number (1 / ((2 ^ 1074 : Nat) : Rat))

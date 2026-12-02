@@ -36,18 +36,15 @@ variable {n m : Nat} (P : MvPFunctor.{u} n)
 
 /-- Applying `P` to an object of `TypeVec` -/
 @[coe]
-def Obj (α : TypeVec.{u} n) : Type u :=
-  Σ a : P.A, P.B a ⟹ α
+def Obj (α : TypeVec.{u} n) : Type u := Σ a : P.A, P.B a ⟹ α
 instance : CoeFun (MvPFunctor.{u} n) (fun _ => TypeVec.{u} n → Type u) where
   coe := Obj
 
 /-! ### Inhabitedness -/
 
-instance : Inhabited (MvPFunctor n) :=
-  ⟨⟨default, default⟩⟩
+instance : Inhabited (MvPFunctor n) := ⟨⟨default, default⟩⟩
 
-instance Obj.inhabited {α : TypeVec n} [Inhabited P.A] [∀ i, Inhabited (α i)] :
-    Inhabited (P α) :=
+instance Obj.inhabited {α : TypeVec n} [Inhabited P.A] [∀ i, Inhabited (α i)] : Inhabited (P α) :=
   ⟨⟨default, fun _ _ => default⟩⟩
 
 /-! ### Mapping Functions -/
@@ -55,13 +52,14 @@ instance Obj.inhabited {α : TypeVec n} [Inhabited P.A] [∀ i, Inhabited (α i)
 /-- Applying `P` to a morphism of `TypeVec` -/
 instance : MvFunctor P where
   map f := fun ⟨a, g⟩ => ⟨a, f ⊚ g⟩
-@[grind] abbrev map (f : α ⟹ β) (x : P α) := f <$$> x
+@[grind]
+abbrev map (f : α ⟹ β) (x : P α) := f <$$> x
 
 section MapLemmas
 
 @[simp, grind =]
-theorem map_eq {α β : TypeVec n} (g : α ⟹ β) (a : P.A) (f : P.B a ⟹ α) :
-    P.map g ⟨a, f⟩ = ⟨a, g ⊚ f⟩ :=
+theorem map_eq {α β : TypeVec n} (g : α ⟹ β) (a : P.A) (f : P.B a ⟹ α)
+    : P.map g ⟨a, f⟩ = ⟨a, g ⊚ f⟩ :=
   rfl
 
 @[simp, grind =]
@@ -69,8 +67,8 @@ theorem id_map {α : TypeVec n} : ∀ x : P α, P.map TypeVec.id x = x
   | ⟨_, _⟩ => rfl
 
 @[simp, grind =]
-theorem comp_map {α β γ : TypeVec n} (f : α ⟹ β) (g : β ⟹ γ) :
-    ∀ x : P α, P.map (g ⊚ f) x = P.map g (P.map f x)
+theorem comp_map {α β γ : TypeVec n} (f : α ⟹ β) (g : β ⟹ γ)
+    : ∀ x : P α, P.map (g ⊚ f) x = P.map g (P.map f x)
   | ⟨_, _⟩ => rfl
 
 instance : LawfulMvFunctor P where
@@ -79,9 +77,7 @@ instance : LawfulMvFunctor P where
 
 end MapLemmas
 
-/-
-Decomposing an (n+1)-ary polynomial functor.
--/
+/- Decomposing an (n+1)-ary polynomial functor. -/
 
 variable (P : MvPFunctor.{u} (n + 1))
 
@@ -96,17 +92,20 @@ def last : PFunctor where
   B a := (P.B a).last
 
 /-- Append arrows of a polynomial functor application -/
-abbrev appendContents {α : TypeVec n} {β : Type _} {a : P.A}
-    (f' : P.drop.B a ⟹ α) (f : P.last.B a → β) : P.B a ⟹ (α ::: β) :=
+abbrev appendContents
+    {α : TypeVec n} {β : Type _} {a : P.A} (f' : P.drop.B a ⟹ α) (f : P.last.B a → β)
+    : P.B a ⟹ (α ::: β) :=
   splitFun f' f
 
-/-- Mapping an `appendFun` over a value given in `appendContents` form. Appears constantly
-once one starts reasoning about `P (α ::: β)` one layer at a time. -/
+/--
+Mapping an `appendFun` over a value given in `appendContents` form. Appears constantly
+once one starts reasoning about `P (α ::: β)` one layer at a time.
+-/
 @[simp, grind =]
-theorem appendFun_map_splitFun {n : Nat} {Q : MvPFunctor.{u} (n + 1)} {α α' : TypeVec.{u} n}
-    {β β' : Type u} (h₀ : α ⟹ α') (h₁ : β → β') (a : Q.A)
-    (f : Q.drop.B a ⟹ α) (g : Q.last.B a → β) :
-    ((h₀ ::: h₁) <$$> (⟨a, splitFun f g⟩ : Q.Obj (α ::: β)) : Q.Obj (α' ::: β'))
+theorem appendFun_map_splitFun
+    {n : Nat} {Q : MvPFunctor.{u} (n + 1)} {α α' : TypeVec.{u} n} {β β' : Type u}
+    (h₀ : α ⟹ α') (h₁ : β → β') (a : Q.A) (f : Q.drop.B a ⟹ α) (g : Q.last.B a → β)
+    : ((h₀ ::: h₁) <$$> (⟨a, splitFun f g⟩ : Q.Obj (α ::: β)) : Q.Obj (α' ::: β'))
       = ⟨a, splitFun (h₀ ⊚ f) (h₁ ∘ g)⟩ := by
   simp only [MvPFunctor.map_eq]
   erw [appendFun_comp_splitFun]

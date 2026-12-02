@@ -18,20 +18,16 @@ nothing about.
 namespace Veir
 
 instance (priority := low) (opType : OpCode) : InterpretOp'Monotone opType := by
-  cases opType <;> rename_i op <;> cases op <;>
-    first
-      | infer_instance
-      | exact interpretOp'_monotone_assumed _
+  cases opType <;> rename_i op <;> cases op
+    <;> first | infer_instance | exact interpretOp'_monotone_assumed _
 
 instance (priority := low) (opType : OpCode) : InterpretCTreeMonotone opType := by
-  cases opType <;> rename_i op <;> cases op <;>
-    first
-      | infer_instance
-      | exact ⟨OpCode.interpretCTree_monotone_assumed _⟩
+  cases opType <;> rename_i op <;> cases op
+    <;> first | infer_instance | exact ⟨OpCode.interpretCTree_monotone_assumed _⟩
 
 /-- Every opcode is monotone in CTrees, with the results of the target typed. -/
-theorem OpCode.interpretCTree_monotone_of_opCode (opType : OpCode) :
-    OpCode.interpretCTree_monotone opType :=
+theorem OpCode.interpretCTree_monotone_of_opCode (opType : OpCode)
+    : OpCode.interpretCTree_monotone opType :=
   InterpretCTreeMonotone.monotone
 
 end Veir

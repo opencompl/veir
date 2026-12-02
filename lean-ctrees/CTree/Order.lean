@@ -2,7 +2,6 @@ module
 
 import Std.Internal.Order.Basic
 
-
 public section
 
 /-!
@@ -20,16 +19,19 @@ scoped instance : PartialOrder Prop where
   rel_antisymm := by grind
 
 scoped instance : CompleteLattice Prop where
-  has_sup c := ⟨(exists x, x ∧ c x), by
-    unfold is_sup
-    intros y
-    constructor
-    · intros h z h' h''
-      apply h
-      exists z
-    · intros h h'
-      rcases h' with ⟨x, hx, hcx⟩
-      apply (h x hcx hx)⟩
+  has_sup c := ⟨
+    (exists x, x ∧ c x),
+    by
+      unfold is_sup
+      intros y
+      constructor
+      · intros h z h' h''
+        apply h
+        exists z
+      · intros h h'
+        rcases h' with ⟨x, hx, hcx⟩
+        apply (h x hcx hx)
+  ⟩
 
 theorem inf_iff_binary_rel (P : (α → β → Prop) → Prop) : ∀ x y, inf P x y ↔ ∀ R, P R → R x y := by
   intros x y

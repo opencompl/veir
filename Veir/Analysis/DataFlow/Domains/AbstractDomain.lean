@@ -82,22 +82,18 @@ instance (priority := low) [Join α] : Max α where
 /-- The join (least upper bound / supremum). -/
 notation:68 lhs:68 " ⊔ " rhs:69 => Join.join lhs rhs
 
-/--
-An algebraic definition of a join semilattice.
--/
+/-- An algebraic definition of a join semilattice. -/
 class JoinSemilattice (Domain : Type) [LE Domain]
-  extends Std.IsPartialOrder Domain, Join Domain where
+    extends Std.IsPartialOrder Domain, Join Domain where
   /-- The join is an upper bound on the first argument. -/
   le_join_left (a b : Domain) : a ≤ a ⊔ b
-
   /-- The join is an upper bound on the second argument. -/
   le_join_right (a b : Domain) : b ≤ a ⊔ b
-
   /-- The join is the least upper bound. -/
   join_le (a b c : Domain) : a ≤ c → b ≤ c → a ⊔ b ≤ c
 
 /--
-An abstract domain is a bounded join semilattice equipped 
+An abstract domain is a bounded join semilattice equipped
 with a concretization map.
 
 Each abstract value denotes a set of concrete values via
@@ -110,20 +106,11 @@ class AbstractDomain (AbstractValue : Type) (ConcreteValue : Type) [LE AbstractV
   denotes.
   -/
   γ : AbstractValue → Set ConcreteValue
-
-  /--
-  The top element denotes every concrete value.
-  -/
+  /-- The top element denotes every concrete value. -/
   γ_top : γ ⊤ = ⊤
-
-  /--
-  The bottom element denotes no concrete values.
-  -/
+  /-- The bottom element denotes no concrete values. -/
   γ_bot : γ ⊥ = ⊥
-
-  /--
-  The order is monotone (it is sound).
-  -/
+  /-- The order is monotone (it is sound). -/
   γ_monotone (a b : AbstractValue) : a ≤ b → γ a ⊆ γ b
 
 end Veir

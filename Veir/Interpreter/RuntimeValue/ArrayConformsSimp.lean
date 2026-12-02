@@ -36,19 +36,19 @@ These helpers are used to implement `expandArrayShape`. They need to be public s
 can use them in generated proofs in importing modules, though they are implementation details.
 -/
 
-theorem expand_nil (P : List RuntimeValue → Prop) :
-    (∃ vs, ListConforms vs [] ∧ P vs) ↔ P [] := by
+theorem expand_nil (P : List RuntimeValue → Prop) : (∃ vs, ListConforms vs [] ∧ P vs) ↔ P [] := by
   constructor
   · grind
   · intro
     exists []
 
-theorem expand_cons (t : TypeAttr) {ts : List TypeAttr}
-    {tail : (List RuntimeValue → Prop) → Prop}
+theorem expand_cons
+    (t : TypeAttr)
+    {ts : List TypeAttr} {tail : (List RuntimeValue → Prop) → Prop}
     (htail : ∀ P, (∃ vs, ListConforms vs ts ∧ P vs) ↔ tail P)
-    (P : List RuntimeValue → Prop) :
-    (∃ vs, ListConforms vs (t :: ts) ∧ P vs) ↔
-      ∃ v, Conforms v t ∧ tail (fun rest => P (v :: rest)) := by
+    (P : List RuntimeValue → Prop)
+    : (∃ vs, ListConforms vs (t :: ts) ∧ P vs)
+      ↔ ∃ v, Conforms v t ∧ tail (fun rest => P (v :: rest)) := by
   constructor
   · grind
   · rintro ⟨v, hv, hr⟩
@@ -57,14 +57,13 @@ theorem expand_cons (t : TypeAttr) {ts : List TypeAttr}
 
 end ListConforms.Shape
 
-theorem ArrayConforms.Shape.expand_array {ts : List TypeAttr}
-    {expanded : (List RuntimeValue → Prop) → Prop}
+theorem ArrayConforms.Shape.expand_array
+    {ts : List TypeAttr} {expanded : (List RuntimeValue → Prop) → Prop}
     (h : ∀ P, (∃ vs, ListConforms vs ts ∧ P vs) ↔ expanded P)
-    (operands : Array RuntimeValue) :
-    ArrayConforms operands ts.toArray ↔ expanded (fun vs => operands = vs.toArray) := by
+    (operands : Array RuntimeValue)
+    : ArrayConforms operands ts.toArray ↔ expanded (fun vs => operands = vs.toArray) := by
   rw [← h]
-  simp only [ArrayConforms.iff_listConforms_toList,
-    List.eq_toArray_iff, exists_eq_right']
+  simp only [ArrayConforms.iff_listConforms_toList, List.eq_toArray_iff, exists_eq_right']
 
 /--
 From a list of type attributes `[t₁, t₂, ...]`, build the theorem
@@ -87,8 +86,10 @@ per entry, and a final equality of the array to the constructed list. For exampl
 `ArrayConforms xs #[t₁, t₂]` becomes `∃ x₁, Conforms x₁ t₁ ∧ ∃ x₂, Conforms x₂ t₂ ∧ xs = #[x₁, x₂]`.
 -/
 simproc_decl expandArrayShape (ArrayConforms _ _) := fun e => do
-  let_expr ArrayConforms operands types := e | return .continue
-  let some tys ← getArrayLit? types | return .continue
+  let_expr ArrayConforms operands types := e
+    | return .continue
+  let some tys ← getArrayLit? types
+    | return .continue
   /- Build the equality on `ListConforms`. -/
   let hlist ← buildArrayExpansion tys.toList
   /- Convert the equality to `ArrayConforms`. -/
@@ -109,12 +110,14 @@ constructors, simplify `∃ x, Conforms x t ∧ body x` into `body (constr val)`
 -/
 
 @[simp]
-theorem exists_eq_apply_and {T : Type} {U : T → RuntimeValue} {P : RuntimeValue → Prop} :
-    (∃ v, (∃ val, v = U val) ∧ P v) ↔ ∃ val, P (U val) := by grind
+theorem exists_eq_apply_and {T : Type} {U : T → RuntimeValue} {P : RuntimeValue → Prop}
+    : (∃ v, (∃ val, v = U val) ∧ P v) ↔ ∃ val, P (U val) := by
+  grind
 
 @[simp]
-theorem exists_eq_apply_and_condition {T : Type} {U : T → RuntimeValue}
-    {Q : T → Prop} {P : RuntimeValue → Prop} :
-    (∃ v, (∃ val, v = U val ∧ Q val) ∧ P v) ↔ ∃ val, Q val ∧ P (U val) := by grind
+theorem exists_eq_apply_and_condition
+    {T : Type} {U : T → RuntimeValue} {Q : T → Prop} {P : RuntimeValue → Prop}
+    : (∃ v, (∃ val, v = U val ∧ Q val) ∧ P v) ↔ ∃ val, Q val ∧ P (U val) := by
+  grind
 
 end Veir.RuntimeValue

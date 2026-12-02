@@ -5,8 +5,8 @@ namespace Veir.Data
 public section
 
 /--
-  A pointer into interpreter memory: its address. We do not model provenance, so a pointer may
-  access any object that holds the bytes.
+A pointer into interpreter memory: its address. We do not model provenance, so a pointer may
+access any object that holds the bytes.
 -/
 structure Pointer where
   address : UInt64
@@ -18,24 +18,23 @@ namespace Pointer
 def null : Pointer := ⟨0⟩
 
 /-- The pointer `i` bytes past `p`. -/
-def addBytes (p : Pointer) (i : Nat) : Pointer :=
-  ⟨p.address + i.toUInt64⟩
+def addBytes (p : Pointer) (i : Nat) : Pointer := ⟨p.address + i.toUInt64⟩
 
 /-- `p'` refines `p` if it is `p`. -/
 def isRefinedBy (p p' : Pointer) : Prop := p' = p
 
-@[inherit_doc] infix:50 " ⊒ " => Pointer.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => Pointer.isRefinedBy
 
 @[simp, grind =]
 theorem isRefinedBy_iff {p p' : Pointer} : p ⊒ p' ↔ p' = p := Iff.rfl
 
 /-- A refinement of a pointer has the same address as the pointer. -/
-theorem isRefinedBy.address_eq {p p' : Pointer} (h : p ⊒ p') : p'.address = p.address := by
-  rw [h]
+theorem isRefinedBy.address_eq {p p' : Pointer} (h : p ⊒ p') : p'.address = p.address := by rw [h]
 
 /-- The pointers `i` bytes past a pointer and past its refinement refine. -/
-theorem isRefinedBy.addBytes {p p' : Pointer} (h : p ⊒ p') (i : Nat) :
-    p.addBytes i ⊒ p'.addBytes i := by
+theorem isRefinedBy.addBytes {p p' : Pointer} (h : p ⊒ p') (i : Nat)
+    : p.addBytes i ⊒ p'.addBytes i := by
   rw [isRefinedBy_iff.mp h]; rfl
 
 instance : ToString Pointer where

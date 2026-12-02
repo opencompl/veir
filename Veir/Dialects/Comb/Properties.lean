@@ -7,15 +7,13 @@ namespace Veir
 
 public section
 
-/--
-  Properties of the `comb.extract` operation.
--/
+/-- Properties of the `comb.extract` operation. -/
 structure CombExtractProperties where
   lowBit : IntegerAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CombExtractProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CombExtractProperties := do
+def CombExtractProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CombExtractProperties := do
   if attrDict.size > 1 then
     throw s!"comb.extract: expected only one property, but got {attrDict.size} properties"
   let some attr := attrDict["lowBit".toUTF8]?
@@ -24,15 +22,13 @@ def CombExtractProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribu
     | throw s!"comb.extract: expected 'lowBit' to be an integer attribute, but got {attr}"
   return { lowBit := intAttr }
 
-/--
-  Properties of `comb.icmp` operation, describing predicates for integer comparison.
--/
+/-- Properties of `comb.icmp` operation, describing predicates for integer comparison. -/
 structure CombIcmpProperties where
   predicate : IntegerAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CombIcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CombIcmpProperties := do
+def CombIcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CombIcmpProperties := do
   if attrDict.size > 1 then
     throw s!"comb.icmp: expected only one property, but got {attrDict.size} properties"
   let some attr := attrDict["predicate".toUTF8]?

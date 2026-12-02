@@ -21,10 +21,11 @@ private def decodeSymbolEscapes (acc : ByteArray) : List Char → Option ByteArr
 
 /-- Canonical symbol bytes, matching the decoded `sym_name` of a definition. -/
 public def FlatSymbolRefAttr.getName? (ref : FlatSymbolRefAttr) : Option ByteArray := do
-  let some name := ref.value.dropPrefix? "@" | none
+  let some name := ref.value.dropPrefix? "@"
+    | none
   let name := name.toString
   if name.startsWith "\"" then
-    if !name.endsWith "\"" then return ← none
+    if ! name.endsWith "\"" then return ← none
     let chars := ((name.drop 1).dropEnd 1).toString.toList
     decodeSymbolEscapes ByteArray.empty chars
   else

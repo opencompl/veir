@@ -12,43 +12,43 @@ namespace Veir
 public section
 
 /--
-  A type family that maps an operation code to the type of its properties.
-  For operations that do not have any properties, the type is `Unit`.
+A type family that maps an operation code to the type of its properties.
+For operations that do not have any properties, the type is `Unit`.
 -/
 @[expose, implicit_reducible, properties_of]
 def _propertiesOf (opCode : OpCode) : Type :=
-match opCode with
-| .arith op => Arith.propertiesOf op
-| .llvm op => Llvm.propertiesOf op
-| .riscv op => Riscv.propertiesOf op
-| .riscv_cf op => Riscv_Cf.propertiesOf op
-| .riscv_stack op => Riscv_Stack.propertiesOf op
-| .rv64 op => Rv64.propertiesOf op
-| .riscv_regalloc op => Riscv_RegAlloc.propertiesOf op
-| .mod_arith op => Mod_Arith.propertiesOf op
-| .cf op => Cf.propertiesOf op
-| .comb op => Comb.propertiesOf op
-| .hw op => HW.propertiesOf op
-| .verif op => Verif.propertiesOf op
-| .builtin op => Builtin.propertiesOf op
-| .func op => Func.propertiesOf op
-| .datapath op => Datapath.propertiesOf op
-| .pdl op => PDL.propertiesOf op
-| .io op => Io.propertiesOf op
-| .gmir op => GMIR.propertiesOf op
-| .gmir_riscv op => GMIR_RISCV.propertiesOf op
-| .test op => Test.propertiesOf op
-| .felt op => Felt.propertiesOf op
-| .cir op => Cir.propertiesOf op
-| .include op => LLZK.Include.propertiesOf op
-| .function op => LLZK.Function.propertiesOf op
-| .seq op => Seq.propertiesOf op
-| .tensor op => Tensor.propertiesOf op
-| .smt op => SMT.propertiesOf op
+  match opCode with
+  | .arith op => Arith.propertiesOf op
+  | .llvm op => Llvm.propertiesOf op
+  | .riscv op => Riscv.propertiesOf op
+  | .riscv_cf op => Riscv_Cf.propertiesOf op
+  | .riscv_stack op => Riscv_Stack.propertiesOf op
+  | .rv64 op => Rv64.propertiesOf op
+  | .riscv_regalloc op => Riscv_RegAlloc.propertiesOf op
+  | .mod_arith op => Mod_Arith.propertiesOf op
+  | .cf op => Cf.propertiesOf op
+  | .comb op => Comb.propertiesOf op
+  | .hw op => HW.propertiesOf op
+  | .verif op => Verif.propertiesOf op
+  | .builtin op => Builtin.propertiesOf op
+  | .func op => Func.propertiesOf op
+  | .datapath op => Datapath.propertiesOf op
+  | .pdl op => PDL.propertiesOf op
+  | .io op => Io.propertiesOf op
+  | .gmir op => GMIR.propertiesOf op
+  | .gmir_riscv op => GMIR_RISCV.propertiesOf op
+  | .test op => Test.propertiesOf op
+  | .felt op => Felt.propertiesOf op
+  | .cir op => Cir.propertiesOf op
+  | .include op => LLZK.Include.propertiesOf op
+  | .function op => LLZK.Function.propertiesOf op
+  | .seq op => Seq.propertiesOf op
+  | .tensor op => Tensor.propertiesOf op
+  | .smt op => SMT.propertiesOf op
 
 /--
-  What are the memory effects of an operation with this opcode and these
-  properties?
+What are the memory effects of an operation with this opcode and these
+properties?
 -/
 @[get_effects]
 def OpCode.getEffects (opCode : OpCode) (props : _propertiesOf opCode) : MemoryEffects :=
@@ -82,9 +82,10 @@ def OpCode.getEffects (opCode : OpCode) (props : _propertiesOf opCode) : MemoryE
   | .smt op, props => SMT.getEffects op props
 
 /-- Delegate folding to the operation's dialect-local `HasOpInfo` instance. -/
-def OpCode.tryFold (opCode : OpCode) (props : _propertiesOf opCode)
-    (resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
-    Option (Array FoldDecision) :=
+def OpCode.tryFold
+    (opCode : OpCode) (props : _propertiesOf opCode)
+    (resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue))
+    : Option (Array FoldDecision) :=
   match opCode, props with
   | .arith op, props => HasOpInfo.tryFold op props resultTypes constantOperands
   | .llvm op, props => HasOpInfo.tryFold op props resultTypes constantOperands
@@ -114,9 +115,7 @@ def OpCode.tryFold (opCode : OpCode) (props : _propertiesOf opCode)
   | .tensor op, props => HasOpInfo.tryFold op props resultTypes constantOperands
   | .smt op, props => HasOpInfo.tryFold op props resultTypes constantOperands
 
-/--
-  Return the kind of the region with the given index inside this operation.
--/
+/-- Return the kind of the region with the given index inside this operation. -/
 def OpCode.getRegionKind (opCode : OpCode) (index : Nat) : RegionKind :=
   match opCode with
   | .arith op => HasOpInfo.getRegionKind op index
@@ -148,8 +147,8 @@ def OpCode.getRegionKind (opCode : OpCode) (index : Nat) : RegionKind :=
   | .smt op => HasOpInfo.getRegionKind op index
 
 /--
-  Whether definitions in the indexed region of this opcode must dominate
-  their uses.
+Whether definitions in the indexed region of this opcode must dominate
+their uses.
 -/
 def OpCode.hasSSADominance (opCode : OpCode) (index : Nat) : Bool :=
   match opCode with
@@ -182,9 +181,9 @@ def OpCode.hasSSADominance (opCode : OpCode) (index : Nat) : Bool :=
   | .smt op => SMT.hasSSADominance op index
 
 /--
-  Whether the indexed region of this opcode is exempt from the requirement
-  that each of its blocks ends in a terminator. Dialects that do not say
-  otherwise inherit the `HasOpInfo` default of `false`.
+Whether the indexed region of this opcode is exempt from the requirement
+that each of its blocks ends in a terminator. Dialects that do not say
+otherwise inherit the `HasOpInfo` default of `false`.
 -/
 def OpCode.hasNoTerminator (opCode : OpCode) (index : Nat) : Bool :=
   match opCode with
@@ -279,8 +278,8 @@ def OpCode.isSymbolTable (opCode : OpCode) : Bool :=
   | .smt op => HasOpInfo.isSymbolTable op
 
 /--
-  Does this OpCode count as an MLIR basic block terminator? Dialects that do
-  not say otherwise inherit the `HasOpInfo` default of `false`.
+Does this OpCode count as an MLIR basic block terminator? Dialects that do
+not say otherwise inherit the `HasOpInfo` default of `false`.
 -/
 @[is_terminator]
 def OpCode.isTerminator (opCode : OpCode) : Bool :=
@@ -314,12 +313,12 @@ def OpCode.isTerminator (opCode : OpCode) : Bool :=
   | .smt op => HasOpInfo.isTerminator op
 
 /--
-  Does this `OpCode` materialize a literal constant value, i.e. an op
-  whose single result is a compile-time constant taken from its
-  properties, with no SSA operands and no side effects?
+Does this `OpCode` materialize a literal constant value, i.e. an op
+whose single result is a compile-time constant taken from its
+properties, with no SSA operands and no side effects?
 
-  This is the analogue of MLIR's `ConstantLike` op trait, which likewise
-  covers `llvm.mlir.poison`: poison is a perfectly good constant.
+This is the analogue of MLIR's `ConstantLike` op trait, which likewise
+covers `llvm.mlir.poison`: poison is a perfectly good constant.
 -/
 def OpCode.isConstantLike (opCode : OpCode) : Bool :=
   match opCode with
@@ -352,8 +351,8 @@ def OpCode.isConstantLike (opCode : OpCode) : Bool :=
   | .smt op => SMT.isConstantLike op
 
 /--
-  Does an operation with this opcode produce a wholly poisoned result whenever
-  any one of its operands is wholly poison?
+Does an operation with this opcode produce a wholly poisoned result whenever
+any one of its operands is wholly poison?
 -/
 def OpCode.propagatesPoison (opCode : OpCode) : Bool :=
   match opCode with
@@ -385,8 +384,8 @@ def OpCode.propagatesPoison (opCode : OpCode) : Bool :=
   | .tensor op => HasOpInfo.propagatesPoison op
   | .smt op => SMT.propagatesPoison op
 
-def Properties.fromAttrDict (opCode : OpCode) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (_propertiesOf opCode) :=
+def Properties.fromAttrDict (opCode : OpCode) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (_propertiesOf opCode) :=
   match opCode with
   | .arith op => Arith.fromAttrDict op attrDict
   | .llvm op => Llvm.fromAttrDict op attrDict
@@ -416,12 +415,9 @@ def Properties.fromAttrDict (opCode : OpCode) (attrDict : Std.HashMap ByteArray 
   | .tensor op => Tensor.fromAttrDict op attrDict
   | .smt op => SMT.fromAttrDict op attrDict
 
-/--
-  Converts the properties of an operation into a dictionary of attributes.
--/
-def Properties.toAttrDict
-    (opCode : OpCode) (props : _propertiesOf opCode) :
-    Std.HashMap ByteArray Attribute :=
+/-- Converts the properties of an operation into a dictionary of attributes. -/
+def Properties.toAttrDict (opCode : OpCode) (props : _propertiesOf opCode)
+    : Std.HashMap ByteArray Attribute :=
   match opCode, props with
   | .arith op, props => Arith.toAttrDict op props
   | .llvm op, props => Llvm.toAttrDict op props
@@ -490,7 +486,8 @@ def OpCode.symbolInterface? (opCode : OpCode) : Option (SymbolOpInterface (_prop
   | .smt op => HasOpInfo.symbolInterface? op
 
 /-- Function-interface information assembled from the registered dialects. -/
-def OpCode.functionInterface? (opCode : OpCode) : Option (FunctionOpInterface (_propertiesOf opCode)) :=
+def OpCode.functionInterface? (opCode : OpCode)
+    : Option (FunctionOpInterface (_propertiesOf opCode)) :=
   match opCode with
   | .arith op => HasOpInfo.functionInterface? op
   | .llvm op => HasOpInfo.functionInterface? op
@@ -520,23 +517,24 @@ def OpCode.functionInterface? (opCode : OpCode) : Option (FunctionOpInterface (_
   | .tensor op => HasOpInfo.functionInterface? op
   | .smt op => HasOpInfo.functionInterface? op
 
-theorem OpCode.functionInterface_requires_symbol {opCode : OpCode}
-    {f : FunctionOpInterface (_propertiesOf opCode)}
-    (h : OpCode.functionInterface? opCode = some f) :
-    (OpCode.symbolInterface? opCode).isSome := by
+theorem OpCode.functionInterface_requires_symbol
+    {opCode : OpCode} {f : FunctionOpInterface (_propertiesOf opCode)}
+    (h : OpCode.functionInterface? opCode = some f)
+    : (OpCode.symbolInterface? opCode).isSome := by
   cases opCode <;> exact HasOpInfo.functionInterface_requires_symbol h
 
-theorem OpCode.functionInterface_getSymName_isSome {opCode : OpCode}
-    {f : FunctionOpInterface (_propertiesOf opCode)}
+theorem OpCode.functionInterface_getSymName_isSome
+    {opCode : OpCode} {f : FunctionOpInterface (_propertiesOf opCode)}
     {symbolInterface : SymbolOpInterface (_propertiesOf opCode)}
     (h : OpCode.functionInterface? opCode = some f)
-    (hs : OpCode.symbolInterface? opCode = some symbolInterface) {props : _propertiesOf opCode} :
-    (symbolInterface.getSymName props).isSome := by
+    (hs : OpCode.symbolInterface? opCode = some symbolInterface)
+    {props : _propertiesOf opCode}
+    : (symbolInterface.getSymName props).isSome := by
   cases opCode <;> exact HasOpInfo.functionInterface_getSymName_isSome h hs
 
 /-- Branch-interface information assembled from the registered dialects. -/
-def OpCode.branchOpInterface?
-    (opCode : OpCode) : Option (BranchOpInterface (_propertiesOf opCode)) :=
+def OpCode.branchOpInterface? (opCode : OpCode)
+    : Option (BranchOpInterface (_propertiesOf opCode)) :=
   match opCode with
   | .arith op => HasOpInfo.branchOpInterface? op
   | .llvm op => HasOpInfo.branchOpInterface? op
@@ -567,8 +565,7 @@ def OpCode.branchOpInterface?
   | .smt op => HasOpInfo.branchOpInterface? op
 
 /-- Call-interface information assembled from the registered dialects. -/
-def OpCode.callOpInterface?
-    (opCode : OpCode) : Option (CallOpInterface (_propertiesOf opCode)) :=
+def OpCode.callOpInterface? (opCode : OpCode) : Option (CallOpInterface (_propertiesOf opCode)) :=
   match opCode with
   | .arith op => HasOpInfo.callOpInterface? op
   | .llvm op => HasOpInfo.callOpInterface? op
@@ -601,8 +598,8 @@ def OpCode.callOpInterface?
 #generate_has_dialect_instances OpCode
 
 /-- Unconditional-branch replacements assembled from the registered dialects. -/
-def OpCode.unconditionalBranch? (opCode : OpCode) (props : propertiesOf opCode) :
-    Option (OpKind OpCode) :=
+def OpCode.unconditionalBranch? (opCode : OpCode) (props : propertiesOf opCode)
+    : Option (OpKind OpCode) :=
   match opCode, props with
   | .arith op, props => lift op props
   | .llvm op, props => lift op props
@@ -632,14 +629,17 @@ def OpCode.unconditionalBranch? (opCode : OpCode) (props : propertiesOf opCode) 
   | .tensor op, props => lift op props
   | .smt op, props => lift op props
 where
-  lift {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpCode Dialect]
-      (op : Dialect) (props : propertiesOf op) : Option (OpKind OpCode) := do
+  lift
+      {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpCode Dialect]
+      (op : Dialect) (props : propertiesOf op)
+      : Option (OpKind OpCode) := do
     let ⟨branch, branchProps⟩ ← HasOpInfo.unconditionalBranch? op props
     return Materialized.of branch branchProps
 
 @[expose]
-def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
-    (ctx : WfIRContext OpCode) (opIn : op.InBounds ctx.raw) : Except String Unit :=
+def OpCode.verifyLocalInvariants
+    (opCode : OpCode) (op : OperationPtr) (ctx : WfIRContext OpCode) (opIn : op.InBounds ctx.raw)
+    : Except String Unit :=
   match opCode with
   | .builtin opType => Builtin.verifyLocalInvariants opType op ctx opIn
   | .arith opType => Arith.verifyLocalInvariants opType op ctx opIn
@@ -651,8 +651,7 @@ def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
   | .llvm opType => Llvm.verifyLocalInvariants opType op ctx opIn
   | .mod_arith opType => Mod_Arith.verifyLocalInvariants opType op ctx opIn
   | .riscv opType => Riscv.verifyLocalInvariants opType op ctx opIn
-  | .riscv_cf opType =>
-    Riscv_Cf.verifyLocalInvariants OpCode.functionInterface? opType op ctx opIn
+  | .riscv_cf opType => Riscv_Cf.verifyLocalInvariants OpCode.functionInterface? opType op ctx opIn
   | .riscv_stack opType => Riscv_Stack.verifyLocalInvariants opType op ctx opIn
   | .gmir opType => GMIR.verifyLocalInvariants opType op ctx opIn
   | .gmir_riscv opType => GMIR_RISCV.verifyLocalInvariants opType op ctx opIn
@@ -727,8 +726,8 @@ Ask the dialect of `opCode` how to represent a folded
 constant. Dialects without a materializer, and values a dialect cannot
 represent, decline to fold.
 -/
-def OpCode.materializeConstant (opCode : OpCode) (value : RuntimeValue)
-    (type : TypeAttr) : Option (Materialized OpCode) := do
+def OpCode.materializeConstant (opCode : OpCode) (value : RuntimeValue) (type : TypeAttr)
+    : Option (Materialized OpCode) := do
   let materialized ←
     match opCode with
     | .arith op => Arith.materializeConstant op value type
@@ -741,17 +740,30 @@ def OpCode.materializeConstant (opCode : OpCode) (value : RuntimeValue)
     | .gmir op => GMIR.materializeConstant op value type
     -- Listed rather than folded into a catch-all so that adding a dialect
     -- fails to compile until it decides how, or whether, to materialize.
-    | .riscv_cf _ | .riscv_stack _ | .rv64 _ | .riscv_regalloc _ | .gmir_riscv _ | .cf _
+    | .riscv_cf _
+    | .riscv_stack _
+    | .rv64 _
+    | .riscv_regalloc _
+    | .gmir_riscv _
+    | .cf _
     | .builtin _
     | .verif _
-    | .func _ | .datapath _ | .pdl _ | .test _ | .cir _ | .io _ | .include _
-    | .function _ | .seq _ | .tensor _ | .smt _ => none
+    | .func _
+    | .datapath _
+    | .pdl _
+    | .test _
+    | .cir _
+    | .io _
+    | .include _
+    | .function _
+    | .seq _
+    | .tensor _
+    | .smt _ =>
+      none
   guard materialized.fst.isConstantLike
   return materialized
 
 instance : HasCustomPrinting OpCode OpCode where
   customPrinter?
-    | .func f =>
-      HasCustomPrinting.customPrinter?
-        (Dialect := Func) (GlobalOpCode := OpCode) f
+    | .func f => HasCustomPrinting.customPrinter? (Dialect := Func) (GlobalOpCode := OpCode) f
     | _ => none

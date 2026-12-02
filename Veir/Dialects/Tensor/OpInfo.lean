@@ -10,41 +10,33 @@ public section
 
 @[opcodes]
 inductive Tensor where
-| empty
-| extract
-| insert
+  | empty
+  | extract
+  | insert
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
-def Tensor.propertiesOf (_op : Tensor) : Type :=
-  Unit
+def Tensor.propertiesOf (_op : Tensor) : Type := Unit
 
 /-- Reject properties on `tensor` operations, none of which carry any. -/
-def Tensor.fromAttrDict
-    (op : Tensor) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Tensor.propertiesOf op) :=
+def Tensor.fromAttrDict (op : Tensor) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Tensor.propertiesOf op) :=
   expectNoProperties "tensor" attrDict
 
-def Tensor.toAttrDict
-    (op : Tensor) (_props : Tensor.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def Tensor.toAttrDict (op : Tensor) (_props : Tensor.propertiesOf op)
+    : Std.HashMap ByteArray Attribute :=
   Std.HashMap.emptyWithCapacity 0
 
 /-- All `tensor` operations are pure, as in MLIR. -/
 @[get_effects]
-def Tensor.getEffects
-    (_op : Tensor) (_props : Tensor.propertiesOf _op) : MemoryEffects :=
-  .none
+def Tensor.getEffects (_op : Tensor) (_props : Tensor.propertiesOf _op) : MemoryEffects := .none
 
-def Tensor.isConstantLike (_op : Tensor) : Bool :=
-  false
+def Tensor.isConstantLike (_op : Tensor) : Bool := false
 
-def Tensor.hasSSADominance (_op : Tensor) (_index : Nat) : Bool :=
-  true
+def Tensor.hasSSADominance (_op : Tensor) (_index : Nat) : Bool := true
 
 @[is_terminator]
-def Tensor.isTerminator (_op : Tensor) : Bool :=
-  false
+def Tensor.isTerminator (_op : Tensor) : Bool := false
 
 #generate_dialect Tensor
 
@@ -56,9 +48,11 @@ instance : IsOpCode Tensor where
   toAttrDict := Tensor.toAttrDict
 
 /-- Verify the local invariants of a `tensor` operation. -/
-def Tensor.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Tensor] (opType : Tensor) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def Tensor.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Tensor]
+    (opType : Tensor)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (Tensor.name opType)
   let operandType (i : Nat) := (op.getOperand! ctx.raw i).getType! ctx.raw
   let resultType (i : Nat) := (op.getResult i).getType! ctx.raw

@@ -41,30 +41,37 @@ public def BoundaryCoercion.target : BoundaryCoercion → TypeAttr → Option Ty
     | .cirBoolType _ => some (IntegerType.signless 1 : TypeAttr)
     | _ => none
 
-/-- The return-terminator opcode paired with a function op (`func.return` for
-    `func.func`, `llvm.return` for `llvm.func`, `cir.return` for `cir.func`). -/
+/--
+The return-terminator opcode paired with a function op (`func.return` for
+`func.func`, `llvm.return` for `llvm.func`, `cir.return` for `cir.func`).
+-/
 def returnOpCodeFor : OpCode → OpCode
   | .llvm .func => .llvm .return
   | .cir .func => .cir .return
   | _ => .func .return
 
 set_option warn.sorry false in
-/-- Coerce one function's arguments and return values as dictated by `coercion`,
-    inserting bridging casts and rewriting the `function_type` to match. Handles
-    `func.func`, `llvm.func` and `cir.func`. -/
-def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) : ExceptT String IO (WfIRContext OpCode) := do
+/--
+Coerce one function's arguments and return values as dictated by `coercion`,
+inserting bridging casts and rewriting the `function_type` to match. Handles
+`func.func`, `llvm.func` and `cir.func`.
+-/
+def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode) (op : OperationPtr)
+    : ExceptT String IO (WfIRContext OpCode) := do
   -- Shadow the parameter: from here on `ctx` always names the latest version, with no
   -- separate old binding left around to second-guess.
   let mut ctx := ctx
-  let some funcOp := FunctionOp.of? op ctx.raw | return ctx
-  let some entry := funcOp.getEntryBlock? | return ctx
+  let some funcOp := FunctionOp.of? op ctx.raw
+    | return ctx
+  let some entry := funcOp.getEntryBlock?
+    | return ctx
   let returnCode := returnOpCodeFor (op.getOpType! ctx.raw)
   -- Coerce the declared result types directly, rather than from the return terminators:
   -- a function that never returns (e.g. `main` ending in `exit` + `unreachable`) has none.
   -- Uncoerced results and `llvm.func`'s `void` return are left as they are.
-  let outputs : Array Attribute := funcOp.getResultTypes.map fun t =>
-    if h : t.isType then ((coercion.target (t.asType h)).map (·.val)).getD t else t
+  let outputs : Array Attribute :=
+    funcOp.getResultTypes.map fun t =>
+      if h : t.isType then ((coercion.target (t.asType h)).map (·.val)).getD t else t
   -- (1) Coerce entry-block arguments (the function parameters). This mirrors the
   --     block-argument coercion in `isel-br-riscv64`, which skips entry blocks.
   let mut inputs : Array Attribute := #[]
@@ -75,14 +82,14 @@ def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
     | some newType =>
       ctx := WfRewriter.setType ctx bap newType sorry
       let ip := InsertPoint.atStart entry ctx.raw sorry
-      let some (ctx', cast) := WfRewriter.createOp ctx
-        Builtin.unrealized_conversion_cast #[origType] #[] #[] #[] default (some ip)
-        sorry sorry sorry sorry | throw "cannot create a cast for a function argument"
+      let some (ctx', cast) :=
+          WfRewriter.createOp ctx Builtin.unrealized_conversion_cast #[origType] #[] #[] #[] default
+            (some ip) sorry sorry sorry sorry
+        | throw "cannot create a cast for a function argument"
       let ctx' := WfRewriter.replaceValue ctx' bap (cast.getResult 0) sorry sorry sorry
       ctx := WfRewriter.pushOperand ctx' cast bap sorry sorry
       inputs := inputs.push newType.val
-    | none =>
-      inputs := inputs.push origType.val
+    | none => inputs := inputs.push origType.val
   -- (2) Coerce the operands of every return terminator in this function.
   let mut returnOps : Array OperationPtr := #[]
   for region in op.getRegions! ctx.raw do
@@ -100,48 +107,58 @@ def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
       let opType := opVal.getType! ctx.raw
       match coercion.target opType with
       | some newType =>
-        let some (ctx', cast) := WfRewriter.createOp ctx
-          Builtin.unrealized_conversion_cast #[newType] #[opVal] #[] #[] default
-          (some (InsertPoint.before retOp)) sorry sorry sorry sorry
+        let some (ctx', cast) :=
+            WfRewriter.createOp ctx Builtin.unrealized_conversion_cast #[newType] #[opVal] #[] #[]
+              default (some (InsertPoint.before retOp)) sorry sorry sorry sorry
           | throw "cannot create a cast for a return operand"
         ctx := WfRewriter.replaceOperand ctx' ⟨retOp, j⟩ (cast.getResult 0) sorry sorry
       | none => pure ()
   -- (3) Rewrite the function_type to reflect the coerced boundary types.
   -- `funcOp` belongs to the context before the rewrites above, so cast it again.
-  let some funcOp := FunctionOp.of? op ctx.raw | return ctx
+  let some funcOp := FunctionOp.of? op ctx.raw
+    | return ctx
   ctx := FunctionOp.setFunctionType! ctx funcOp inputs outputs
   return ctx
 
 /-- Coerce the boundaries of functions selected by `shouldCoerce`. -/
-public def coerceFunctionBoundaries (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (shouldCoerce : IRContext OpCode → OperationPtr → Bool := fun _ _ => true) :
-    ExceptT String IO (WfIRContext OpCode) := do
+public def coerceFunctionBoundaries
+    (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
+    (shouldCoerce : IRContext OpCode → OperationPtr → Bool := fun _ _ => true)
+    : ExceptT String IO (WfIRContext OpCode) := do
   let mut ctx := ctx
-  let funcOps := ctx.raw.operations.keys.filter fun o =>
-    o.isFunctionLike ctx.raw && shouldCoerce ctx.raw o
+  let funcOps :=
+    ctx.raw.operations.keys.filter fun o => o.isFunctionLike ctx.raw && shouldCoerce ctx.raw o
   for op in funcOps do
     ctx ← coerceFunction coercion ctx op
   return ctx
 
-
-def CoerceFunctionBoundariesPass.impl (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
-    (op : OperationPtr) (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+def CoerceFunctionBoundariesPass.impl
+    (coercion : BoundaryCoercion)
+    (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw)
+    : ExceptT String IO (WfIRContext OpCode) := do
   let ctx ← coerceFunctionBoundaries coercion ctx
-  match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx op with
+  match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx
+    op with
   | none => throw "Error while applying DCE after function boundary coercion"
   | some ctx => pure ctx
 
-public def CoerceModArithFunctionBoundariesPass : Pass OpCode :=
-  { name := "coerce-mod-arith-function-boundaries"
-    description := "Coerce `!mod_arith.int` function boundaries to their storage integer type."
-    options := .ofList [
-      ("pow2-width", { description := "Widen the storage integer type to a power-of-two bitwidth." })]
-    run := fun options =>
-      CoerceFunctionBoundariesPass.impl
-        (.modArithToInt
-          (if (options.get? "pow2-width").getD false then Nat.nextPowerOfTwo else id)) }
+public def CoerceModArithFunctionBoundariesPass : Pass OpCode := {
+  name := "coerce-mod-arith-function-boundaries"
+  description := "Coerce `!mod_arith.int` function boundaries to their storage integer type."
+  options :=
+    .ofList [(
+      "pow2-width",
+      { description := "Widen the storage integer type to a power-of-two bitwidth." }
+    )]
+  run := fun options =>
+    CoerceFunctionBoundariesPass.impl (.modArithToInt
+      (if (options.get? "pow2-width").getD false then Nat.nextPowerOfTwo else id))
+}
 
-public def CoerceCirFunctionBoundariesPass : Pass OpCode :=
-  { name := "coerce-cir-function-boundaries"
-    description := "Coerce `!cir.int` and `!cir.bool` function boundaries to the builtin integer of the same width."
-    run := fun _ => CoerceFunctionBoundariesPass.impl .cirToStd }
+public def CoerceCirFunctionBoundariesPass : Pass OpCode := {
+  name := "coerce-cir-function-boundaries"
+  description :=
+    "Coerce `!cir.int` and `!cir.bool` function boundaries to the builtin integer of the same \
+      width."
+  run := fun _ => CoerceFunctionBoundariesPass.impl .cirToStd
+}

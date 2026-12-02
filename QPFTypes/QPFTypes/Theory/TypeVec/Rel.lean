@@ -34,12 +34,13 @@ namespace TypeVec
 
 -- for lifting predicates and relations
 /-- `PredLast α p x` predicates `p` of the last element of `x : α.append1 β`. -/
-def PredLast (α : TypeVec n) {β : Type _} (p : β → Prop) : ∀ ⦃i⦄, (α.append1 β) i → Prop :=
-  fun i => Fin.cases (motive := fun i => (α.append1 β) i → Prop) p (fun _ _ => True) i
+def PredLast (α : TypeVec n) {β : Type _} (p : β → Prop) : ∀ ⦃i⦄, (α.append1 β) i → Prop := fun i =>
+  Fin.cases (motive := fun i => (α.append1 β) i → Prop) p (fun _ _ => True) i
 
-/-- `RelLast α r x y` says that `p` the last elements of `x y : α.append1 β` are related by `r`
-and all the other elements are equal. -/
-def RelLast (α : TypeVec n) {β γ : Type u} (r : β → γ → Prop) :
-    ∀ ⦃i⦄, (α.append1 β) i → (α.append1 γ) i → Prop :=
-  fun i => Fin.cases (motive := fun i => (α.append1 β) i → (α.append1 γ) i → Prop)
-    r (fun _ a b => a = b) i
+/--
+`RelLast α r x y` says that `p` the last elements of `x y : α.append1 β` are related by `r`
+and all the other elements are equal.
+-/
+def RelLast (α : TypeVec n) {β γ : Type u} (r : β → γ → Prop)
+    : ∀ ⦃i⦄, (α.append1 β) i → (α.append1 γ) i → Prop := fun i =>
+  Fin.cases (motive := fun i => (α.append1 β) i → (α.append1 γ) i → Prop) r (fun _ a b => a = b) i

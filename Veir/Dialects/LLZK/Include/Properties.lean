@@ -6,7 +6,8 @@ namespace Veir
 
 public section
 
-/-- Properties of `include.from`.
+/--
+Properties of `include.from`.
 
 Symbol uniqueness is not verified.
 -/
@@ -15,8 +16,8 @@ structure IncludeFromProperties where
   path : StringAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def IncludeFromProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String IncludeFromProperties := do
+def IncludeFromProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String IncludeFromProperties := do
   if attrDict.size > 2 then
     throw s!"include.from: expected 'sym_name' and 'path' properties, got {attrDict.size}"
   let some symAttr := attrDict["sym_name".toUTF8]?

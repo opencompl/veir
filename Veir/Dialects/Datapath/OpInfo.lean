@@ -11,35 +11,29 @@ public section
 
 @[opcodes]
 inductive Datapath where
-| compress
-| partial_product
-| pos_partial_product
+  | compress
+  | partial_product
+  | pos_partial_product
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
-def Datapath.propertiesOf (_op : Datapath) : Type :=
-  Unit
+def Datapath.propertiesOf (_op : Datapath) : Type := Unit
 
-def Datapath.fromAttrDict
-    (_op : Datapath) (_attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Datapath.propertiesOf _op) :=
+def Datapath.fromAttrDict (_op : Datapath) (_attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Datapath.propertiesOf _op) :=
   .ok ()
 
-def Datapath.toAttrDict
-    (_op : Datapath) (_props : Datapath.propertiesOf _op) :
-    Std.HashMap ByteArray Attribute :=
+def Datapath.toAttrDict (_op : Datapath) (_props : Datapath.propertiesOf _op)
+    : Std.HashMap ByteArray Attribute :=
   Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Datapath.getEffects
-    (_op : Datapath) (_props : Datapath.propertiesOf _op) : MemoryEffects :=
+def Datapath.getEffects (_op : Datapath) (_props : Datapath.propertiesOf _op) : MemoryEffects :=
   .none
 
-def Datapath.isConstantLike (_op : Datapath) : Bool :=
-  false
+def Datapath.isConstantLike (_op : Datapath) : Bool := false
 
-def Datapath.hasSSADominance (_op : Datapath) (_index : Nat) : Bool :=
-  true
+def Datapath.hasSSADominance (_op : Datapath) (_index : Nat) : Bool := true
 
 #generate_dialect Datapath
 
@@ -55,9 +49,11 @@ Verify the local invariants of a `datapath` operation in any operation-info
 type containing the `datapath` dialect.
 -/
 @[expose]
-def Datapath.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Datapath] (opType : Datapath) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def Datapath.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Datapath]
+    (opType : Datapath)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .compress => do
     if op.getNumOperands ctx.raw opIn ≤ op.getNumResults ctx.raw opIn then

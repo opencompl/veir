@@ -14,7 +14,7 @@ namespace Tower
 
 open Lean.Order
 
-variable {α} [L: CompleteLattice α] (f : α → α)
+variable {α} [L : CompleteLattice α] (f : α → α)
 
 /-- Tower induction -/
 inductive Tower : α → Prop where
@@ -44,8 +44,7 @@ theorem cpn_mon : monotone (cpn f) := by
     apply h
     grind
 
-theorem le_x_cpn_x : ∀ (x : α), x ⊑ cpn f x := by
-  grind [cpn, inf_spec]
+theorem le_x_cpn_x : ∀ (x : α), x ⊑ cpn f x := by grind [cpn, inf_spec]
 
 theorem cpn_cpn : ∀ x, cpn f (cpn f x) = cpn f x := by
   intros x
@@ -69,7 +68,7 @@ theorem tower_iff_cpn : ∀ x, Tower f x ↔ cpn f x = x := by
     · apply le_inf
       grind
   · intros h
-    rw [<-h]
+    rw [<- h]
     unfold cpn
     apply Tower.inf
     grind
@@ -88,13 +87,10 @@ theorem cpn_f_cpn : ∀ x, f (cpn f x) = cpn f (f (cpn f x)) := by
     · rfl
 
 @[expose]
-def InfClosed (P : α → Prop) : Prop :=
-  ∀ M : α → Prop, (∀ m, M m → P m) -> P (inf M)
+def InfClosed (P : α → Prop) : Prop := ∀ M : α → Prop, (∀ m, M m → P m) -> P (inf M)
 
-theorem tower_ind_cpn : ∀ (P : α → Prop),
-    InfClosed P →
-    (∀ x, P (cpn f x) → P (f (cpn f x))) →
-    ∀ x, P (cpn f x) := by
+theorem tower_ind_cpn
+    : ∀ (P : α → Prop), InfClosed P → (∀ x, P (cpn f x) → P (f (cpn f x))) → ∀ x, P (cpn f x) := by
   intros P h h' x
   unfold InfClosed at h
   apply h
@@ -104,7 +100,7 @@ theorem tower_ind_cpn : ∀ (P : α → Prop),
   induction h'''
   case chain z h1 ih =>
     rw [tower_iff_cpn] at h1
-    rw [<-h1]
+    rw [<- h1]
     apply h'
     rw [h1]
     apply ih
@@ -113,10 +109,9 @@ theorem tower_ind_cpn : ∀ (P : α → Prop),
     exact ih
 
 /-- The main induction principle for chains -/
-theorem tower_ind : ∀ (P : α → Prop),
-    InfClosed P →
-    (∀ x : Chain f, P x.elem → P (f x.elem)) →
-    ∀ x : Chain f, P x.elem := by
+theorem tower_ind
+    : ∀ (P : α → Prop),
+      InfClosed P → (∀ x : Chain f, P x.elem → P (f x.elem)) → ∀ x : Chain f, P x.elem := by
   intros P h h' x
   unfold InfClosed at h
   rcases x with ⟨x, ht⟩
@@ -176,7 +171,7 @@ theorem gfp_eq_gfp' : monotone f → gfp f = gfp' f := by
       apply le_inf
       apply h'
     · intros y ch
-      rw [<-f_gfp']
+      rw [<- f_gfp']
       apply hmon
       apply ch
       apply hmon

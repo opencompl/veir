@@ -27,15 +27,13 @@ namespace QPFTypes.QPF
 open MvFunctor
 
 /-- The constant `n`-ary functor, which maps every type vector to `A`. -/
-def Const (n : Nat) (A : Type u) (_v : TypeVec.{u} n) : Type u :=
-  A
+def Const (n : Nat) (A : Type u) (_v : TypeVec.{u} n) : Type u := A
 
 namespace Const
 
 variable {n : Nat} {A : Type u} {α β : TypeVec.{u} n}
 
-instance inhabited [Inhabited A] : Inhabited (Const n A α) :=
-  ⟨(default : A)⟩
+instance inhabited [Inhabited A] : Inhabited (Const n A α) := ⟨(default : A)⟩
 
 /-- Constructor for the constant functor -/
 protected def mk (x : A) : Const n A α := x
@@ -43,14 +41,17 @@ protected def mk (x : A) : Const n A α := x
 /-- Destructor for the constant functor -/
 protected def get (x : Const n A α) : A := x
 
-@[simp, grind =] protected theorem mk_get (x : Const n A α) : Const.mk (Const.get x) = x := rfl
+@[simp, grind =]
+protected theorem mk_get (x : Const n A α) : Const.mk (Const.get x) = x := rfl
 
-@[simp, grind =] protected theorem get_mk (x : A) : Const.get (Const.mk x : Const n A α) = x := rfl
+@[simp, grind =]
+protected theorem get_mk (x : A) : Const.get (Const.mk x : Const n A α) = x := rfl
 
 /-- `map` for the constant functor; the mapped function is simply discarded -/
 protected def map (_f : α ⟹ β) : Const n A α → Const n A β := fun x => x
 
-instance mvfunctor : MvFunctor (Const n A) where map := Const.map
+instance mvfunctor : MvFunctor (Const n A) where
+  map := Const.map
 
 theorem map_mk (f : α ⟹ β) (x : A) : f <$$> (Const.mk x : Const n A α) = Const.mk x := rfl
 

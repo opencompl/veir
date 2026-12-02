@@ -12,12 +12,13 @@ namespace Veir
 
 variable {OpCode : Type} [HasOpInfo OpCode] [HasDialect OpCode Builtin]
 
-/-- What matching `builtin.unrealized_conversion_cast` (via `matchCastOp`) syntactically guarantees. -/
-theorem matchCastOp_implies {op : OperationPtr} {ctx : IRContext OpCode} {operand} :
-    matchCastOp op ctx = some operand →
-    op.getOpType! ctx = Builtin.unrealized_conversion_cast ∧
-    op.getNumResults! ctx = 1 ∧
-    op.getOperands! ctx = #[operand] := by
+/--
+What matching `builtin.unrealized_conversion_cast` (via `matchCastOp`) syntactically guarantees.
+-/
+theorem matchCastOp_implies {op : OperationPtr} {ctx : IRContext OpCode} {operand}
+    : matchCastOp op ctx = some operand
+      → op.getOpType! ctx = Builtin.unrealized_conversion_cast ∧ op.getNumResults! ctx = 1
+        ∧ op.getOperands! ctx = #[operand] := by
   intro hmatch
   simp only [matchCastOp, bind, Option.bind, pure] at hmatch
   grind

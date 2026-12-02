@@ -12,9 +12,9 @@ namespace Veir
 variable {OpInfo : Type} [HasOpInfo OpInfo]
 variable {ctx : IRContext OpInfo}
 
-theorem IRContext.wellFormed_Rewriter_pushRegion :
-    ctx.WellFormed →
-    (Rewriter.pushRegion ctx op region hop hregion hregionParent).WellFormed := by
+theorem IRContext.wellFormed_Rewriter_pushRegion
+    : ctx.WellFormed
+      → (Rewriter.pushRegion ctx op region hop hregion hregionParent).WellFormed := by
   intro wf
   constructor
   case valueDefUseChains =>
@@ -32,14 +32,12 @@ theorem IRContext.wellFormed_Rewriter_pushRegion :
     intros blockPtr blockPtrInBounds
     have ⟨array, arrayWf⟩ := wf.opChain blockPtr (by grind)
     exists array
-    apply BlockPtr.OpChain_unchanged (ctx := ctx) <;>
-      grind
+    apply BlockPtr.OpChain_unchanged (ctx := ctx) <;> grind
   case blockChain =>
     intros reg hreg
     have ⟨array, arrayWf⟩ := wf.blockChain reg (by grind)
     exists array
-    apply RegionPtr.blockChain_unchanged (ctx := ctx) <;>
-      grind
+    apply RegionPtr.blockChain_unchanged (ctx := ctx) <;> grind
   case operations =>
     intros opPtr' opPtrInBounds
     have ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇, h₈⟩ := wf.operations opPtr' (by grind)
@@ -49,7 +47,8 @@ theorem IRContext.wellFormed_Rewriter_pushRegion :
       constructor
       · grind
       · simp only [RegionPtr.getParent!_pushRegion]
-        split; rotate_left
+        split
+        rotate_left
         · simp only [OperationPtr.getRegion!_pushRegion]
           grind
         · intro _
@@ -75,39 +74,39 @@ theorem IRContext.wellFormed_Rewriter_pushRegion :
         simp only [OperationPtr.getRegion!_pushRegion]
         grind
 
-theorem Rewriter.initOpRegions_WellFormed (opPtr: OperationPtr)
-    (hop : opPtr.InBounds ctx) (hfields : ctx.FieldsInBounds) (hctx : IRContext.WellFormed ctx) {hn}
-    {ctx' : IRContext OpInfo}
-    (h : Rewriter.initOpRegions ctx opPtr regions n hop regionInBounds hfields hn = some ctx') :
-    ctx'.WellFormed := by
+theorem Rewriter.initOpRegions_WellFormed
+    (opPtr : OperationPtr) (hop : opPtr.InBounds ctx)
+    (hfields : ctx.FieldsInBounds)
+    (hctx : IRContext.WellFormed ctx)
+    {hn} {ctx' : IRContext OpInfo}
+    (h : Rewriter.initOpRegions ctx opPtr regions n hop regionInBounds hfields hn = some ctx')
+    : ctx'.WellFormed := by
   fun_induction Rewriter.initOpRegions
   case case1 => grind
   case case2 => grind [IRContext.wellFormed_Rewriter_pushRegion]
   case case3 => grind
 
-theorem BlockPtr.opChain_rewriter_pushRegion
-    (hWf : BlockPtr.OpChain block' ctx array) :
-    BlockPtr.OpChain block'
-      (Rewriter.pushRegion ctx op region hop hregion hregionParent) array := by
+theorem BlockPtr.opChain_rewriter_pushRegion (hWf : BlockPtr.OpChain block' ctx array)
+    : BlockPtr.OpChain block' (Rewriter.pushRegion ctx op region hop hregion hregionParent)
+      array := by
   apply BlockPtr.OpChain_unchanged (ctx := ctx) <;> grind
 
 theorem BlockPtr.operationList_rewriter_pushRegion
     (h : Rewriter.pushRegion ctx op region hop hregion hregionParent = newCtx)
-    (ctxWf : ctx.WellFormed) :
-    BlockPtr.operationList block' newCtx newCtxWf blockInBounds' =
-    BlockPtr.operationList block' ctx ctxWf (by grind) := by
-  simp only [←BlockPtr.operationList_iff_BlockPtr_OpChain]
+    (ctxWf : ctx.WellFormed)
+    : BlockPtr.operationList block' newCtx newCtxWf blockInBounds'
+      = BlockPtr.operationList block' ctx ctxWf (by grind) := by
+  simp only [← BlockPtr.operationList_iff_BlockPtr_OpChain]
   grind [BlockPtr.opChain_rewriter_pushRegion]
 
 grind_pattern BlockPtr.operationList_rewriter_pushRegion =>
-  Rewriter.pushRegion ctx op region hop hregion hregionParent,
-  newCtx.WellFormed,
+  Rewriter.pushRegion ctx op region hop hregion hregionParent, newCtx.WellFormed,
   block'.operationList newCtx newCtxWf blockInBounds'
 
 theorem BlockPtr.opChain_rewriter_initOpRegions
     (h : Rewriter.initOpRegions ctx op regions index h₁ h₂ h₃ h₄ = some ctx')
-    (hWf : BlockPtr.OpChain block' ctx array) :
-    BlockPtr.OpChain block' ctx' array := by
+    (hWf : BlockPtr.OpChain block' ctx array)
+    : BlockPtr.OpChain block' ctx' array := by
   fun_induction Rewriter.initOpRegions generalizing array
   case case1 => grind
   case case2 => grind [BlockPtr.opChain_rewriter_pushRegion]
@@ -115,10 +114,10 @@ theorem BlockPtr.opChain_rewriter_initOpRegions
 
 theorem BlockPtr.operationList_rewriter_initOpRegions
     (h : Rewriter.initOpRegions ctx op regions index h₁ h₂ h₃ h₄ = some ctx')
-    (ctxWf : ctx.WellFormed) :
-    BlockPtr.operationList block' ctx' newCtxWf blockInBounds' =
-    BlockPtr.operationList block' ctx ctxWf (by grind) := by
-  simp only [←BlockPtr.operationList_iff_BlockPtr_OpChain]
+    (ctxWf : ctx.WellFormed)
+    : BlockPtr.operationList block' ctx' newCtxWf blockInBounds'
+      = BlockPtr.operationList block' ctx ctxWf (by grind) := by
+  simp only [← BlockPtr.operationList_iff_BlockPtr_OpChain]
   grind [BlockPtr.opChain_rewriter_initOpRegions]
 
 grind_pattern BlockPtr.operationList_rewriter_initOpRegions =>

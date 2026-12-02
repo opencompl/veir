@@ -50,8 +50,9 @@ private def freezeAdd : Pattern OpCode :=
       let ty ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value ty
       let y ← MatchProg.value ty
-      let add ← MatchProg.operation (.llvm .add) #[x, y] #[ty]
-        (fun properties => properties == { nsw := false, nuw := false })
+      let add ←
+        MatchProg.operation (.llvm .add) #[x, y] #[ty]
+          (fun properties => properties == { nsw := false, nuw := false })
       let root ← MatchProg.root (.llvm .freeze) #[add.res[0]!] #[ty]
       return (ty, x, y, add.properties, root.properties))
     (fun (ty, x, y, addProp, freezeProp) => do
@@ -110,8 +111,10 @@ private def matchTwoLoads : Pattern OpCode :=
     (fun (ty, ptr, prop) => CreateProg.operation (.llvm .load) #[ptr] #[ty] prop)
     (fun result => result)
 
-/- An effectful non-root match is supported: a pattern only reuses its results, so it keeps
-running as before (see `CTree.CanInterpretTo`). -/
+/-
+An effectful non-root match is supported: a pattern only reuses its results, so it keeps
+running as before (see `CTree.CanInterpretTo`).
+-/
 example : CTree.Pattern.Supported matchTwoLoads := by
   unfold matchTwoLoads
   unfoldPuddleBuilder

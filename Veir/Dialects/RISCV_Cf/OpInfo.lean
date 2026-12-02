@@ -16,51 +16,48 @@ public section
 
 @[opcodes]
 inductive Riscv_Cf where
-| func
-| branch
-| beqz
-| bnez
-| beq
-| bne
-| blt
-| bge
-| bltu
-| bgeu
-| unreachable
-| call
-| return
+  | func
+  | branch
+  | beqz
+  | bnez
+  | beq
+  | bne
+  | blt
+  | bge
+  | bltu
+  | bgeu
+  | unreachable
+  | call
+  | return
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def Riscv_Cf.propertiesOf (op : Riscv_Cf) : Type :=
-match op with
-| .func => RISCVFuncProperties
-| .call => RISCVCallProperties
-| .beq => RISCVBrProperties
-| .bne => RISCVBrProperties
-| .blt => RISCVBrProperties
-| .bge => RISCVBrProperties
-| .bltu => RISCVBrProperties
-| .bgeu => RISCVBrProperties
-| .beqz => RISCVBrProperties
-| .bnez => RISCVBrProperties
-| _ => Unit
+  match op with
+  | .func => RISCVFuncProperties
+  | .call => RISCVCallProperties
+  | .beq => RISCVBrProperties
+  | .bne => RISCVBrProperties
+  | .blt => RISCVBrProperties
+  | .bge => RISCVBrProperties
+  | .bltu => RISCVBrProperties
+  | .bgeu => RISCVBrProperties
+  | .beqz => RISCVBrProperties
+  | .bnez => RISCVBrProperties
+  | _ => Unit
 
-def Riscv_Cf.fromAttrDict
-    (op : Riscv_Cf) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Riscv_Cf.propertiesOf op) := by
+def Riscv_Cf.fromAttrDict (op : Riscv_Cf) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Riscv_Cf.propertiesOf op) := by
   cases op
   case func => exact RISCVFuncProperties.fromAttrDict attrDict
   case call => exact RISCVCallProperties.fromAttrDict attrDict
-  case «return» =>
-    exact expectNoProperties "riscv_cf.return" attrDict
+  case «return» => exact expectNoProperties "riscv_cf.return" attrDict
   case beq | bne | blt | bge | bltu | bgeu | beqz | bnez =>
     exact RISCVBrProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
-def Riscv_Cf.toAttrDict
-    (op : Riscv_Cf) (props : Riscv_Cf.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def Riscv_Cf.toAttrDict (op : Riscv_Cf) (props : Riscv_Cf.propertiesOf op)
+    : Std.HashMap ByteArray Attribute :=
   match op with
   | .func => Id.run do
     let mut dict := Std.HashMap.ofList props.extra.entries.toList
@@ -73,30 +70,25 @@ def Riscv_Cf.toAttrDict
       (Std.HashMap.emptyWithCapacity 1).insert "callee".toUTF8 (.flatSymbolRefAttr callee)
     | none => Std.HashMap.emptyWithCapacity 0
   | .beq | .bne | .blt | .bge | .bltu | .bgeu | .beqz | .bnez =>
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "operandSegmentSizes".toUTF8
+    (Std.HashMap.emptyWithCapacity 1).insert "operandSegmentSizes".toUTF8
       (Attribute.denseArrayAttr props.operandSegmentSizes)
   | _ => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Riscv_Cf.getEffects
-    (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op) : MemoryEffects :=
+def Riscv_Cf.getEffects (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op) : MemoryEffects :=
   match op with
   | .call => .unknown
   | _ => .none
 
-def Riscv_Cf.isConstantLike (_op : Riscv_Cf) : Bool :=
-  false
+def Riscv_Cf.isConstantLike (_op : Riscv_Cf) : Bool := false
 
-def Riscv_Cf.hasSSADominance (_op : Riscv_Cf) (_index : Nat) : Bool :=
-  true
+def Riscv_Cf.hasSSADominance (_op : Riscv_Cf) (_index : Nat) : Bool := true
 
-def Riscv_Cf.isIsolatedFromAbove (op : Riscv_Cf) : Bool :=
-  op == .func
+def Riscv_Cf.isIsolatedFromAbove (op : Riscv_Cf) : Bool := op == .func
 
 /--
-  Calls resume at the next operation. Branches, returns, and `unreachable`
-  terminate their block.
+Calls resume at the next operation. Branches, returns, and `unreachable`
+terminate their block.
 -/
 @[is_terminator]
 def Riscv_Cf.isTerminator (op : Riscv_Cf) : Bool :=
@@ -113,18 +105,20 @@ instance : IsOpCode Riscv_Cf where
   fromAttrDict := Riscv_Cf.fromAttrDict
   toAttrDict := Riscv_Cf.toAttrDict
 
-def Riscv_Cf.symbolInterface? (op : Riscv_Cf) :
-    Option (SymbolOpInterface (Riscv_Cf.propertiesOf op)) :=
+def Riscv_Cf.symbolInterface? (op : Riscv_Cf)
+    : Option (SymbolOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
   | .func => some { getSymName := fun props => some props.sym_name }
   | _ => none
 
-def Riscv_Cf.functionInterface? (op : Riscv_Cf) :
-    Option (FunctionOpInterface (Riscv_Cf.propertiesOf op)) :=
+def Riscv_Cf.functionInterface? (op : Riscv_Cf)
+    : Option (FunctionOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
-  | .func => some
-      { getFunctionType := fun props => props.function_type
-        setFunctionType := fun props functionType => { props with function_type := functionType } }
+  | .func =>
+    some {
+      getFunctionType := fun props => props.function_type
+      setFunctionType := fun props functionType => { props with function_type := functionType }
+    }
   | _ => none
 
 /--
@@ -137,21 +131,20 @@ def Riscv_Cf.callInterface : CallOpInterface RISCVCallProperties where
     | none => operands[0]?.map .value
   getArgOperands props operands := if props.callee.isSome then operands else operands.extract 1
 
-def Riscv_Cf.callOpInterface? (op : Riscv_Cf) :
-    Option (CallOpInterface (Riscv_Cf.propertiesOf op)) :=
+def Riscv_Cf.callOpInterface? (op : Riscv_Cf)
+    : Option (CallOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
   | .call => some Riscv_Cf.callInterface
   | _ => none
 
-def Riscv_Cf.unconditionalBranch? (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op) :
-    Option (OpKind Riscv_Cf) :=
+def Riscv_Cf.unconditionalBranch? (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op)
+    : Option (OpKind Riscv_Cf) :=
   match op with
-  | .branch | .beqz | .bnez | .beq | .bne | .blt | .bge | .bltu | .bgeu =>
-    some ⟨.branch, ()⟩
+  | .branch | .beqz | .bnez | .beq | .bne | .blt | .bge | .bltu | .bgeu => some ⟨.branch, ()⟩
   | _ => none
 
-def Riscv_Cf.branchOpInterface?
-    (op : Riscv_Cf) : Option (BranchOpInterface (Riscv_Cf.propertiesOf op)) :=
+def Riscv_Cf.branchOpInterface? (op : Riscv_Cf)
+    : Option (BranchOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
   | .branch =>
     some {
@@ -163,106 +156,122 @@ def Riscv_Cf.branchOpInterface?
   | .beqz =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          1 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 1 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg condition) ← operands[0]? | none
+        let some (.reg condition) ← operands[0]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (condition.val = 0#64))
     }
   | .bnez =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          1 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 1 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg condition) ← operands[0]? | none
+        let some (.reg condition) ← operands[0]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (condition.val ≠ 0#64))
     }
   | .beq =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (lhs = rhs))
     }
   | .bne =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (lhs ≠ rhs))
     }
   | .blt =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (BitVec.slt lhs.val rhs.val))
     }
   | .bge =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
-        some (BranchOpInterface.getConditionalSuccessorIndex (!BitVec.slt lhs.val rhs.val))
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
+        some (BranchOpInterface.getConditionalSuccessorIndex (! BitVec.slt lhs.val rhs.val))
     }
   | .bltu =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (BitVec.ult lhs.val rhs.val))
     }
   | .bgeu =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          2 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 2 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.reg lhs) ← operands[0]? | none
-        let some (.reg rhs) ← operands[1]? | none
-        some (BranchOpInterface.getConditionalSuccessorIndex (!BitVec.ult lhs.val rhs.val))
+        let some (.reg lhs) ← operands[0]?
+          | none
+        let some (.reg rhs) ← operands[1]?
+          | none
+        some (BranchOpInterface.getConditionalSuccessorIndex (! BitVec.ult lhs.val rhs.val))
     }
   | .func | .unreachable | .call | .return => none
 
 /--
-  Check a `riscv_cf.return` against the signature of its enclosing
-  function-like operation (e.g. `func.func` or `llvm.func`). An `llvm.func`
-  returning `void` declares no results.
-  Local verifiers only require `IsOpCode`, so the caller supplies the combined
-  opcode set's `functionInterface?`; requiring `HasOpInfo` here would be circular.
+Check a `riscv_cf.return` against the signature of its enclosing
+function-like operation (e.g. `func.func` or `llvm.func`). An `llvm.func`
+returning `void` declares no results.
+Local verifiers only require `IsOpCode`, so the caller supplies the combined
+opcode set's `functionInterface?`; requiring `HasOpInfo` here would be circular.
 -/
-private def OperationPtr.verifyRISCVReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
+private def OperationPtr.verifyRISCVReturnTypes
+    {OpInfo : Type} [IsOpCode OpInfo]
     (functionInterface? : (op : OpInfo) → Option (FunctionOpInterface (IsOpCode.propertiesOf op)))
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) :
-    Except String PUnit := do
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let funcOp ← op.getEnclosingFunctionOp ctx "riscv_cf.return"
   let funcType := funcOp.getOpType! ctx.raw
   let some interface := functionInterface? funcType
     | throw "Expected riscv_cf.return to be enclosed by a function-like operation"
-  let outputs := match (interface.getFunctionType (funcOp.getProperties! ctx.raw funcType)).outputs with
+  let outputs :=
+    match (interface.getFunctionType (funcOp.getProperties! ctx.raw funcType)).outputs with
     | #[.llvmVoidType _] => #[]
     | outputs => outputs
   if op.getNumOperands ctx.raw opIn ≠ outputs.size then
     throw s!"Expected riscv_cf.return to have {outputs.size} operand(s)"
   let opTypes := op.getOperandTypes! ctx.raw
   for i in [0:outputs.size] do
-    if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
+    if ! Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"riscv_cf.return operand {i} type does not match the function's declared result type"
 
 /--
@@ -270,11 +279,12 @@ Verify the local invariants of a `riscv_cf` operation in any operation-info
 type containing the `riscv_cf` dialect. `functionInterface?` is that type's
 function interface, used to check returns against their enclosing function.
 -/
-def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo Riscv_Cf]
+def Riscv_Cf.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Riscv_Cf]
     (functionInterface? : (op : OpInfo) → Option (FunctionOpInterface (IsOpCode.propertiesOf op)))
-    (opType : Riscv_Cf) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (opType : Riscv_Cf)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .func => do
     op.verifyOpCounts ctx opIn 0 0 1 0
@@ -282,7 +292,7 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     for ty in ft.inputs ++ ft.outputs do
       let .registerType _ := ty
         | throw "riscv_cf.func: Expected register types in function signature"
-    -- The entry block arguments are checked by the `FunctionOpInterface` verifier.
+  -- The entry block arguments are checked by the `FunctionOpInterface` verifier.
   | .branch => do
     op.verifyUnconditionalBranch ctx opIn
     op.verifyRISCVRegisterTypes ctx opIn
@@ -344,88 +354,119 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyRISCVRegisterTypes ctx opIn
     op.verifyRISCVReturnTypes functionInterface? ctx opIn
 
-def Riscv_Cf.interpretOp' (opType : Veir.Riscv_Cf) (properties : propertiesOf opType)
+def Riscv_Cf.interpretOp'
+    (opType : Veir.Riscv_Cf) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     : Interp (Array RuntimeValue × Option ControlFlowAction) :=
   match opType with
-  | .func =>
-    Interp.fail none
+  | .func => Interp.fail none
   | .branch => do
-    let [dest] := blockOperands.toList | none
+    let [dest] := blockOperands.toList
+      | none
     return (#[], some (.branch operands dest))
   | .beq => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
     if lhs == rhs then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .bne => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
     if lhs != rhs then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .blt => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
     if BitVec.slt lhs.val rhs.val then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .bge => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
-    if !BitVec.slt lhs.val rhs.val then
+    if ! BitVec.slt lhs.val rhs.val then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .bltu => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
     if BitVec.ult lhs.val rhs.val then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .bgeu => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg lhs) := operands[0]? | none
-    let some (RuntimeValue.reg rhs) := operands[1]? | none
-    let some trueSize := properties.operandSegmentSizes.values[2]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg lhs) := operands[0]?
+      | none
+    let some (RuntimeValue.reg rhs) := operands[1]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[2]?
+      | none
     let trueSize := trueSize.toNat
-    if !BitVec.ult lhs.val rhs.val then
+    if ! BitVec.ult lhs.val rhs.val then
       return (#[], some (.branch (operands.extract 2 (trueSize + 2)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 2) operands.size) destFalse))
   | .beqz => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg cond) := operands[0]? | none
-    let some trueSize := properties.operandSegmentSizes.values[1]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg cond) := operands[0]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[1]?
+      | none
     let trueSize := trueSize.toNat
     if cond.val = 0#64 then
       return (#[], some (.branch (operands.extract 1 (trueSize + 1)) destTrue))
     else
       return (#[], some (.branch (operands.extract (trueSize + 1) operands.size) destFalse))
   | .bnez => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (RuntimeValue.reg cond) := operands[0]? | none
-    let some trueSize := properties.operandSegmentSizes.values[1]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (RuntimeValue.reg cond) := operands[0]?
+      | none
+    let some trueSize := properties.operandSegmentSizes.values[1]?
+      | none
     let trueSize := trueSize.toNat
     if cond.val ≠ 0#64 then
       return (#[], some (.branch (operands.extract 1 (trueSize + 1)) destTrue))
@@ -434,13 +475,10 @@ def Riscv_Cf.interpretOp' (opType : Veir.Riscv_Cf) (properties : propertiesOf op
   -- Reaching `unreachable` is undefined behavior, as for `llvm.unreachable`, so
   -- that lowering the latter to the former is a refinement. The MIR printer
   -- lowers it to an instruction that traps.
-  | .unreachable =>
-    Interp.ub none
-  | .return =>
-    return (#[], some (.return operands))
+  | .unreachable => Interp.ub none
+  | .return => return (#[], some (.return operands))
   -- Calls require symbol resolution and an interpreter call stack.
-  | .call =>
-    Interp.fail none
+  | .call => Interp.fail none
 
 instance : HasOpInfo Riscv_Cf where
   verifyLocalInvariants := Riscv_Cf.verifyLocalInvariants Riscv_Cf.functionInterface?

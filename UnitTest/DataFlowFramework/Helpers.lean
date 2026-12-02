@@ -7,23 +7,17 @@ open Std (HashMap)
 open Veir
 open Veir.Input
 
-/--
-Human readable mismatches collected by a dataflow test.
--/
+/-- Human readable mismatches collected by a dataflow test. -/
 abbrev MismatchReport := Array String
 
-/--
-Render a mismatch report in the format expected by the `#guard_msgs` tests below.
--/
+/-- Render a mismatch report in the format expected by the `#guard_msgs` tests below. -/
 def renderReport (report : MismatchReport) : String :=
   if report.isEmpty then
     "ok"
   else
     "mismatches:\n" ++ String.intercalate "\n" report.toList
 
-/--
-Recover textual block labels such as `^bb0` from an MLIR snippet string.
--/
+/-- Recover textual block labels such as `^bb0` from an MLIR snippet string. -/
 def blockLabelsFromMlir (mlir : String) : Array String := Id.run do
   let mut names := #[]
   for line in mlir.splitOn "\n" do
@@ -33,9 +27,7 @@ def blockLabelsFromMlir (mlir : String) : Array String := Id.run do
       names := names.push name
   names
 
-/--
-Extract one textual SSA name from a definition fragment such as `%x : i32` or `%x`.
--/
+/-- Extract one textual SSA name from a definition fragment such as `%x : i32` or `%x`. -/
 def parseSsaName? (fragment : String) : Option String :=
   let trimmed := (fragment.trimAsciiStart).toString
   if trimmed.startsWith "%" then
@@ -44,9 +36,7 @@ def parseSsaName? (fragment : String) : Option String :=
   else
     none
 
-/--
-Recover textual SSA names from block arguments and operation result definitions.
--/
+/-- Recover textual SSA names from block arguments and operation result definitions. -/
 def ssaNamesFromMlir (mlir : String) : Array String := Id.run do
   let mut names := #[]
   for line in mlir.splitOn "\n" do
@@ -63,13 +53,10 @@ def ssaNamesFromMlir (mlir : String) : Array String := Id.run do
           names := names.push name
   names
 
-/--
-Collect all blocks reachable by recursively traversing nested regions in source order.
--/
+/-- Collect all blocks reachable by recursively traversing nested regions in source order. -/
 partial def collectBlocksInSourceOrder
-    (op : OperationPtr)
-    (irCtx : WfIRContext OpCode)
-    (acc : Array BlockPtr := #[]) : Array BlockPtr := Id.run do
+    (op : OperationPtr) (irCtx : WfIRContext OpCode) (acc : Array BlockPtr := #[])
+    : Array BlockPtr := Id.run do
   let mut acc := acc
   for region in op.getRegions! irCtx.raw do
     let mut currentBlock := region.getFirstBlock! irCtx.raw
@@ -88,9 +75,8 @@ This includes the operation's results, followed by block arguments and nested
 operation results inside each region.
 -/
 partial def collectValuesInSourceOrder
-    (top : OperationPtr)
-    (irCtx : WfIRContext OpCode)
-    (acc : Array ValuePtr := #[]) : Array ValuePtr := Id.run do
+    (top : OperationPtr) (irCtx : WfIRContext OpCode) (acc : Array ValuePtr := #[])
+    : Array ValuePtr := Id.run do
   let mut acc := acc
   for result in top.getResults! irCtx.raw do
     acc := acc.push result
@@ -106,28 +92,24 @@ partial def collectValuesInSourceOrder
       currentBlock := block.getNextBlock! irCtx.raw
   acc
 
-/--
-Recovered name maps built by pairing MLIR source names with IR nodes in source order.
--/
+/-- Recovered name maps built by pairing MLIR source names with IR nodes in source order. -/
 structure RecoveredNames where
   blocks : HashMap String BlockPtr
   values : HashMap String ValuePtr
 
-/--
-Recover block and SSA value maps by pairing MLIR source names with IR traversal order.
--/
-def recoverNames
-    (top : OperationPtr)
-    (irCtx : WfIRContext OpCode)
-    (mlir : String) : Except String RecoveredNames := do
+/-- Recover block and SSA value maps by pairing MLIR source names with IR traversal order. -/
+def recoverNames (top : OperationPtr) (irCtx : WfIRContext OpCode) (mlir : String)
+    : Except String RecoveredNames := do
   let blockLabels := blockLabelsFromMlir mlir
   let blocks := collectBlocksInSourceOrder top irCtx
   let valueNames := ssaNamesFromMlir mlir
   let values := collectValuesInSourceOrder top irCtx
   if blockLabels.size ≠ blocks.size then
-    throw s!"failed to recover block names: source has {blockLabels.size} labels but IR has {blocks.size} blocks"
+    throw s!"failed to recover block names: source has {blockLabels.size} labels but IR has \
+      {blocks.size} blocks"
   if valueNames.size ≠ values.size then
-    throw s!"failed to recover value names: source has {valueNames.size} names but IR has {values.size} values"
+    throw s!"failed to recover value names: source has {valueNames.size} names but IR has \
+      {values.size} values"
 
   let mut blockMap : HashMap String BlockPtr := HashMap.emptyWithCapacity blockLabels.size
   for (blockLabel, block) in blockLabels.zip blocks do
@@ -144,18 +126,16 @@ Parse an MLIR snippet string, run the requested dataflow analyses to a fixpoint,
 render any test mismatches produced by `check`.
 -/
 def runWithAnalyses
-    (mlir : String)
-    (analyses : Array DataFlowAnalysis)
+    (mlir : String) (analyses : Array DataFlowAnalysis)
     (check : OperationPtr -> DataFlowContext -> WfIRContext OpCode -> MismatchReport)
-    (verifyAfterParse : Bool := true) :
-    String := Id.run do
+    (verifyAfterParse : Bool := true)
+    : String := Id.run do
   match parseSourceString mlir.toUTF8 (verifyAfterParse := verifyAfterParse) with
-  | .error err =>
-      return s!"parse failed: {err}"
+  | .error err => return s!"parse failed: {err}"
   | .ok (ctx, top, _) =>
-      let some dfCtx := fixpointSolve top analyses ctx
-        | return "analysis did not converge"
-      return renderReport (check top dfCtx ctx)
+    let some dfCtx := fixpointSolve top analyses ctx
+      | return "analysis did not converge"
+    return renderReport (check top dfCtx ctx)
 
 /-!
 ## Dead-code liveness test helpers
@@ -174,25 +154,23 @@ def isBlockLive (dfCtx : DataFlowContext) (block : BlockPtr) (irCtx : WfIRContex
 Return whether any successor slot from `src` to `dst` has a live edge fact.
 A missing liveness fact is treated as dead.
 -/
-def isEdgeLive (dfCtx : DataFlowContext) (src dst : BlockPtr)
-    (irCtx : WfIRContext OpCode) : Bool :=
+def isEdgeLive (dfCtx : DataFlowContext) (src dst : BlockPtr) (irCtx : WfIRContext OpCode) : Bool :=
   match src.getLastOp! irCtx.raw with
   | none => false
   | some terminator =>
     (terminator.getSuccessors! irCtx.raw).zipIdx.any fun (target, index) =>
-      target == dst &&
-        (dfCtx.getFact? .liveness
-          (.CFGEdge { terminator, successorIndex := index })).any (·.live)
+      target == dst
+        && (dfCtx.getFact? .liveness (.CFGEdge { terminator, successorIndex := index })).any
+          (·.live)
 
 /--
 Compare the observed liveness of named blocks with `expected`, reporting missing
 block labels and mismatches. Blocks without a stored liveness fact are observed as dead.
 -/
 def checkNamedBlockLiveness
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode)
-    (blockMap : HashMap String BlockPtr)
-    (expected : Array (String × Bool)) : MismatchReport := Id.run do
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode) (blockMap : HashMap String BlockPtr)
+    (expected : Array (String × Bool))
+    : MismatchReport := Id.run do
   let mut report := #[]
   for (name, live) in expected do
     match blockMap[name]? with
@@ -200,8 +178,7 @@ def checkNamedBlockLiveness
       let observed := isBlockLive dfCtx block irCtx
       if observed != live then
         report := report.push s!"block {name}: expected live={live}, observed live={observed}"
-    | none =>
-      report := report.push s!"block {name}: missing block label"
+    | none => report := report.push s!"block {name}: missing block label"
   report
 
 /--
@@ -209,39 +186,39 @@ Compare the observed liveness of named control flow edges with `expected`, repor
 missing block labels and mismatches. Edges without a stored liveness fact are observed as dead.
 -/
 def checkNamedEdgeLiveness
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode)
-    (blockMap : HashMap String BlockPtr)
-    (expected : Array ((String × String) × Bool)) : MismatchReport := Id.run do
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode) (blockMap : HashMap String BlockPtr)
+    (expected : Array ((String × String) × Bool))
+    : MismatchReport := Id.run do
   let mut report := #[]
   for ((srcName, dstName), live) in expected do
     match blockMap[srcName]?, blockMap[dstName]? with
     | some src, some dst =>
       let observed := isEdgeLive dfCtx src dst irCtx
       if observed != live then
-        report := report.push s!"edge {srcName} -> {dstName}: expected live={live}, observed live={observed}"
-    | _, _ =>
-      report := report.push s!"edge {srcName} -> {dstName}: missing block label(s)"
+        report :=
+          report.push
+            s!"edge {srcName} -> {dstName}: expected live={live}, observed live={observed}"
+    | _, _ => report := report.push s!"edge {srcName} -> {dstName}: missing block label(s)"
   report
 
 def checkNamedConstants
-    (dfCtx : DataFlowContext)
-    (valueDefs : HashMap String ValuePtr)
-    (expected : Array (String × SparsePayload AbstractConstant (Option OpCode))) :
-    MismatchReport := Id.run do
+    (dfCtx : DataFlowContext) (valueDefs : HashMap String ValuePtr)
+    (expected : Array (String × SparsePayload AbstractConstant (Option OpCode)))
+    : MismatchReport := Id.run do
   let mut report := #[]
   for (name, expectedValue) in expected do
-    let some value := valueDefs[name]? |
-      report := report.push s!"constant {name}: missing value definition"
-      continue
+    let some value := valueDefs[name]?
+      | report := report.push s!"constant {name}: missing value definition"
+        continue
     let observedValue : SparsePayload AbstractConstant (Option OpCode) :=
       match dfCtx.getFact? .sparseConstant (.ValuePtr value) with
       | some state => state.payload
       | none => { latticeElement := ⊥, metadata := default }
-    if observedValue.latticeElement != expectedValue.latticeElement ||
-        observedValue.metadata != expectedValue.metadata then
-      report := report.push <|
-        s!"constant {name}: expected " ++
-        s!"({expectedValue.latticeElement}, {repr expectedValue.metadata}), " ++
-        s!"observed ({observedValue.latticeElement}, {repr observedValue.metadata})"
+    if observedValue.latticeElement != expectedValue.latticeElement
+        || observedValue.metadata != expectedValue.metadata then
+      report :=
+        report.push <|
+          s!"constant {name}: expected "
+            ++ s!"({expectedValue.latticeElement}, {repr expectedValue.metadata}), "
+            ++ s!"observed ({observedValue.latticeElement}, {repr observedValue.metadata})"
   report

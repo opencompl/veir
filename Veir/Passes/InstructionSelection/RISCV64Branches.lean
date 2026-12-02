@@ -41,45 +41,48 @@ def fitsRegister (type : TypeAttr) : Bool :=
   | _ => false
 
 /--
-  Cast `operand` to a register with a cast inserted at `ip`, and append the
-  cast to `casts`.
+Cast `operand` to a register with a cast inserted at `ip`, and append the
+cast to `casts`.
 -/
-def castToReg (ip : InsertPoint) (acc : WfIRContext OpCode × Array OperationPtr)
-    (operand : ValuePtr) : Except String (WfIRContext OpCode × Array OperationPtr) := do
+def castToReg
+    (ip : InsertPoint) (acc : WfIRContext OpCode × Array OperationPtr) (operand : ValuePtr)
+    : Except String (WfIRContext OpCode × Array OperationPtr) := do
   let (ctx, casts) := acc
-  let some (ctx, cast) := WfRewriter.createOp! ctx
-    Builtin.unrealized_conversion_cast #[RegisterType.mk] #[operand] #[]
-    #[] default ip | throw "isel-br-riscv64: cannot cast a branch operand to a register"
+  let some (ctx, cast) :=
+      WfRewriter.createOp! ctx Builtin.unrealized_conversion_cast #[RegisterType.mk] #[operand] #[]
+        #[] default ip
+    | throw "isel-br-riscv64: cannot cast a branch operand to a register"
   return (ctx, casts.push cast)
 
 /--
-  Append to `regs` a register holding `operand`: a cast of it to a register inserted at `ip`, or
-  `x0` for `none`.
+Append to `regs` a register holding `operand`: a cast of it to a register inserted at `ip`, or
+`x0` for `none`.
 -/
-def regOf (ip : InsertPoint) (acc : WfIRContext OpCode × Array ValuePtr)
-    (operand : Option ValuePtr) : Except String (WfIRContext OpCode × Array ValuePtr) := do
+def regOf (ip : InsertPoint) (acc : WfIRContext OpCode × Array ValuePtr) (operand : Option ValuePtr)
+    : Except String (WfIRContext OpCode × Array ValuePtr) := do
   let (ctx, regs) := acc
   match operand with
   | some operand =>
     let (ctx, casts) ← castToReg ip (ctx, #[]) operand
     return (ctx, regs.push (casts[0]!.getResult 0))
   | none =>
-    let some (ctx, x0) := WfRewriter.createOp! ctx Rv64.get_register
-      #[(RegisterType.mk .int (some 0) : TypeAttr)] #[] #[] #[] () ip
+    let some (ctx, x0) :=
+        WfRewriter.createOp! ctx Rv64.get_register #[(RegisterType.mk .int (some 0) : TypeAttr)] #[]
+          #[] #[] () ip
       | throw "isel-br-riscv64: cannot create x0"
     return (ctx, regs.push (x0.getResult 0))
 
 /-- A conditional RISC-V branch. All of them take `RISCVBrProperties`. -/
-abbrev CondBranch := { op : Riscv_Cf // Riscv_Cf.propertiesOf op = RISCVBrProperties }
+abbrev CondBranch := {op : Riscv_Cf // Riscv_Cf.propertiesOf op = RISCVBrProperties}
 
 /--
-  The RISC-V branch that takes its first successor when `icmp pred lhs rhs` holds, with its two
-  operands, where `none` is `x0`, as LLVM's `getOperandsForBranch`. `rhsConstant` is the value of
-  `rhs` if it is a constant. A comparison against `-1` or `1` that is one against `0` compares
-  with `x0` instead, and `sgt`, `sle`, `ugt` and `ule` swap the operands.
+The RISC-V branch that takes its first successor when `icmp pred lhs rhs` holds, with its two
+operands, where `none` is `x0`, as LLVM's `getOperandsForBranch`. `rhsConstant` is the value of
+`rhs` if it is a constant. A comparison against `-1` or `1` that is one against `0` compares
+with `x0` instead, and `sgt`, `sle`, `ugt` and `ule` swap the operands.
 -/
-def compareBranch (pred : Data.LLVM.IntPred) (lhs rhs : ValuePtr) (rhsConstant : Option Int) :
-    CondBranch × Option ValuePtr × Option ValuePtr :=
+def compareBranch (pred : Data.LLVM.IntPred) (lhs rhs : ValuePtr) (rhsConstant : Option Int)
+    : CondBranch × Option ValuePtr × Option ValuePtr :=
   match pred, rhsConstant with
   -- `x > -1` is `x >= 0`.
   | .sgt, some (-1) => (⟨.bge, rfl⟩, some lhs, none)
@@ -104,13 +107,14 @@ def fillsRegister (type : TypeAttr) : Bool :=
   | _ => false
 
 /--
-  Match the branch condition `cond` against `g_icmp pred lhs rhs`, and return the
-  compare-and-branch that replaces it. The operands must fill a register, as they do once the
-  `g_icmp` is legal.
+Match the branch condition `cond` against `g_icmp pred lhs rhs`, and return the
+compare-and-branch that replaces it. The operands must fill a register, as they do once the
+`g_icmp` is legal.
 -/
-def matchCompare (ctx : IRContext OpCode) (cond : ValuePtr) :
-    Option (CondBranch × Option ValuePtr × Option ValuePtr) := do
-  let .opResult icmp := cond | none
+def matchCompare (ctx : IRContext OpCode) (cond : ValuePtr)
+    : Option (CondBranch × Option ValuePtr × Option ValuePtr) := do
+  let .opResult icmp := cond
+    | none
   let (operands, props) ← matchOp icmp.op ctx GMIR.g_icmp 2
   guard (fillsRegister (operands[0]!.getType! ctx))
   return compareBranch props.predicate operands[0]! operands[1]!
@@ -123,8 +127,8 @@ def isLoweredBranch (ctx : WfIRContext OpCode) (op : OperationPtr) : Bool :=
   | _ => false
 
 /--
-  The blocks that a terminator the pass does not rewrite branches to. Their
-  arguments keep their types, since that terminator keeps passing them.
+The blocks that a terminator the pass does not rewrite branches to. Their
+arguments keep their types, since that terminator keeps passing them.
 -/
 def blockedTargets (ctx : WfIRContext OpCode) : List BlockPtr :=
   ctx.raw.operations.keys.flatMap fun op =>
@@ -136,25 +140,29 @@ def isConvertible (ctx : WfIRContext OpCode) (block : BlockPtr) : Bool :=
     fitsRegister ((ValuePtr.blockArgument { block := block, index := i }).getType! ctx.raw)
 
 /--
-  Remove from `convertible` the targets of every `g_br` and `g_brcond`
-  among `ops` that has a target outside of it. Such a branch is left alone and
-  keeps passing values of their original types, so none of its targets may be
-  converted. Removing a block can leave another branch alone, so this repeats
-  until nothing changes, at most `fuel` times.
+Remove from `convertible` the targets of every `g_br` and `g_brcond`
+among `ops` that has a target outside of it. Such a branch is left alone and
+keeps passing values of their original types, so none of its targets may be
+converted. Removing a block can leave another branch alone, so this repeats
+until nothing changes, at most `fuel` times.
 -/
-def dropTargetsOfUnlowered (ctx : WfIRContext OpCode) (ops : List OperationPtr) :
-    Nat → List BlockPtr → List BlockPtr
+def dropTargetsOfUnlowered (ctx : WfIRContext OpCode) (ops : List OperationPtr)
+    : Nat → List BlockPtr → List BlockPtr
   | 0, convertible => convertible
   | fuel + 1, convertible =>
     let convertibleSet := Std.HashSet.ofList convertible
-    let dropped := ops.flatMap fun op =>
-      let opType := op.getOpType! ctx
-      let targets := (op.getSuccessors! ctx.raw).toList
-      if (opType = OpCode.gmir .g_br || opType = OpCode.gmir .g_brcond) &&
-          !targets.all convertibleSet.contains then targets else []
+    let dropped :=
+      ops.flatMap fun op =>
+        let opType := op.getOpType! ctx
+        let targets := (op.getSuccessors! ctx.raw).toList
+        if (opType = OpCode.gmir .g_br || opType = OpCode.gmir .g_brcond)
+            && ! targets.all convertibleSet.contains then
+          targets
+        else
+          []
     if dropped.any convertibleSet.contains then
       let droppedSet := Std.HashSet.ofList dropped
-      dropTargetsOfUnlowered ctx ops fuel (convertible.filter (!droppedSet.contains ·))
+      dropTargetsOfUnlowered ctx ops fuel (convertible.filter (! droppedSet.contains ·))
     else
       convertible
 
@@ -170,25 +178,27 @@ def unreachable_pattern : Puddle.Pattern OpCode :=
     (fun () => ⟨#[]⟩)
 
 /--
-  Replace the terminator `op` by its RISC-V counterpart if it is a `g_br`,
-  a `g_brcond` or an `llvm.unreachable`, and leave any other operation
-  alone. The operands are cast to registers in front of the new branch. A
-  branch to a block that cannot be converted is left alone as well.
+Replace the terminator `op` by its RISC-V counterpart if it is a `g_br`,
+a `g_brcond` or an `llvm.unreachable`, and leave any other operation
+alone. The operands are cast to registers in front of the new branch. A
+branch to a block that cannot be converted is left alone as well.
 -/
 def convertBranch (convertible : BlockPtr → Bool) (ctx : WfIRContext OpCode) (op : OperationPtr)
     : Except String (WfIRContext OpCode) := do
   let opType := op.getOpType! ctx
   if opType = OpCode.llvm .unreachable then
-    /- Apply the pattern directly rather than through the greedy driver, which would also erase
-       trivially dead operations elsewhere. -/
+    /-
+    Apply the pattern directly rather than through the greedy driver, which would also erase
+    trivially dead operations elsewhere.
+    -/
     let some (ctx, some (newOps, _)) := unreachable_pattern.interpret ctx op
       | throw "isel-br-riscv64: cannot create riscv_cf.unreachable"
-    let ctx := newOps.foldl (fun ctx newOp => WfRewriter.insertOp! ctx newOp (InsertPoint.before op))
-      ctx
+    let ctx :=
+      newOps.foldl (fun ctx newOp => WfRewriter.insertOp! ctx newOp (InsertPoint.before op)) ctx
     return WfRewriter.eraseOp! ctx op
   if opType != OpCode.gmir .g_br && opType != OpCode.gmir .g_brcond then
     return ctx
-  if !(op.getSuccessors! ctx.raw).all convertible then
+  if ! (op.getSuccessors! ctx.raw).all convertible then
     return ctx
 
   let ip := InsertPoint.before op
@@ -198,35 +208,38 @@ def convertBranch (convertible : BlockPtr → Bool) (ctx : WfIRContext OpCode) (
   let condProps := op.getProperties! ctx.raw GMIR.g_brcond
   let compare := if opType = OpCode.gmir .g_brcond then matchCompare ctx.raw operands[0]! else none
   -- A compare-and-branch takes the two compared values in place of the condition.
-  let operands := match compare with
+  let operands :=
+    match compare with
     | some (_, lhs, rhs) => lhs :: rhs :: (operands.drop 1).map some
     | none => operands.map some
   let (ctx', regs) ← operands.foldlM (regOf ip) (ctx, #[])
 
   let ctx' ←
     if opType = OpCode.gmir .g_br then do
-      let some (ctx', _) := WfRewriter.createOp! ctx' Riscv_Cf.branch #[] regs
-        #[successors[0]!] #[] default ip
+      let some (ctx', _) :=
+          WfRewriter.createOp! ctx' Riscv_Cf.branch #[] regs #[successors[0]!] #[] default ip
         | throw "isel-br-riscv64: cannot create riscv_cf.branch"
       pure ctx'
     else do
       let segments := condProps.operandSegmentSizes
-      let (branch, segments) : CondBranch × DenseArrayAttr := match compare with
+      let (branch, segments) : CondBranch × DenseArrayAttr :=
+        match compare with
         | some (branch, _, _) => (branch, { segments with values := #[1] ++ segments.values })
         | none => (⟨.bnez, rfl⟩, segments)
       let props : RISCVBrProperties := ⟨segments⟩
-      let some (ctx', _) := WfRewriter.createOp! ctx' branch.val #[] regs
-        successors #[] (cast branch.property.symm props) ip
+      let some (ctx', _) :=
+          WfRewriter.createOp! ctx' branch.val #[] regs successors #[]
+            (cast branch.property.symm props) ip
         | throw "isel-br-riscv64: cannot create a conditional riscv_cf branch"
       pure ctx'
 
-  if op.getNumRegions! ctx'.raw = 0 && !op.hasUses! ctx'.raw then
+  if op.getNumRegions! ctx'.raw = 0 && ! op.hasUses! ctx'.raw then
     return WfRewriter.eraseOp! ctx' op
   return ctx'
 
 /--
-  Turn argument `i` of `block` into a register. A cast at the start of the
-  block gives the rest of the block the value at its original type.
+Turn argument `i` of `block` into a register. A cast at the start of the
+block gives the rest of the block the value at its original type.
 -/
 def convertBlockArgument (block : BlockPtr) (ctx : WfIRContext OpCode) (i : Nat)
     : Except String (WfIRContext OpCode) := do
@@ -238,39 +251,40 @@ def convertBlockArgument (block : BlockPtr) (ctx : WfIRContext OpCode) (i : Nat)
 
   let ctx := WfRewriter.setType! ctx bap (RegisterType.mk)
   let ip := InsertPoint.atStart! block ctx.raw
-  let some (ctx, cast) := WfRewriter.createOp! ctx
-    (OpCode.builtin .unrealized_conversion_cast)
-    #[origType] #[] #[] #[] default ip
+  let some (ctx, cast) :=
+      WfRewriter.createOp! ctx (OpCode.builtin .unrealized_conversion_cast) #[origType] #[] #[] #[]
+        default ip
     | throw "isel-br-riscv64: cannot cast a block argument back to its type"
   let ctx := WfRewriter.replaceValue! ctx bap (cast.getResult 0)
   return WfRewriter.pushOperand! ctx cast bap
 
 /--
-  Turn the arguments of `block` into registers, unless nothing branches to it
-  or it cannot be converted.
+Turn the arguments of `block` into registers, unless nothing branches to it
+or it cannot be converted.
 -/
 def convertBlock (convertible : BlockPtr → Bool) (ctx : WfIRContext OpCode) (block : BlockPtr)
     : Except String (WfIRContext OpCode) := do
   -- If nothing branches to the block (e.g., the entry block) we can skip it.
-  if !block.hasPredecessor! ctx.raw then
+  if ! block.hasPredecessor! ctx.raw then
     return ctx
-  if !convertible block then
+  if ! convertible block then
     return ctx
   -- Add casts in order of block arguments
   (List.range (block.getNumArguments! ctx.raw)).reverse.foldlM (convertBlockArgument block) ctx
 
 /--
-  The pure core of the pass. The operations and blocks to visit, and the blocks
-  that can be converted, are fixed up front, so the operations the pass creates
-  are not visited again.
+The pure core of the pass. The operations and blocks to visit, and the blocks
+that can be converted, are fixed up front, so the operations the pass creates
+are not visited again.
 -/
 def convertModule (ctx : WfIRContext OpCode) : Except String (WfIRContext OpCode) := do
   let ops := ctx.raw.operations.keys
   let blocks := ctx.raw.blocks.keys
   let blocked := Std.HashSet.ofList (blockedTargets ctx)
   -- Each round that changes something removes a block, so this many suffice.
-  let convertible := dropTargetsOfUnlowered ctx ops (blocks.length + 1)
-    (blocks.filter fun block => !blocked.contains block && isConvertible ctx block)
+  let convertible :=
+    dropTargetsOfUnlowered ctx ops (blocks.length + 1)
+      (blocks.filter fun block => ! blocked.contains block && isConvertible ctx block)
   -- As a set, so that each lookup below does not walk the list.
   let convertible := Std.HashSet.ofList convertible
   let ctx ← ops.foldlM (convertBranch convertible.contains) ctx
@@ -278,15 +292,17 @@ def convertModule (ctx : WfIRContext OpCode) : Except String (WfIRContext OpCode
 
 /-! # Pass implementation -/
 
-def ISelBrPass.impl (strict : Bool) (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
-  let ctx ← match convertModule ctx with
+def ISelBrPass.impl
+    (strict : Bool) (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw)
+    : ExceptT String IO (WfIRContext OpCode) := do
+  let ctx ←
+    match convertModule ctx with
     | .ok ctx => pure ctx
     | .error message => throw message
   -- In strict mode, no branch but a RISC-V one may remain.
   if strict then
     for o in ctx.raw.operations.keys do
-      if !isLoweredBranch ctx o && o.getNumSuccessors! ctx.raw ≠ 0 then
+      if ! isLoweredBranch ctx o && o.getNumSuccessors! ctx.raw ≠ 0 then
         throw "isel-br-riscv64: cannot lower a branch other than g_br or g_brcond"
     for o in ctx.raw.operations.keys do
       let opType := o.getOpType! ctx.raw
@@ -294,11 +310,13 @@ def ISelBrPass.impl (strict : Bool) (ctx : WfIRContext OpCode) (op : OperationPt
         throw "isel-br-riscv64: a branch operand does not fit a register"
   return ctx
 
-public def IselBrRISCV64 : Pass OpCode :=
-  { name := "isel-br-riscv64"
-    description :=
-      "Select gMIR branch instructions for RISCV 64."
-    options := .ofList [
-      ("strict", { description := "Fail if not all branches could be lowered.",
-                   defaultValue := true })]
-    run := fun options => ISelBrPass.impl ((options.get? "strict").getD true) }
+public def IselBrRISCV64 : Pass OpCode := {
+  name := "isel-br-riscv64"
+  description := "Select gMIR branch instructions for RISCV 64."
+  options :=
+    .ofList [(
+      "strict",
+      { description := "Fail if not all branches could be lowered.", defaultValue := true }
+    )]
+  run := fun options => ISelBrPass.impl ((options.get? "strict").getD true)
+}

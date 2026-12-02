@@ -34,9 +34,9 @@ public section
 /-! ### Helpers -/
 
 /-- Match a `g_constant` of `type` whose properties satisfy `pred`. -/
-def matchConstant (type : Handle OpCode .type)
-    (pred : GMIRConstantProperties → Bool := fun _ => true) :
-    MatchProg.Builder (OpHandle (.gmir .g_constant)) :=
+def matchConstant
+    (type : Handle OpCode .type) (pred : GMIRConstantProperties → Bool := fun _ => true)
+    : MatchProg.Builder (OpHandle (.gmir .g_constant)) :=
   MatchProg.operation (.gmir .g_constant) #[] #[type] pred
 
 /-! ### sub_to_add : (sub x, C) → (add x, -C) -/
@@ -56,8 +56,8 @@ def sub_to_add_pattern (info : LegalizerInfo) : Pattern OpCode :=
       let constant ← matchConstant type
       let root ← MatchProg.root (.gmir .g_sub) #[x, constant.res[0]!] #[type]
       MatchProg.matchNative (type, constant.properties) fun (ty, props) =>
-        info.isLegal .g_add #[ty] { nsw := false, nuw := false } &&
-          info.isLegal .g_constant #[ty] props.neg
+        info.isLegal .g_add #[ty] { nsw := false, nuw := false }
+          && info.isLegal .g_constant #[ty] props.neg
       return (type, x, constant.properties, root.properties))
     (fun (type, x, constantProps, subProps) => do
       let negOp ← createConstantWith type constantProps fun c => -c.bits.toInt
@@ -65,8 +65,9 @@ def sub_to_add_pattern (info : LegalizerInfo) : Pattern OpCode :=
       -- minimum signed value, which is its own negation. As unsigned integers, a nonzero `C`
       -- negates to the large value `2^n - C`, so `x + -C` wraps whenever `x - C` does not, and
       -- `nuw` is dropped.
-      let addProps ← CreateProg.applyNative
-          (Outputs := Handle OpCode (.prop (.gmir .g_add))) (constantProps, subProps)
+      let addProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_add)))
+          (constantProps, subProps)
           fun (constant, sub) => some { nsw := sub.nsw && !constant.isMinSigned, nuw := false }
       CreateProg.operation (.gmir .g_add) #[x, negOp.res[0]!] #[type] addProps)
     (fun addOp => addOp)
@@ -138,8 +139,9 @@ def redundant_and_select_pattern (tArm fArm : BoolArm) : Pattern OpCode :=
 
 /-- The `redundant_and` combines of a `g_select` of booleans, one for each kind of arm. -/
 def redundant_and_select : Array (CompiledPattern OpCode) :=
-  #[(BoolArm.icmp, BoolArm.icmp), (.icmp, .constant), (.constant, .icmp), (.constant, .constant)].map
-    fun (t, f) => (redundant_and_select_pattern t f).compile
+  #[
+    (BoolArm.icmp, BoolArm.icmp), (.icmp, .constant), (.constant, .icmp), (.constant, .constant)
+  ].map fun (t, f) => (redundant_and_select_pattern t f).compile
 
 /-! ### identity_combines -/
 
@@ -380,8 +382,10 @@ def AMinusBPlusBMinusC_pattern : Pattern OpCode :=
     (fun (type, a, c) => CreateProg.operation (.gmir .g_sub) #[a, c] #[type])
     (fun op => op)
 
-/-- `a + (b - (a + c))` → `b - c` when `aFirst` is set, and `a + (b - (c + a))` → `b - c`
-    otherwise. -/
+/--
+`a + (b - (a + c))` → `b - c` when `aFirst` is set, and `a + (b - (c + a))` → `b - c`
+otherwise.
+-/
 def APlusBMinusAPlusC_pattern (aFirst : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -461,26 +465,31 @@ A reassociation of two constants `c₁` and `c₂` around `a`: `root (inner a₁
 It becomes `result a (c₁ ∘ c₂)`, where `fold` computes `c₁ ∘ c₂`. When exactly one of `constFirst`
 and `constOuterLeft` is set, `a` ends up subtracted and it becomes `result (c₁ ∘ c₂) a` instead.
 -/
-def constant_reassoc_pattern (root inner result : GMIR) (constFirst constOuterLeft : Bool)
-    (fold : Int → Int → Int) : Pattern OpCode :=
+def constant_reassoc_pattern
+    (root inner result : GMIR) (constFirst constOuterLeft : Bool) (fold : Int → Int → Int)
+    : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType)
       let a ← MatchProg.value type
       let c₁ ← matchConstant type
       let c₂ ← matchConstant type
-      let innerOp ← MatchProg.operation (.gmir inner)
+      let innerOp ←
+        MatchProg.operation (.gmir inner)
           (if constFirst then #[c₁.res[0]!, a] else #[a, c₁.res[0]!]) #[type]
-      let _ ← MatchProg.root (.gmir root)
-          (if constOuterLeft then #[c₂.res[0]!, innerOp.res[0]!]
-            else #[innerOp.res[0]!, c₂.res[0]!]) #[type]
+      let _ ←
+        MatchProg.root (.gmir root)
+          (if constOuterLeft then
+             #[c₂.res[0]!, innerOp.res[0]!]
+           else
+             #[innerOp.res[0]!, c₂.res[0]!])
+          #[type]
       return (type, a, c₁.properties, c₂.properties))
     (fun (type, a, c₁, c₂) => do
-      let folded ← createConstantWith type (c₁, c₂) fun (c₁, c₂) =>
-        fold c₁.bits.toInt c₂.bits.toInt
+      let folded ← createConstantWith type (c₁, c₂) fun (c₁, c₂) => fold c₁.bits.toInt c₂.bits.toInt
       CreateProg.operation (.gmir result)
-          (if constFirst != constOuterLeft then #[folded.res[0]!, a] else #[a, folded.res[0]!])
-          #[type])
+        (if constFirst != constOuterLeft then #[folded.res[0]!, a] else #[a, folded.res[0]!])
+        #[type])
     (fun op => op)
 
 /-- `(a + c₁) - c₂` → `a + (c₁ - c₂)`. -/
@@ -520,8 +529,10 @@ def sub_of_mul_const_pattern : Pattern OpCode :=
       CreateProg.operation (.gmir .g_add) #[a, mul.res[0]!] #[type])
     (fun op => op)
 
-/-- `x * -1` → `0 - x`. `x * -1` overflows as a signed integer exactly when `0 - x` does, for
-    `x` the minimum signed value, so `nsw` carries over; `nuw` does not. -/
+/--
+`x * -1` → `0 - x`. `x * -1` overflows as a signed integer exactly when `0 - x` does, for
+`x` the minimum signed value, so `nsw` carries over; `nuw` does not.
+-/
 def mul_by_neg_one_pattern : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -532,13 +543,16 @@ def mul_by_neg_one_pattern : Pattern OpCode :=
       return (type, x, root.properties))
     (fun (type, x, mulProps) => do
       let zero ← createConstant type 0
-      let subProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub)))
-          mulProps fun props => some { nsw := props.nsw, nuw := false }
+      let subProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub))) mulProps
+          fun props => some { nsw := props.nsw, nuw := false }
       CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
     (fun op => op)
 
-/-- `a + ((0 - b) << c)` → `a - (b << c)`, and the same with the operands of the addition swapped
-    when `shiftFirst` is set. -/
+/--
+`a + ((0 - b) << c)` → `a - (b << c)`, and the same with the operands of the addition swapped
+when `shiftFirst` is set.
+-/
 def add_shift_pattern (shiftFirst : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -550,16 +564,19 @@ def add_shift_pattern (shiftFirst : Bool) : Pattern OpCode :=
       let zero ← matchConstant type (·.bits = 0)
       let neg ← MatchProg.operation (.gmir .g_sub) #[zero.res[0]!, b] #[type]
       let shl ← MatchProg.operation (.gmir .g_shl) #[neg.res[0]!, c] #[type]
-      let _ ← MatchProg.root (.gmir .g_add)
-          (if shiftFirst then #[shl.res[0]!, a] else #[a, shl.res[0]!]) #[type]
+      let _ ←
+        MatchProg.root (.gmir .g_add) (if shiftFirst then #[shl.res[0]!, a] else #[a, shl.res[0]!])
+          #[type]
       return (type, a, b, c))
     (fun (type, a, b, c) => do
       let shl ← CreateProg.operation (.gmir .g_shl) #[b, c] #[type]
       CreateProg.operation (.gmir .g_sub) #[a, shl.res[0]!] #[type])
     (fun op => op)
 
-/-- `(x + -1) ^ -1` → `0 - x`. The addition and the subtraction overflow in the same cases, so the
-    flags carry over. -/
+/--
+`(x + -1) ^ -1` → `0 - x`. The addition and the subtraction overflow in the same cases, so the
+flags carry over.
+-/
 def NotAPlusNegOne_pattern : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -572,8 +589,9 @@ def NotAPlusNegOne_pattern : Pattern OpCode :=
       return (type, x, add.properties))
     (fun (type, x, addProps) => do
       let zero ← createConstant type 0
-      let subProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub)))
-          addProps fun props => some { nsw := props.nsw, nuw := props.nuw }
+      let subProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub))) addProps
+          fun props => some { nsw := props.nsw, nuw := props.nuw }
       CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
     (fun op => op)
 
@@ -619,8 +637,10 @@ def xor_of_and_with_same_reg_pattern : Pattern OpCode :=
       CreateProg.operation (.gmir .g_and) #[not.res[0]!, y] #[type])
     (fun op => op)
 
-/-- `(x & (y ^ -1)) | y` → `x | y` for `(outer, inner)` = `(g_or, g_and)`, and
-    `(x | (y ^ -1)) & y` → `x & y` for `(g_and, g_or)`. -/
+/--
+`(x & (y ^ -1)) | y` → `x | y` for `(outer, inner)` = `(g_or, g_and)`, and
+`(x | (y ^ -1)) & y` → `x & y` for `(g_and, g_or)`.
+-/
 def or_and_xor_to_or_pattern (outer inner : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -635,8 +655,10 @@ def or_and_xor_to_or_pattern (outer inner : GMIR) : Pattern OpCode :=
     (fun (type, x, y) => CreateProg.operation (.gmir outer) #[x, y] #[type])
     (fun op => op)
 
-/-- `(x & y) | (y ^ -1)` → `x | (y ^ -1)` for `(outer, inner)` = `(g_or, g_and)`, and
-    `(x | y) & (y ^ -1)` → `x & (y ^ -1)` for `(g_and, g_or)`. -/
+/--
+`(x & y) | (y ^ -1)` → `x | (y ^ -1)` for `(outer, inner)` = `(g_or, g_and)`, and
+`(x | y) & (y ^ -1)` → `x & (y ^ -1)` for `(g_and, g_or)`.
+-/
 def or_and_xor_to_xor_or_pattern (outer inner : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -651,8 +673,10 @@ def or_and_xor_to_xor_or_pattern (outer inner : GMIR) : Pattern OpCode :=
     (fun (type, x, not) => CreateProg.operation (.gmir outer) #[x, not] #[type])
     (fun op => op)
 
-/-- `(x & y) | x` → `x`. `andLeft` puts the `g_and` on the left of the `g_or`, and `xFirst` puts `x`
-    on the left of the `g_and`. -/
+/--
+`(x & y) | x` → `x`. `andLeft` puts the `g_and` on the left of the `g_or`, and `xFirst` puts `x`
+on the left of the `g_and`.
+-/
 def combine_or_of_and_pattern (andLeft xFirst : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -660,15 +684,18 @@ def combine_or_of_and_pattern (andLeft xFirst : Bool) : Pattern OpCode :=
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let and ← MatchProg.operation (.gmir .g_and) (if xFirst then #[x, y] else #[y, x]) #[type]
-      let _ ← MatchProg.root (.gmir .g_or)
-          (if andLeft then #[and.res[0]!, x] else #[x, and.res[0]!]) #[type]
+      let _ ←
+        MatchProg.root (.gmir .g_or) (if andLeft then #[and.res[0]!, x] else #[x, and.res[0]!])
+          #[type]
       return x)
     pure (fun x => x)
 
 /-! ### simplify_neg_minmax -/
 
-/-- `0 - (max a, (0 - a))` → `min a, (0 - a)` for `(max, min)` an opposite pair of `g_smax`,
-    `g_smin`, `g_umax` and `g_umin`. -/
+/--
+`0 - (max a, (0 - a))` → `min a, (0 - a)` for `(max, min)` an opposite pair of `g_smax`,
+`g_smin`, `g_umax` and `g_umin`.
+-/
 def simplify_neg_minmax_pattern (minmax opposite : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -687,8 +714,14 @@ def simplify_neg_minmax_pattern (minmax opposite : GMIR) : Pattern OpCode :=
 
 /-- The predicate of `icmp pred y x` that is equivalent to `icmp pred x y`. -/
 def swapIntPred : Data.LLVM.IntPred → Data.LLVM.IntPred
-  | .slt => .sgt | .sgt => .slt | .sle => .sge | .sge => .sle
-  | .ult => .ugt | .ugt => .ult | .ule => .uge | .uge => .ule
+  | .slt => .sgt
+  | .sgt => .slt
+  | .sle => .sge
+  | .sge => .sle
+  | .ult => .ugt
+  | .ugt => .ult
+  | .ule => .uge
+  | .uge => .ule
   | pred => pred
 
 /-- `icmp pred c, x` → `icmp (swapIntPred pred) x, c` for a constant `c` and a non-constant `x`. -/
@@ -700,17 +733,21 @@ def canonicalize_icmp_pattern : Pattern OpCode :=
       let x ← MatchProg.value type
       let c ← matchConstant type
       let root ← MatchProg.root (.gmir .g_icmp) #[c.res[0]!, x] #[resType]
-      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op =>
-        guard !((op.getOperands! ctx)[1]!.isConstantLike ctx)
+      let () ←
+        MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op =>
+          guard !((op.getOperands! ctx)[1]!.isConstantLike ctx)
       return (resType, x, c.res[0]!, root.properties))
     (fun (resType, x, c, icmpProps) => do
-      let swappedProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_icmp)))
-          icmpProps fun props => some { predicate := swapIntPred props.predicate }
+      let swappedProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_icmp))) icmpProps
+          fun props => some { predicate := swapIntPred props.predicate }
       CreateProg.operation (.gmir .g_icmp) #[x, c] #[resType] swappedProps)
     (fun op => op)
 
-/-- `(icmp pred x, y) ^ true` → `icmp inverse x, y`. A `g_icmp` result wider than `i1` is `0` or `1`,
-    so `true` is the constant `1` at any width. -/
+/--
+`(icmp pred x, y) ^ true` → `icmp inverse x, y`. A `g_icmp` result wider than `i1` is `0` or `1`,
+so `true` is the constant `1` at any width.
+-/
 def not_cmp_fold_pattern (pred inverse : Data.LLVM.IntPred) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -727,10 +764,12 @@ def not_cmp_fold_pattern (pred inverse : Data.LLVM.IntPred) : Pattern OpCode :=
       CreateProg.operation (.gmir .g_icmp) #[x, y] #[type] props)
     (fun op => op)
 
-/-- `icmp pred (x op y), x` → `icmp pred y, 0` for `op` ∈ {`g_add`, `g_sub`, `g_xor`} and `pred`
-    ∈ {`eq`, `ne`}. -/
-def redundant_binop_in_equality_pattern (opcode : GMIR) (pred : Data.LLVM.IntPred) :
-    Pattern OpCode :=
+/--
+`icmp pred (x op y), x` → `icmp pred y, 0` for `op` ∈ {`g_add`, `g_sub`, `g_xor`} and `pred`
+∈ {`eq`, `ne`}.
+-/
+def redundant_binop_in_equality_pattern (opcode : GMIR) (pred : Data.LLVM.IntPred)
+    : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType)
@@ -738,16 +777,17 @@ def redundant_binop_in_equality_pattern (opcode : GMIR) (pred : Data.LLVM.IntPre
       let x ← MatchProg.value type
       let y ← MatchProg.value type
       let binop ← MatchProg.operation (.gmir opcode) #[x, y] #[type]
-      let root ← MatchProg.root (.gmir .g_icmp) #[binop.res[0]!, x] #[resType]
-          (·.predicate = pred)
+      let root ← MatchProg.root (.gmir .g_icmp) #[binop.res[0]!, x] #[resType] (·.predicate = pred)
       return (type, resType, y, root.properties))
     (fun (type, resType, y, icmpProps) => do
       let zero ← createConstant type 0
       CreateProg.operation (.gmir .g_icmp) #[y, zero.res[0]!] #[resType] icmpProps)
     (fun op => op)
 
-/-- `(x == 0) & (y == 0)` → `(x | y) == 0` for `(logic, pred)` = `(g_and, eq)`, and
-    `(x != 0) | (y != 0)` → `(x | y) != 0` for `(g_or, ne)`. -/
+/--
+`(x == 0) & (y == 0)` → `(x | y) == 0` for `(logic, pred)` = `(g_and, eq)`, and
+`(x != 0) | (y != 0)` → `(x | y) != 0` for `(g_or, ne)`.
+-/
 def double_icmp_zero_pattern (logic : GMIR) (pred : Data.LLVM.IntPred) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -757,10 +797,10 @@ def double_icmp_zero_pattern (logic : GMIR) (pred : Data.LLVM.IntPred) : Pattern
       let y ← MatchProg.value opType
       let zeroX ← matchConstant opType (·.bits = 0)
       let zeroY ← matchConstant opType (·.bits = 0)
-      let cmpX ← MatchProg.operation (.gmir .g_icmp) #[x, zeroX.res[0]!] #[type]
-          (·.predicate = pred)
-      let cmpY ← MatchProg.operation (.gmir .g_icmp) #[y, zeroY.res[0]!] #[type]
-          (·.predicate = pred)
+      let cmpX ←
+        MatchProg.operation (.gmir .g_icmp) #[x, zeroX.res[0]!] #[type] (·.predicate = pred)
+      let cmpY ←
+        MatchProg.operation (.gmir .g_icmp) #[y, zeroY.res[0]!] #[type] (·.predicate = pred)
       let _ ← MatchProg.root (.gmir logic) #[cmpX.res[0]!, cmpY.res[0]!] #[type]
       return (opType, type, x, y, zeroX.res[0]!, cmpX.properties))
     (fun (opType, type, x, y, zero, icmpProps) => do
@@ -782,8 +822,10 @@ def trunc_of_ext_pattern (ext : GMIR) : Pattern OpCode :=
       return x)
     pure (fun x => x)
 
-/-- `ext (ext x)` → `ext x`, for `ext` ∈ {`g_zext`, `g_sext`}. The new extension has no `nneg`: the
-    outer extension's `nneg` holds for the already extended operand, not for `x`. -/
+/--
+`ext (ext x)` → `ext x`, for `ext` ∈ {`g_zext`, `g_sext`}. The new extension has no `nneg`: the
+outer extension's `nneg` holds for the already extended operand, not for `x`.
+-/
 def ext_of_ext_pattern (ext : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -799,8 +841,10 @@ def ext_of_ext_pattern (ext : GMIR) : Pattern OpCode :=
 
 /-! ### bitreverse_shift -/
 
-/-- `bitreverse ((bitreverse x) shift y)` → `x opposite y`, for `(shift, opposite)` =
-    `(g_shl, g_lshr)` or `(g_lshr, g_shl)`. -/
+/--
+`bitreverse ((bitreverse x) shift y)` → `x opposite y`, for `(shift, opposite)` =
+`(g_shl, g_lshr)` or `(g_lshr, g_shl)`.
+-/
 def bitreverse_shift_pattern (shift opposite : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -815,12 +859,14 @@ def bitreverse_shift_pattern (shift opposite : GMIR) : Pattern OpCode :=
     (fun (type, x, y) => CreateProg.operation (.gmir opposite) #[x, y] #[type])
     (fun op => op)
 
-/-- Match the funnel shift `fsh x, y, amt` whose amount `amt` is a `g_constant`, returning `x`, `y`,
-    the amount's type and properties, and the result type. -/
-def matchFunnelShiftConstAmt (fsh : GMIR) :
-    MatchProg.Builder (Handle OpCode .value × Handle OpCode .value ×
-      Handle OpCode .type × Handle OpCode (.prop (.gmir .g_constant)) ×
-      Handle OpCode .type) := do
+/--
+Match the funnel shift `fsh x, y, amt` whose amount `amt` is a `g_constant`, returning `x`, `y`,
+the amount's type and properties, and the result type.
+-/
+def matchFunnelShiftConstAmt (fsh : GMIR)
+    : MatchProg.Builder
+      (Handle OpCode .value × Handle OpCode .value × Handle OpCode .type
+        × Handle OpCode (.prop (.gmir .g_constant)) × Handle OpCode .type) := do
   let xType ← MatchProg.type (Attr := TypeAttr)
   let x ← MatchProg.value xType
   let yType ← MatchProg.type (Attr := TypeAttr)
@@ -840,8 +886,7 @@ def funnel_shift_zero_pattern (fsh : GMIR) (keepRight : Bool) : Pattern OpCode :
       let (x, y, _, amtProps, _) ← matchFunnelShiftConstAmt fsh
       MatchProg.matchNative amtProps fun props => props.bits = 0
       return if keepRight then y else x)
-    pure
-    (fun kept => kept)
+    pure (fun kept => kept)
 
 def funnel_shift_right_zero : CompiledPattern OpCode :=
   (funnel_shift_zero_pattern .g_fshr true).compile
@@ -854,12 +899,15 @@ def funnel_shift_left_zero : CompiledPattern OpCode :=
   A funnel shift amount is taken modulo the bit-width, so an over-large constant
   amount is reduced to its residue. -/
 
-/-- The properties of the amount `C % bw` that replaces the unsigned constant amount `C` of a funnel
-    shift of type `type` (with `bw` its width), if `C ≥ bw`. -/
-def overshiftAmount? (props : GMIRConstantProperties) (type : TypeAttr) :
-    Option GMIRConstantProperties := do
+/--
+The properties of the amount `C % bw` that replaces the unsigned constant amount `C` of a funnel
+shift of type `type` (with `bw` its width), if `C ≥ bw`.
+-/
+def overshiftAmount? (props : GMIRConstantProperties) (type : TypeAttr)
+    : Option GMIRConstantProperties := do
   let c := props.bits.toNat
-  let .integerType aty := type.val | none
+  let .integerType aty := type.val
+    | none
   let bw := aty.bitwidth
   if c < bw then none
   return { value := .ofInt (c % bw : Nat) props.value.type }
@@ -868,13 +916,13 @@ def funnel_shift_overshift_pattern (fsh : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
       let (x, y, amtType, amtProps, resultType) ← matchFunnelShiftConstAmt fsh
-      MatchProg.matchNative (amtProps, resultType)
-        fun (props, type) => (overshiftAmount? props type).isSome
+      MatchProg.matchNative (amtProps, resultType) fun (props, type) =>
+        (overshiftAmount? props type).isSome
       return (x, y, amtType, amtProps, resultType))
     (fun (x, y, amtType, amtProps, resultType) => do
-      let newAmtProps ← CreateProg.applyNative
-          (Outputs := Handle OpCode (.prop (.gmir .g_constant))) (amtProps, resultType)
-          fun (props, type) => overshiftAmount? props type
+      let newAmtProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_constant)))
+          (amtProps, resultType) fun (props, type) => overshiftAmount? props type
       let newAmt ← CreateProg.operation (.gmir .g_constant) #[] #[amtType] newAmtProps
       CreateProg.operation (.gmir fsh) #[x, y, newAmt.res[0]!] #[resultType])
     (fun op => op)
@@ -893,10 +941,11 @@ def funnel_shift_overshift_r : CompiledPattern OpCode :=
   the existing funnel-shift value. G_OR is commutative: both operand orders are
   handled. -/
 
-/-- `or (fsh …) (shift x, y)` (or `or (shift x, y) (fsh …)` unless `fshFirst`) -> `fsh …`, where
-    `fsh` is `fshl x, z, y` if `left` and `fshr z, x, y` otherwise. -/
-def funnel_shift_or_shift_pattern (fsh shift : GMIR) (left fshFirst : Bool) :
-    Pattern OpCode :=
+/--
+`or (fsh …) (shift x, y)` (or `or (shift x, y) (fsh …)` unless `fshFirst`) -> `fsh …`, where
+`fsh` is `fshl x, z, y` if `left` and `fshr z, x, y` otherwise.
+-/
+def funnel_shift_or_shift_pattern (fsh shift : GMIR) (left fshFirst : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
       let xType ← MatchProg.type (Attr := TypeAttr)
@@ -906,36 +955,43 @@ def funnel_shift_or_shift_pattern (fsh shift : GMIR) (left fshFirst : Bool) :
       let zType ← MatchProg.type (Attr := TypeAttr)
       let z ← MatchProg.value zType
       let fshType ← MatchProg.type (Attr := TypeAttr)
-      let fshOp ← MatchProg.operation (.gmir fsh)
-        (if left then #[x, z, y] else #[z, x, y]) #[fshType]
+      let fshOp ←
+        MatchProg.operation (.gmir fsh) (if left then #[x, z, y] else #[z, x, y]) #[fshType]
       let shiftType ← MatchProg.type (Attr := TypeAttr)
       let shiftOp ← MatchProg.operation (.gmir shift) #[x, y] #[shiftType]
       let orType ← MatchProg.type (Attr := TypeAttr)
-      let _ ← MatchProg.root (.gmir .g_or)
-        (if fshFirst then #[fshOp.res[0]!, shiftOp.res[0]!] else #[shiftOp.res[0]!, fshOp.res[0]!])
-        #[orType]
+      let _ ←
+        MatchProg.root (.gmir .g_or)
+          (if fshFirst then
+             #[fshOp.res[0]!, shiftOp.res[0]!]
+           else
+             #[shiftOp.res[0]!, fshOp.res[0]!])
+          #[orType]
       return fshOp.res[0]!)
-    pure
-    (fun kept => kept)
+    pure (fun kept => kept)
 
 /-- Tries the funnel shift as the first `or` operand, then as the second. -/
 def funnel_shift_or_shift_to_funnel_shift_left : CompiledPattern OpCode :=
   ⟨RewritePattern.GreedyRewritePattern <| #[
     (funnel_shift_or_shift_pattern .g_fshl .g_shl true true).compile,
-    (funnel_shift_or_shift_pattern .g_fshl .g_shl true false).compile].map (·.run)⟩
+    (funnel_shift_or_shift_pattern .g_fshl .g_shl true false).compile
+  ].map (·.run)⟩
 
 /-- Tries the funnel shift as the first `or` operand, then as the second. -/
 def funnel_shift_or_shift_to_funnel_shift_right : CompiledPattern OpCode :=
   ⟨RewritePattern.GreedyRewritePattern <| #[
     (funnel_shift_or_shift_pattern .g_fshr .g_lshr false true).compile,
-    (funnel_shift_or_shift_pattern .g_fshr .g_lshr false false).compile].map (·.run)⟩
+    (funnel_shift_or_shift_pattern .g_fshr .g_lshr false false).compile
+  ].map (·.run)⟩
 
 /-! ### Power-of-two strength reductions -/
 
-/-- `udiv x, 2^k` → `lshr x, k`, with the divisor read as an unsigned integer. Unlike LLVM, which
-    keeps an `exact` division as an `exact` shift, the `exact` flag is dropped for simplicity, as in
-    `sdiv_exact_by_pow2_pattern`.
-    https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/CodeGen/GlobalISel/CombinerHelper.cpp#L6171-L6183 -/
+/--
+`udiv x, 2^k` → `lshr x, k`, with the divisor read as an unsigned integer. Unlike LLVM, which
+keeps an `exact` division as an `exact` shift, the `exact` flag is dropped for simplicity, as in
+`sdiv_exact_by_pow2_pattern`.
+https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/CodeGen/GlobalISel/CombinerHelper.cpp#L6171-L6183
+-/
 def udiv_by_pow2_pattern : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -1018,8 +1074,9 @@ def mul_to_shl_pattern : Pattern OpCode :=
       return (type, x, c.properties, root.properties))
     (fun (type, x, c, mulProps) => do
       let k ← createConstantWith type c fun c => c.log2?.get!
-      let shlProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_shl)))
-          mulProps fun props => some { nsw := props.nsw, nuw := props.nuw }
+      let shlProps ←
+        CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_shl))) mulProps
+          fun props => some { nsw := props.nsw, nuw := props.nuw }
       CreateProg.operation (.gmir .g_shl) #[x, k.res[0]!] #[type] shlProps)
     (fun op => op)
 
@@ -1040,8 +1097,8 @@ def urem_pow2_to_mask_pattern : Pattern OpCode :=
 /-! ### constant_fold_binops -/
 
 /-- `c₁ op c₂` → the constant `fold c₁ c₂`, at the width of the constants. -/
-def constant_fold_binop_pattern (opcode : GMIR)
-    (fold : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) : Pattern OpCode :=
+def constant_fold_binop_pattern (opcode : GMIR) (fold : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w)
+    : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType)
@@ -1074,8 +1131,10 @@ def select_same_val_pattern : Pattern OpCode :=
       return x)
     pure (fun x => x)
 
-/-- `c ? x : y` → `x` for a nonzero constant `c` when `nonzero` is set, and `0 ? x : y` → `y`
-    otherwise. -/
+/--
+`c ? x : y` → `x` for a nonzero constant `c` when `nonzero` is set, and `0 ? x : y` → `y`
+otherwise.
+-/
 def select_constant_cmp_pattern (nonzero : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -1089,8 +1148,8 @@ def select_constant_cmp_pattern (nonzero : Bool) : Pattern OpCode :=
     pure (fun v => v)
 
 /-- `(icmp pred x, y) ? x : y` → `minmax x, y`, if `minmax` is legal for the type. -/
-def select_to_iminmax_pattern (info : LegalizerInfo) (pred : Data.LLVM.IntPred) (minmax : GMIR) :
-    Pattern OpCode :=
+def select_to_iminmax_pattern (info : LegalizerInfo) (pred : Data.LLVM.IntPred) (minmax : GMIR)
+    : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType)
@@ -1105,9 +1164,11 @@ def select_to_iminmax_pattern (info : LegalizerInfo) (pred : Data.LLVM.IntPred) 
     (fun (type, x, y) => CreateProg.operation (.gmir minmax) #[x, y] #[type])
     (fun op => op)
 
-/-- `cast (c ? x : y)` → `c ? (cast x) : (cast y)` for `cast` ∈ {`g_zext`, `g_trunc`}, if the new
-    `g_select` is legal. As in LLVM, the new casts get no flags. Unlike LLVM, the `g_select` may
-    have other uses. -/
+/--
+`cast (c ? x : y)` → `c ? (cast x) : (cast y)` for `cast` ∈ {`g_zext`, `g_trunc`}, if the new
+`g_select` is legal. As in LLVM, the new casts get no flags. Unlike LLVM, the `g_select` may
+have other uses.
+-/
 def select_of_cast_pattern (info : LegalizerInfo) (cast : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -1131,11 +1192,12 @@ def select_of_cast_pattern (info : LegalizerInfo) (cast : GMIR) : Pattern OpCode
 /-- The select combines, which take the `LegalizerInfo` of the target. -/
 def selectCombines (info : LegalizerInfo) : Array (CompiledPattern OpCode) :=
   let patterns : Array (Pattern OpCode) :=
-  #[select_same_val_pattern, select_constant_cmp_pattern true, select_constant_cmp_pattern false] ++
-  #[(Data.LLVM.IntPred.ugt, GMIR.g_umax), (.uge, .g_umax), (.sgt, .g_smax), (.sge, .g_smax),
-    (.ult, .g_umin), (.ule, .g_umin), (.slt, .g_smin), (.sle, .g_smin)].map
-      (fun (pred, minmax) => select_to_iminmax_pattern info pred minmax) ++
-  #[select_of_cast_pattern info .g_zext, select_of_cast_pattern info .g_trunc]
+    #[select_same_val_pattern, select_constant_cmp_pattern true, select_constant_cmp_pattern false]
+      ++ #[
+        (Data.LLVM.IntPred.ugt, GMIR.g_umax), (.uge, .g_umax), (.sgt, .g_smax), (.sge, .g_smax),
+        (.ult, .g_umin), (.ule, .g_umin), (.slt, .g_smin), (.sle, .g_smin)
+      ].map (fun (pred, minmax) => select_to_iminmax_pattern info pred minmax)
+      ++ #[select_of_cast_pattern info .g_zext, select_of_cast_pattern info .g_trunc]
   patterns.map (·.compile)
 
 /-! ### match_selects : `tryFoldSelectOfConstants`
@@ -1150,17 +1212,22 @@ condition could not produce, and values wider than 64 bits, whose extensions the
 not lower.
 -/
 
-/-- What the select of constants rewrites read: the type of the values, the type of the condition,
-    the condition, the constant false value, and the properties of the true and false constants. -/
+/--
+What the select of constants rewrites read: the type of the values, the type of the condition,
+the condition, the constant false value, and the properties of the true and false constants.
+-/
 abbrev SelectOfConstants :=
-  Handle OpCode .type × Handle OpCode .type × Handle OpCode .value × Handle OpCode .value ×
-    Handle OpCode (.prop (.gmir .g_constant)) × Handle OpCode (.prop (.gmir .g_constant))
+  Handle OpCode .type × Handle OpCode .type × Handle OpCode .value × Handle OpCode .value
+    × Handle OpCode (.prop (.gmir .g_constant)) × Handle OpCode (.prop (.gmir .g_constant))
 
-/-- `c ? T : F` → `rewrite`, for an `i1` condition `c` and constants `T` and `F` of a type of at
-    most 64 bits and wider than `i1`, when `pred T F` holds. -/
+/--
+`c ? T : F` → `rewrite`, for an `i1` condition `c` and constants `T` and `F` of a type of at
+most 64 bits and wider than `i1`, when `pred T F` holds.
+-/
 def select_of_constants_pattern
     (pred : GMIRConstantProperties → GMIRConstantProperties → Bool)
-    (rewrite : SelectOfConstants → CreateProg.Builder CreatedOpHandle) : Pattern OpCode :=
+    (rewrite : SelectOfConstants → CreateProg.Builder CreatedOpHandle)
+    : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType) fun t => 1 < t.bitwidth && t.bitwidth ≤ 64
@@ -1171,64 +1238,76 @@ def select_of_constants_pattern
       let _ ← MatchProg.root (.gmir .g_select) #[c, t.res[0]!, f.res[0]!] #[type]
       MatchProg.matchNative (t.properties, f.properties) fun (t, f) => pred t f
       return (type, condType, c, f.res[0]!, t.properties, f.properties))
-    rewrite
-    (fun op => op)
+    rewrite (fun op => op)
 
-/-- The combines of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
-    `c ? 1 : 0` also has the form `c ? C : C - 1`, and the first match wins. -/
+/--
+The combines of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
+`c ? 1 : 0` also has the form `c ? C : C - 1`, and the first match wins.
+-/
 def selectOfConstantsCombines : Array (CompiledPattern OpCode) :=
   let patterns : Array (Pattern OpCode) := #[
     -- `c ? 1 : 0` → `zext c`
-    select_of_constants_pattern (fun t f => t.isOne && f.isZero)
+    select_of_constants_pattern
+      (fun t f => t.isOne && f.isZero)
       fun (type, _, c, _, _, _) => CreateProg.operation (.gmir .g_zext) #[c] #[type],
     -- `c ? -1 : 0` → `sext c`
-    select_of_constants_pattern (fun t f => t.isAllOnes && f.isZero)
+    select_of_constants_pattern
+      (fun t f => t.isAllOnes && f.isZero)
       fun (type, _, c, _, _, _) => CreateProg.operation (.gmir .g_sext) #[c] #[type],
     -- `c ? 0 : 1` → `zext (not c)`
-    select_of_constants_pattern (fun t f => t.isZero && f.isOne)
+    select_of_constants_pattern
+      (fun t f => t.isZero && f.isOne)
       fun (type, condType, c, _, _, _) => do
         let notC ← createNot condType c
         CreateProg.operation (.gmir .g_zext) #[notC.res[0]!] #[type],
     -- `c ? 0 : -1` → `sext (not c)`
-    select_of_constants_pattern (fun t f => t.isZero && f.isAllOnes)
+    select_of_constants_pattern
+      (fun t f => t.isZero && f.isAllOnes)
       fun (type, condType, c, _, _, _) => do
         let notC ← createNot condType c
         CreateProg.operation (.gmir .g_sext) #[notC.res[0]!] #[type],
     -- `c ? C : C - 1` → `add (zext c), C - 1`
-    select_of_constants_pattern (fun t f => t.isOffsetOf f 1)
+    select_of_constants_pattern
+      (fun t f => t.isOffsetOf f 1)
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_zext) #[c] #[type]
         CreateProg.operation (.gmir .g_add) #[ext.res[0]!, f] #[type],
     -- `c ? C : C + 1` → `add (sext c), C + 1`
-    select_of_constants_pattern (fun t f => t.isOffsetOf f (-1))
+    select_of_constants_pattern
+      (fun t f => t.isOffsetOf f (-1))
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_sext) #[c] #[type]
         CreateProg.operation (.gmir .g_add) #[ext.res[0]!, f] #[type],
     -- `c ? 2^k : 0` → `shl (zext c), k`
-    select_of_constants_pattern (fun t f => t.ulog2?.isSome && f.isZero)
+    select_of_constants_pattern
+      (fun t f => t.ulog2?.isSome && f.isZero)
       fun (type, _, c, _, t, _) => do
         let ext ← CreateProg.operation (.gmir .g_zext) #[c] #[type]
         let k ← createLog2 type t
         CreateProg.operation (.gmir .g_shl) #[ext.res[0]!, k.res[0]!] #[type],
     -- `c ? 0 : 2^k` → `shl (zext (not c)), k`
-    select_of_constants_pattern (fun t f => t.isZero && f.ulog2?.isSome)
+    select_of_constants_pattern
+      (fun t f => t.isZero && f.ulog2?.isSome)
       fun (type, condType, c, _, _, f) => do
         let notC ← createNot condType c
         let ext ← CreateProg.operation (.gmir .g_zext) #[notC.res[0]!] #[type]
         let k ← createLog2 type f
         CreateProg.operation (.gmir .g_shl) #[ext.res[0]!, k.res[0]!] #[type],
     -- `c ? -1 : C` → `or (sext c), C`
-    select_of_constants_pattern (fun t _ => t.isAllOnes)
+    select_of_constants_pattern
+      (fun t _ => t.isAllOnes)
       fun (type, _, c, f, _, _) => do
         let ext ← CreateProg.operation (.gmir .g_sext) #[c] #[type]
         CreateProg.operation (.gmir .g_or) #[ext.res[0]!, f] #[type],
     -- `c ? C : -1` → `or (sext (not c)), C`
-    select_of_constants_pattern (fun _ f => f.isAllOnes)
+    select_of_constants_pattern
+      (fun _ f => f.isAllOnes)
       fun (type, condType, c, _, t, _) => do
         let notC ← createNot condType c
         let ext ← CreateProg.operation (.gmir .g_sext) #[notC.res[0]!] #[type]
         let constant ← createConstantWith type t fun t => t.value.value
-        CreateProg.operation (.gmir .g_or) #[ext.res[0]!, constant.res[0]!] #[type]]
+        CreateProg.operation (.gmir .g_or) #[ext.res[0]!, constant.res[0]!] #[type]
+  ]
   patterns.map (·.compile)
 
 /-! ### Selects of a binary operation on the other arm
@@ -1249,8 +1328,10 @@ The flags of `op` are dropped: they constrain `x` and `K` only when `c` holds, a
 also runs when it does not.
 -/
 
-/-- `c ? (op x, K) : x` → `op x, (c ? K : 0)`, and with the arms of the `g_select` exchanged when
-    `swapped` is set, `c ? x : (op x, K)` → `op x, (c ? 0 : K)`. -/
+/--
+`c ? (op x, K) : x` → `op x, (c ? K : 0)`, and with the arms of the `g_select` exchanged when
+`swapped` is set, `c ? x : (op x, K)` → `op x, (c ? 0 : K)`.
+-/
 def select_into_binop_pattern (opcode : GMIR) (swapped : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -1280,60 +1361,72 @@ def selectIntoBinopCombines : Array (CompiledPattern OpCode) :=
 /-- The combines above, in the order the combiner tries them. -/
 def combines : Array (CompiledPattern OpCode) :=
   let patterns : Array (Pattern OpCode) :=
-  (#[GMIR.g_shl, .g_lshr, .g_ashr, .g_and].flatMap fun hand =>
-      #[GMIR.g_and, .g_or, .g_xor].map (hoist_logic_op_pattern · hand)) ++
-  #[sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
-    sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
-    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
-    add_shift_pattern false, add_shift_pattern true] ++
-  (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
-      #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·)) ++
-  #[not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,
-    not_cmp_fold_pattern .ugt .ule, not_cmp_fold_pattern .uge .ult,
-    not_cmp_fold_pattern .ult .uge, not_cmp_fold_pattern .ule .ugt,
-    not_cmp_fold_pattern .sgt .sle, not_cmp_fold_pattern .sge .slt,
-    not_cmp_fold_pattern .slt .sge, not_cmp_fold_pattern .sle .sgt,
-    double_icmp_zero_pattern .g_and .eq, double_icmp_zero_pattern .g_or .ne,
-    NotAPlusNegOne_pattern, sub_one_from_sub_pattern,
-    APlusC1MinusC2_pattern, C2MinusAPlusC1_pattern, AMinusC1MinusC2_pattern,
-    C1MinusAMinusC2_pattern, AMinusC1PlusC2_pattern,
-    or_and_xor_to_xor_or_pattern .g_or .g_and, or_and_xor_to_xor_or_pattern .g_and .g_or,
-    combine_or_of_and_pattern true true, combine_or_of_and_pattern true false,
-    combine_or_of_and_pattern false true, combine_or_of_and_pattern false false,
-    AMinusBMinusC_pattern] ++
-  #[GMIR.g_shl, .g_lshr, .g_ashr, .g_mul].map binop_left_to_zero_pattern ++
-  #[simplify_neg_minmax_pattern .g_smax .g_smin, simplify_neg_minmax_pattern .g_umax .g_umin,
-    simplify_neg_minmax_pattern .g_smin .g_smax, simplify_neg_minmax_pattern .g_umin .g_umax,
-    trunc_of_ext_pattern .g_sext, ext_of_ext_pattern .g_zext, ext_of_ext_pattern .g_sext,
-    sub_of_mul_const_pattern, canonicalize_icmp_pattern,
-    bitreverse_shift_pattern .g_shl .g_lshr, bitreverse_shift_pattern .g_lshr .g_shl,
-    udiv_by_pow2_pattern, mul_to_shl_pattern, urem_pow2_to_mask_pattern] ++
-  #[constant_fold_binop_pattern .g_add (· + ·), constant_fold_binop_pattern .g_sub (· - ·),
-    constant_fold_binop_pattern .g_mul (· * ·),
-    constant_fold_binop_pattern .g_smin fun a b => if a.sle b then a else b,
-    constant_fold_binop_pattern .g_smax fun a b => if a.sle b then b else a,
-    constant_fold_binop_pattern .g_shl (· <<< ·)] ++
-  #[sub_minus_one_pattern] ++
-  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr].map right_identity_zero_pattern ++
-  #[right_identity_one_int_pattern, binop_same_val_pattern .g_and, binop_same_val_pattern .g_or,
-    same_val_zero_pattern .g_sub, same_val_zero_pattern .g_xor, binop_right_to_zero_pattern,
-    mul_by_neg_one_pattern, or_and_xor_to_or_pattern .g_or .g_and,
-    or_and_xor_to_or_pattern .g_and .g_or, add_sub_reg_0_pattern, add_sub_reg_1_pattern,
-    APlusBMinusCMinusB_pattern, AMinusBMinusCMinusC_pattern, ZeroMinusAPlusB_pattern,
-    APlusZeroMinusB_pattern, AMinusBPlusCMinusA_pattern, AMinusBPlusBMinusC_pattern,
-    APlusBMinusAPlusC_pattern true, APlusBMinusAPlusC_pattern false, AMinusZeroMinusB_pattern,
-    AMinusBMinusA_pattern]
+    (#[GMIR.g_shl, .g_lshr, .g_ashr, .g_and].flatMap fun hand =>
+        #[GMIR.g_and, .g_or, .g_xor].map (hoist_logic_op_pattern · hand))
+      ++ #[
+        sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
+        sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
+        xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
+        add_shift_pattern false, add_shift_pattern true
+      ]
+      ++ (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
+        #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·))
+      ++ #[
+        not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,
+        not_cmp_fold_pattern .ugt .ule, not_cmp_fold_pattern .uge .ult,
+        not_cmp_fold_pattern .ult .uge, not_cmp_fold_pattern .ule .ugt,
+        not_cmp_fold_pattern .sgt .sle, not_cmp_fold_pattern .sge .slt,
+        not_cmp_fold_pattern .slt .sge, not_cmp_fold_pattern .sle .sgt,
+        double_icmp_zero_pattern .g_and .eq, double_icmp_zero_pattern .g_or .ne,
+        NotAPlusNegOne_pattern, sub_one_from_sub_pattern,
+        APlusC1MinusC2_pattern, C2MinusAPlusC1_pattern, AMinusC1MinusC2_pattern,
+        C1MinusAMinusC2_pattern, AMinusC1PlusC2_pattern,
+        or_and_xor_to_xor_or_pattern .g_or .g_and, or_and_xor_to_xor_or_pattern .g_and .g_or,
+        combine_or_of_and_pattern true true, combine_or_of_and_pattern true false,
+        combine_or_of_and_pattern false true, combine_or_of_and_pattern false false,
+        AMinusBMinusC_pattern
+      ]
+      ++ #[GMIR.g_shl, .g_lshr, .g_ashr, .g_mul].map binop_left_to_zero_pattern
+      ++ #[
+        simplify_neg_minmax_pattern .g_smax .g_smin, simplify_neg_minmax_pattern .g_umax .g_umin,
+        simplify_neg_minmax_pattern .g_smin .g_smax, simplify_neg_minmax_pattern .g_umin .g_umax,
+        trunc_of_ext_pattern .g_sext, ext_of_ext_pattern .g_zext, ext_of_ext_pattern .g_sext,
+        sub_of_mul_const_pattern, canonicalize_icmp_pattern,
+        bitreverse_shift_pattern .g_shl .g_lshr, bitreverse_shift_pattern .g_lshr .g_shl,
+        udiv_by_pow2_pattern, mul_to_shl_pattern, urem_pow2_to_mask_pattern
+      ]
+      ++ #[
+        constant_fold_binop_pattern .g_add (· + ·), constant_fold_binop_pattern .g_sub (· - ·),
+        constant_fold_binop_pattern .g_mul (· * ·),
+        constant_fold_binop_pattern .g_smin fun a b => if a.sle b then a else b,
+        constant_fold_binop_pattern .g_smax fun a b => if a.sle b then b else a,
+        constant_fold_binop_pattern .g_shl (· <<< ·)
+      ]
+      ++ #[sub_minus_one_pattern]
+      ++ #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr].map
+        right_identity_zero_pattern
+      ++ #[
+        right_identity_one_int_pattern, binop_same_val_pattern .g_and, binop_same_val_pattern .g_or,
+        same_val_zero_pattern .g_sub, same_val_zero_pattern .g_xor, binop_right_to_zero_pattern,
+        mul_by_neg_one_pattern, or_and_xor_to_or_pattern .g_or .g_and,
+        or_and_xor_to_or_pattern .g_and .g_or, add_sub_reg_0_pattern, add_sub_reg_1_pattern,
+        APlusBMinusCMinusB_pattern, AMinusBMinusCMinusC_pattern, ZeroMinusAPlusB_pattern,
+        APlusZeroMinusB_pattern, AMinusBPlusCMinusA_pattern, AMinusBPlusBMinusC_pattern,
+        APlusBMinusAPlusC_pattern true, APlusBMinusAPlusC_pattern false, AMinusZeroMinusB_pattern,
+        AMinusBMinusA_pattern
+      ]
   patterns.map (·.compile)
 
 /-- The combines that run before RISC-V 64 legalization. -/
 def preLegalizerCombines : Array (CompiledPattern OpCode) :=
-  (#[udiv_by_pow2_pattern] ++
-    #[false, true].flatMap fun negative =>
-      #[sdiv_exact_by_pow2_pattern negative, sdiv_by_pow2_pattern negative]).map (·.compile) ++
-  selectOfConstantsCombines ++ selectIntoBinopCombines ++
-  #[funnel_shift_right_zero, funnel_shift_left_zero, funnel_shift_overshift_l,
-    funnel_shift_overshift_r, funnel_shift_or_shift_to_funnel_shift_left,
-    funnel_shift_or_shift_to_funnel_shift_right]
+  (#[udiv_by_pow2_pattern] ++ #[false, true].flatMap fun negative =>
+      #[sdiv_exact_by_pow2_pattern negative, sdiv_by_pow2_pattern negative]).map (·.compile)
+    ++ selectOfConstantsCombines ++ selectIntoBinopCombines
+    ++ #[
+      funnel_shift_right_zero, funnel_shift_left_zero, funnel_shift_overshift_l,
+      funnel_shift_overshift_r, funnel_shift_or_shift_to_funnel_shift_left,
+      funnel_shift_or_shift_to_funnel_shift_right
+    ]
 
 end
 

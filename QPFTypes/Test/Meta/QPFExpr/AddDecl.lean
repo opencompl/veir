@@ -31,10 +31,12 @@ The smallest call there is: no level parameters, no dead variables.
 run_meta addDecls (mkProj 0 (1 : Fin 2)) `QPFTypes.Test.Proj₁ []
 
 /-- info: QPFTypes.Test.Proj₁.Uncurried : TypeFun 2 -/
-#guard_msgs in #check Proj₁.Uncurried
+#guard_msgs in
+#check Proj₁.Uncurried
 
 /-- info: QPFTypes.Test.Proj₁ : CurriedTypeFun 2 -/
-#guard_msgs in #check Proj₁
+#guard_msgs in
+#check Proj₁
 
 /-- The uncurried declaration is defined by exactly the `QPFExpr` it was given. -/
 example : Proj₁.Uncurried = QPF.Prj (1 : Fin 2) := rfl
@@ -46,18 +48,22 @@ example (α β : Type) : Proj₁ α β = α := rfl
 -- Both instances are registered
 
 /-- info: Proj₁.Uncurried.instQPF -/
-#guard_msgs in #synth QPF Proj₁.Uncurried
+#guard_msgs in
+#synth QPF Proj₁.Uncurried
 
 /-- info: Proj₁.instQPF -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried Proj₁)
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried Proj₁)
 
 -- A projection is polynomial, so both `IsPolynomial` instances are registered too
 
 /-- info: Proj₁.Uncurried.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial Proj₁.Uncurried
+#guard_msgs in
+#synth QPF.IsPolynomial Proj₁.Uncurried
 
 /-- info: Proj₁.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried Proj₁)
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried Proj₁)
 
 /--
 Each `IsPolynomial` instance is indexed by the `QPF` instance that `addDecls`
@@ -78,16 +84,19 @@ parameter is named `u`.
 run_meta addDecls (mkProj (.param `u) (1 : Fin 2)) `QPFTypes.Test.PolyProj [`u]
 
 /-- info: QPFTypes.Test.PolyProj.{u} : CurriedTypeFun 2 -/
-#guard_msgs in #check PolyProj
+#guard_msgs in
+#check PolyProj
 
 example (α β : Type u) : PolyProj α β = α := rfl
 universe u in
 /-- info: PolyProj.instQPF -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried PolyProj.{u})
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried PolyProj.{u})
 
 universe u in
 /-- info: PolyProj.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried PolyProj.{u})
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried PolyProj.{u})
 
 /-!
 ## Dead variables
@@ -96,29 +105,35 @@ The `deadVars` are free variables of the local context that the `QPFExpr` may
 mention; all four declarations abstract over them, in the order given.
 -/
 
-run_meta Meta.withLocalDeclD `k (mkConst ``Nat) fun k =>
-  addDecls (mkConstant 0 1 (mkApp (mkConst ``Fin) k)) `QPFTypes.Test.DeadFin [] #[k]
+run_meta
+  Meta.withLocalDeclD `k (mkConst ``Nat) fun k =>
+    addDecls (mkConstant 0 1 (mkApp (mkConst ``Fin) k)) `QPFTypes.Test.DeadFin [] #[k]
 
 /-- info: QPFTypes.Test.DeadFin (k : Nat) : CurriedTypeFun 1 -/
-#guard_msgs in #check DeadFin
+#guard_msgs in
+#check DeadFin
 
 /-- info: QPFTypes.Test.DeadFin.Uncurried (k : Nat) : TypeFun 1 -/
-#guard_msgs in #check DeadFin.Uncurried
+#guard_msgs in
+#check DeadFin.Uncurried
 
 example (k : Nat) (α : Type) : DeadFin k α = Fin k := rfl
 variable (k : Nat) in
 /-- info: DeadFin.instQPF k -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried (DeadFin k))
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried (DeadFin k))
 
 -- The `IsPolynomial` instances abstract over the dead variables just the same.
 
 variable (k : Nat) in
 /-- info: DeadFin.Uncurried.instIsPolynomial k -/
-#guard_msgs in #synth QPF.IsPolynomial (DeadFin.Uncurried k)
+#guard_msgs in
+#synth QPF.IsPolynomial (DeadFin.Uncurried k)
 
 variable (k : Nat) in
 /-- info: DeadFin.instIsPolynomial k -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried (DeadFin k))
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried (DeadFin k))
 
 /-!
 ## The instances carry executable code
@@ -145,22 +160,27 @@ run_meta do
   addDecls (← mkComp F Gs) `QPFTypes.Test.Comp₀ []
 
 /-- info: QPFTypes.Test.Comp₀ : CurriedTypeFun 1 -/
-#guard_msgs in #check Comp₀
+#guard_msgs in
+#check Comp₀
 
 example (α : Type) : Comp₀ α = α := rfl
 /-- info: Comp₀.Uncurried.instQPF -/
-#guard_msgs in #synth QPF Comp₀.Uncurried
+#guard_msgs in
+#synth QPF Comp₀.Uncurried
 
 /-- info: Comp₀.instQPF -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried Comp₀)
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried Comp₀)
 
 -- A composite of polynomial arguments is polynomial.
 
 /-- info: Comp₀.Uncurried.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial Comp₀.Uncurried
+#guard_msgs in
+#synth QPF.IsPolynomial Comp₀.Uncurried
 
 /-- info: Comp₀.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried Comp₀)
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried Comp₀)
 
 /--
 A composed instance is compiled just like the atomic one above. Note that this
@@ -181,44 +201,54 @@ binary constant functor on `Nat`, which ignores the recursive argument.
 run_meta addDecls (← mkFix (mkConstant 0 2 (mkConst ``Nat))) `QPFTypes.Test.FixNat []
 
 /-- info: QPFTypes.Test.FixNat : CurriedTypeFun 1 -/
-#guard_msgs in #check FixNat
+#guard_msgs in
+#check FixNat
 
 example : FixNat.Uncurried = QPF.Fix (QPF.Const 2 Nat) := rfl
 
 /-- info: FixNat.Uncurried.instQPF -/
-#guard_msgs in #synth QPF FixNat.Uncurried
+#guard_msgs in
+#synth QPF FixNat.Uncurried
 
 /-- info: FixNat.instQPF -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried FixNat)
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried FixNat)
 
 -- Taking the least fixpoint preserves polynomiality.
 
 /-- info: FixNat.Uncurried.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial FixNat.Uncurried
+#guard_msgs in
+#synth QPF.IsPolynomial FixNat.Uncurried
 
 /-- info: FixNat.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried FixNat)
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried FixNat)
 
 -- The greatest fixpoint behaves the same way.
 
 run_meta addDecls (← mkCofix (mkConstant 0 2 (mkConst ``Nat))) `QPFTypes.Test.CofixNat []
 
 /-- info: QPFTypes.Test.CofixNat : CurriedTypeFun 1 -/
-#guard_msgs in #check CofixNat
+#guard_msgs in
+#check CofixNat
 
 example : CofixNat.Uncurried = QPF.Cofix (QPF.Const 2 Nat) := rfl
 
 /-- info: CofixNat.Uncurried.instQPF -/
-#guard_msgs in #synth QPF CofixNat.Uncurried
+#guard_msgs in
+#synth QPF CofixNat.Uncurried
 
 /-- info: CofixNat.instQPF -/
-#guard_msgs in #synth QPF (TypeFun.ofCurried CofixNat)
+#guard_msgs in
+#synth QPF (TypeFun.ofCurried CofixNat)
 
 /-- info: CofixNat.Uncurried.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial CofixNat.Uncurried
+#guard_msgs in
+#synth QPF.IsPolynomial CofixNat.Uncurried
 
 /-- info: CofixNat.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried CofixNat)
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried CofixNat)
 
 -- A fixpoint of a composite is polynomial as well, so polynomiality survives
 -- being passed through more than one construction. `FixComp` is the fixpoint of
@@ -230,12 +260,15 @@ run_meta do
   addDecls (← mkFix (← mkComp F Gs)) `QPFTypes.Test.FixComp []
 
 /-- info: QPFTypes.Test.FixComp.Uncurried : TypeFun 1 -/
-#guard_msgs in #check FixComp.Uncurried
+#guard_msgs in
+#check FixComp.Uncurried
 
 /-- info: FixComp.Uncurried.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial FixComp.Uncurried
+#guard_msgs in
+#synth QPF.IsPolynomial FixComp.Uncurried
 
 /-- info: FixComp.instIsPolynomial -/
-#guard_msgs in #synth QPF.IsPolynomial (TypeFun.ofCurried FixComp)
+#guard_msgs in
+#synth QPF.IsPolynomial (TypeFun.ofCurried FixComp)
 
 end QPFTypes.Test

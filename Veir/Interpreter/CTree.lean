@@ -31,9 +31,8 @@ def ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [UBE -< E] : CTree E 
 
 /-- Undefined behavior does not run a subsequent computation. -/
 @[simp]
-theorem bind_ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} [UBE -< E]
-    (next : α → CTree E C β) :
-    CTree.bind ub next = ub := by
+theorem bind_ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} [UBE -< E] (next : α → CTree E C β)
+    : CTree.bind ub next = ub := by
   simp only [ub, CTree.trigger_def, Bind.bind, CTree.CTree.bind_vis]
   congr 1
   funext impossible
@@ -41,11 +40,11 @@ theorem bind_ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} [UBE -< E]
 
 /-- Explicit UB in the source permits any target behavior when the embedded event is UB. -/
 @[simp, grind .]
-theorem sim_ub {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type}
-    {C' : C'In → Type} [HasUB EIn] [UBE -< E]
+theorem sim_ub
+    {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [UBE -< E]
     (relation : α → β → Prop) (target : CTree E C α)
-    (isUB : HasUB.isUB (Subeffect.mapEff UBE E UBEIn.mk) := by trivial) :
-    Sim relation target (ub : CTree E C' β) := by
+    (isUB : HasUB.isUB (Subeffect.mapEff UBE E UBEIn.mk) := by trivial)
+    : Sim relation target (ub : CTree E C' β) := by
   simp only [ub, CTree.trigger_def, Bind.bind, CTree.CTree.bind_vis]
   apply Sim.ub
   exact isUB
@@ -75,9 +74,8 @@ def fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [ErrorE -< E] : CTr
 
 /-- Interpreter failure does not run a subsequent computation. -/
 @[simp]
-theorem bind_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E]
-    (next : α → CTree E C β) :
-    CTree.bind fail next = fail := by
+theorem bind_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] (next : α → CTree E C β)
+    : CTree.bind fail next = fail := by
   simp only [fail, CTree.trigger_def, Bind.bind, CTree.CTree.bind_vis]
   congr 1
   funext impossible
@@ -85,11 +83,11 @@ theorem bind_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E]
 
 /-- Interpreter failure in the source permits any target behavior when the embedded event is UB. -/
 @[simp, grind .]
-theorem sim_fail {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type}
-    {C' : C'In → Type} [HasUB EIn] [ErrorE -< E]
+theorem sim_fail
+    {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [ErrorE -< E]
     (relation : α → β → Prop) (target : CTree E C α)
-    (isUB : HasUB.isUB (Subeffect.mapEff ErrorE E ErrorEIn.mk) := by trivial) :
-    Sim relation target (fail : CTree E C' β) := by
+    (isUB : HasUB.isUB (Subeffect.mapEff ErrorE E ErrorEIn.mk) := by trivial)
+    : Sim relation target (fail : CTree E C' β) := by
   simp only [fail, CTree.trigger_def, Bind.bind, CTree.CTree.bind_vis]
   apply Sim.ub
   exact isUB
@@ -115,27 +113,29 @@ structure CallEIn where
   memory : MemoryState
 
 /-- A function call effect output type. A call returns its final memory and its returned values. -/
-abbrev CallE (_ : CallEIn) : Type :=
-  MemoryState × Array RuntimeValue
+abbrev CallE (_ : CallEIn) : Type := MemoryState × Array RuntimeValue
 
 /-- Trees whose function calls have not yet been interpreted. -/
-abbrev FunctionTree (α : Type) :=
-  CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α
+abbrev FunctionTree (α : Type) := CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α
 
 /--
 Interpret a call-like operation by triggering a `CallE` effect on the symbol of its callee. Calling
 a pointer that does not point to the start of a global is undefined behavior.
 -/
-def interpretCall {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [CallE -< E]
-    [ErrorE -< E] [UBE -< E] (callOpInterface : CallOpInterface P) (properties : P)
-    (operands : Array RuntimeValue) (mem : MemoryState)
+def interpretCall
+    {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [CallE -< E] [ErrorE -< E] [UBE -< E]
+    (callOpInterface : CallOpInterface P) (properties : P) (operands : Array RuntimeValue)
+    (mem : MemoryState)
     : CTree E C (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
-  let callee ← match callOpInterface.getCallableForCallee? properties operands with
+  let callee ←
+    match callOpInterface.getCallableForCallee? properties operands with
     | some (.symbol ref) => do
-      let some name := ref.getName? >>= String.fromUTF8? | fail
+      let some name := ref.getName? >>= String.fromUTF8?
+        | fail
       pure ("@" ++ name)
     | some (.value (.addr (.val ptr))) => do
-      let some callee := mem.globalAt? ptr | ub
+      let some callee := mem.globalAt? ptr
+        | ub
       pure callee
     | some (.value (.addr .poison)) => ub
     | _ => fail
@@ -161,8 +161,11 @@ abbrev RegionTree (ctx : WfIRContext OpCode) (σ α : Type) :=
   CTree (RunRegionE ctx σ ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) FreezeC α
 
 /-- Request region execution without choosing its recursive interpretation. -/
-def runRegion (region : RegionPtr) (values : Array RuntimeValue) (state : σ)
-    (inBounds : region.InBounds ctx.raw := by grind) : RegionTree ctx σ (σ × Array RuntimeValue) :=
+def runRegion
+    (region : RegionPtr)
+    (values : Array RuntimeValue) (state : σ)
+    (inBounds : region.InBounds ctx.raw := by grind)
+    : RegionTree ctx σ (σ × Array RuntimeValue) :=
   CTree.trigger (SubE := RunRegionE ctx σ) ⟨region, values, state, inBounds⟩
 
 /-- A CTree with the error and UB effect, and the freeze choice. -/
@@ -182,38 +185,39 @@ instance [ErrorE -< E] [UBE -< E] : MonadLift Interp (CTree E C) where
     | .ok v => return v
 
 @[simp]
-theorem Sim.monadLift_ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
-    (location : Option OperationPtr) :
-    (monadLift (Interp.ub location) : CTree E C α) = ub := by
+theorem Sim.monadLift_ub
+    {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (location : Option OperationPtr)
+    : (monadLift (Interp.ub location) : CTree E C α) = ub := by
   rfl
 
 @[simp]
-theorem Sim.monadLift_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
-    (location : Option OperationPtr) :
-    (monadLift (Interp.fail location) : CTree E C α) = fail := by
+theorem Sim.monadLift_fail
+    {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (location : Option OperationPtr)
+    : (monadLift (Interp.fail location) : CTree E C α) = fail := by
   rfl
 
-theorem Sim.bind_monadLift_left_iff {EIn CIn C'In} {E : EIn → Type}
-    {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [ErrorE -< E] [UBE -< E]
-    (relation : α → γ → Prop) (source : CTree E C' γ)
-    (outcome : Interp β) (next : β → CTree E C α) :
-    Sim relation (CTree.bind (monadLift outcome) next) source ↔
-    match outcome with
-    | .ok value => Sim relation (next value) source
-    | .ub _ => Sim relation (ub : CTree E C α) source
-    | .fail _ => Sim relation (fail : CTree E C α) source := by
+theorem Sim.bind_monadLift_left_iff
+    {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type} {C' : C'In → Type}
+    [HasUB EIn] [ErrorE -< E] [UBE -< E]
+    (relation : α → γ → Prop) (source : CTree E C' γ) (outcome : Interp β) (next : β → CTree E C α)
+    : Sim relation (CTree.bind (monadLift outcome) next) source
+      ↔ match outcome with
+        | .ok value => Sim relation (next value) source
+        | .ub _ => Sim relation (ub : CTree E C α) source
+        | .fail _ => Sim relation (fail : CTree E C α) source := by
   cases outcome <;> simp [monadLift, MonadLift.monadLift]
 
-theorem Sim.monadLift_right_iff {EIn : Type} {E : EIn → Type}
-  [HasUB EIn] [ErrorE -< E] [UBE -< E]
-  {CIn C'In : Type} {C : CIn → Type} {C' : C'In → Type}
-  {α β : Type} (relation : α → β → Prop)
-  (target : CTree E C α) (func : Interp β) :
-  CTree.Sim relation target (monadLift func : CTree E C' β) ↔
-    match func with
-    | .ok value => CTree.Sim relation target (pure value : CTree E C' β)
-    | .ub _ => CTree.Sim relation target (ub : CTree E C' β)
-    | .fail _ => CTree.Sim relation target (fail : CTree E C' β) := by
+theorem Sim.monadLift_right_iff
+    {EIn : Type} {E : EIn → Type} [HasUB EIn] [ErrorE -< E] [UBE -< E]
+    {CIn C'In : Type} {C : CIn → Type} {C' : C'In → Type} {α β : Type}
+    (relation : α → β → Prop) (target : CTree E C α) (func : Interp β)
+    : CTree.Sim relation target (monadLift func : CTree E C' β)
+      ↔ match func with
+        | .ok value => CTree.Sim relation target (pure value : CTree E C' β)
+        | .ub _ => CTree.Sim relation target (ub : CTree E C' β)
+        | .fail _ => CTree.Sim relation target (fail : CTree E C' β) := by
   cases func <;> rfl
 
 /-! ## The values a CTree can return -/
@@ -222,15 +226,15 @@ theorem Sim.monadLift_right_iff {EIn : Type} {E : EIn → Type}
 `CTree.MayReturn t r` holds when `t` can return `r`: some finite path through its choices, and
 through whatever its effects may answer, reaches `CTree.ret r`.
 -/
-inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Type} :
-    CTree E C R → R → Prop where
+inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Type}
+    : CTree E C R → R → Prop where
   /-- A tree that returns `r` returns `r`. -/
   | ret (r : R) : MayReturn (CTree.ret r) r
   /-- A choice returns what one of its branches returns. -/
   | tau (c : C1In ⊕ CIn) k : ∀ x {r : R}, MayReturn (k x) r → MayReturn (CTree.tauG c k) r
   /-- A visible effect returns what its continuation returns on one of the answers. -/
-  | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R} :
-      MayReturn (k x) r → MayReturn (CTree.vis e k) r
+  | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R}
+    : MayReturn (k x) r → MayReturn (CTree.vis e k) r
 
 namespace CTree.MayReturn
 
@@ -248,27 +252,27 @@ theorem pure_iff (v r : R) : MayReturn (pure v : CTree E C R) r ↔ r = v := by
 
 /-- A generic choice node returns what one of its branches returns. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R) (r : R) :
-    MayReturn (CTree.tauG c k) r ↔ ∃ x, MayReturn (k x) r := by
+theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R) (r : R)
+    : MayReturn (CTree.tauG c k) r ↔ ∃ x, MayReturn (k x) r := by
   constructor
   · intro h
     generalize heq : CTree.tauG c k = t at h
-    cases h <;> have hhead := congrArg CTree.unfold heq <;>
-      simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
+    cases h <;> have hhead := congrArg CTree.unfold heq
+      <;> simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
   · rintro ⟨x, h⟩
     exact .tau c k x h
 
 /-- A custom choice node returns what one of its branches returns. -/
 @[simp, grind =]
-theorem tau_iff (c : CIn) (k : C c → CTree E C R) (r : R) :
-    MayReturn (CTree.tau c k) r ↔ ∃ x, MayReturn (k x) r := by
+theorem tau_iff (c : CIn) (k : C c → CTree E C R) (r : R)
+    : MayReturn (CTree.tau c k) r ↔ ∃ x, MayReturn (k x) r := by
   simp only [CTree.tau_def]
   exact tauG_iff (.inr c) k r
 
 /-- A visible node returns what its continuation returns on one of the answers. -/
 @[simp, grind =]
-theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : R) :
-    MayReturn (CTree.vis e k) r ↔ ∃ x, MayReturn (k x) r := by
+theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : R)
+    : MayReturn (CTree.vis e k) r ↔ ∃ x, MayReturn (k x) r := by
   constructor
   · intro h
     generalize heq : CTree.vis e k = t at h
@@ -291,18 +295,18 @@ theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : R) :
 
 /-- Binding returns what the continuation returns on a value the first tree returns. -/
 @[simp, grind =]
-theorem bind_iff {X : Type} (t : CTree E C X) (k : X → CTree E C R) (r : R) :
-    MayReturn (CTree.bind t k) r ↔ ∃ x, MayReturn t x ∧ MayReturn (k x) r := by
+theorem bind_iff {X : Type} (t : CTree E C X) (k : X → CTree E C R) (r : R)
+    : MayReturn (CTree.bind t k) r ↔ ∃ x, MayReturn t x ∧ MayReturn (k x) r := by
   constructor
   · intro h
     generalize heq : CTree.bind t k = tk at h
     induction h generalizing t <;> cases t with
-    | ret x => exact ⟨x, .ret x, by grind⟩
-    | tau | vis =>
-      have hhead := congrArg CTree.unfold heq
-      simp only [CTree.CTree.bind_tau, CTree.CTree.bind_vis, unfold_ret, unfold_tauG,
-        unfold_vis] at hhead
-      cases hhead <;> grind
+      | ret x => exact ⟨x, .ret x, by grind⟩
+      | tau | vis =>
+        have hhead := congrArg CTree.unfold heq
+        simp only [CTree.CTree.bind_tau, CTree.CTree.bind_vis, unfold_ret, unfold_tauG, unfold_vis]
+          at hhead
+        cases hhead <;> grind
   · rintro ⟨x, ht, hk⟩
     induction ht <;> grind
 
@@ -320,16 +324,16 @@ theorem ub_iff [UBE -< E] (r : R) : MayReturn (Veir.ub : CTree E C R) r ↔ Fals
 
 /-- A choice may return any value of its type. -/
 @[simp, grind =]
-theorem choose_iff {SubCIn : Type} {SubC : SubCIn → Type} [SubC -< C] (c : SubCIn)
-    (r : SubC c) : MayReturn (CTree.choose (E := E) (C := C) c) r ↔ True := by
+theorem choose_iff {SubCIn : Type} {SubC : SubCIn → Type} [SubC -< C] (c : SubCIn) (r : SubC c)
+    : MayReturn (CTree.choose (E := E) (C := C) c) r ↔ True := by
   simp only [CTree.choose_def, tau_iff, CTree.ret_pure, pure_iff, iff_true]
   obtain ⟨y, hy⟩ := Subeffect.map_surj (ε₁ := SubC) (ε₂ := C) c r
   grind
 
 /-- A lifted `Interp` computation returns only what that computation returns. -/
 @[simp, grind =]
-theorem monadLift_iff [ErrorE -< E] [UBE -< E] {α : Type} (x : Interp α) (r : α) :
-    MayReturn (monadLift x : CTree E C α) r ↔ x = .ok r := by
+theorem monadLift_iff [ErrorE -< E] [UBE -< E] {α : Type} (x : Interp α) (r : α)
+    : MayReturn (monadLift x : CTree E C α) r ↔ x = .ok r := by
   cases x with
   | ok v =>
     simp only [monadLift, MonadLift.monadLift, pure_iff, Interp.ok.injEq]
@@ -341,24 +345,20 @@ end CTree.MayReturn
 
 /-! ## Definition of Pure CTrees -/
 
-/--
-A `PureOrErr` CTree has a finite depth, and no visible effect except for failure or UB.
--/
-inductive PureOrErr {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
-    [ErrorE -< E] [UBE -< E] :
-  CTree E C R → Prop where
-| ret (r : R) : PureOrErr (CTree.ret r)
-| tau (c : C1In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
-| fail {k} : PureOrErr (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k)
-| ub {k} : PureOrErr (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k)
+/-- A `PureOrErr` CTree has a finite depth, and no visible effect except for failure or UB. -/
+inductive PureOrErr {EIn CIn R} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    : CTree E C R → Prop where
+  | ret (r : R) : PureOrErr (CTree.ret r)
+  | tau (c : C1In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
+  | fail {k} : PureOrErr (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k)
+  | ub {k} : PureOrErr (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k)
 
 attribute [simp, grind .] PureOrErr.tau PureOrErr.ret PureOrErr.fail PureOrErr.ub
 
-theorem PureOrErr.bind {EIn CIn X Y} {E : EIn → Type} {C : CIn → Type}
-    [ErrorE -< E] [UBE -< E] (t : CTree E C Y) (k : Y → CTree E C X) :
-  PureOrErr t →
-  (forall x, PureOrErr (k x)) →
-  PureOrErr (Bind.bind t k) := by
+theorem PureOrErr.bind
+    {EIn CIn X Y} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (t : CTree E C Y) (k : Y → CTree E C X)
+    : PureOrErr t → (forall x, PureOrErr (k x)) → PureOrErr (Bind.bind t k) := by
   intros ht
   induction ht <;> grind
 
@@ -367,22 +367,21 @@ theorem PureOrErr.bind {EIn CIn X Y} {E : EIn → Type} {C : CIn → Type}
 If the `CTree` is `PureOrErr`, then `CanInterpretTo t` represents the exact set of outcomes that
 `t` can produce.
 -/
-inductive PureOrErr.CanInterpretTo {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
-    [ErrorE -< E] [UBE -< E] : CTree E C R → Interp R → Prop where
-| ret (r : R) : CanInterpretTo (CTree.ret r) (.ok r)
-| tau (c : C1In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
-| fail {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k) (.fail none)
-| ub {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k) (.ub none)
+inductive PureOrErr.CanInterpretTo
+    {EIn CIn R} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    : CTree E C R → Interp R → Prop where
+  | ret (r : R) : CanInterpretTo (CTree.ret r) (.ok r)
+  | tau (c : C1In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
+  | fail {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k) (.fail none)
+  | ub {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k) (.ub none)
 
 namespace PureOrErr.CanInterpretTo
 
-variable {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
-    [ErrorE -< E] [UBE -< E]
+variable {EIn CIn R} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
 
 /-- A return node has exactly its successful return value as an outcome. -/
 @[simp, grind =]
-theorem pure_iff (v : R) (r : Interp R) :
-    CanInterpretTo (pure v : CTree E C R) r ↔ r = .ok v := by
+theorem pure_iff (v : R) (r : Interp R) : CanInterpretTo (pure v : CTree E C R) r ↔ r = .ok v := by
   constructor
   · intro h
     generalize heq : (pure v : CTree E C R) = t at h
@@ -392,29 +391,27 @@ theorem pure_iff (v : R) (r : Interp R) :
 
 /-- A generic choice node can produce an outcome iff one of its branches can. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R)
-    (r : Interp R) :
-    CanInterpretTo (CTree.tauG c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
+theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R) (r : Interp R)
+    : CanInterpretTo (CTree.tauG c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
   constructor
   · intro h
     generalize heq : CTree.tauG c k = t at h
-    cases h <;> have hhead := congrArg CTree.unfold heq <;>
-      simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
+    cases h <;> have hhead := congrArg CTree.unfold heq
+      <;> simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
   · rintro ⟨x, h⟩
     exact .tau c k x r h
 
 /-- A custom choice node can produce an outcome iff one of its branches can. -/
 @[simp, grind =]
-theorem tau_iff (c : CIn) (k : C c → CTree E C R) (r : Interp R) :
-    CanInterpretTo (CTree.tau c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
+theorem tau_iff (c : CIn) (k : C c → CTree E C R) (r : Interp R)
+    : CanInterpretTo (CTree.tau c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
   simp only [CTree.tau_def]
   exact tauG_iff (.inr c) k r
 
 /-- A sub-choice node can produce an outcome iff one of its branches can. -/
 @[simp, grind =]
-theorem choose_iff {SubCIn} {SubC : SubCIn → Type} [SubC -< C]
-    (c : SubCIn) (r : Interp (SubC c)) :
-    CanInterpretTo (CTree.choose (E := E) (C := C) c) r ↔ ∃ x, r = .ok x := by
+theorem choose_iff {SubCIn} {SubC : SubCIn → Type} [SubC -< C] (c : SubCIn) (r : Interp (SubC c))
+    : CanInterpretTo (CTree.choose (E := E) (C := C) c) r ↔ ∃ x, r = .ok x := by
   simp only [CTree.choose_def, tau_iff, CTree.ret_pure, pure_iff]
   constructor
   · grind
@@ -424,37 +421,33 @@ theorem choose_iff {SubCIn} {SubC : SubCIn → Type} [SubC -< C]
 
 /-- A visible node can only produce failure or UB, independently of its continuation. -/
 @[simp, grind =]
-theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : Interp R) :
-    CanInterpretTo (CTree.vis e k) r ↔
-      (e = Subeffect.mapEff ErrorE E ErrorEIn.mk ∧ r = .fail none) ∨
-      (e = Subeffect.mapEff UBE E UBEIn.mk ∧ r = .ub none) := by
+theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : Interp R)
+    : CanInterpretTo (CTree.vis e k) r
+      ↔ (e = Subeffect.mapEff ErrorE E ErrorEIn.mk ∧ r = .fail none)
+        ∨ (e = Subeffect.mapEff UBE E UBEIn.mk ∧ r = .ub none) := by
   constructor
   · intro h
     generalize heq : CTree.vis e k = t at h
-    cases h <;> have hhead := congrArg CTree.unfold heq <;>
-      simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
+    cases h <;> have hhead := congrArg CTree.unfold heq
+      <;> simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
     · exact .fail
     · exact .ub
 
-
-
 /-- Lifting an `Interp` computation preserves its successful outcome. -/
 @[simp, grind =]
-theorem monadLift_interp_ok_iff (outcome : Interp R) (v : R) :
-    CanInterpretTo (monadLift outcome : CTree E C R) (.ok v) ↔ outcome = .ok v := by
-  cases outcome <;>
-    simp [monadLift, MonadLift.monadLift, Veir.fail, Veir.ub, CTree.trigger_def,
-      Bind.bind, CTree.CTree.bind_vis, eq_comm]
+theorem monadLift_interp_ok_iff (outcome : Interp R) (v : R)
+    : CanInterpretTo (monadLift outcome : CTree E C R) (.ok v) ↔ outcome = .ok v := by
+  cases outcome <;> simp [monadLift, MonadLift.monadLift, Veir.fail, Veir.ub, CTree.trigger_def,
+    Bind.bind, CTree.CTree.bind_vis, eq_comm]
 
 /-- Binding continues successful outcomes and propagates failure or UB. -/
 @[grind =]
-theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R)
-    (r : Interp R) :
-    CanInterpretTo (CTree.bind t k) r ↔
-      (∃ x, CanInterpretTo t (.ok x) ∧ CanInterpretTo (k x) r) ∨
-      (CanInterpretTo t (.fail none) ∧ r = .fail none) ∨
-      (CanInterpretTo t (.ub none) ∧ r = .ub none) := by
+theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R) (r : Interp R)
+    : CanInterpretTo (CTree.bind t k) r
+      ↔ (∃ x, CanInterpretTo t (.ok x) ∧ CanInterpretTo (k x) r)
+        ∨ (CanInterpretTo t (.fail none) ∧ r = .fail none)
+        ∨ (CanInterpretTo t (.ub none) ∧ r = .ub none) := by
   constructor
   · intro h
     generalize heq : CTree.bind t k = tk at h
@@ -481,13 +474,12 @@ theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R)
 
 /-- Mapping transforms successful outcomes and propagates failure or UB. -/
 @[grind =]
-theorem map_iff {X} (f : X → R) (t : CTree E C X) (r : Interp R) :
-    CanInterpretTo (Functor.map f t) r ↔
-      (∃ x, CanInterpretTo t (.ok x) ∧ r = .ok (f x)) ∨
-      (CanInterpretTo t (.fail none) ∧ r = .fail none) ∨
-      (CanInterpretTo t (.ub none) ∧ r = .ub none) := by
-  simpa only [map_eq_pure_bind, Bind.bind, pure_iff] using
-    (bind_iff t (fun x => pure (f x)) r)
+theorem map_iff {X} (f : X → R) (t : CTree E C X) (r : Interp R)
+    : CanInterpretTo (Functor.map f t) r
+      ↔ (∃ x, CanInterpretTo t (.ok x) ∧ r = .ok (f x))
+        ∨ (CanInterpretTo t (.fail none) ∧ r = .fail none)
+        ∨ (CanInterpretTo t (.ub none) ∧ r = .ub none) := by
+  simpa only [map_eq_pure_bind, Bind.bind, pure_iff] using (bind_iff t (fun x => pure (f x)) r)
 
 /-- An interpreter failure has no successful outcome. -/
 @[simp, grind =]

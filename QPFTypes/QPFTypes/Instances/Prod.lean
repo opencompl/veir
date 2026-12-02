@@ -27,7 +27,12 @@ instance instMvFunctor : MvFunctor (TypeFun.ofCurried (n := 2) Prod.{u, u}) wher
 instance instQPF : QPF (TypeFun.ofCurried (n := 2) Prod.{u, u}) where
   P := { A := PUnit, B _ _ := PUnit.{u + 1} }
   abs := fun ⟨_, f⟩ => (f 1 ⟨⟩, f 0 ⟨⟩)
-  repr := fun (a, b) => ⟨⟨⟩, fun | 0, _ => b | 1, _ => a⟩
+  repr := fun (a, b) => ⟨
+    ⟨⟩,
+    fun
+      | 0, _ => b
+      | 1, _ => a
+  ⟩
   abs_repr := by rintro α ⟨a, b⟩; rfl
   abs_map := by rintro α β f ⟨_, g⟩; rfl
 
@@ -51,19 +56,23 @@ The unary type function `γ × ·`, where `γ` is a dead argument, in a possibly
 different type universe.
 -/
 
-instance instMvFunctorDeadLeft :
-    MvFunctor (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => γ × α) where
+instance instMvFunctorDeadLeft
+    : MvFunctor (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => γ × α) where
   map := fun f (r, b) => (r, f 0 b)
 
 instance instQPFDeadLeft : QPF (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => γ × α) where
   P := { A := ULift.{max v u} γ, B _ _ := PUnit.{max v u + 1} }
   abs := fun ⟨⟨r⟩, f⟩ => (r, f 0 ⟨⟩)
-  repr := fun (r, b) => ⟨⟨r⟩, fun | 0, _ => b⟩
+  repr := fun (r, b) => ⟨
+    ⟨r⟩,
+    fun
+      | 0, _ => b
+  ⟩
   abs_repr := by rintro α ⟨r, b⟩; rfl
   abs_map := by rintro α β f ⟨⟨r⟩, g⟩; rfl
 
-instance instIsPolynomialDeadLeft :
-    QPF.IsPolynomial (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => γ × α) where
+instance instIsPolynomialDeadLeft
+    : QPF.IsPolynomial (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => γ × α) where
   repr_abs := by
     rintro β ⟨⟨r⟩, f⟩
     simp only [QPF.repr, QPF.abs]
@@ -85,19 +94,23 @@ The unary type function `· × γ`, where `γ` is a dead argument, in a possibly
 different type universe.
 -/
 
-instance instMvFunctorDeadRight :
-    MvFunctor (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => α × γ) where
+instance instMvFunctorDeadRight
+    : MvFunctor (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => α × γ) where
   map := fun f (a, r) => (f 0 a, r)
 
 instance instQPFDeadRight : QPF (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => α × γ) where
   P := { A := ULift.{max v u} γ, B _ _ := PUnit.{max v u + 1} }
   abs := fun ⟨⟨r⟩, f⟩ => (f 0 ⟨⟩, r)
-  repr := fun (a, r) => ⟨⟨r⟩, fun | 0, _ => a⟩
+  repr := fun (a, r) => ⟨
+    ⟨r⟩,
+    fun
+      | 0, _ => a
+  ⟩
   abs_repr := by rintro α ⟨a, r⟩; rfl
   abs_map := by rintro α β f ⟨⟨r⟩, g⟩; rfl
 
-instance instIsPolynomialDeadRight :
-    QPF.IsPolynomial (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => α × γ) where
+instance instIsPolynomialDeadRight
+    : QPF.IsPolynomial (TypeFun.ofCurried (n := 1) fun α : Type (max v u) => α × γ) where
   repr_abs := by
     rintro β ⟨⟨r⟩, f⟩
     simp only [QPF.repr, QPF.abs]

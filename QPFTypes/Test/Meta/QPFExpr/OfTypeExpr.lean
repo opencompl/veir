@@ -25,7 +25,8 @@ private meta def deriveQPF (declName : Name) : TermElabM Unit :=
 def Proj (α : liveParam (Type u)) := α
 run_elab deriveQPF ``Proj
 
-#guard_msgs (drop info) in #synth QPF (@TypeFun.ofCurried 1 Proj)
+#guard_msgs (drop info) in
+#synth QPF (@TypeFun.ofCurried 1 Proj)
 
 def FailsLiveDomain (α : liveParam Type) := α → Nat
 

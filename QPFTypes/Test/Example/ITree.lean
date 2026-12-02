@@ -27,12 +27,12 @@ universe u
 section Def
 variable {ε : Type u} (E : ε → Type u) (R : Type v)
 
-@[qpf] def ITreeF (ITree : liveParam (Type (max u v))) : Type (max u v) :=
-    R ⊕ ITree ⊕ (Σ e : ε, E e → ITree)
+@[qpf]
+def ITreeF (ITree : liveParam (Type (max u v))) : Type (max u v) :=
+  R ⊕ ITree ⊕ (Σ e : ε, E e → ITree)
 
 /-- Interaction trees -/
-def ITree : Type (max u v) :=
-  Cofix (@TypeFun.ofCurried 1 (ITreeF E R)) #t[]
+def ITree : Type (max u v) := Cofix (@TypeFun.ofCurried 1 (ITreeF E R)) #t[]
 
 end Def
 
@@ -40,28 +40,30 @@ variable {ε : Type u} {E : ε → Type u} {R : Type v}
 
 /-! ## Constructors and destructor -/
 
-@[match_pattern] def ITreeF.ret (r : R) : ITreeF E R β := .inl r
+@[match_pattern]
+def ITreeF.ret (r : R) : ITreeF E R β := .inl r
 def ITree.ret (r : R) : ITree E R := Cofix.mk (.ret r)
 
-@[match_pattern] def ITreeF.tau (t : β) : ITreeF E R β := .inr (.inl t)
+@[match_pattern]
+def ITreeF.tau (t : β) : ITreeF E R β := .inr (.inl t)
 def ITree.tau (t : ITree E R) : ITree E R := Cofix.mk (.tau t)
 
-@[match_pattern] def ITreeF.vis (e : ε) (k : E e → β) : ITreeF E R β := .inr (.inr ⟨e, k⟩)
+@[match_pattern]
+def ITreeF.vis (e : ε) (k : E e → β) : ITreeF E R β := .inr (.inr ⟨e, k⟩)
 def ITree.vis (e : ε) (k : E e → ITree E R) : ITree E R := Cofix.mk (.vis e k)
 
-def ITree.dest (t : ITree E R) : ITreeF E R (ITree E R) :=
-  Cofix.dest t
+def ITree.dest (t : ITree E R) : ITreeF E R (ITree E R) := Cofix.dest t
 
-@[simp, grind =] theorem ITree.dest_ret (r : R) :
-    ITree.dest (ITree.ret r : ITree E R) = ITreeF.ret r :=
+@[simp, grind =]
+theorem ITree.dest_ret (r : R) : ITree.dest (ITree.ret r : ITree E R) = ITreeF.ret r :=
   Cofix.dest_mk _
 
-@[simp, grind =] theorem ITree.dest_tau (t : ITree E R) :
-    ITree.dest (ITree.tau t) = ITreeF.tau t :=
-  Cofix.dest_mk _
+@[simp, grind =]
+theorem ITree.dest_tau (t : ITree E R) : ITree.dest (ITree.tau t) = ITreeF.tau t := Cofix.dest_mk _
 
-@[simp, grind =] theorem ITree.dest_vis (e : ε) (k : E e → ITree E R) :
-    ITree.dest (ITree.vis e k) = ITreeF.vis e k :=
+@[simp, grind =]
+theorem ITree.dest_vis (e : ε) (k : E e → ITree E R)
+    : ITree.dest (ITree.vis e k) = ITreeF.vis e k :=
   Cofix.dest_mk _
 
 end QPFTypes.Test.ITree

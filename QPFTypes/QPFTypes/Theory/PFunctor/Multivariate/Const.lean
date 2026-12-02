@@ -27,26 +27,22 @@ universe u
 variable {n m : Nat} (P : MvPFunctor.{u} n)
 
 /-- Constant functor where the input object does not affect the output -/
-def const (n : Nat) (A : Type u) : MvPFunctor n :=
-  { A, B := fun _ _ => PEmpty }
+def const (n : Nat) (A : Type u) : MvPFunctor n := { A, B := fun _ _ => PEmpty }
 
 namespace const
 
 variable (n) {A : Type u} {α β : TypeVec.{u} n}
 
 /-- Constructor for the constant functor -/
-def mk (x : A) {α} : const n A α :=
-  ⟨x, fun _ a => PEmpty.elim a⟩
+def mk (x : A) {α} : const n A α := ⟨x, fun _ a => PEmpty.elim a⟩
 
 variable {n}
 
 /-- Destructor for the constant functor -/
-def get (x : const n A α) : A :=
-  x.1
+def get (x : const n A α) : A := x.1
 
 @[simp]
-theorem get_map (f : α ⟹ β) (x : const n A α) :
-    const.get ((const n A).map f x) = const.get x := by
+theorem get_map (f : α ⟹ β) (x : const n A α) : const.get ((const n A).map f x) = const.get x := by
   cases x; rfl
 
 @[simp]

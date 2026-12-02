@@ -29,13 +29,9 @@ with corresponding QPF instance, on the meta-level.
 See also `QPFTupleExpr`.
 -/
 public meta structure QPFExpr (n : Nat) where
-  /--
-  `QPFExpr.domLevel` is the type universe of the arguments of the QPF.
-  -/
+  /-- `QPFExpr.domLevel` is the type universe of the arguments of the QPF. -/
   domLevel : Level
-  /--
-  `QPFExpr.codLevel` is the type universe of the resulting type of the QPF.
-  -/
+  /-- `QPFExpr.codLevel` is the type universe of the resulting type of the QPF. -/
   codLevel : Level
   /--
   `QPFExpr.typefun` is the `n`-ary type function itself, as a Lean expression of type
@@ -65,13 +61,9 @@ expressions.
 See `QPFExpr` for the analogue of a single type function.
 -/
 public meta structure QPFTupleExpr (n m : Nat) where
-  /--
-  `domLevel` is the argument universe shared by all QPFs in the tuple.
-  -/
+  /-- `domLevel` is the argument universe shared by all QPFs in the tuple. -/
   domLevel : Level
-  /--
-  `codLevel` is the result universe shared by all QPFs in the tuple.
-  -/
+  /-- `codLevel` is the result universe shared by all QPFs in the tuple. -/
   codLevel : Level
   /--
   `typefun` is the `m`-tuple `n`-ary type function itself, as a Lean expression
@@ -99,11 +91,12 @@ public meta structure QPFTupleExpr (n m : Nat) where
 namespace QPFExpr
 open Lean
 
-private def throwUniverseMismatchErr (q : QPFExpr n) (kind : MessageData)
-    (actual expected : Level) : MetaM α := do
+private def throwUniverseMismatchErr (q : QPFExpr n) (kind : MessageData) (actual expected : Level)
+    : MetaM α := do
   throwError "Universe level mismatch: expected a QPF with {kind} in universe \
-      level{indentD expected}\n\
-      but the QPF{indentExpr q.typefun}\nhas {kind} in universe level{indentD actual}"
+    level{indentD expected}\n\
+    but the QPF{indentExpr q.typefun}\
+    \nhas {kind} in universe level{indentD actual}"
 
 /--
 Set the codomain level of a QPF to another (definitially equal) level `v`.
@@ -122,9 +115,7 @@ public def setCodLevelM (q : QPFExpr n) (v : Level) : MetaM (QPFExpr n) := do
   else
     q.throwUniverseMismatchErr "result type" q.codLevel v
 
-/--
-Throw an error if the (live) argument to `q` are not of type (def-eq to) `Type $u`.
--/
+/-- Throw an error if the (live) argument to `q` are not of type (def-eq to) `Type $u`. -/
 public def assertDomLevelDefEq (q : QPFExpr n) (u : Level) : MetaM Unit := do
   if ← Meta.isLevelDefEq q.domLevel u then
     return ()
@@ -135,8 +126,7 @@ public def assertDomLevelDefEq (q : QPFExpr n) (u : Level) : MetaM Unit := do
 Unify the domain and codomain levels of a QPF to be the same level,
 by potentially lifting the latter via `setCodLevelM`.
 -/
-public def unifyLevels (q : QPFExpr n) : MetaM (QPFExpr n) := do
-  q.setCodLevelM q.domLevel
+public def unifyLevels (q : QPFExpr n) : MetaM (QPFExpr n) := do q.setCodLevelM q.domLevel
 
 end QPFExpr
 
@@ -157,19 +147,20 @@ codomain level. If this is not the case, an error is thrown.
 Note that if `Gs` is empty, the resulting levels are unassigned level
 metavariables.
 -/
-public meta def ofVector (Gs : Vector (QPFExpr m) n) :
-    MetaM (QPFTupleExpr m n) := do
+public meta def ofVector (Gs : Vector (QPFExpr m) n) : MetaM (QPFTupleExpr m n) := do
   -- assert all `G`s have the same domain level
   let u ← do
     let u ← Meta.mkFreshLevelMVar
     Gs.forM (·.assertDomLevelDefEq u)
     instantiateLevelMVars u
   -- lift the codomain of each `G` into the max level
-  let v ← match _ : n with
+  let v ←
+    match _ : n with
     | 0 => Meta.mkFreshLevelMVar
-    | _+1 => pure <|
-      let vs := Gs.map (·.codLevel)
-      vs.tail.foldl mkLevelMax' Gs[0].codLevel
+    | _ + 1 =>
+      pure <|
+        let vs := Gs.map (·.codLevel)
+        vs.tail.foldl mkLevelMax' Gs[0].codLevel
   let Gs ← Gs.mapM (·.setCodLevelM v)
   let v ← instantiateLevelMVars v
 
@@ -181,17 +172,17 @@ public meta def ofVector (Gs : Vector (QPFExpr m) n) :
     Fin.mkTuple typefun (Gs.map (·.typefun))
   let qpf ← do
     let qpfType := -- `fun (i : Fin $n) => @QPF.{$u, $v} $m ($typefun i)`
-      .lam `i (mkApp (mkConst ``Fin) n)
-        (mkApp2 (mkConst ``QPF [u, v]) m (mkApp typefun (.bvar 0)))
+      .lam `i (mkApp (mkConst ``Fin) n) (mkApp2 (mkConst ``QPF [u, v]) m (mkApp typefun (.bvar 0)))
         .default
     Fin.mkDTuple qpfType (Gs.map (·.qpf))
-  let isPolynomial? ← (Gs.mapM (QPFExpr.isPolynomial? ·)).mapM fun GsPoly => do
-    let polyType := -- `fun (i : Fin $n) => @IsPolynomial.{$u, $v} $m ($typefun i) ($qpf i)`
-      .lam `i (mkApp (mkConst ``Fin) n)
-        (mkApp3 (mkConst ``QPF.IsPolynomial [u, v]) m
-          (mkApp typefun (.bvar 0)) (mkApp qpf (.bvar 0)))
-        .default
-    Fin.mkDPropTuple polyType GsPoly
+  let isPolynomial? ←
+    (Gs.mapM (QPFExpr.isPolynomial? ·)).mapM fun GsPoly => do
+      let polyType := -- `fun (i : Fin $n) => @IsPolynomial.{$u, $v} $m ($typefun i) ($qpf i)`
+        .lam `i (mkApp (mkConst ``Fin) n)
+          (mkApp3 (mkConst ``QPF.IsPolynomial [u, v]) m (mkApp typefun (.bvar 0))
+            (mkApp qpf (.bvar 0)))
+          .default
+      Fin.mkDPropTuple polyType GsPoly
   return { domLevel := u, codLevel := v, typefun, qpf, isPolynomial? }
 
 /--
@@ -202,17 +193,18 @@ If either level is not def-eq, an error is thrown.
 
 Note: this does not change the contained expressions, only the level fields.
 -/
-public meta def setLevelsM (G : QPFTupleExpr n m) (u : Level) :
-    MetaM (QPFTupleExpr n m) := do
+public meta def setLevelsM (G : QPFTupleExpr n m) (u : Level) : MetaM (QPFTupleExpr n m) := do
   unless ← Meta.isLevelDefEq G.domLevel u do
     throwError "Universe level mismatch: expected a tuple of QPFs in universe \
       level{indentD u}\n\
-      but the tuple of QPFs{indentExpr G.typefun}\nhas parameters in universe level\
+      but the tuple of QPFs{indentExpr G.typefun}\
+      \nhas parameters in universe level\
       {indentD G.domLevel}"
   unless ← Meta.isLevelDefEq G.codLevel u do
     throwError "Universe level mismatch: expected a tuple of QPFs in universe \
       level{indentD u}\n\
-      but the tuple of QPFs{indentExpr G.typefun}\nhas a result in universe level\
+      but the tuple of QPFs{indentExpr G.typefun}\
+      \nhas a result in universe level\
       {indentD G.codLevel}"
   let u ← instantiateLevelMVars u
   return { G with domLevel := u, codLevel := u }
@@ -222,8 +214,7 @@ Construct an `QPFTupleExpr`, given an array of `QPFExpr`s.
 
 See `QPFTupleExpr.ofVector`
 -/
-public meta def ofArray (Gs : Array (QPFExpr m)) :
-    MetaM (QPFTupleExpr m Gs.size) := do
+public meta def ofArray (Gs : Array (QPFExpr m)) : MetaM (QPFTupleExpr m Gs.size) := do
   ofVector Gs.toVector
 
 end QPFTupleExpr
@@ -246,9 +237,10 @@ public meta def mkFix (e : QPFExpr (n + 1)) : MetaM (QPFExpr n) := do
     domLevel := u
     codLevel := u
     typefun := mkApp3 (mkConst ``QPF.Fix [u]) (toExpr n) e.typefun e.qpf
-    qpf     := mkApp3 (mkConst ``QPF.qpfFix [u]) (toExpr n) e.typefun e.qpf
-    isPolynomial? := e.isPolynomial?.map fun isPoly =>
-      mkApp4 (mkConst ``QPF.Fix.instIsPolynomial [u]) (toExpr n) e.typefun e.qpf isPoly
+    qpf := mkApp3 (mkConst ``QPF.qpfFix [u]) (toExpr n) e.typefun e.qpf
+    isPolynomial? :=
+      e.isPolynomial?.map fun isPoly =>
+        mkApp4 (mkConst ``QPF.Fix.instIsPolynomial [u]) (toExpr n) e.typefun e.qpf isPoly
   }
 
 /--
@@ -264,9 +256,10 @@ public meta def mkCofix (e : QPFExpr (n + 1)) : MetaM (QPFExpr n) := do
     domLevel := u
     codLevel := u
     typefun := mkApp3 (mkConst ``QPF.Cofix [u]) (toExpr n) e.typefun e.qpf
-    qpf     := mkApp3 (mkConst ``QPF.qpfCofix [u]) (toExpr n) e.typefun e.qpf
-    isPolynomial? := e.isPolynomial?.map fun isPoly =>
-      mkApp4 (mkConst ``QPF.Cofix.instIsPolynomial [u]) (toExpr n) e.typefun e.qpf isPoly
+    qpf := mkApp3 (mkConst ``QPF.qpfCofix [u]) (toExpr n) e.typefun e.qpf
+    isPolynomial? :=
+      e.isPolynomial?.map fun isPoly =>
+        mkApp4 (mkConst ``QPF.Cofix.instIsPolynomial [u]) (toExpr n) e.typefun e.qpf isPoly
   }
 
 /--
@@ -277,9 +270,8 @@ public meta def mkProj (u : Level) {n : Nat} (i : Fin n) : QPFExpr n where
   domLevel := u
   codLevel := u
   typefun := mkApp2 (mkConst ``QPF.Prj [u]) (toExpr n) (toExpr i)
-  qpf     := mkApp2 (mkConst ``QPF.Prj.qpf [u]) (toExpr n) (toExpr i)
-  isPolynomial? := some <|
-    mkApp2 (mkConst ``QPF.Prj.instIsPolynomial [u]) (toExpr n) (toExpr i)
+  qpf := mkApp2 (mkConst ``QPF.Prj.qpf [u]) (toExpr n) (toExpr i)
+  isPolynomial? := some <| mkApp2 (mkConst ``QPF.Prj.instIsPolynomial [u]) (toExpr n) (toExpr i)
 
 /--
 Create the constant `n`-ary QPF on `A`, i.e., the `n`-ary type function
@@ -292,9 +284,8 @@ public meta def mkConstant (u : Level) (n : Nat) (A : Expr /- : Type $u -/) : QP
   domLevel := u
   codLevel := u
   typefun := mkApp2 (mkConst ``QPF.Const [u]) (toExpr n) A
-  qpf     := mkApp2 (mkConst ``QPF.Const.qpf [u]) (toExpr n) A
-  isPolynomial? := some <|
-    mkApp2 (mkConst ``QPF.Const.instIsPolynomial [u]) (toExpr n) A
+  qpf := mkApp2 (mkConst ``QPF.Const.qpf [u]) (toExpr n) A
+  isPolynomial? := some <| mkApp2 (mkConst ``QPF.Const.instIsPolynomial [u]) (toExpr n) A
 
 /--
 Create a dependent sum or product of a family of `n`-ary QPFs, depending on
@@ -306,9 +297,11 @@ i.e., `max w u` is assumed to be def-eq to `u`.
 
 Private auxiliary definition for `mkSigma` and `mkPi`.
 -/
-private meta def mkDepFamily (typefunConst qpfConst isPolyConst : Name)
-    (u : Level) (n : Nat) (w : Level) (A : Expr /- : Type $w -/)
-    (family : Expr → MetaM (QPFExpr n)) : MetaM (QPFExpr n) :=
+private meta def mkDepFamily
+    (typefunConst qpfConst isPolyConst : Name) (u : Level)
+    (n : Nat)
+    (w : Level) (A : Expr /- : Type $w -/) (family : Expr → MetaM (QPFExpr n))
+    : MetaM (QPFExpr n) :=
   Meta.withLocalDeclD `a A fun a => do
     let Fa ← family a
     Fa.assertDomLevelDefEq u
@@ -322,9 +315,10 @@ private meta def mkDepFamily (typefunConst qpfConst isPolyConst : Name)
       codLevel := u
       typefun := mkApp3 (mkConst typefunConst [w, u]) (toExpr n) A Ftypefun
       qpf := mkApp4 (mkConst qpfConst [w, u]) (toExpr n) A Ftypefun Fqpf
-      isPolynomial? := ← Fa.isPolynomial?.mapM fun FisPoly => do
-        let FisPoly ← Meta.mkLambdaFVars #[a] FisPoly
-        return mkApp5 (mkConst isPolyConst [w, u]) (toExpr n) A Ftypefun Fqpf FisPoly
+      isPolynomial? :=
+        ← Fa.isPolynomial?.mapM fun FisPoly => do
+          let FisPoly ← Meta.mkLambdaFVars #[a] FisPoly
+          return mkApp5 (mkConst isPolyConst [w, u]) (toExpr n) A Ftypefun Fqpf FisPoly
     }
 
 /--
@@ -339,8 +333,9 @@ expected to return the `n`-ary QPF `$F a` as a QPFExpr in universe `u`
 Note that the index type `$A` may live in a lower universe than the QPFs in the
 family; the caller is responsible for ensuring that `max $w $u` is def-eq to `$u`.
 -/
-public meta def mkSigma (u : Level) (n : Nat) (w : Level) (A : Expr /- : Type $w -/)
-    (family : Expr → MetaM (QPFExpr n)) : MetaM (QPFExpr n) :=
+public meta def mkSigma
+    (u : Level) (n : Nat) (w : Level) (A : Expr /- : Type $w -/) (family : Expr → MetaM (QPFExpr n))
+    : MetaM (QPFExpr n) :=
   mkDepFamily ``QPF.Sigma ``QPF.Sigma.qpf ``QPF.Sigma.instIsPolynomial u n w A family
 
 /--
@@ -360,8 +355,9 @@ Since a non-dependent function type `$A → $B` is just a trivial/degenerate
 dependent product, this is also how function types (which are functorial in
 their codomain, but not in their domain) are represented.
 -/
-public meta def mkPi (u : Level) (n : Nat) (w : Level) (A : Expr /- : Type $w -/)
-    (family : Expr → MetaM (QPFExpr n)) : MetaM (QPFExpr n) :=
+public meta def mkPi
+    (u : Level) (n : Nat) (w : Level) (A : Expr /- : Type $w -/) (family : Expr → MetaM (QPFExpr n))
+    : MetaM (QPFExpr n) :=
   mkDepFamily ``QPF.Pi ``QPF.Pi.qpf ``QPF.Pi.instIsPolynomial u n w A family
 
 /--
@@ -376,8 +372,7 @@ the resulting QPF.
 Note that the result is only polynomial (i.e., `isPolynomial?` is only `some _`)
 if, additionally, the codomain level of `F` is def-eq to its domain level.
 -/
-public meta def mkComp (F : QPFExpr n) (Gs : Vector (QPFExpr m) n) :
-    MetaM (QPFExpr m) := do
+public meta def mkComp (F : QPFExpr n) (Gs : Vector (QPFExpr m) n) : MetaM (QPFExpr m) := do
   let u := F.domLevel
   let v := F.codLevel
   let G ← QPFTupleExpr.ofVector Gs
@@ -388,10 +383,10 @@ public meta def mkComp (F : QPFExpr n) (Gs : Vector (QPFExpr m) n) :
     domLevel := u
     codLevel := v
     typefun := mkApp4 (mkConst ``QPF.Comp [u, v]) n m F.typefun G.typefun
-    qpf     := mkApp6 (mkConst ``QPF.Comp.inst [u, v]) n m F.typefun G.typefun F.qpf G.qpf
+    qpf := mkApp6 (mkConst ``QPF.Comp.inst [u, v]) n m F.typefun G.typefun F.qpf G.qpf
     isPolynomial? := do
       let FisPoly ← F.isPolynomial?
       let GisPoly ← G.isPolynomial?
-      return mkApp8 (mkConst ``QPF.Comp.instIsPolynomial [u, v])
-        n m F.typefun G.typefun F.qpf G.qpf FisPoly GisPoly
+      return mkApp8 (mkConst ``QPF.Comp.instIsPolynomial [u, v]) n m F.typefun G.typefun F.qpf G.qpf
+        FisPoly GisPoly
   }

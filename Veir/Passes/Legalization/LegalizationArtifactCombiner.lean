@@ -22,8 +22,8 @@ open Puddle
 Matches `extOpcode (g_trunc x)` where the type of `x` and the result type satisfy `relation`.
 Returns `x`, the truncated type and the result type.
 -/
-def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType → Bool) :
-    MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) := do
+def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType → Bool)
+    : MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) := do
   let srcType ← MatchProg.type (Attr := IntegerType)
   let x ← MatchProg.value srcType
   let narrowType ← MatchProg.type (Attr := IntegerType)
@@ -44,8 +44,8 @@ def combineAnyExtOfTruncSame : Pattern OpCode :=
 Combines `g_anyext (g_trunc x)` to `castOpcode x` when the type of `x` and the result type satisfy
 `relation`, as LLVM's `buildAnyExtOrTrunc`.
 -/
-def combineAnyExtOfTruncToCast (castOpcode : GMIR) (relation : IntegerType → IntegerType → Bool) :
-    Pattern OpCode :=
+def combineAnyExtOfTruncToCast (castOpcode : GMIR) (relation : IntegerType → IntegerType → Bool)
+    : Pattern OpCode :=
   Pattern.Builder (matchExtOfTrunc .g_anyext relation)
     (fun (x, _, type) => do
       let props ← CreateProg.property (.gmir castOpcode) default
@@ -56,16 +56,16 @@ def combineAnyExtOfTruncToCast (castOpcode : GMIR) (relation : IntegerType → I
 Matches `extOpcode (g_trunc x)` where `x` has the result type, or a wider one when `trunc` is set.
 Returns `x`, the truncated type and the result type.
 -/
-def extOfTruncSource (extOpcode : GMIR) (trunc : Bool) :
-    MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) :=
+def extOfTruncSource (extOpcode : GMIR) (trunc : Bool)
+    : MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) :=
   matchExtOfTrunc extOpcode (if trunc then (·.bitwidth > ·.bitwidth) else (· = ·))
 
 /--
 `x` as a value of `type`: itself, or its `g_trunc` when `trunc` is set, as LLVM's
 `buildAnyExtOrTrunc`.
 -/
-def truncSource (trunc : Bool) (x : Handle OpCode .value) (type : Handle OpCode .type) :
-    CreateProg.Builder (Handle OpCode .value) := do
+def truncSource (trunc : Bool) (x : Handle OpCode .value) (type : Handle OpCode .type)
+    : CreateProg.Builder (Handle OpCode .value) := do
   if !trunc then return x
   let op ← CreateProg.operation (.gmir .g_trunc) #[x] #[type]
   return op.res[0]!
@@ -152,18 +152,15 @@ def combineExtOfTruncOfConstant (signed : Bool) : Pattern OpCode :=
         | .integerType narrowType =>
           let width := narrowType.bitwidth
           if signed then
-            0 < width && -2 ^ (width - 1) ≤ c.bits.toInt && c.bits.toInt < 2 ^ (width - 1)
+            0 < width && - 2 ^ (width - 1) ≤ c.bits.toInt && c.bits.toInt < 2 ^ (width - 1)
           else
             c.bits.toNat < 2 ^ width
         | _ => false
-      let _ ← MatchProg.root (.gmir (if signed then .g_sext else .g_zext))
-        #[trunc.res[0]!] #[type]
+      let _ ← MatchProg.root (.gmir (if signed then .g_sext else .g_zext)) #[trunc.res[0]!] #[type]
       return constant.res[0]!)
     pure (fun c => c)
 
-/--
-Combines `g_trunc (g_trunc x)` to `g_trunc x`. As in LLVM, the new `g_trunc` has no flags.
--/
+/-- Combines `g_trunc (g_trunc x)` to `g_trunc x`. As in LLVM, the new `g_trunc` has no flags. -/
 def combineTruncOfTrunc : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -191,8 +188,7 @@ def combineUnmergeOfMerge : Pattern OpCode :=
       let merge ← MatchProg.operation (.gmir .g_merge_values) #[lo, hi] #[type]
       let _ ← MatchProg.root (.gmir .g_unmerge_values) #[merge.res[0]!] #[halfType, halfType]
       return #[lo, hi])
-    pure
-    (fun halves => halves)
+    pure (fun halves => halves)
 
 public section
 
@@ -202,15 +198,17 @@ The patterns that combine an `opcode` artifact away, in the order they are tried
 -/
 def tryCombineInstruction : GMIR → List (Pattern OpCode)
   | .g_anyext => [
-      combineAnyExtOfTruncSame,
-      combineAnyExtOfTruncToCast .g_trunc (·.bitwidth > ·.bitwidth),
-      combineAnyExtOfTruncToCast .g_anyext (·.bitwidth < ·.bitwidth),
-      combineAnyExtOfAnyExt]
+    combineAnyExtOfTruncSame,
+    combineAnyExtOfTruncToCast .g_trunc (·.bitwidth > ·.bitwidth),
+    combineAnyExtOfTruncToCast .g_anyext (·.bitwidth < ·.bitwidth),
+    combineAnyExtOfAnyExt
+  ]
   | .g_zext => [
-      combineZExtOfTruncOfICmp,
-      combineExtOfTruncOfConstant false,
-      combineZExtOfTrunc false,
-      combineZExtOfTrunc true]
+    combineZExtOfTruncOfICmp,
+    combineExtOfTruncOfConstant false,
+    combineZExtOfTrunc false,
+    combineZExtOfTrunc true
+  ]
   | .g_sext => [combineExtOfTruncOfConstant true, combineSExtOfTrunc false, combineSExtOfTrunc true]
   | .g_trunc => [combineTruncOfTrunc]
   | .g_unmerge_values => [combineUnmergeOfMerge]

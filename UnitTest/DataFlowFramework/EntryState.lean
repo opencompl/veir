@@ -41,10 +41,8 @@ private def entryState (value : ValuePtr) (irCtx : WfIRContext OpCode) : TestDom
   | _ => .bottom
 
 /-- This analysis obtains facts only from `entryState`; operations add no updates. -/
-private def transfer
-    (op : OperationPtr)
-    (_operands : Array TestDomain)
-    (irCtx : WfIRContext OpCode) : Array TestDomain :=
+private def transfer (op : OperationPtr) (_operands : Array TestDomain) (irCtx : WfIRContext OpCode)
+    : Array TestDomain :=
   Array.replicate (op.getNumResults! irCtx.raw) ⊥
 
 /-- Sparse test analysis configured with the type-sensitive entry-state hook. -/
@@ -61,10 +59,8 @@ private def getElement (value : ValuePtr) (dfCtx : DataFlowContext) : TestDomain
 
 /-- Compare one named SSA value's state with the expected test-domain value. -/
 private def checkValue
-    (name : String)
-    (expected : TestDomain)
-    (recovered : RecoveredNames)
-    (dfCtx : DataFlowContext) : MismatchReport := Id.run do
+    (name : String) (expected : TestDomain) (recovered : RecoveredNames) (dfCtx : DataFlowContext)
+    : MismatchReport := Id.run do
   let some value := recovered.values[name]?
     | return #[s!"{name}: missing SSA value"]
   let observed := getElement value dfCtx
@@ -74,10 +70,8 @@ private def checkValue
     return #[s!"{name}: expected {repr expected}, observed {repr observed}"]
 
 /-- Check that an implicit bottom value has no stored sparse fact. -/
-private def checkNoFact
-    (name : String)
-    (recovered : RecoveredNames)
-    (dfCtx : DataFlowContext) : MismatchReport := Id.run do
+private def checkNoFact (name : String) (recovered : RecoveredNames) (dfCtx : DataFlowContext)
+    : MismatchReport := Id.run do
   let some value := recovered.values[name]?
     | return #[s!"{name}: missing SSA value"]
   match dfCtx.getFact? .test (.ValuePtr value) with
@@ -93,7 +87,8 @@ where entry-state facts participate in sparse propagation:
 * `fallbackArg` verifies that the state of `forwardedArg` propagates through a
   valid `cf.br` to a non-entry block argument.
 -/
-private def testInput := r#""builtin.module"() ({
+private def testInput :=
+  r#""builtin.module"() ({
 ^module:
   "func.func"() <{function_type = (i8, i16) -> (), sym_name = "entry_state"}> ({
   ^entry(%entryArg : i8, %forwardedArg : i16):
@@ -110,9 +105,9 @@ private def testCustomEntryState : String :=
     match recoverNames top ctx testInput with
     | .error err => #[err]
     | .ok recovered =>
-      checkValue "entryArg" (.value 8) recovered dfCtx ++
-        checkValue "fallbackArg" (.value 16) recovered dfCtx ++
-        checkNoFact "implicitBottom" recovered dfCtx
+      checkValue "entryArg" (.value 8) recovered dfCtx
+        ++ checkValue "fallbackArg" (.value 16) recovered dfCtx
+        ++ checkNoFact "implicitBottom" recovered dfCtx
 
 /-- Verify that omitting the entry-state hook conservatively assigns top. -/
 private def testDefaultEntryState : String :=
@@ -120,19 +115,14 @@ private def testDefaultEntryState : String :=
     match recoverNames top ctx testInput with
     | .error err => #[err]
     | .ok recovered =>
-      checkValue "entryArg" .top recovered dfCtx ++
-        checkValue "fallbackArg" .top recovered dfCtx ++
-        checkNoFact "implicitBottom" recovered dfCtx
+      checkValue "entryArg" .top recovered dfCtx ++ checkValue "fallbackArg" .top recovered dfCtx
+        ++ checkNoFact "implicitBottom" recovered dfCtx
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testCustomEntryState
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDefaultEntryState
 

@@ -30,18 +30,21 @@ public meta partial def Tm.reifyWidth (e : Expr) : ReifyM WidthTm := do
   else if let some val := e.nat? then
     return .widthLit val
   else
-    let op ← match_expr e with
-    | HAdd.hAdd ty _ _ _ ae be =>
-        let .true := Expr.isNat ty | pure none
+    let op ←
+      match_expr e with
+      | HAdd.hAdd ty _ _ _ ae be =>
+        let .true := Expr.isNat ty
+          | pure none
         let a ← Tm.reifyWidth ae
         let b ← Tm.reifyWidth be
         pure <| some (widthAdd a b)
-    | HSub.hSub ty _ _ _ ae be =>
-        let .true := Expr.isNat ty | pure none
+      | HSub.hSub ty _ _ _ ae be =>
+        let .true := Expr.isNat ty
+          | pure none
         let a ← Tm.reifyWidth ae
         let b ← Tm.reifyWidth be
         pure <| some (widthSub a b)
-    | _ => pure none
+      | _ => pure none
 
     if let some reified := op then
       return reified
@@ -54,14 +57,14 @@ together with the `Expr`s on either side. `>` and `≥` are normalized into
 `widthLt` and `widthLe` by swapping the two sides. Returns `none` for anything
 else, including the same relations at a type other than `Nat`.
 -/
-meta def matchWidthRel (e : Expr) :
-    Option ((Tm TmKind.width → Tm TmKind.width → Tm TmKind.prop) × Expr × Expr) :=
+meta def matchWidthRel (e : Expr)
+    : Option ((Tm TmKind.width → Tm TmKind.width → Tm TmKind.prop) × Expr × Expr) :=
   match_expr e with
   | LT.lt ty _inst ea eb => if Expr.isNat ty then some (.widthLt, ea, eb) else none
   | LE.le ty _inst ea eb => if Expr.isNat ty then some (.widthLe, ea, eb) else none
   | GT.gt ty _inst ea eb => if Expr.isNat ty then some (.widthLt, eb, ea) else none
   | GE.ge ty _inst ea eb => if Expr.isNat ty then some (.widthLe, eb, ea) else none
-  | Eq ty ea eb          => if Expr.isNat ty then some (.widthEq, ea, eb) else none
+  | Eq ty ea eb => if Expr.isNat ty then some (.widthEq, ea, eb) else none
   | _ => none
 
 /--
@@ -76,20 +79,21 @@ meta partial def Tm.reifyProp (e : Expr) : ReifyM (Option WidthProp) := do
   else
     match_expr e with
     | And ea eb => do
-      let some pa ← Tm.reifyProp ea | return none
-      let some pb ← Tm.reifyProp eb | return none
+      let some pa ← Tm.reifyProp ea
+        | return none
+      let some pb ← Tm.reifyProp eb
+        | return none
       return some (.and pa pb)
     | _ => return none
 
 /-- Insert a `WidthProp`, checking that the type of `expr` matches the `Tm`. -/
 meta def pushProp (prop : Tm .prop) (expr : Expr) : ReifyM Unit := do
-  unless ← isDefEq (← inferType expr) (prop.toExpr (← get).env)
-    do throwError m!"Cannot insert prop {prop.toExpr (← get).env}: it doesn't match the type of the corresponding fvar: {← inferType expr}"
+  unless ← isDefEq (← inferType expr) (prop.toExpr (← get).env) do
+    throwError m!"Cannot insert prop {prop.toExpr (← get).env}: it doesn't match the type of the \
+      corresponding fvar: {← inferType expr}"
   modify fun s => { s with props := s.props.insert prop expr }
 
-/--
-Traverse the local context and try to reify `Prop`s on width terms.
--/
+/-- Traverse the local context and try to reify `Prop`s on width terms. -/
 meta def reifyPreconditions (visitedFvars : HashMap FVarId LocalDecl) : ReifyM Unit := do
   (← getLCtx).forM fun ldecl => do
     unless visitedFvars.contains ldecl.fvarId do
@@ -104,7 +108,8 @@ its value is returned instead, for the caller to visit.
 -/
 meta def visitExprNonrec (e : Expr) : ReifyM (Option Expr) := do
   let te ← inferType e
-  let some wExpr := getBitvecType? te | return none
+  let some wExpr := getBitvecType? te
+    | return none
   let widthTm ← Tm.reifyWidth wExpr
   modify fun s => { s with widthTms := s.widthTms.insert widthTm }
   if let some fvarId := e.fvarId? then
@@ -129,8 +134,7 @@ meta partial def visitExprRec (e : Expr) : ReifyM Unit := do
       let startTm ← Tm.reifyWidth start
       modify fun s => { s with widthTms := s.widthTms.insert startTm }
     | _, _ => pure ()
-    args.forM fun arg =>
-      visitExprRec arg
+    args.forM fun arg => visitExprRec arg
     visitExprRec f
   else if let some (α, β) := e.arrow? then
     visitExprRec α
@@ -142,10 +146,11 @@ collected `BitVec` variables, and those mentioning a `BitVec` whose width shares
 width variable or atom with the widths collected so far. The `BitVec`s and widths
 they mention are collected too. Repeat until no new variables or widths are found.
 -/
-meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : ReifyM (HashMap FVarId LocalDecl) := do
+meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {})
+    : ReifyM (HashMap FVarId LocalDecl) := do
   let oldState := (← get)
-  let visited ← (← getLCtx).foldlM
-    (init := visited) fun visited ldecl => do
+  let visited ←
+    (← getLCtx).foldlM (init := visited) fun visited ldecl => do
       if ldecl.isImplementationDetail || visited.contains ldecl.fvarId then
         return visited
       if ← (← get).dependsOnBvs ldecl then
@@ -158,8 +163,10 @@ meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : Re
           | .widthLit _ => {}
           | t@(.widthAtom _) | t@(.widthFVar _ _) => {t}
           | .widthAdd a b | .widthSub a b => (atoms a).union (atoms b)
-        let newAtoms := reified.widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
-        let oldAtoms := (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
+        let newAtoms :=
+          reified.widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
+        let oldAtoms :=
+          (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
         -- Only if the term contains widths variables which also exist in the main goal
         -- then it should be reverted into the goal and translated
         if (newAtoms.inter oldAtoms).size > 0 then
@@ -176,13 +183,14 @@ Reify the goal: collect the widths of the `BitVec`s in the goal and in the
 hypotheses that depend on them, and the props on widths in the local context.
 Returns the local declarations to revert into the goal.
 -/
-public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) := g.withContext do
-  -- Find `BitVec`s and reify their widths
-  visitExprRec (← g.getType)
-  -- Find `BitVec`s in the hypotheses that will be reverted along with them
-  let ldecls ← getBvLocalDecls
-  -- Traverse the context to find props on widths (preconditions)
-  reifyPreconditions ldecls
-  return ldecls
+public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) :=
+  g.withContext do
+    -- Find `BitVec`s and reify their widths
+    visitExprRec (← g.getType)
+    -- Find `BitVec`s in the hypotheses that will be reverted along with them
+    let ldecls ← getBvLocalDecls
+    -- Traverse the context to find props on widths (preconditions)
+    reifyPreconditions ldecls
+    return ldecls
 
 end Veir.Meta.Tactic.PBVDecide

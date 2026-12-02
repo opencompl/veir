@@ -19,30 +19,26 @@ namespace DataFlowPrinter
 /-- Build a value printer for a sparse abstract domain. -/
 def sparse
     (name : String)
-    (kind : FactKind)
-    [SparseFactSpec kind Domain]
-    [Bot Domain]
-    [ToString Domain]
-    (shouldPrint : ValuePtr → WfIRContext OpCode → Bool := fun _ _ => true) :
-    DataFlowPrinter :=
-  { name
-    format? := fun anchor dfCtx irCtx =>
-      match anchor with
-      | .ValuePtr value =>
-        if shouldPrint value irCtx then
-          some (toString (SparseFact.getElement kind value dfCtx))
-        else
-          none
-      | _ => none }
+    (kind : FactKind) [SparseFactSpec kind Domain] [Bot Domain] [ToString Domain]
+    (shouldPrint : ValuePtr → WfIRContext OpCode → Bool := fun _ _ => true)
+    : DataFlowPrinter := {
+  name
+  format? := fun anchor dfCtx irCtx =>
+    match anchor with
+    | .ValuePtr value =>
+      if shouldPrint value irCtx then
+        some (toString (SparseFact.getElement kind value dfCtx))
+      else
+        none
+    | _ => none
+}
 
 end DataFlowPrinter
 
 private def printDataFlowAnchor
-    (label : String)
-    (anchor : LatticeAnchor)
-    (analyses : Array DataFlowAnalysis)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : IO Unit := do
+    (label : String) (anchor : LatticeAnchor) (analyses : Array DataFlowAnalysis)
+    (dfCtx : DataFlowContext) (irCtx : WfIRContext OpCode)
+    : IO Unit := do
   for analysis in analyses do
     let some printer := analysis.printer?
       | continue
@@ -57,42 +53,29 @@ CFG edges. Each selected analysis's `DataFlowPrinter` chooses which anchors are
 meaningful for its fact kind.
 -/
 partial def printDataFlowFacts
-    (op : OperationPtr)
-    (analyses : Array DataFlowAnalysis)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : IO Unit := do
+    (op : OperationPtr) (analyses : Array DataFlowAnalysis) (dfCtx : DataFlowContext)
+    (irCtx : WfIRContext OpCode)
+    : IO Unit := do
   let opName := String.fromUTF8! (IsOpCode.name (op.getOpType! irCtx.raw))
 
   for i in [0:op.getNumResults! irCtx.raw] do
-    printDataFlowAnchor
-      s!"{opName} result {i}"
-      (.ValuePtr (op.getResult i))
-      analyses dfCtx irCtx
+    printDataFlowAnchor s!"{opName} result {i}" (.ValuePtr (op.getResult i)) analyses dfCtx irCtx
 
   if (op.getParent! irCtx.raw).isSome then
     for i in [0:op.getNumSuccessors! irCtx.raw] do
-      printDataFlowAnchor
-        s!"{opName} successor {i}"
-        (.CFGEdge { terminator := op, successorIndex := i })
-        analyses dfCtx irCtx
+      printDataFlowAnchor s!"{opName} successor {i}"
+        (.CFGEdge { terminator := op, successorIndex := i }) analyses dfCtx irCtx
 
   for region in op.getRegions! irCtx.raw do
     let mut maybeBlock := region.getFirstBlock! irCtx.raw
     while let some block := maybeBlock do
-      printDataFlowAnchor
-        "block"
-        (.BlockPtr block)
-        analyses dfCtx irCtx
-      printDataFlowAnchor
-        "block entry"
-        (.InsertPoint (InsertPoint.atStart! block irCtx.raw))
+      printDataFlowAnchor "block" (.BlockPtr block) analyses dfCtx irCtx
+      printDataFlowAnchor "block entry" (.InsertPoint (InsertPoint.atStart! block irCtx.raw))
         analyses dfCtx irCtx
 
       for i in [0:block.getNumArguments! irCtx.raw] do
-        printDataFlowAnchor
-          s!"block argument {i}"
-          (.ValuePtr (block.getArgument i))
-          analyses dfCtx irCtx
+        printDataFlowAnchor s!"block argument {i}" (.ValuePtr (block.getArgument i)) analyses dfCtx
+          irCtx
 
       let mut maybeNestedOp := block.getFirstOp! irCtx.raw
       while let some nestedOp := maybeNestedOp do

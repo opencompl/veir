@@ -14,40 +14,36 @@ public section
 
 @[opcodes]
 inductive HW where
-| constant
-| module
-| output
-| instance
+  | constant
+  | module
+  | output
+  | instance
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def HW.propertiesOf (op : HW) : Type :=
-match op with
-| .constant => HWConstantProperties
-| .module => HWModuleProperties
-| .instance => HWInstanceProperties
-| _ => Unit
+  match op with
+  | .constant => HWConstantProperties
+  | .module => HWModuleProperties
+  | .instance => HWInstanceProperties
+  | _ => Unit
 
 /--
 We chose not to add support for `inner_sym` and `doNotPrint` for `instance`
 because we don't have support for circt::hw::InnerSymAttr and mlir::UnitAttr yet.
 -/
-def HW.fromAttrDict
-    (op : HW) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (HW.propertiesOf op) := by
+def HW.fromAttrDict (op : HW) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (HW.propertiesOf op) := by
   cases op
   case constant => exact HWConstantProperties.fromAttrDict attrDict
   case module => exact HWModuleProperties.fromAttrDict attrDict
   case «instance» => exact HWInstanceProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
-def HW.toAttrDict
-    (op : HW) (props : HW.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def HW.toAttrDict (op : HW) (props : HW.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .constant =>
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "value".toUTF8 (Attribute.integerAttr props.value)
+    (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 (Attribute.integerAttr props.value)
   | .module => Id.run do
     let dict := Std.HashMap.emptyWithCapacity 4
     let dict := dict.insert "module_type".toUTF8 (.hwModuleType props.module_type)
@@ -66,9 +62,7 @@ def HW.toAttrDict
   | _ => Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def HW.getEffects
-    (_op : HW) (_props : HW.propertiesOf _op) : MemoryEffects :=
-  .none
+def HW.getEffects (_op : HW) (_props : HW.propertiesOf _op) : MemoryEffects := .none
 
 def HW.isConstantLike (op : HW) : Bool :=
   match op with
@@ -115,9 +109,11 @@ instance : IsOpCode HW where
 Verify the local invariants of an `hw` operation in any operation-info type
 containing the `hw` dialect.
 -/
-def HW.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo HW] (opType : HW) (op : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def HW.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo HW]
+    (opType : HW)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .constant => do
     op.verifyPlainOpCounts ctx opIn 0 1
@@ -140,16 +136,20 @@ def HW.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
 
 /-- Materialize integer results as `hw.constant`. -/
-def HW.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo HW]
-    (_op : HW) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
+def HW.materializeConstant
+    {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo HW]
+    (_op : HW) (value : RuntimeValue) (type : TypeAttr)
+    : Option (Materialized OpInfo) :=
   match value, type.val with
   | .int bw (.val value), .integerType intType =>
     if bw = intType.bitwidth then
       some (.of HW.constant (HWConstantProperties.mk (IntegerAttr.ofInt value.toInt intType)))
-    else none
+    else
+      none
   | _, _ => none
 
-def HW.interpretOp' (opType : Veir.HW) (properties : propertiesOf opType)
+def HW.interpretOp'
+    (opType : Veir.HW) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=
   match opType with
@@ -157,8 +157,13 @@ def HW.interpretOp' (opType : Veir.HW) (properties : propertiesOf opType)
     let resType ← resultTypes[0]?
     let .integerType bw := resType.val
       | none
-    return (#[.int bw.bitwidth
-      (.val (Veir.Data.HW.constant (BitVec.ofInt bw.bitwidth properties.value.value)).val)], none)
+    return (
+      #[
+        .int bw.bitwidth
+          (.val (Veir.Data.HW.constant (BitVec.ofInt bw.bitwidth properties.value.value)).val)
+      ],
+      none
+    )
   | _ => none
 
 def HW.symbolInterface? (op : HW) : Option (SymbolOpInterface (HW.propertiesOf op)) :=

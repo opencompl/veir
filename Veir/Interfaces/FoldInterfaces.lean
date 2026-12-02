@@ -25,29 +25,33 @@ private def foldPreference (results : Option (Array FoldDecision)) : Nat :=
   | some (FoldDecision.useConstant value) => if value.isPoison then 3 else 2
 
 /-- Return the better fold outcome, retaining the first when both rank equally. -/
-private def preferredFold (first second : Option (Array FoldDecision)) :
-    Option (Array FoldDecision) :=
+private def preferredFold (first second : Option (Array FoldDecision))
+    : Option (Array FoldDecision) :=
   if foldPreference first < foldPreference second then second else first
 
-/-- Every result of the operation folds to poison, for the result types that
-    have a poison representation. -/
+/--
+Every result of the operation folds to poison, for the result types that
+have a poison representation.
+-/
 private def allResultsPoison (resultTypes : Array TypeAttr) : Option (Array FoldDecision) := do
   return (← resultTypes.mapM RuntimeValue.getPoisonForType).map .useConstant
 
 /--
-  Fold an operation by consulting its dialect's fold table, which may fire
-  whether or not the operands are known.
+Fold an operation by consulting its dialect's fold table, which may fire
+whether or not the operands are known.
 -/
-private def foldByTable (opType : OpCode) (properties : propertiesOf opType)
+private def foldByTable
+    (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (constOperands : Array (Option RuntimeValue))
     : Option (Array FoldDecision) :=
   HasOpInfo.tryFold opType properties resultTypes constOperands
 
 /--
-  Fold an operation by evaluating it, which requires every operand to be known.
-  Evaluation that triggers UB folds to poison.
+Fold an operation by evaluating it, which requires every operand to be known.
+Evaluation that triggers UB folds to poison.
 -/
-private def foldByEvaluation (opType : OpCode) (properties : propertiesOf opType)
+private def foldByEvaluation
+    (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (constOperands : Array (Option RuntimeValue))
     : Option (Array FoldDecision) := do
   let values ← constOperands.mapM id
@@ -57,11 +61,11 @@ private def foldByEvaluation (opType : OpCode) (properties : propertiesOf opType
   | .ub _ => allResultsPoison resultTypes
 
 /--
-  Fold an operation that propagates poison and has a wholly poisoned operand.
-  Unlike evaluation, this fires whether or not the remaining operands are known.
+Fold an operation that propagates poison and has a wholly poisoned operand.
+Unlike evaluation, this fires whether or not the remaining operands are known.
 -/
-private def foldPoisonedOperand (opType : OpCode)
-    (resultTypes : Array TypeAttr) (constOperands : Array (Option RuntimeValue))
+private def foldPoisonedOperand
+    (opType : OpCode) (resultTypes : Array TypeAttr) (constOperands : Array (Option RuntimeValue))
     : Option (Array FoldDecision) := do
   guard opType.propagatesPoison
   guard (constOperands.any fun
@@ -70,11 +74,12 @@ private def foldPoisonedOperand (opType : OpCode)
   allResultsPoison resultTypes
 
 /--
-  Decide whether an operation folds, given its opcode, properties, result
-  types, and the values of its constant-defined operands (`constOperands[i] =
-  some rv` iff operand `i` is known to hold the constant `rv`).
+Decide whether an operation folds, given its opcode, properties, result
+types, and the values of its constant-defined operands (`constOperands[i] =
+some rv` iff operand `i` is known to hold the constant `rv`).
 -/
-def OpCode.foldsTo (opType : OpCode) (properties : propertiesOf opType)
+def OpCode.foldsTo
+    (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (constOperands : Array (Option RuntimeValue))
     : Option (Array FoldDecision) := do
   guard (!opType.isConstantLike)
@@ -84,16 +89,14 @@ def OpCode.foldsTo (opType : OpCode) (properties : propertiesOf opType)
   let evaluationDecision := foldByEvaluation opType properties resultTypes constOperands
   preferredFold tableDecision evaluationDecision
 
-/--
-  Convenience wrapper around `OpCode.foldsTo`.
--/
-def OperationPtr.foldsTo (op : OperationPtr)
-    (ctx : WfIRContext OpCode) (opInBounds : op.InBounds ctx.raw)
-    (constOperands : Array (Option RuntimeValue)) : Option (Array FoldDecision) := do
+/-- Convenience wrapper around `OpCode.foldsTo`. -/
+def OperationPtr.foldsTo
+    (op : OperationPtr) (ctx : WfIRContext OpCode) (opInBounds : op.InBounds ctx.raw)
+    (constOperands : Array (Option RuntimeValue))
+    : Option (Array FoldDecision) := do
   guard (constOperands.size = op.getNumOperands ctx.raw opInBounds)
   let opType := op.getOpType ctx.raw opInBounds
-  OpCode.foldsTo opType
-    (op.getProperties ctx.raw opType opInBounds (by grind))
+  OpCode.foldsTo opType (op.getProperties ctx.raw opType opInBounds (by grind))
     (op.getResultTypes ctx.raw opInBounds) constOperands
 
 /--
@@ -104,18 +107,20 @@ values distinguish three outcomes:
   to materialize one of its constants
 * `none` - a hard failure indicating some sort of serious problem
 -/
-private def PatternRewriter.tryFold! (rewriter : PatternRewriter OpCode) (opType : OpCode)
-    (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
-    (operands : Array ValuePtr) (insertionPoint : InsertPoint) :
-    Option (PatternRewriter OpCode × Option (Array ValuePtr)) := do
-  let some decision := opType.foldsTo properties resultTypes
-      (operands.map (ValuePtr.constantValue · rewriter.ctx.raw))
+private def PatternRewriter.tryFold!
+    (rewriter : PatternRewriter OpCode)
+    (opType : OpCode) (properties : propertiesOf opType)
+    (resultTypes : Array TypeAttr) (operands : Array ValuePtr) (insertionPoint : InsertPoint)
+    : Option (PatternRewriter OpCode × Option (Array ValuePtr)) := do
+  let some decision :=
+      opType.foldsTo properties resultTypes
+        (operands.map (ValuePtr.constantValue · rewriter.ctx.raw))
     | return (rewriter, none)
-  let some plan := decision.zipIdx.mapM fun (foldResult, index) =>
-      match foldResult with
-      | .useOperand j => some (Sum.inl operands[j]! : ValuePtr ⊕ Materialized OpCode)
-      | .useConstant value =>
-        (Sum.inr ·) <$> opType.materializeConstant value resultTypes[index]!
+  let some plan :=
+      decision.zipIdx.mapM fun (foldResult, index) =>
+        match foldResult with
+        | .useOperand j => some (Sum.inl operands[j]! : ValuePtr ⊕ Materialized OpCode)
+        | .useConstant value => (Sum.inr ·) <$> opType.materializeConstant value resultTypes[index]!
     | return (rewriter, none)
   let mut rewriter := rewriter
   let mut results : Array ValuePtr := #[]
@@ -123,8 +128,9 @@ private def PatternRewriter.tryFold! (rewriter : PatternRewriter OpCode) (opType
     match step with
     | .inl operand => results := results.push operand
     | .inr ⟨constOpType, constProperties⟩ =>
-      let (newRewriter, constantOp) ← rewriter.createOp! constOpType #[resultTypes[index]!]
-        #[] #[] #[] constProperties (some insertionPoint)
+      let (newRewriter, constantOp) ←
+        rewriter.createOp! constOpType #[resultTypes[index]!] #[] #[] #[] constProperties
+          (some insertionPoint)
       rewriter := newRewriter
       results := results.push (constantOp.getResult 0)
   return (rewriter, some results)
@@ -134,35 +140,37 @@ Replace every result of a foldable operation with an operand or a materialized
 constant, and erase it. Operations that do not fold, and constants that the
 dialect declines to represent, leave the IR alone.
 -/
-def foldOperation (rewriter : PatternRewriter OpCode) (op : OperationPtr)
-    (opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) := do
+def foldOperation
+    (rewriter : PatternRewriter OpCode) (op : OperationPtr)
+    (opInBounds : op.InBounds rewriter.ctx.raw)
+    : Option (PatternRewriter OpCode) := do
   let operands := op.getOperands rewriter.ctx.raw opInBounds
   let opType := op.getOpType rewriter.ctx.raw opInBounds
   let resultTypes := op.getResultTypes rewriter.ctx.raw opInBounds
   let properties := op.getProperties rewriter.ctx.raw opType opInBounds (by grind)
   let (newRewriter, replacements) ←
     rewriter.tryFold! opType properties resultTypes operands (.before op)
-  let some replacements := replacements | return newRewriter
+  let some replacements := replacements
+    | return newRewriter
   let mut rewriter := newRewriter
   for (replacement, index) in replacements.zipIdx do
     rewriter := rewriter.replaceValue! (op.getResult index) replacement
   return rewriter.eraseOp! op
 
-/--
-Create an operation, but only if the supplied operands don't allow it to fold.
--/
-def PatternRewriter.createOrFold! (rewriter : PatternRewriter OpCode) (opType : OpCode)
-    (resultTypes : Array TypeAttr) (operands : Array ValuePtr)
-    (blockOperands : Array BlockPtr) (regions : Array RegionPtr)
-    (properties : propertiesOf opType) (insertionPoint : InsertPoint) :
-    Option (PatternRewriter OpCode × Array ValuePtr) := do
-  let (rewriter, results) ←
-    rewriter.tryFold! opType properties resultTypes operands insertionPoint
+/-- Create an operation, but only if the supplied operands don't allow it to fold. -/
+def PatternRewriter.createOrFold!
+    (rewriter : PatternRewriter OpCode)
+    (opType : OpCode)
+    (resultTypes : Array TypeAttr) (operands : Array ValuePtr) (blockOperands : Array BlockPtr)
+    (regions : Array RegionPtr) (properties : propertiesOf opType) (insertionPoint : InsertPoint)
+    : Option (PatternRewriter OpCode × Array ValuePtr) := do
+  let (rewriter, results) ← rewriter.tryFold! opType properties resultTypes operands insertionPoint
   match results with
   | some results => return (rewriter, results)
   | none =>
-    let (rewriter, op) ← rewriter.createOp! opType resultTypes operands blockOperands regions
-      properties (some insertionPoint)
+    let (rewriter, op) ←
+      rewriter.createOp! opType resultTypes operands blockOperands regions properties
+        (some insertionPoint)
     return (rewriter, op.getResults! rewriter.ctx.raw)
 
 end Veir

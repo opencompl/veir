@@ -26,8 +26,10 @@ The registers the allocator hands out. In the order of:
 - `ra` (`x1`): saved by llc's prologue, last as it is clobbered by every call.
 -/
 def allocOrder : RegisterClass → Array Nat
-  | .int => #[5, 6, 7, 28, 29, 30, 31, 10, 11, 12, 13, 14, 15, 16, 17,
-              9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 1]
+  | .int => #[
+    5, 6, 7, 28, 29, 30, 31, 10, 11, 12, 13, 14, 15, 16, 17,
+    9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 1
+  ]
   | .stack => #[]
 
 /-- The registers that pass function arguments, in order: `a0`–`a7` (`x10`–`x17`). -/

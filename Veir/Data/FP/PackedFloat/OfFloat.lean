@@ -6,7 +6,8 @@ namespace Veir.Data.FP.PackedFloat
 
 public section
 
-/-- Convert a Lean double (`Float`) to a `PackedFloat`.
+/--
+Convert a Lean double (`Float`) to a `PackedFloat`.
 Recall that a IEEE double has the following layout:
   - 1 bit for the sign
   - 11 bits for the exponent

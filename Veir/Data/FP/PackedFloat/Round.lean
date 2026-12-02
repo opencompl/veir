@@ -23,8 +23,8 @@ The implementation is the composition
 NaN, ±∞, and ±0 are propagated through; only the exponent and significand
 widths change.
 -/
-def round {e s : Nat} (mode : RoundingMode) (etarget starget : Nat)
-    (pf : PackedFloat e s) : PackedFloat etarget starget :=
+def round {e s : Nat} (mode : RoundingMode) (etarget starget : Nat) (pf : PackedFloat e s)
+    : PackedFloat etarget starget :=
   let edRounded : EDyadic :=
     match pf.toEDyadic with
     | .nonzeroFinite d hne => Dyadic.round mode d etarget starget hne

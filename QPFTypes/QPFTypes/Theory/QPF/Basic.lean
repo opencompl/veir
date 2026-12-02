@@ -111,8 +111,8 @@ protected theorem id_map {α : TypeVec n} (x : F α) : TypeVec.id <$$> x = x := 
   rfl
 
 @[simp, grind =, grind =_]
-theorem comp_map {α β γ : TypeVec n} (f : α ⟹ β) (g : β ⟹ γ) (x : F α) :
-    (g ⊚ f) <$$> x = g <$$> f <$$> x := by
+theorem comp_map {α β γ : TypeVec n} (f : α ⟹ β) (g : β ⟹ γ) (x : F α)
+    : (g ⊚ f) <$$> x = g <$$> f <$$> x := by
   rw [← abs_repr x, ← abs_map, ← abs_map, ← abs_map]
   rfl
 
@@ -121,8 +121,8 @@ instance (priority := 100) lawfulMvFunctor : LawfulMvFunctor F where
   comp_map := @comp_map n F _
 
 -- Lifting predicates and relations
-theorem liftP_iff {α : TypeVec n} (p : ∀ ⦃i⦄, α i → Prop) (x : F α) :
-    LiftP p x ↔ ∃ a f, x = abs ⟨a, f⟩ ∧ ∀ i j, p (f i j) := by
+theorem liftP_iff {α : TypeVec n} (p : ∀ ⦃i⦄, α i → Prop) (x : F α)
+    : LiftP p x ↔ ∃ a f, x = abs ⟨a, f⟩ ∧ ∀ i j, p (f i j) := by
   constructor
   · rintro ⟨y, hy⟩
     rcases h : repr y with ⟨a, f⟩
@@ -131,10 +131,11 @@ theorem liftP_iff {α : TypeVec n} (p : ∀ ⦃i⦄, α i → Prop) (x : F α) :
     · intro i j; apply (f i j).property
   · rintro ⟨a, f, h₀, h₁⟩
     refine ⟨abs ⟨a, fun i j => ⟨f i j, h₁ i j⟩⟩, ?_⟩
-    erw [← abs_map, h₀]; rfl
+    erw [← abs_map, h₀]
+    rfl
 
-theorem liftR_iff {α : TypeVec n} (r : ∀ ⦃i⦄, α i → α i → Prop) (x y : F α) :
-    LiftR r x y ↔ ∃ a f₀ f₁, x = abs ⟨a, f₀⟩ ∧ y = abs ⟨a, f₁⟩ ∧ ∀ i j, r (f₀ i j) (f₁ i j) := by
+theorem liftR_iff {α : TypeVec n} (r : ∀ ⦃i⦄, α i → α i → Prop) (x y : F α)
+    : LiftR r x y ↔ ∃ a f₀ f₁, x = abs ⟨a, f₀⟩ ∧ y = abs ⟨a, f₁⟩ ∧ ∀ i j, r (f₀ i j) (f₁ i j) := by
   constructor
   · rintro ⟨u, xeq, yeq⟩
     rcases h : repr u with ⟨a, f⟩
@@ -147,8 +148,10 @@ theorem liftR_iff {α : TypeVec n} (r : ∀ ⦃i⦄, α i → α i → Prop) (x 
     · erw [xeq, ← abs_map]; rfl
     · erw [yeq, ← abs_map]; rfl
 
-/-- A qpf is said to be uniform if every polynomial functor
-representing a single value all have the same range. -/
+/--
+A qpf is said to be uniform if every polynomial functor
+representing a single value all have the same range.
+-/
 def IsUniform : Prop :=
   ∀ ⦃α : TypeVec n⦄ (a a' : q.P.A) (f : q.P.B a ⟹ α) (f' : q.P.B a' ⟹ α),
     abs ⟨a, f⟩ = abs ⟨a', f'⟩ → ∀ i j, ∃ j', f i j = f' i j'
@@ -159,20 +162,21 @@ def LiftPPreservation : Prop :=
 
 /-! ### ofEquiv -/
 
-/-- Any type function `F` that is (extensionally) equivalent to a QPF, is itself a QPF,
-assuming that the functorial map of `F` behaves similar to `MvFunctor.ofEquiv eqv` -/
-abbrev ofEquiv {F F' : TypeVec.{u} n → Type _} [q : QPF F'] [MvFunctor F]
-    (toF : ∀ {α}, F α → F' α)
-    (invF : ∀ {α}, F' α → F α)
-    (left_inv : ∀ {α} (x : F α), invF (toF x) = x)
-    (right_inv : ∀ {α} (x : F' α), toF (invF x) = x)
-    (map_eq : ∀ {α β} (f : α ⟹ β) (a : F α), f <$$> a = invF (f <$$> toF a) := by intros; rfl) :
-    QPF F where
-  P        := q.P
-  abs x    := invF (q.abs x)
-  repr x   := q.repr (toF x)
+/--
+Any type function `F` that is (extensionally) equivalent to a QPF, is itself a QPF,
+assuming that the functorial map of `F` behaves similar to `MvFunctor.ofEquiv eqv`
+-/
+abbrev ofEquiv
+    {F F' : TypeVec.{u} n → Type _} [q : QPF F'] [MvFunctor F]
+    (toF : ∀ {α}, F α → F' α) (invF : ∀ {α}, F' α → F α)
+    (left_inv : ∀ {α} (x : F α), invF (toF x) = x) (right_inv : ∀ {α} (x : F' α), toF (invF x) = x)
+    (map_eq : ∀ {α β} (f : α ⟹ β) (a : F α), f <$$> a = invF (f <$$> toF a) := by intros; rfl)
+    : QPF F where
+  P := q.P
+  abs x := invF (q.abs x)
+  repr x := q.repr (toF x)
   abs_repr := by simp [q.abs_repr, left_inv]
-  abs_map  := by simp [q.abs_map, map_eq, right_inv]
+  abs_map := by simp [q.abs_map, map_eq, right_inv]
 
 end QPF
 
@@ -189,8 +193,8 @@ instance MvPFunctor.instQPFObj {n} (P : MvPFunctor n) : QPF P where
 A functor obtained via round-tripping a curry/uncurry conversion a known QPF,
 is still a QPF.
 -/
-instance QPF.instOfCurriedCurry {n : Nat} {F : TypeFun.{u, u} n} [q : QPF F] :
-    QPF (TypeFun.ofCurried (TypeFun.curry F)) :=
+instance QPF.instOfCurriedCurry {n : Nat} {F : TypeFun.{u, u} n} [q : QPF F]
+    : QPF (TypeFun.ofCurried (TypeFun.curry F)) :=
   cast (by simp) q
 
 end QPFTypes

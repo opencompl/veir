@@ -35,11 +35,12 @@ whose definition is not exposed.
 See `addInstanceDefn` for justification why we only set regular reducability,
 even for definitions that will be registered as an instance.
 -/
-private meta def addDefn (name : Name) (levelParams : List Name) (type value : Expr) :
-    MetaM Declaration := do
+private meta def addDefn (name : Name) (levelParams : List Name) (type value : Expr)
+    : MetaM Declaration := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
-  trace[QPFTypes] "Defining {name} : {type} :=\n{value}"
+  trace[QPFTypes] "Defining {name} : {type} :=\
+    \n{value}"
   if ← getBoolOption `QPFTypes.debug false then
     Meta.check value
     Meta.check type
@@ -49,8 +50,8 @@ private meta def addDefn (name : Name) (levelParams : List Name) (type value : E
 
   -- The reducibility hint is computed just like the `def` command does.
   let hints := .regular (getMaxHeight (← getEnv) value + 1)
-  let decl := Declaration.defnDecl <|
-    ← mkDefinitionValInferringUnsafe name levelParams type value hints
+  let decl :=
+    Declaration.defnDecl <| ← mkDefinitionValInferringUnsafe name levelParams type value hints
   addDecl decl (forceExpose := true)
   return decl
 
@@ -62,8 +63,9 @@ Note that registering `name` as an instance also sets the reducability of the
 previously added declaration to `instanceReducible`; which is why we needn't
 bother setting a different reducability for instances in `addDefn`.
 -/
-private meta def addInstanceDefn (attrKind : AttributeKind) (name : Name)
-    (levelParams : List Name) (type value : Expr) : MetaM Unit := do
+private meta def addInstanceDefn
+    (attrKind : AttributeKind) (name : Name) (levelParams : List Name) (type value : Expr)
+    : MetaM Unit := do
   let decl ← addDefn name levelParams type value
   compileDecl decl
   registerInstance name attrKind (eval_prio default)
@@ -104,8 +106,10 @@ variables, `q` must be a closed expression.
 The instances are registered with the given `attrKind` (global, by default).
 The definitions themselves are always added to the environment.
 -/
-meta def addDecls (q : QPFExpr n) (declName : Name) (levelParams : List Name)
-    (deadVars : Array Expr := #[]) (attrKind : AttributeKind := .global) : MetaM Unit :=
+meta def addDecls
+    (q : QPFExpr n) (declName : Name) (levelParams : List Name)
+    (deadVars : Array Expr := #[]) (attrKind : AttributeKind := .global)
+    : MetaM Unit :=
   let decl := (.const declName (levelParams.map Level.param))
   withTraceNode `QPFTypes (fun _ => return m!"adding QPF declarations for '{decl}'") do
     let uncurriedName := declName ++ `Uncurried
@@ -127,16 +131,20 @@ meta def addDecls (q : QPFExpr n) (declName : Name) (levelParams : List Name)
       (← mkForallFVars deadVars (mkApp (mkConst ``TypeFun [u, u]) n))
       (← mkLambdaFVars deadVars q.typefun)
 
-    /- `instance $declName.Uncurried.instQPF $deadVars* :
-          QPF ($declName.Uncurried $deadVars*) := $(q.qpf)` -/
+    /-
+    `instance $declName.Uncurried.instQPF $deadVars* :
+       QPF ($declName.Uncurried $deadVars*) := $(q.qpf)`
+    -/
     let uncurried := mkAppN (mkConst uncurriedName levels) deadVars
     addInstanceDefn attrKind uncurriedInstName levelParams
       (← mkForallFVars deadVars (mkApp2 (mkConst ``QPF [u, u]) n uncurried))
       (← mkLambdaFVars deadVars q.qpf)
 
     -- Only add `$declName` itself, if it does not exist yet
-    /- `def $declName $deadVars* : CurriedTypeFun.{u} $n :=
-            TypeFun.curry ($declName.Uncurried $deadVars*)` -/
+    /-
+    `def $declName $deadVars* : CurriedTypeFun.{u} $n :=
+         TypeFun.curry ($declName.Uncurried $deadVars*)`
+    -/
     let Fvalue ← mkLambdaFVars deadVars (mkApp2 (mkConst ``TypeFun.curry [u]) n uncurried)
     if (← getEnv).contains declName then
       -- `$declName` does exist, so assert that it's definition is def-eq to
@@ -144,28 +152,28 @@ meta def addDecls (q : QPFExpr n) (declName : Name) (levelParams : List Name)
       unless ← isDefEq decl Fvalue do
         throwError "\
           While showing that '{decl}' is a QPF, failed to unify:{indentExpr decl}\n\
-            with: {indentExpr Fvalue}\
-        "
+          with: {indentExpr Fvalue}\
+          "
     else
       discard <| addDefn declName levelParams
-        (← mkForallFVars deadVars (mkApp (mkConst ``CurriedTypeFun [u]) n))
-        Fvalue
+        (← mkForallFVars deadVars (mkApp (mkConst ``CurriedTypeFun [u]) n)) Fvalue
 
-    /- `instance $declName.instQPF $deadVars* :
-          QPF (TypeFun.ofCurried ($declName $deadVars*)) := QPF.instOfCurriedCurry`
+    /-
+    `instance $declName.instQPF $deadVars* :
+       QPF (TypeFun.ofCurried ($declName $deadVars*)) := QPF.instOfCurriedCurry`
     -/
-    let ofCurried := mkApp2 (mkConst ``TypeFun.ofCurried [u]) n <|
-      mkAppN (mkConst declName levels) deadVars
+    let ofCurried :=
+      mkApp2 (mkConst ``TypeFun.ofCurried [u]) n <| mkAppN (mkConst declName levels) deadVars
     addInstanceDefn attrKind instName levelParams
       (← mkForallFVars deadVars (mkApp2 (mkConst ``QPF [u, u]) n ofCurried))
-      (← mkLambdaFVars deadVars <|
-        mkApp3 (mkConst ``QPF.instOfCurriedCurry [u]) n uncurried
-          (mkAppN (mkConst uncurriedInstName levels) deadVars))
+      (← mkLambdaFVars deadVars <| mkApp3 (mkConst ``QPF.instOfCurriedCurry [u]) n uncurried
+        (mkAppN (mkConst uncurriedInstName levels) deadVars))
 
     if let some isPolynomial := q.isPolynomial? then
-      /- `instance $declName.Uncurried.instIsPolynomial $deadVars* :
-          IsPolynomial ($declName.Uncurried $deadVars*)
-            ($declName.Uncurried.instQPF $deadVars*) := $(q.isPolynomial?)`
+      /-
+      `instance $declName.Uncurried.instIsPolynomial $deadVars* :
+       IsPolynomial ($declName.Uncurried $deadVars*)
+         ($declName.Uncurried.instQPF $deadVars*) := $(q.isPolynomial?)`
       -/
       let uncurriedInst := mkAppN (mkConst uncurriedInstName levels) deadVars
       addInstanceDefn attrKind uncurriedPolyInstName levelParams
@@ -173,19 +181,18 @@ meta def addDecls (q : QPFExpr n) (declName : Name) (levelParams : List Name)
           (mkApp3 (mkConst ``QPF.IsPolynomial [u, u]) n uncurried uncurriedInst))
         (← mkLambdaFVars deadVars isPolynomial)
 
-      /- `instance $declName.instIsPolynomial $deadVars* :
-              IsPolynomial (TypeFun.ofCurried ($declName $deadVars*))
-                ($declName.instQPF $deadVars*) :=
-            QPF.IsPolynomial.instOfCurriedCurry`
+      /-
+      `instance $declName.instIsPolynomial $deadVars* :
+           IsPolynomial (TypeFun.ofCurried ($declName $deadVars*))
+             ($declName.instQPF $deadVars*) :=
+         QPF.IsPolynomial.instOfCurriedCurry`
       -/
       let uncurriedPolyInst := mkAppN (mkConst uncurriedPolyInstName levels) deadVars
       let inst := mkAppN (mkConst instName levels) deadVars
       addInstanceDefn attrKind polyInstName levelParams
-        (← mkForallFVars deadVars
-          (mkApp3 (mkConst ``QPF.IsPolynomial [u, u]) n ofCurried inst))
-        (← mkLambdaFVars deadVars <|
-          mkApp4 (mkConst ``QPF.IsPolynomial.instOfCurriedCurry [u]) n uncurried
-            uncurriedInst uncurriedPolyInst)
+        (← mkForallFVars deadVars (mkApp3 (mkConst ``QPF.IsPolynomial [u, u]) n ofCurried inst))
+        (← mkLambdaFVars deadVars <| mkApp4 (mkConst ``QPF.IsPolynomial.instOfCurriedCurry [u]) n
+          uncurried uncurriedInst uncurriedPolyInst)
 
 end QPFExpr
 end QPFTypes

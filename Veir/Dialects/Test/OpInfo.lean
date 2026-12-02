@@ -10,39 +10,30 @@ public section
 
 @[opcodes]
 inductive Test where
-| test
+  | test
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
-def Test.propertiesOf (_op : Test) : Type :=
-  Unit
+def Test.propertiesOf (_op : Test) : Type := Unit
 
-def Test.fromAttrDict
-    (_op : Test) (_attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (Test.propertiesOf _op) :=
+def Test.fromAttrDict (_op : Test) (_attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (Test.propertiesOf _op) :=
   .ok ()
 
-def Test.toAttrDict
-    (_op : Test) (_props : Test.propertiesOf _op) :
-    Std.HashMap ByteArray Attribute :=
+def Test.toAttrDict (_op : Test) (_props : Test.propertiesOf _op)
+    : Std.HashMap ByteArray Attribute :=
   Std.HashMap.emptyWithCapacity 0
 
 @[get_effects]
-def Test.getEffects
-    (_op : Test) (_props : Test.propertiesOf _op) : MemoryEffects :=
-  .unknown
+def Test.getEffects (_op : Test) (_props : Test.propertiesOf _op) : MemoryEffects := .unknown
 
-def Test.isConstantLike (_op : Test) : Bool :=
-  false
+def Test.isConstantLike (_op : Test) : Bool := false
 
-def Test.getRegionKind (_op : Test) (_index : Nat) : RegionKind :=
-  .Graph
+def Test.getRegionKind (_op : Test) (_index : Nat) : RegionKind := .Graph
 
-def Test.hasSSADominance (_op : Test) (_index : Nat) : Bool :=
-  false
+def Test.hasSSADominance (_op : Test) (_index : Nat) : Bool := false
 
-def Test.hasNoTerminator (_op : Test) (_index : Nat) : Bool :=
-  true
+def Test.hasNoTerminator (_op : Test) (_index : Nat) : Bool := true
 
 #generate_dialect Test
 

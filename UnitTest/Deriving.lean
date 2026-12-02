@@ -24,8 +24,8 @@ example : Repr (Forest Nat) := inferInstance
 example : Hashable (Tree Nat) := inferInstance
 example : Hashable (Forest Nat) := inferInstance
 
-#guard reprStr (Tree.branch ⟨#[.leaf 7]⟩ : Tree Nat) ==
-  "DerivingTest.Tree.branch { trees := #[DerivingTest.Tree.leaf 7] }"
+#guard reprStr (Tree.branch ⟨#[.leaf 7]⟩ : Tree Nat)
+  == "DerivingTest.Tree.branch { trees := #[DerivingTest.Tree.leaf 7] }"
 
 /-! Types outside the mutual group are rejected. -/
 

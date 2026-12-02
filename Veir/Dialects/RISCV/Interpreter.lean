@@ -24,23 +24,27 @@ A RISC-V load loads `bytes` bytes into a 64-bit register. Registers cannot carry
 use a ctree choice to set the poison bits of a loaded value: bits marked as poison in memory are
 nondeterministically assigned concrete in-register bits.
 -/
-def riscvLoadCTree {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
+def riscvLoadCTree
+    {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
     (imm12 : BitVec 12) (operands : Array RuntimeValue) (mem : MemoryState) (bytes : Nat)
-    (ext : LoadExtension) :
-    CTree E FreezeC ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) := do
-  let [.reg addr] := operands.toList | fail
+    (ext : LoadExtension)
+    : CTree E FreezeC ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) := do
+  let [.reg addr] := operands.toList
+    | fail
   let eaddr := riscvEffectiveAddr addr.val imm12
   let b ← monadLift (mem.loadByte (mem.decode (UInt64.ofBitVec eaddr)) (8 * bytes))
   let bits : FreezeC (.mk (8 * bytes)) ← CTree.choose (FreezeCIn.mk (8 * bytes))
   let val := b.fillPoison bits
-  let extended := match ext with
+  let extended :=
+    match ext with
     | .signExt => val.signExtend 64
     | .zeroExt => val.setWidth 64
   return (#[.reg ⟨extended⟩], mem, none)
 
 /-- Interpret a RISC-V operation using CTrees. -/
-def Riscv.interpretOpCTree {EIn : Type} {E : EIn → Type}
-    [ErrorE -< E] [UBE -< E] (opType : Veir.Riscv) (properties : propertiesOf opType)
+def Riscv.interpretOpCTree
+    {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
+    (opType : Veir.Riscv) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
     : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
@@ -53,6 +57,6 @@ def Riscv.interpretOpCTree {EIn : Type} {E : EIn → Type}
   | .lb => riscvLoadCTree properties.imm12 operands mem 1 .signExt
   | .lbu => riscvLoadCTree properties.imm12 operands mem 1 .zeroExt
   | opType => do
-      monadLift $ Riscv.interpretOp' opType properties resultTypes operands blockOperands mem
+    monadLift $ Riscv.interpretOp' opType properties resultTypes operands blockOperands mem
 
 end Veir

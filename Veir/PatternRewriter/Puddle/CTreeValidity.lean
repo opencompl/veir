@@ -32,13 +32,13 @@ allowed in a Puddle pattern.
 @[expose]
 def Pattern.Supported (rule : Pattern OpCode) : Prop :=
   (∀ decl ∈ rule.matcher.decls,
-    match decl with
-    | .operation opCode .. => HasOpInfo.isTerminator opCode = false
-    | _ => True) ∧
-  (∀ decl ∈ rule.creation.decls,
-    match decl with
-    | .operation opCode .. => HasOpInfo.isTerminator opCode = false
-    | _ => True)
+      match decl with
+      | .operation opCode .. => HasOpInfo.isTerminator opCode = false
+      | _ => True)
+    ∧ (∀ decl ∈ rule.creation.decls,
+      match decl with
+      | .operation opCode .. => HasOpInfo.isTerminator opCode = false
+      | _ => True)
 
 /-!
 ## Matcher Semantics
@@ -53,9 +53,11 @@ when it ran in some memory, which it may have changed. This definition only make
 `PureOrErr` semantics.
 -/
 @[expose]
-def CanInterpretTo (opCode : OpCode) (property : propertiesOf opCode)
+def CanInterpretTo
+    (opCode : OpCode) (property : propertiesOf opCode)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
-    (results : Interp (Array RuntimeValue)) : Prop :=
+    (results : Interp (Array RuntimeValue))
+    : Prop :=
   ∃ memory memory',
     PureOrErr.CanInterpretTo
       (Veir.CTree.interpretOp' opCode property resultTypes operands #[] memory)
@@ -65,12 +67,12 @@ Collect the constraints of a matching declaration on the given assignment,
 and call the continuation with the updated assignment.
 -/
 @[expose]
-def MatchDecl.Models (root : Handle OpCode .op) (decl : MatchDecl OpCode)
-    (assignment : SemanticAssignment)
-    (k : SemanticAssignment → Prop) : Prop :=
+def MatchDecl.Models
+    (root : Handle OpCode .op) (decl : MatchDecl OpCode) (assignment : SemanticAssignment)
+    (k : SemanticAssignment → Prop)
+    : Prop :=
   match decl with
-  | .type matcher handle =>
-    ∀ type, matcher type → k (assignment.bindType handle type)
+  | .type matcher handle => ∀ type, matcher type → k (assignment.bindType handle type)
   | .value typeHandle handle =>
     match assignment.getType typeHandle with
     | some ty => ∀ value, value.Conforms ty → k (assignment.bindValue handle value ty)
@@ -81,16 +83,20 @@ def MatchDecl.Models (root : Handle OpCode .op) (decl : MatchDecl OpCode)
       assignment.getValueTypes operandHandles.toList,
       assignment.getTypes resultTypeHandles.toList with
     | some operands, some operandTypes, some resultTypes =>
-      ∀ property, propertyMatcher property = true →
-        IsFromVerifiedOp opCode operandTypes.toArray resultTypes.toArray property →
-        /- The root operation semantics is handled outside of the matching process, as we want to
-        chose the root's outcome given the creation behavior. -/
-        if opHandle = root then
-          k (assignment.bindProperty propertyHandle property)
-        else
-          assignment.ForallValues resultHandles.toList resultTypes fun results assignment =>
-            CanInterpretTo opCode property resultTypes.toArray operands.toArray (.ok results.toArray) →
-            k (assignment.bindProperty propertyHandle property)
+      ∀ property,
+        propertyMatcher property = true
+          → IsFromVerifiedOp opCode operandTypes.toArray resultTypes.toArray property
+          /-
+          The root operation semantics is handled outside of the matching process, as we want to
+          chose the root's outcome given the creation behavior.
+          -/
+          → if opHandle = root then
+              k (assignment.bindProperty propertyHandle property)
+            else
+              assignment.ForallValues resultHandles.toList resultTypes fun results assignment =>
+                CanInterpretTo opCode property resultTypes.toArray operands.toArray
+                    (.ok results.toArray)
+                  → k (assignment.bindProperty propertyHandle property)
     | _, _, _ => False
   | @MatchDecl.inspectOperation _ _ _ outputBundle _ _ outputs =>
     /- Ignore contextual rejection and require validity for every derived metadata value. -/
@@ -102,13 +108,15 @@ def MatchDecl.Models (root : Handle OpCode .op) (decl : MatchDecl OpCode)
 
 /-- Generates matcher semantics for the given declarations, then call the continuation. -/
 @[expose]
-def MatchProg.ModelsDecls (root : Handle OpCode .op) (decls : List (MatchDecl OpCode))
-    (assignment : SemanticAssignment) (k : SemanticAssignment → Prop) : Prop :=
+def MatchProg.ModelsDecls
+    (root : Handle OpCode .op) (decls : List (MatchDecl OpCode)) (assignment : SemanticAssignment)
+    (k : SemanticAssignment → Prop)
+    : Prop :=
   match decls with
   | [] => k assignment
   | decl :: decls =>
-      MatchDecl.Models root decl assignment fun assignment =>
-        MatchProg.ModelsDecls root decls assignment k
+    MatchDecl.Models root decl assignment fun assignment =>
+      MatchProg.ModelsDecls root decls assignment k
 
 /--
 Generate matcher semantics in binding order for non-root operations, and call the continuation.
@@ -116,8 +124,7 @@ Non-root operations bind successful outcomes: if they fail or trigger UB, execut
 the continuation.
 -/
 @[expose]
-def MatchProg.Models (prog : MatchProg OpCode α)
-    (k : SemanticAssignment → Prop) : Prop :=
+def MatchProg.Models (prog : MatchProg OpCode α) (k : SemanticAssignment → Prop) : Prop :=
   MatchProg.ModelsDecls prog.rootHandle prog.bindingDecls SemanticAssignment.empty k
 
 /--
@@ -126,12 +133,15 @@ Returns `none` if the assignment does not contain the required values, or if the
 not the first operation in the matcher.
 -/
 @[expose]
-def MatchProg.rootSemantics (prog : MatchProg OpCode α) (matched : SemanticAssignment)
-    (memory : MemoryState) :
-    Option (FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := do
+def MatchProg.rootSemantics
+    (prog : MatchProg OpCode α) (matched : SemanticAssignment) (memory : MemoryState)
+    : Option (FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := do
   let .operation opCode operandHandles resultTypeHandles _ propertyHandle opHandle _ _ :: _ :=
-    prog.decls | none
-  if opHandle ≠ prog.rootHandle then none else do
+      prog.decls
+    | none
+  if opHandle ≠ prog.rootHandle then
+    none
+  else do
     let operands ← matched.getValues operandHandles.toList
     let resultTypes ← matched.getTypes resultTypeHandles.toList
     let property ← matched.getProperty propertyHandle
@@ -145,23 +155,28 @@ program as a CTree. Like `MatchProg.Models`, it takes a `SemanticAssignment` and
 input, and call the continuation with an updated assignment.
 -/
 
-/-- Get the semantics of a creation declaration as a CTree, with a bind to the given continuation
-called with an updated semantics assignment. -/
+/--
+Get the semantics of a creation declaration as a CTree, with a bind to the given continuation
+called with an updated semantics assignment.
+-/
 @[expose]
-def CreateDecl.semantics (decl : CreateDecl OpCode) (assignment : SemanticAssignment)
-    (memory : MemoryState) (next : SemanticAssignment → MemoryState → FunctionTree α) :
-    FunctionTree α :=
+def CreateDecl.semantics
+    (decl : CreateDecl OpCode) (assignment : SemanticAssignment) (memory : MemoryState)
+    (next : SemanticAssignment → MemoryState → FunctionTree α)
+    : FunctionTree α :=
   match decl with
   | .type value result => next (assignment.bindType result value) memory
   | .property _ value result => next (assignment.bindProperty result value) memory
   | .operation opCode operandHandles resultTypeHandles propertyHandle _ resultHandles =>
-    match assignment.getValues operandHandles.toList,
-      assignment.getTypes resultTypeHandles.toList, assignment.getProperty propertyHandle with
+    match assignment.getValues operandHandles.toList, assignment.getTypes resultTypeHandles.toList,
+      assignment.getProperty propertyHandle with
     | some operands, some resultTypes, some actualProperty => do
       let (values, memory, _) ←
-        Veir.CTree.interpretOp' opCode actualProperty resultTypes.toArray operands.toArray #[] memory
+        Veir.CTree.interpretOp' opCode actualProperty resultTypes.toArray operands.toArray #[]
+          memory
       let some assignment :=
-        SemanticAssignment.bindValues values assignment resultHandles.toList resultTypes | fail
+          SemanticAssignment.bindValues values assignment resultHandles.toList resultTypes
+        | fail
       next assignment memory
     | _, _, _ => fail
   | @CreateDecl.applyNative _ _ _ _ inputBundle outputBundle inputs rewrite outputs =>
@@ -172,21 +187,25 @@ def CreateDecl.semantics (decl : CreateDecl OpCode) (assignment : SemanticAssign
 
 /-- Create a CTree from a list of creation declarations. -/
 @[expose]
-def CreateProg.semanticsDecls (decls : List (CreateDecl OpCode))
-    (assignment : SemanticAssignment) (memory : MemoryState)
-    (next : SemanticAssignment → MemoryState → FunctionTree α) : FunctionTree α :=
+def CreateProg.semanticsDecls
+    (decls : List (CreateDecl OpCode)) (assignment : SemanticAssignment) (memory : MemoryState)
+    (next : SemanticAssignment → MemoryState → FunctionTree α)
+    : FunctionTree α :=
   match decls with
   | [] => next assignment memory
   | decl :: decls =>
     CreateDecl.semantics decl assignment memory fun assignment memory =>
       CreateProg.semanticsDecls decls assignment memory next
 
-/-- Resolve replacements inside the continuation, so no assignment escapes into
-an intermediate return type or an opaque CTree bind. -/
+/--
+Resolve replacements inside the continuation, so no assignment escapes into
+an intermediate return type or an opaque CTree bind.
+-/
 @[expose]
-def CreateProg.semantics (prog : CreateProg OpCode α) (replacement : Replacement OpCode)
-    (assignment : SemanticAssignment) (memory : MemoryState) :
-    FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
+def CreateProg.semantics
+    (prog : CreateProg OpCode α) (replacement : Replacement OpCode)
+    (assignment : SemanticAssignment) (memory : MemoryState)
+    : FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
   CreateProg.semanticsDecls prog.decls assignment memory fun final memory =>
     match final.getValues replacement.values.toList with
     | some values => pure (values.toArray, memory, none)
@@ -202,11 +221,14 @@ semantics when executed.
 /-- The operations created by the pattern simulate the matched root operation. -/
 @[expose]
 def Pattern.PreservesSemantics (rule : Pattern OpCode) : Prop :=
-  MatchProg.Models rule.matcher fun matched => ∀ memory,
-    match MatchProg.rootSemantics rule.matcher matched memory with
-    | some source => CTree.Sim (fun target source => OperationResult.isRefinedBy source target)
-        (CreateProg.semantics rule.creation rule.replacement matched memory) source
-    | none => False
+  MatchProg.Models rule.matcher fun matched =>
+    ∀ memory,
+      match MatchProg.rootSemantics rule.matcher matched memory with
+      | some source =>
+        CTree.Sim
+          (fun target source => OperationResult.isRefinedBy source target)
+          (CreateProg.semantics rule.creation rule.replacement matched memory) source
+      | none => False
 
 /-!
 ## Pattern Validity

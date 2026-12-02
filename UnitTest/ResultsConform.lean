@@ -4,8 +4,7 @@ import Veir.Dialects.ResultsConform
 
 namespace Veir
 
-theorem cf_resultsConform_not_assumed (op : Cf) : ResultsConform (.cf op) :=
-  inferInstance
+theorem cf_resultsConform_not_assumed (op : Cf) : ResultsConform (.cf op) := inferInstance
 
 /--
 info: 'Veir.cf_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]

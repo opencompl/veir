@@ -41,8 +41,8 @@ def CirCmpKind.toNat : CirCmpKind → Nat
   | .ne => 5
 
 /--
-  The cast kinds of `cir.cast` that VeIR models, numbered as in ClangIR's `CastKind`.
-  Every other kind is kept as `other` so that it round-trips; only the lowering rejects it.
+The cast kinds of `cir.cast` that VeIR models, numbered as in ClangIR's `CastKind`.
+Every other kind is kept as `other` so that it round-trips; only the lowering rejects it.
 -/
 inductive CirCastKind where
   | integral
@@ -64,8 +64,8 @@ def CirCastKind.toNat : CirCastKind → Nat
   | .other code => code
 
 /--
-  The value of a `cir.const`: a typed integer or boolean constant, or any other attribute
-  (a null pointer, a float, an aggregate) kept verbatim so that the operation round-trips.
+The value of a `cir.const`: a typed integer or boolean constant, or any other attribute
+(a null pointer, a float, an aggregate) kept verbatim so that the operation round-trips.
 -/
 inductive CirConstValue where
   | int (attr : CirIntAttr)
@@ -79,8 +79,8 @@ def CirConstValue.toAttribute : CirConstValue → Attribute
   | .other attr => attr
 
 /--
-  The type a constant value carries, which its result must match. An unmodelled value only
-  has a type when it was written with a trailing `: type`.
+The type a constant value carries, which its result must match. An unmodelled value only
+has a type when it was written with a trailing `: type`.
 -/
 def CirConstValue.type : CirConstValue → Option Attribute
   | .int attr => some (.cirIntType attr.type)
@@ -91,8 +91,8 @@ def CirConstValue.type : CirConstValue → Option Attribute
 /-! ## Helpers -/
 
 /-- Read a `kind = N : i32` enum property. -/
-private def getKind (opName : String) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String Nat := do
+private def getKind (opName : String) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String Nat := do
   if attrDict.size > 1 then
     throw s!"{opName}: expected only 'kind' property, but got {attrDict.size} properties"
   let some attr := attrDict["kind".toUTF8]?
@@ -111,9 +111,9 @@ private def kindAttr (kind : Nat) : Attribute :=
 /-! ## Properties -/
 
 /--
-  Properties of `cir.func`. Its `sym_name` and `function_type` are modelled explicitly;
-  every other attribute (linkage, visibility, calling convention, ...) is preserved
-  verbatim in `extra`.
+Properties of `cir.func`. Its `sym_name` and `function_type` are modelled explicitly;
+every other attribute (linkage, visibility, calling convention, ...) is preserved
+verbatim in `extra`.
 -/
 structure CirFuncProperties where
   sym_name : StringAttr
@@ -121,19 +121,22 @@ structure CirFuncProperties where
   extra : DictionaryAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirFuncProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirFuncProperties := do
-  let symName ← match attrDict["sym_name".toUTF8]? with
+def CirFuncProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirFuncProperties := do
+  let symName ←
+    match attrDict["sym_name".toUTF8]? with
     | some (.stringAttr s) => pure s
     | some attr => throw s!"cir.func: expected 'sym_name' to be a string attribute, but got {attr}"
     | none => throw "cir.func: missing 'sym_name' property"
-  let funcType ← match attrDict["function_type".toUTF8]? with
+  let funcType ←
+    match attrDict["function_type".toUTF8]? with
     | some (.cirFuncType ft) => pure ft
     | some attr =>
       throw s!"cir.func: expected 'function_type' to be a !cir.func type, but got {attr}"
     | none => throw "cir.func: missing 'function_type' property"
-  let extra := DictionaryAttr.fromArray
-    (attrDict.toArray.filter fun (k, _) => k ≠ "sym_name".toUTF8 && k ≠ "function_type".toUTF8)
+  let extra :=
+    DictionaryAttr.fromArray (attrDict.toArray.filter fun (k, _) =>
+      k ≠ "sym_name".toUTF8 && k ≠ "function_type".toUTF8)
   return { sym_name := symName, function_type := funcType, extra }
 
 /-- Properties of `cir.const`. -/
@@ -141,8 +144,8 @@ structure CirConstProperties where
   value : CirConstValue
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirConstProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirConstProperties := do
+def CirConstProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirConstProperties := do
   if attrDict.size > 1 then
     throw s!"cir.const: expected only 'value' property, but got {attrDict.size} properties"
   let some attr := attrDict["value".toUTF8]?
@@ -153,21 +156,20 @@ def CirConstProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
   | attr => return { value := .other attr }
 
 /--
-  Properties of `cir.add`, `cir.sub` and `cir.minus`. ClangIR always prints their
-  `no_signed_wrap`, `no_unsigned_wrap` and `saturated` flags; they are kept verbatim so that
-  the operation round-trips, and read with `flagSet`.
+Properties of `cir.add`, `cir.sub` and `cir.minus`. ClangIR always prints their
+`no_signed_wrap`, `no_unsigned_wrap` and `saturated` flags; they are kept verbatim so that
+the operation round-trips, and read with `flagSet`.
 -/
 structure CirOverflowFlagsProperties where
   extra : DictionaryAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirOverflowFlagsProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirOverflowFlagsProperties :=
+def CirOverflowFlagsProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirOverflowFlagsProperties :=
   return { extra := DictionaryAttr.fromArray attrDict.toArray }
 
 /-- Whether a flag is set: present as a unit attribute, or as a non-zero `i1`. -/
-def CirOverflowFlagsProperties.flagSet (props : CirOverflowFlagsProperties) (key : String) :
-    Bool :=
+def CirOverflowFlagsProperties.flagSet (props : CirOverflowFlagsProperties) (key : String) : Bool :=
   match props.extra.entries.find? (fun (k, _) => k = key.toUTF8) with
   | some (_, .unitAttr _) => true
   | some (_, .integerAttr attr) => attr.value ≠ 0
@@ -178,8 +180,8 @@ structure CirShiftProperties where
   isShiftleft : Bool
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirShiftProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirShiftProperties := do
+def CirShiftProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirShiftProperties := do
   if attrDict.size > 1 then
     throw s!"cir.shift: expected only 'isShiftleft' property, but got {attrDict.size} properties"
   match attrDict["isShiftleft".toUTF8]? with
@@ -192,8 +194,8 @@ structure CirCmpProperties where
   kind : CirCmpKind
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirCmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirCmpProperties := do
+def CirCmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirCmpProperties := do
   let code ← getKind "cir.cmp" attrDict
   let some kind := CirCmpKind.ofNat? code
     | throw s!"cir.cmp: invalid kind {code}"
@@ -204,8 +206,8 @@ structure CirCastProperties where
   kind : CirCastKind
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirCastProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirCastProperties := do
+def CirCastProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirCastProperties := do
   let code ← getKind "cir.cast" attrDict
   return { kind := CirCastKind.ofNat code }
 
@@ -214,30 +216,32 @@ structure CirBrCondProperties where
   operandSegmentSizes : DenseArrayAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def CirBrCondProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String CirBrCondProperties := do
+def CirBrCondProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String CirBrCondProperties := do
   if attrDict.size > 1 then
-    throw s!"cir.brcond: expected only 'operandSegmentSizes' property, but got {attrDict.size} properties"
+    throw s!"cir.brcond: expected only 'operandSegmentSizes' property, but got {attrDict.size} \
+      properties"
   let some sizesAttr := attrDict["operandSegmentSizes".toUTF8]?
     | throw "cir.brcond: missing 'operandSegmentSizes' property"
   let .denseArrayAttr sizesAttr := sizesAttr
-    | throw s!"cir.brcond: expected 'operandSegmentSizes' to be a dense array attribute, but got {sizesAttr}"
+    | throw s!"cir.brcond: expected 'operandSegmentSizes' to be a dense array attribute, but got \
+        {sizesAttr}"
   return { operandSegmentSizes := sizesAttr }
 
 /-! ## Attribute dictionaries -/
 
-def CirFuncProperties.toAttrDict (props : CirFuncProperties) : Std.HashMap ByteArray Attribute :=
-  Id.run do
-    let mut dict := Std.HashMap.ofList props.extra.entries.toList
-    dict := dict.insert "sym_name".toUTF8 (.stringAttr props.sym_name)
-    dict := dict.insert "function_type".toUTF8 (.cirFuncType props.function_type)
-    dict
+def CirFuncProperties.toAttrDict (props : CirFuncProperties)
+    : Std.HashMap ByteArray Attribute := Id.run do
+  let mut dict := Std.HashMap.ofList props.extra.entries.toList
+  dict := dict.insert "sym_name".toUTF8 (.stringAttr props.sym_name)
+  dict := dict.insert "function_type".toUTF8 (.cirFuncType props.function_type)
+  dict
 
 def CirConstProperties.toAttrDict (props : CirConstProperties) : Std.HashMap ByteArray Attribute :=
   (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 props.value.toAttribute
 
-def CirOverflowFlagsProperties.toAttrDict (props : CirOverflowFlagsProperties) :
-    Std.HashMap ByteArray Attribute :=
+def CirOverflowFlagsProperties.toAttrDict (props : CirOverflowFlagsProperties)
+    : Std.HashMap ByteArray Attribute :=
   Std.HashMap.ofList props.extra.entries.toList
 
 def CirShiftProperties.toAttrDict (props : CirShiftProperties) : Std.HashMap ByteArray Attribute :=
@@ -252,8 +256,8 @@ def CirCmpProperties.toAttrDict (props : CirCmpProperties) : Std.HashMap ByteArr
 def CirCastProperties.toAttrDict (props : CirCastProperties) : Std.HashMap ByteArray Attribute :=
   (Std.HashMap.emptyWithCapacity 1).insert "kind".toUTF8 (kindAttr props.kind.toNat)
 
-def CirBrCondProperties.toAttrDict (props : CirBrCondProperties) :
-    Std.HashMap ByteArray Attribute :=
+def CirBrCondProperties.toAttrDict (props : CirBrCondProperties)
+    : Std.HashMap ByteArray Attribute :=
   (Std.HashMap.emptyWithCapacity 1).insert "operandSegmentSizes".toUTF8
     (.denseArrayAttr props.operandSegmentSizes)
 

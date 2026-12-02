@@ -34,8 +34,10 @@ structure MatchProg.BuilderState where
   nextId : Nat := 0
   /-- Structural declarations in reverse authoring order. -/
   decls : List (MatchDecl OpCode) := []
-  /-- Native guards and contextual inspections in reverse authoring order,
-  executed after structural declarations. -/
+  /--
+  Native guards and contextual inspections in reverse authoring order,
+  executed after structural declarations.
+  -/
   guardDecls : List (MatchDecl OpCode) := []
   /-- The most recently designated root. -/
   root? : Option (Handle OpCode .op) := none
@@ -76,9 +78,10 @@ structure RootHandle (opCode : OpCode) where
 @[inline]
 instance MatchProg.instMonadBuilder : Monad MatchProg.Builder where
   pure value := ⟨fun state => (value, state)⟩
-  bind action next := ⟨fun state =>
-    let (value, state) := action.run state
-    (next value).run state⟩
+  bind action next :=
+    ⟨fun state =>
+      let (value, state) := action.run state
+      (next value).run state⟩
 
 /--
 Match a type with a given constraint.
@@ -86,15 +89,15 @@ For ease of use, the constraint can just be expressed as a predicate on a specif
 which can be `Attribute` if needed.
 -/
 @[expose, inline]
-def MatchProg.type (Attr : Type) [IsTypeAttr Attr] (matcher : Attr → Bool := fun _ => true) :
-    MatchProg.Builder (Handle OpCode .type) :=
+def MatchProg.type (Attr : Type) [IsTypeAttr Attr] (matcher : Attr → Bool := fun _ => true)
+    : MatchProg.Builder (Handle OpCode .type) :=
   ⟨fun state =>
     let result := Handle.mk (OpInfo := OpCode) state.nextId
     let matcher := fun (attr : TypeAttr) => ((attr.cast? Attr).map matcher).getD false
-    (result, { state with
-      nextId := state.nextId + 1
-      decls := .type matcher result :: state.decls
-    })⟩
+    (
+      result,
+      { state with nextId := state.nextId + 1, decls := .type matcher result :: state.decls }
+    )⟩
 
 /--
 Match a value with a given type. This should be used to match values where their kind
@@ -104,10 +107,7 @@ Match a value with a given type. This should be used to match values where their
 def MatchProg.value (type : Handle OpCode .type) : MatchProg.Builder (Handle OpCode .value) :=
   ⟨fun state =>
     let result := Handle.mk (OpInfo := OpCode) state.nextId
-    (result, { state with
-      nextId := state.nextId + 1
-      decls := .value type result :: state.decls
-    })⟩
+    (result, { state with nextId := state.nextId + 1, decls := .value type result :: state.decls })⟩
 
 /--
 Match a non-root operation given its opcode, operands, result types, and properties. The operation
@@ -115,35 +115,39 @@ is assumed to have no block arguments or regions, but can have any attribute dic
 bundle containing the operation, its SSA results, and its concrete properties.
 -/
 @[expose, inline]
-def MatchProg.operation (opCode : OpCode) (operands : Array (Handle OpCode .value))
-    (resultTypes : Array (Handle OpCode .type))
-    (property : PropertyMatcher opCode := fun _ => true) :
-    MatchProg.Builder (OpHandle opCode) :=
+def MatchProg.operation
+    (opCode : OpCode)
+    (operands : Array (Handle OpCode .value)) (resultTypes : Array (Handle OpCode .type))
+    (property : PropertyMatcher opCode := fun _ => true)
+    : MatchProg.Builder (OpHandle opCode) :=
   ⟨fun state =>
     let op := Handle.mk (OpInfo := OpCode) state.nextId
-    let res := (Array.range resultTypes.size).map fun index =>
-      Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
+    let res :=
+      (Array.range resultTypes.size).map fun index =>
+        Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
     let properties := Handle.mk (OpInfo := OpCode) (state.nextId + resultTypes.size + 1)
     have hresults : res.size = resultTypes.size := by grind
-    (⟨op, res, properties⟩, { state with
-      nextId := state.nextId + resultTypes.size + 2
-      decls := .operation opCode operands resultTypes property properties op res hresults ::
-        state.decls
-    })⟩
+    (
+      ⟨op, res, properties⟩,
+      {
+        state with
+        nextId := state.nextId + resultTypes.size + 2
+        decls :=
+          .operation opCode operands resultTypes property properties op res hresults :: state.decls
+      }
+    )⟩
 
 /--
 Match with a predicate over matched type/property metadata. Returns `true` if the match was
 successful, and `false` otherwise.
 -/
 @[expose, inline]
-protected def MatchProg.matchNative {Inputs : Type} [IsMetadataTuple OpCode Inputs]
-    (inputs : Inputs) (predicate : MetadataValues OpCode Inputs → Bool) :
-    MatchProg.Builder Unit :=
+protected def MatchProg.matchNative
+    {Inputs : Type} [IsMetadataTuple OpCode Inputs]
+    (inputs : Inputs) (predicate : MetadataValues OpCode Inputs → Bool)
+    : MatchProg.Builder Unit :=
   ⟨fun state =>
-    ((), {
-      state with
-      guardDecls := .applyNative inputs predicate :: state.guardDecls
-    })⟩
+    ((), { state with guardDecls := .applyNative inputs predicate :: state.guardDecls })⟩
 
 /--
 Match a root operation given its opcode, operands, result types, and properties. This should be the
@@ -153,24 +157,30 @@ properties, but in particular does not return handles for its results or the ope
 those are accessible from the root through already-bound handles.
 -/
 @[expose, inline]
-def MatchProg.root (opCode : OpCode) (operands : Array (Handle OpCode .value))
-    (resultTypes : Array (Handle OpCode .type))
-    (property : PropertyMatcher opCode := fun _ => true) :
-    MatchProg.Builder (RootHandle opCode) :=
+def MatchProg.root
+    (opCode : OpCode)
+    (operands : Array (Handle OpCode .value)) (resultTypes : Array (Handle OpCode .type))
+    (property : PropertyMatcher opCode := fun _ => true)
+    : MatchProg.Builder (RootHandle opCode) :=
   ⟨fun state =>
     let op := Handle.mk (OpInfo := OpCode) state.nextId
-    let results := (Array.range resultTypes.size).map fun index =>
-      Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
+    let results :=
+      (Array.range resultTypes.size).map fun index =>
+        Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
     let properties := Handle.mk (OpInfo := OpCode) (state.nextId + resultTypes.size + 1)
     have hresults : results.size = resultTypes.size := by grind
-    (⟨op, properties⟩, { state with
-      nextId := state.nextId + resultTypes.size + 2
-      root? := some op
-      decls :=
-        .operation opCode operands resultTypes property properties op results hresults ::
-          state.decls
-      numRoots := state.numRoots + 1
-    })⟩
+    (
+      ⟨op, properties⟩,
+      {
+        state with
+        nextId := state.nextId + resultTypes.size + 2
+        root? := some op
+        decls :=
+          .operation opCode operands resultTypes property properties op results hresults
+            :: state.decls
+        numRoots := state.numRoots + 1
+      }
+    )⟩
 
 /-- Build a match program, panicking unless exactly one call to `MatchProg.root` was made. -/
 @[expose, inline]
@@ -200,8 +210,8 @@ namespace MetadataTuple.Atom
 /-- Allocate the handle denoted by a metadata atom. -/
 @[expose]
 def fresh {Handle : Type} : MetadataTuple.Atom OpCode Handle → Nat → Handle × Nat
-| .type, nextId => (⟨nextId⟩, nextId + 1)
-| .property _, nextId => (⟨nextId⟩, nextId + 1)
+  | .type, nextId => (⟨nextId⟩, nextId + 1)
+  | .property _, nextId => (⟨nextId⟩, nextId + 1)
 
 end MetadataTuple.Atom
 
@@ -210,9 +220,9 @@ namespace MetadataTuple.Shape
 /-- Allocate every handle in a metadata-tuple shape. -/
 @[expose]
 def fresh : (shape : MetadataTuple.Shape OpCode Handles) → Nat → Handles × Nat
-| .unit, nextId => ((), nextId)
-| .atom metadataAtom, nextId => metadataAtom.fresh nextId
-| .cons head tail, nextId =>
+  | .unit, nextId => ((), nextId)
+  | .atom metadataAtom, nextId => metadataAtom.fresh nextId
+  | .cons head tail, nextId =>
     let (headHandle, nextId) := head.fresh nextId
     let (tailHandles, nextId) := tail.fresh nextId
     ((headHandle, tailHandles), nextId)
@@ -228,19 +238,26 @@ def fresh {Handles : Type} [self : IsMetadataTuple OpCode Handles] (nextId : Nat
 
 end MetadataTuple
 
-/-- Inspect a matched operation without changing the IR, optionally rejecting the match.
-Derived metadata is bound during matching and can be consumed by later guards or creation. -/
+/--
+Inspect a matched operation without changing the IR, optionally rejecting the match.
+Derived metadata is bound during matching and can be consumed by later guards or creation.
+-/
 @[expose, inline]
-def MatchProg.inspectOperation {Outputs : Type} [IsMetadataTuple OpCode Outputs]
+def MatchProg.inspectOperation
+    {Outputs : Type} [IsMetadataTuple OpCode Outputs]
     (operation : Handle OpCode .op)
-    (inspect : IRContext OpCode → OperationPtr → Option (MetadataValues OpCode Outputs)) :
-    MatchProg.Builder Outputs :=
+    (inspect : IRContext OpCode → OperationPtr → Option (MetadataValues OpCode Outputs))
+    : MatchProg.Builder Outputs :=
   ⟨fun state =>
     let (outputs, nextId) := MetadataTuple.fresh (Handles := Outputs) state.nextId
-    (outputs, { state with
-      nextId
-      guardDecls := .inspectOperation operation inspect outputs :: state.guardDecls
-    })⟩
+    (
+      outputs,
+      {
+        state with
+        nextId
+        guardDecls := .inspectOperation operation inspect outputs :: state.guardDecls
+      }
+    )⟩
 
 /-- The operation and SSA-result handles introduced by a creation declaration. -/
 structure CreatedOpHandle where
@@ -269,35 +286,29 @@ structure CreateProg.Builder (α : Type) where
 @[inline]
 instance CreateProg.instMonadBuilder : Monad CreateProg.Builder where
   pure value := ⟨fun state => (value, state)⟩
-  bind action next := ⟨fun state =>
-    let (value, state) := action.run state
-    (next value).run state⟩
+  bind action next :=
+    ⟨fun state =>
+      let (value, state) := action.run state
+      (next value).run state⟩
 
-/--
-Append a concrete type to the creation program and return the handle bound to it.
--/
+/-- Append a concrete type to the creation program and return the handle bound to it. -/
 @[expose, inline]
-def CreateProg.type {Attr : Type} [IsTypeAttr Attr] (value : Attr) :
-    CreateProg.Builder (Handle OpCode .type) :=
+def CreateProg.type {Attr : Type} [IsTypeAttr Attr] (value : Attr)
+    : CreateProg.Builder (Handle OpCode .type) :=
   ⟨fun state =>
     let result := Handle.mk (OpInfo := OpCode) state.nextId
-    (result, {
-      nextId := state.nextId + 1
-      decls := .type (value : TypeAttr) result :: state.decls
-    })⟩
+    (
+      result,
+      { nextId := state.nextId + 1, decls := .type (value : TypeAttr) result :: state.decls }
+    )⟩
 
-/--
-Append a concrete property record to the creation program and return the handle bound to it.
--/
+/-- Append a concrete property record to the creation program and return the handle bound to it. -/
 @[expose, inline]
-def CreateProg.property (opCode : OpCode) (value : propertiesOf opCode) :
-    CreateProg.Builder (Handle OpCode (.prop opCode)) :=
+def CreateProg.property (opCode : OpCode) (value : propertiesOf opCode)
+    : CreateProg.Builder (Handle OpCode (.prop opCode)) :=
   ⟨fun state =>
     let result := Handle.mk (OpInfo := OpCode) state.nextId
-    (result, {
-      nextId := state.nextId + 1
-      decls := .property opCode value result :: state.decls
-    })⟩
+    (result, { nextId := state.nextId + 1, decls := .property opCode value result :: state.decls })⟩
 
 /-- Either raw properties, or a properties handle -/
 abbrev PropertiesOrHandle opCode := propertiesOf opCode ⊕ Handle OpCode (.prop opCode)
@@ -310,21 +321,27 @@ instance : Coe (Handle OpCode (.prop op)) (PropertiesOrHandle op) where
 
 /-- Append an operation to the creation program and return handles for it and its results. -/
 @[expose, inline]
-def CreateProg.operation (opCode : OpCode) (operands : Array (Handle OpCode .value))
-    (resultTypes : Array (Handle OpCode .type))
-    (properties : PropertiesOrHandle opCode := .inl default) : CreateProg.Builder CreatedOpHandle :=
+def CreateProg.operation
+    (opCode : OpCode)
+    (operands : Array (Handle OpCode .value)) (resultTypes : Array (Handle OpCode .type))
+    (properties : PropertiesOrHandle opCode := .inl default)
+    : CreateProg.Builder CreatedOpHandle :=
   ⟨fun state =>
-    let (properties, state) := match properties with
-    | .inl properties => (CreateProg.property opCode properties).run state
-    | .inr properties => (properties, state)
+    let (properties, state) :=
+      match properties with
+      | .inl properties => (CreateProg.property opCode properties).run state
+      | .inr properties => (properties, state)
     let op := Handle.mk (OpInfo := OpCode) state.nextId
-    let res := (Array.range resultTypes.size).map fun index =>
-      Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
-    (⟨op, res⟩, {
-      nextId := state.nextId + resultTypes.size + 1
-      decls :=
-        .operation opCode operands resultTypes properties op res :: state.decls
-    })⟩
+    let res :=
+      (Array.range resultTypes.size).map fun index =>
+        Handle.mk (OpInfo := OpCode) (state.nextId + index + 1)
+    (
+      ⟨op, res⟩,
+      {
+        nextId := state.nextId + resultTypes.size + 1
+        decls := .operation opCode operands resultTypes properties op res :: state.decls
+      }
+    )⟩
 
 /--
 Apply an inline native metadata function to a tuple of type/property handles.
@@ -334,22 +351,19 @@ takes the values of those handles and returns a new tuple of type/property value
 from `rewrite` rejects creation and invalidates the entire IR.
 -/
 @[expose, inline]
-def CreateProg.applyNative {Inputs Outputs : Type}
-    [IsMetadataTuple OpCode Inputs] [IsMetadataTuple OpCode Outputs]
+def CreateProg.applyNative
+    {Inputs Outputs : Type} [IsMetadataTuple OpCode Inputs] [IsMetadataTuple OpCode Outputs]
     (inputs : Inputs)
-    (rewrite : MetadataValues OpCode Inputs → Option (MetadataValues OpCode Outputs)) :
-    CreateProg.Builder Outputs :=
+    (rewrite : MetadataValues OpCode Inputs → Option (MetadataValues OpCode Outputs))
+    : CreateProg.Builder Outputs :=
   ⟨fun state =>
     let (outputs, nextId) := MetadataTuple.fresh (Handles := Outputs) state.nextId
-    (outputs, {
-      nextId
-      decls := .applyNative inputs rewrite outputs :: state.decls
-    })⟩
+    (outputs, { nextId, decls := .applyNative inputs rewrite outputs :: state.decls })⟩
 
 /-- Build a creation program using the matcher's exports and continuing its handle numbering. -/
 @[expose, inline]
-def CreateProg.build (matcher : MatchProg OpCode α)
-    (builder : α → CreateProg.Builder β) : CreateProg OpCode β :=
+def CreateProg.build (matcher : MatchProg OpCode α) (builder : α → CreateProg.Builder β)
+    : CreateProg OpCode β :=
   let (exports, state) := (builder matcher.exports).run { nextId := matcher.numHandles }
   /- The creation declaration are reversed, since they are collected in opposite order. -/
   ⟨state.decls.reverse, state.nextId, exports⟩
@@ -380,9 +394,10 @@ Build a puddle pattern by composing its three phases.
 `β` is then passed to `replacementBuilder`.
 -/
 @[expose, inline]
-def Pattern.Builder (matcherBuilder : MatchProg.Builder α)
-    (creationBuilder : α → CreateProg.Builder β)
-    (replacementBuilder : β → Replacement OpCode) : Pattern OpCode :=
+def Pattern.Builder
+    (matcherBuilder : MatchProg.Builder α) (creationBuilder : α → CreateProg.Builder β)
+    (replacementBuilder : β → Replacement OpCode)
+    : Pattern OpCode :=
   let matcher := MatchProg.build matcherBuilder
   let creation := CreateProg.build matcher creationBuilder
   {

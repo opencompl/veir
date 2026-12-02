@@ -24,30 +24,34 @@ namespace Veir
 Interprets an LLVM operation using CTrees.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
-def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
-    [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
+def Llvm.interpretOpCTree
+    {EIn : Type} {E : EIn → Type} [CallE -< E] [ErrorE -< E] [UBE -< E]
+    (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
-    (mem : MemoryState) (layout : DataLayout := .riscv64)
+    (mem : MemoryState)
+    (layout : DataLayout := .riscv64)
     : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .freeze => do
-    let [val] := operands.toList | fail
+    let [val] := operands.toList
+      | fail
     match val with
     | .int w val =>
-        if let .val _ := val then
-          return (#[.int w val], mem, none)
-        else
-          let (bv : FreezeC (.mk w)) ← CTree.choose (FreezeCIn.mk w)
-          return (#[.int w (LLVM.Int.val bv)], mem, none)
+      if let .val _ := val then
+        return (#[.int w val], mem, none)
+      else
+        let (bv : FreezeC (.mk w)) ← CTree.choose (FreezeCIn.mk w)
+        return (#[.int w (LLVM.Int.val bv)], mem, none)
     | .byte w val =>
-        let bv : FreezeC (.mk w) ← CTree.choose (FreezeCIn.mk w)
-        return (#[.byte w (.fromBitVec (val.fillPoison bv))], mem, none)
+      let bv : FreezeC (.mk w) ← CTree.choose (FreezeCIn.mk w)
+      return (#[.byte w (.fromBitVec (val.fillPoison bv))], mem, none)
     | .addr .poison =>
-        let address : FreezeC (.mk 64) ← CTree.choose (FreezeCIn.mk 64)
-        return (#[.addr (.val ⟨UInt64.ofBitVec address⟩)], mem, none)
+      let address : FreezeC (.mk 64) ← CTree.choose (FreezeCIn.mk 64)
+      return (#[.addr (.val ⟨UInt64.ofBitVec address⟩)], mem, none)
     | .addr (.val p) => return (#[.addr (.val p)], mem, none)
     | _ => fail
-  | .call => interpretCall Llvm.callInterface properties operands mem
+  | .call =>
+    interpretCall Llvm.callInterface properties operands mem
   | other =>
     monadLift (Llvm.interpretOp' other properties resultTypes operands blockOperands mem layout)
 

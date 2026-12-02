@@ -5,7 +5,6 @@ public import Veir.Interpreter.CTreeInterpreter
 public import Veir.Dominance
 public import CTree.Sim
 
-
 public section
 
 /-!
@@ -43,13 +42,14 @@ def RuntimeValue.isRefinedBy (source target : RuntimeValue) : Prop :=
   | .reg s, .reg t => s = t
   | .felt fieldType s, .felt fieldType' t => fieldType = fieldType' ∧ s = t
   | .float ty s, .float ty' t =>
-      if h : ty = ty' then
-        s = h ▸ t
-      else
-        False
+    if h : ty = ty' then
+      s = h ▸ t
+    else
+      False
   | _, _ => False
 
-@[inherit_doc] infix:50 " ⊒ " => RuntimeValue.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => RuntimeValue.isRefinedBy
 
 /--
 An array `source` of runtime values is refined by `target`. This asserts that the arrays have
@@ -57,10 +57,10 @@ the same size, and that they refine pointwise.
 -/
 @[expose]
 def RuntimeValue.arrayIsRefinedBy (source target : Array RuntimeValue) : Prop :=
-  source.size = target.size ∧
-    ∀ (i : Nat) (_ : i < source.size), source[i]! ⊒ target[i]!
+  source.size = target.size ∧ ∀ (i : Nat) (_ : i < source.size), source[i]! ⊒ target[i]!
 
-@[inherit_doc] infix:50 " ⊒ " => RuntimeValue.arrayIsRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => RuntimeValue.arrayIsRefinedBy
 
 /--
 Refinement of a byte of memory: a poison bit of the source is refined by anything, a concrete
@@ -71,15 +71,17 @@ the byte type.
 def MemoryByte.isRefinedBy (source target : MemoryByte) : Prop :=
   source.poison ||| ((source.value ^^^ ~~~target.value) &&& ~~~target.poison) = 0xff
 
-@[inherit_doc] infix:50 " ⊒ " => MemoryByte.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => MemoryByte.isRefinedBy
 
 /-- Refinement of memory states: the same objects and global symbols, with each byte refined. -/
 @[expose]
 def MemoryState.isRefinedBy (source target : MemoryState) : Prop :=
-  (source.objects = target.objects ∧ ∀ addr, source.byte addr ⊒ target.byte addr) ∧
-    source.globals = target.globals
+  (source.objects = target.objects ∧ ∀ addr, source.byte addr ⊒ target.byte addr)
+    ∧ source.globals = target.globals
 
-@[inherit_doc] infix:50 " ⊒ " => MemoryState.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => MemoryState.isRefinedBy
 
 /--
 A function interpretation `source` is refined by `target` when its final memory refines
@@ -89,7 +91,8 @@ and the returned values refine pointwise.
 def FunctionResult.isRefinedBy (source target : MemoryState × Array RuntimeValue) : Prop :=
   source.1 ⊒ target.1 ∧ source.2 ⊒ target.2
 
-@[inherit_doc] infix:50 " ⊒ " => FunctionResult.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => FunctionResult.isRefinedBy
 
 /--
 Refinement between two control flow actions: same constructor, equal successor block `dest`, and
@@ -101,7 +104,8 @@ def ControlFlowAction.isRefinedBy : ControlFlowAction → ControlFlowAction → 
   | .branch vals dest, .branch vals' dest' => dest = dest' ∧ vals ⊒ vals'
   | _, _ => False
 
-@[inherit_doc] infix:50 " ⊒ " => ControlFlowAction.isRefinedBy
+@[inherit_doc]
+infix:50 " ⊒ " => ControlFlowAction.isRefinedBy
 
 /--
 Refinement between two optional control flow actions. They should either both be `none`, or both be
@@ -118,35 +122,38 @@ The result of interpreting a single operation. `source` is refined by `target`
 when values refine pointwise, memories refine, and actions refine.
 -/
 @[expose]
-def OperationResult.isRefinedBy (source target :
-    Array RuntimeValue × MemoryState × Option ControlFlowAction) : Prop :=
-  source.1 ⊒ target.1 ∧ source.2.1 ⊒ target.2.1 ∧
-    ControlFlowAction.optionIsRefinedBy source.2.2 target.2.2
+def OperationResult.isRefinedBy
+    (source target : Array RuntimeValue × MemoryState × Option ControlFlowAction)
+    : Prop :=
+  source.1 ⊒ target.1 ∧ source.2.1 ⊒ target.2.1
+    ∧ ControlFlowAction.optionIsRefinedBy source.2.2 target.2.2
 
 /--
 The function `func₁` (in `ctx₁`) is *refined by* `func₂` (in `ctx₂`) when, for every argument
 `values` and initial memory `mem`, interpreting `func₁` is refined by interpreting `func₂`.
 -/
 @[expose]
-def FunctionOp.isRefinedBy {ctx₁ ctx₂ : WfIRContext OpCode} {op₁ op₂ : OperationPtr}
+def FunctionOp.isRefinedBy
+    {ctx₁ ctx₂ : WfIRContext OpCode} {op₁ op₂ : OperationPtr}
     (func₁ : FunctionOp ctx₁.raw op₁) (func₂ : FunctionOp ctx₂.raw op₂)
-    (op₁In : op₁.InBounds ctx₁.raw := by grind)
-    (op₂In : op₂.InBounds ctx₂.raw := by grind) : Prop :=
+    (op₁In : op₁.InBounds ctx₁.raw := by grind) (op₂In : op₂.InBounds ctx₂.raw := by grind)
+    : Prop :=
   ∀ (valuesSource valuesTarget : Array RuntimeValue) (mem : MemoryState),
-    valuesSource ⊒ valuesTarget →
-    Interp.isRefinedBy FunctionResult.isRefinedBy
-      (interpretFunction func₁ valuesSource mem op₁In)
-      (interpretFunction func₂ valuesTarget mem op₂In)
+    valuesSource ⊒ valuesTarget
+      → Interp.isRefinedBy FunctionResult.isRefinedBy
+        (interpretFunction func₁ valuesSource mem op₁In)
+        (interpretFunction func₂ valuesTarget mem op₂In)
 
 /--
 The function-like operation `op₁` (in `ctx₁`) is *refined by* the function-like operation `op₂`
 (in `ctx₂`) when their `FunctionOp`s are. This does not hold if either is not function-like.
 -/
 @[expose]
-def OperationPtr.isRefinedByAsFunction (op₁ : OperationPtr) (ctx₁ : WfIRContext OpCode)
-    (op₂ : OperationPtr) (ctx₂ : WfIRContext OpCode)
-    (op₁In : op₁.InBounds ctx₁.raw := by grind)
-    (op₂In : op₂.InBounds ctx₂.raw := by grind) : Prop :=
+def OperationPtr.isRefinedByAsFunction
+    (op₁ : OperationPtr) (ctx₁ : WfIRContext OpCode) (op₂ : OperationPtr)
+    (ctx₂ : WfIRContext OpCode)
+    (op₁In : op₁.InBounds ctx₁.raw := by grind) (op₂In : op₂.InBounds ctx₂.raw := by grind)
+    : Prop :=
   match FunctionOp.of? op₁ ctx₁.raw, FunctionOp.of? op₂ ctx₂.raw with
   | some func₁, some func₂ => func₁.isRefinedBy func₂ op₁In op₂In
   | _, _ => False
@@ -155,8 +162,9 @@ def OperationPtr.isRefinedByAsFunction (op₁ : OperationPtr) (ctx₁ : WfIRCont
 `op` is a top-level function of the module operation `moduleOp` (in `ctx`): it is a `func.func`
 operation whose parent operation is `moduleOp`.
 -/
-structure OperationPtr.IsTopLevelFuncWithName (op : OperationPtr) (moduleOp : OperationPtr)
-    (ctx : IRContext OpCode) (name : StringAttr) : Prop where
+structure OperationPtr.IsTopLevelFuncWithName
+    (op : OperationPtr) (moduleOp : OperationPtr) (ctx : IRContext OpCode) (name : StringAttr)
+    : Prop where
   isFunc : op.getOpType! ctx = .func .func
   hasName : name = (op.getProperties! ctx Func.func).sym_name
   isTopLevel : op.getParentOp! ctx = some moduleOp
@@ -170,13 +178,15 @@ In particular, note that `mod₂` may have extra top-level functions that are no
 every function in `mod₁` must be matched by a same-named function in `mod₂` that refines it.
 -/
 @[expose]
-def OperationPtr.isModuleRefinedBy (mod₁ : OperationPtr) (ctx₁ : WfIRContext OpCode)
-    (mod₂ : OperationPtr) (ctx₂ : WfIRContext OpCode) : Prop :=
+def OperationPtr.isModuleRefinedBy
+    (mod₁ : OperationPtr) (ctx₁ : WfIRContext OpCode) (mod₂ : OperationPtr)
+    (ctx₂ : WfIRContext OpCode)
+    : Prop :=
   ∀ (func₁ : OperationPtr) (func₁In : func₁.InBounds ctx₁.raw) (name : StringAttr),
-    func₁.IsTopLevelFuncWithName mod₁ ctx₁.raw name →
-      ∃ (func₂ : OperationPtr) (func₂In : func₂.InBounds ctx₂.raw),
-        func₂.IsTopLevelFuncWithName mod₂ ctx₂.raw name ∧
-          func₁.isRefinedByAsFunction ctx₁ func₂ ctx₂ func₁In func₂In
+    func₁.IsTopLevelFuncWithName mod₁ ctx₁.raw name
+      → ∃ (func₂ : OperationPtr) (func₂In : func₂.InBounds ctx₂.raw),
+        func₂.IsTopLevelFuncWithName mod₂ ctx₂.raw name
+          ∧ func₁.isRefinedByAsFunction ctx₁ func₂ ctx₂ func₁In func₂In
 
 /--
 The function-like operation `op₁` (in `ctx₁`) is *refined by* `op₂` (in `ctx₂`) using the CTree
@@ -189,17 +199,19 @@ values are compared, not the final memory. Calls stay `CallE` effects, so both f
 the same calls.
 -/
 @[expose]
-def OperationPtr.isRefinedByAsFunctionCTree (op₁ : OperationPtr) (ctx₁ : WfIRContext OpCode)
-    (op₂ : OperationPtr) (ctx₂ : WfIRContext OpCode)
-    (op₁In : op₁.InBounds ctx₁.raw := by grind)
-    (op₂In : op₂.InBounds ctx₂.raw := by grind) : Prop :=
+def OperationPtr.isRefinedByAsFunctionCTree
+    (op₁ : OperationPtr) (ctx₁ : WfIRContext OpCode) (op₂ : OperationPtr)
+    (ctx₂ : WfIRContext OpCode)
+    (op₁In : op₁.InBounds ctx₁.raw := by grind) (op₂In : op₂.InBounds ctx₂.raw := by grind)
+    : Prop :=
   match FunctionOp.of? op₁ ctx₁.raw, FunctionOp.of? op₂ ctx₂.raw with
   | some _, some _ =>
     ∀ (valuesSource valuesTarget : Array RuntimeValue) (mem : MemoryState),
-      valuesSource ⊒ valuesTarget →
-      CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source.2 target.2)
-        (CTree.interpretFunction op₂ valuesTarget mem op₂In)
-        (CTree.interpretFunction op₁ valuesSource mem op₁In)
+      valuesSource ⊒ valuesTarget
+        → CTree.Sim
+          (fun target source => RuntimeValue.arrayIsRefinedBy source.2 target.2)
+          (CTree.interpretFunction op₂ valuesTarget mem op₂In)
+          (CTree.interpretFunction op₁ valuesSource mem op₁In)
   | _, _ => False
 
 /--
@@ -208,44 +220,54 @@ simulation, by a same-named top-level `func.func` of `mod₂`. The target module
 top-level functions.
 -/
 @[expose]
-def OperationPtr.isModuleRefinedByCTree (mod₁ : OperationPtr) (ctx₁ : WfIRContext OpCode)
-    (mod₂ : OperationPtr) (ctx₂ : WfIRContext OpCode) : Prop :=
+def OperationPtr.isModuleRefinedByCTree
+    (mod₁ : OperationPtr) (ctx₁ : WfIRContext OpCode) (mod₂ : OperationPtr)
+    (ctx₂ : WfIRContext OpCode)
+    : Prop :=
   ∀ (func₁ : OperationPtr) (func₁In : func₁.InBounds ctx₁.raw) (name : StringAttr),
-    func₁.IsTopLevelFuncWithName mod₁ ctx₁.raw name →
-      ∃ (func₂ : OperationPtr) (func₂In : func₂.InBounds ctx₂.raw),
-        func₂.IsTopLevelFuncWithName mod₂ ctx₂.raw name ∧
-          func₁.isRefinedByAsFunctionCTree ctx₁ func₂ ctx₂ func₁In func₂In
+    func₁.IsTopLevelFuncWithName mod₁ ctx₁.raw name
+      → ∃ (func₂ : OperationPtr) (func₂In : func₂.InBounds ctx₂.raw),
+        func₂.IsTopLevelFuncWithName mod₂ ctx₂.raw name
+          ∧ func₁.isRefinedByAsFunctionCTree ctx₁ func₂ ctx₂ func₁In func₂In
 
 abbrev ValueMapping (ctx ctx' : WfIRContext OpInfo) : Type :=
   {v : ValuePtr // v.InBounds ctx.raw} → {v : ValuePtr // v.InBounds ctx'.raw}
 
 /-- Apply the value mapping to an array of values with separately their bounds information. -/
 @[expose]
-def ValueMapping.applyToArray {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx')
-    (vals : Array ValuePtr) (valsIn : ∀ v ∈ vals, v.InBounds ctx.raw := by grind) : Array ValuePtr :=
+def ValueMapping.applyToArray
+    {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx')
+    (vals : Array ValuePtr) (valsIn : ∀ v ∈ vals, v.InBounds ctx.raw := by grind)
+    : Array ValuePtr :=
   vals.attach.map (fun ⟨v, hv⟩ => (mapping ⟨v, valsIn v hv⟩).val)
 
 /--
 `mapping` *reflects* `op'`'s result pointers back to `op`'s if the only value it sends onto `op'`'s
 `i`-th result pointer is `op`'s `i`-th result pointer. Paired with the "fixes" equation
 `mapping.applyToArray (op.getResults! ..) = op'.getResults! ..`, this says `mapping` matches the two
-operations' results index-by-index without mapping any other value onto them. -/
-def ValueMapping.ReflectsResults {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx')
-    (op op' : OperationPtr) : Prop :=
+operations' results index-by-index without mapping any other value onto them.
+-/
+def ValueMapping.ReflectsResults
+    {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx') (op op' : OperationPtr)
+    : Prop :=
   ∀ (val : ValuePtr) (valIn : val.InBounds ctx.raw) (i : Nat),
     (mapping ⟨val, valIn⟩).val = op'.getResult i → val = op.getResult i
 
-/-- An operation `op` in `ctx` is *preserved* and renamed to an operation `op'` in `ctx'` by the
+/--
+An operation `op` in `ctx` is *preserved* and renamed to an operation `op'` in `ctx'` by the
 mapping `mapping` if `op` and `op'` have the same type, properties, result types, successors, and
 their operands and results are related by `mapping`. Additionally, `mapping` must reflect `op'`'s
-results back to `op`'s, so no other value is sent onto `op'`'s results. -/
-structure ValueMapping.PreservesOperation {ctx ctx' : WfIRContext OpInfo}
-    (mapping : ValueMapping ctx ctx') (op op' : OperationPtr)
-    (opIn : op.InBounds ctx.raw := by grind)
-    (opIn' : op'.InBounds ctx'.raw := by grind) : Prop where
+results back to `op`'s, so no other value is sent onto `op'`'s results.
+-/
+structure ValueMapping.PreservesOperation
+    {ctx ctx' : WfIRContext OpInfo} (mapping : ValueMapping ctx ctx')
+    (op op' : OperationPtr)
+    (opIn : op.InBounds ctx.raw := by grind) (opIn' : op'.InBounds ctx'.raw := by grind)
+    : Prop where
   opType : op'.getOpType! ctx'.raw = op.getOpType! ctx.raw
-  props : op'.getProperties! ctx'.raw (op'.getOpType! ctx'.raw) =
-            opType ▸ op.getProperties! ctx.raw (op.getOpType! ctx.raw)
+  props
+    : op'.getProperties! ctx'.raw (op'.getOpType! ctx'.raw)
+      = opType ▸ op.getProperties! ctx.raw (op.getOpType! ctx.raw)
   resultTypes : op'.getResultTypes! ctx'.raw = op.getResultTypes! ctx.raw
   successors : op'.getSuccessors! ctx'.raw = op.getSuccessors! ctx.raw
   operands : op'.getOperands! ctx'.raw = mapping.applyToArray (op.getOperands! ctx.raw)
@@ -258,13 +280,13 @@ variable defined in `state` is, after renaming through `mapping`, also defined i
 value that refines the source value.
 -/
 @[expose]
-def VariableState.isRefinedBy {ctx ctx' : WfIRContext OpInfo}
-    (state : VariableState ctx) (state' : VariableState ctx')
-    (mapping : ValueMapping ctx ctx') : Prop :=
-  ∀ (val : ValuePtr) (valIn : val.InBounds ctx.raw),
-  ∀ sourceVar, state.getVar? val = some sourceVar →
-  ∃ targetVar, state'.getVar? (mapping ⟨val, valIn⟩) = some targetVar ∧
-  sourceVar ⊒ targetVar
+def VariableState.isRefinedBy
+    {ctx ctx' : WfIRContext OpInfo}
+    (state : VariableState ctx) (state' : VariableState ctx') (mapping : ValueMapping ctx ctx')
+    : Prop :=
+  ∀ (val : ValuePtr) (valIn : val.InBounds ctx.raw), ∀ sourceVar,
+    state.getVar? val = some sourceVar
+      → ∃ targetVar, state'.getVar? (mapping ⟨val, valIn⟩) = some targetVar ∧ sourceVar ⊒ targetVar
 
 /--
 An interpreter state `state` is refined by `state'` through the value mapping
@@ -272,11 +294,11 @@ An interpreter state `state` is refined by `state'` through the value mapping
 state of `state'` through `mapping`.
 -/
 @[expose]
-def InterpreterState.isRefinedBy {ctx ctx' : WfIRContext OpInfo}
-    (state : InterpreterState ctx) (state' : InterpreterState ctx')
-    (mapping : ValueMapping ctx ctx') : Prop :=
-  state.memory ⊒ state'.memory ∧
-  state.variables.isRefinedBy state'.variables mapping
+def InterpreterState.isRefinedBy
+    {ctx ctx' : WfIRContext OpInfo} (state : InterpreterState ctx) (state' : InterpreterState ctx')
+    (mapping : ValueMapping ctx ctx')
+    : Prop :=
+  state.memory ⊒ state'.memory ∧ state.variables.isRefinedBy state'.variables mapping
 
 /-!
 ## `InterpreterState.IsRefinedByAt`
@@ -315,35 +337,35 @@ def RefinementPoint.InBounds (point : RefinementPoint) (ctx : IRContext OpInfo) 
   | .blockEntry b => b.InBounds ctx
 
 @[simp, grind =]
-theorem RefinementPoint.inBounds_at {p : InsertPoint} {ctx : IRContext OpInfo} :
-    (RefinementPoint.at p).InBounds ctx = p.InBounds ctx := by
+theorem RefinementPoint.inBounds_at {p : InsertPoint} {ctx : IRContext OpInfo}
+    : (RefinementPoint.at p).InBounds ctx = p.InBounds ctx := by
   simp [RefinementPoint.InBounds]
 
 @[simp, grind =]
-theorem RefinementPoint.inBounds_blockEntry {b : BlockPtr} {ctx : IRContext OpInfo} :
-    (RefinementPoint.blockEntry b).InBounds ctx = b.InBounds ctx := by
+theorem RefinementPoint.inBounds_blockEntry {b : BlockPtr} {ctx : IRContext OpInfo}
+    : (RefinementPoint.blockEntry b).InBounds ctx = b.InBounds ctx := by
   simp [RefinementPoint.InBounds]
 
-/-- Whether `value` is *in scope* at a refinement point. For `.at p` this holds exactly when the
+/--
+Whether `value` is *in scope* at a refinement point. For `.at p` this holds exactly when the
 value dominates `p`; for `.blockEntry b` it must dominate the block entry and not be one of `b`'s
-own arguments. -/
-def ValuePtr.InScopeAt (value : ValuePtr) (point : RefinementPoint) (ctx : WfIRContext OpInfo) :
-    Prop :=
+own arguments.
+-/
+def ValuePtr.InScopeAt (value : ValuePtr) (point : RefinementPoint) (ctx : WfIRContext OpInfo)
+    : Prop :=
   match point with
   | .at p => value.DominatesIp p ctx
   | .blockEntry b =>
     value.DominatesIp (InsertPoint.atStart! b ctx.raw) ctx ∧ value ∉ b.getArguments! ctx.raw
 
 @[simp, grind =]
-theorem ValuePtr.inScopeAt_at :
-    ValuePtr.InScopeAt val (.at p) ctx = val.DominatesIp p ctx := by
+theorem ValuePtr.inScopeAt_at : ValuePtr.InScopeAt val (.at p) ctx = val.DominatesIp p ctx := by
   simp [ValuePtr.InScopeAt]
 
 @[simp, grind =]
-theorem ValuePtr.inScopeAt_blockEntry :
-    ValuePtr.InScopeAt val (.blockEntry b) ctx =
-      (val.DominatesIp (InsertPoint.atStart! b ctx.raw) ctx
-      ∧ val ∉ b.getArguments! ctx.raw) := by
+theorem ValuePtr.inScopeAt_blockEntry
+    : ValuePtr.InScopeAt val (.blockEntry b) ctx
+      = (val.DominatesIp (InsertPoint.atStart! b ctx.raw) ctx ∧ val ∉ b.getArguments! ctx.raw) := by
   simp [ValuePtr.InScopeAt]
 
 /--
@@ -351,26 +373,28 @@ A refinement relation for variable states in two different contexts at different
 This asserts that every value in `state` and in scope, that is mapped to a value in `state'` and
 in scope, have refining runtime values.
 -/
-def VariableState.isRefinedByAt {ctx ctx' : WfIRContext OpInfo}
-    (state : VariableState ctx) (state' : VariableState ctx')
-    (mapping : ValueMapping ctx ctx') (s : RefinementPoint) (s' : RefinementPoint)
-    (_sIn : s.InBounds ctx.raw := by grind) (_s'In : s'.InBounds ctx'.raw := by grind) : Prop :=
+def VariableState.isRefinedByAt
+    {ctx ctx' : WfIRContext OpInfo}
+    (state : VariableState ctx) (state' : VariableState ctx') (mapping : ValueMapping ctx ctx')
+    (s : RefinementPoint) (s' : RefinementPoint)
+    (_sIn : s.InBounds ctx.raw := by grind) (_s'In : s'.InBounds ctx'.raw := by grind)
+    : Prop :=
   ∀ (val : ValuePtr) (valIn : val.InBounds ctx.raw),
-  val.InScopeAt s ctx →
-  (mapping ⟨val, valIn⟩).val.InScopeAt s' ctx' →
-  ∀ sv, state.getVar? val = some sv →
-  ∀ tv, state'.getVar? (mapping ⟨val, valIn⟩) = some tv →
-  sv ⊒ tv
+    val.InScopeAt s ctx → (mapping ⟨val, valIn⟩).val.InScopeAt s' ctx'
+      → ∀ sv,
+        state.getVar? val = some sv
+          → ∀ tv, state'.getVar? (mapping ⟨val, valIn⟩) = some tv → sv ⊒ tv
 
 /--
 A refinement relation for interpreter states in two different locations.
 This asserts that memory refines, and that the variable states are refined at the given points.
 -/
-def InterpreterState.isRefinedByAt {ctx ctx' : WfIRContext OpInfo}
-    (state : InterpreterState ctx) (state' : InterpreterState ctx')
-    (mapping : ValueMapping ctx ctx') (s : RefinementPoint) (s' : RefinementPoint)
-    (_sIn : s.InBounds ctx.raw := by grind) (_s'In : s'.InBounds ctx'.raw := by grind) : Prop :=
-  state.memory ⊒ state'.memory ∧
-  state.variables.isRefinedByAt state'.variables mapping s s'
+def InterpreterState.isRefinedByAt
+    {ctx ctx' : WfIRContext OpInfo} (state : InterpreterState ctx) (state' : InterpreterState ctx')
+    (mapping : ValueMapping ctx ctx')
+    (s : RefinementPoint) (s' : RefinementPoint)
+    (_sIn : s.InBounds ctx.raw := by grind) (_s'In : s'.InBounds ctx'.raw := by grind)
+    : Prop :=
+  state.memory ⊒ state'.memory ∧ state.variables.isRefinedByAt state'.variables mapping s s'
 
 end Veir

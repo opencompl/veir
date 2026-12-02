@@ -22,16 +22,14 @@ end Veir
 
 namespace Veir.Printer
 
-variable {OpCode : Type} [IsOpCode OpCode] [HasDialect OpCode Builtin]
-  [HasCustomPrinting OpCode OpCode]
+variable
+  {OpCode : Type} [IsOpCode OpCode] [HasDialect OpCode Builtin] [HasCustomPrinting OpCode OpCode]
 
 namespace OpPrinter
 
-private def increaseIndent : OpPrinter OpCode Unit :=
-  modify (· + 1)
+private def increaseIndent : OpPrinter OpCode Unit := modify (· + 1)
 
-private def decreaseIndent : OpPrinter OpCode Unit :=
-  modify fun n => if n == 0 then 0 else n - 1
+private def decreaseIndent : OpPrinter OpCode Unit := modify fun n => if n == 0 then 0 else n - 1
 
 private def printIndent : OpPrinter OpCode Unit := do
   let n ← (get : OpPrinter OpCode Nat)
@@ -88,7 +86,8 @@ private def printOpProperties (op : OperationPtr) : OpPrinter OpCode Unit := do
 
 mutual
 /-- Print an operation and its siblings. -/
-private partial def printOpList (op : OperationPtr) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+private partial def printOpList (op : OperationPtr) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   printOperation op options
   let ctx ← OpPrinter.getContext
   match op.getNextOp! ctx with
@@ -96,7 +95,8 @@ private partial def printOpList (op : OperationPtr) (options : PrinterOptions) :
   | none => pure ()
 
 /-- Print a block `^id(%args):` and its ops. -/
-private partial def printBlock (block : BlockPtr) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+private partial def printBlock (block : BlockPtr) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   let ctx ← OpPrinter.getContext
   OpPrinter.printIndent
   OpPrinter.printString s!"^{block.id}("
@@ -118,20 +118,24 @@ private partial def printBlock (block : BlockPtr) (options : PrinterOptions) : O
   | none => pure ()
 
 /-- Print a block and its siblings. -/
-private partial def printBlockList (block : BlockPtr) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+private partial def printBlockList (block : BlockPtr) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   printBlock block options
   let ctx ← OpPrinter.getContext
   match block.getNextBlock! ctx with
   | some nextBlock => printBlockList nextBlock options
   | none => pure ()
 
-/-- Print a region `{ ... }`. If `printEntryBlockArgs` is false, elide the entry block's label and arguments. -/
-private partial def printRegionImpl (region : RegionPtr) (printEntryBlockArgs : Bool) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+/--
+Print a region `{ ... }`. If `printEntryBlockArgs` is false, elide the entry block's label and arguments.
+-/
+private partial def printRegionImpl
+    (region : RegionPtr) (printEntryBlockArgs : Bool) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   let ctx ← OpPrinter.getContext
   OpPrinter.printString "{"
   match region.getFirstBlock! ctx with
-  | none =>
-    OpPrinter.printString "}"
+  | none => OpPrinter.printString "}"
   | some blockPtr =>
     if !printEntryBlockArgs then
       -- Elide entry block header: print entry block's ops, then trailing blocks
@@ -155,7 +159,8 @@ private partial def printRegionImpl (region : RegionPtr) (printEntryBlockArgs : 
       OpPrinter.printString "}"
 
 /-- Print all regions of an operation `( {..}, {..} )`. -/
-private partial def printRegions (op : OperationPtr) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+private partial def printRegions (op : OperationPtr) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   let ctx ← OpPrinter.getContext
   if op.getNumRegions! ctx == 0 then return
   OpPrinter.printString "("
@@ -167,28 +172,29 @@ private partial def printRegions (op : OperationPtr) (options : PrinterOptions) 
   printRegionImpl lastRegion true options
   OpPrinter.printString ")"
 
-/-- Print a single operation, dispatching to a custom printer when available and not in generic form. -/
-private partial def printOperation (op : OperationPtr) (options : PrinterOptions) : OpPrinter OpCode Unit := do
+/--
+Print a single operation, dispatching to a custom printer when available and not in generic form.
+-/
+private partial def printOperation (op : OperationPtr) (options : PrinterOptions)
+    : OpPrinter OpCode Unit := do
   let ctx ← OpPrinter.getContext
   let opType := op.getOpType! ctx
   if !options.printGenericOpForm then
-    match HasCustomPrinting.customPrinter?
-      (Dialect := OpCode) (GlobalOpCode := OpCode) opType with
+    match HasCustomPrinting.customPrinter? (Dialect := OpCode) (GlobalOpCode := OpCode) opType with
     | some cp =>
-        OpPrinter.printIndent
-        OpPrinter.printOpResults op
-        OpPrinter.printString s!"{String.fromUTF8! (IsOpCode.name opType)}"
-        cp op
-        OpPrinter.printNewline
-        return
+      OpPrinter.printIndent
+      OpPrinter.printOpResults op
+      OpPrinter.printString s!"{String.fromUTF8! (IsOpCode.name opType)}"
+      cp op
+      OpPrinter.printNewline
+      return
     | none => pure ()
   -- Generic form
   OpPrinter.printIndent
   OpPrinter.printOpResults op
   let nameBytes : ByteArray :=
     match toDialect? Builtin opType with
-    | some Builtin.unregistered =>
-      (op.getProperties! ctx Builtin.unregistered).opName
+    | some Builtin.unregistered => (op.getProperties! ctx Builtin.unregistered).opName
     | _ => IsOpCode.name opType
   OpPrinter.printString s!"\"{String.fromUTF8! nameBytes}\""
   OpPrinter.printOpOperands op
@@ -204,12 +210,13 @@ private partial def printOperation (op : OperationPtr) (options : PrinterOptions
 end
 
 /-- Build the reader context used by custom printers. -/
-private partial def makeOpPrinterContext (ctx : IRContext OpCode) (options : PrinterOptions) : OpPrinterContext OpCode :=
+private partial def makeOpPrinterContext (ctx : IRContext OpCode) (options : PrinterOptions)
+    : OpPrinterContext OpCode :=
   OpPrinterContext.create ctx fun region printEntryBlockArgs =>
     ReaderT.run (printRegionImpl region printEntryBlockArgs options)
       (makeOpPrinterContext ctx options)
 
 /-- Top-level entry: print a module operation. -/
-def printModule (ctx : IRContext OpCode) (op : OperationPtr) (options : PrinterOptions := {}) : IO Unit := do
+def printModule (ctx : IRContext OpCode) (op : OperationPtr) (options : PrinterOptions := {})
+    : IO Unit := do
   OpPrinter.run (makeOpPrinterContext ctx options) 0 (printOperation op options)
-

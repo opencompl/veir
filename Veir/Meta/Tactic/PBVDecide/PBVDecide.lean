@@ -31,9 +31,9 @@ syntax (name := pbvDecide) "pbv_decide" (ppSpace colGt num optConfig) : tactic
 public meta def evalPbvDecide : Tactic := fun stx => do
   match stx with
   | `(tactic| pbv_decide $n:num $cfgStx:optConfig) => do
-      let cfg ← elabPbvDecideConfig cfgStx
-      let ctx : PbvDecideContext := { bmcBound := n.getNat, config := cfg }
-      runPbvDecide (← getMainGoal) ctx
+    let cfg ← elabPbvDecideConfig cfgStx
+    let ctx : PbvDecideContext := { bmcBound := n.getNat, config := cfg }
+    runPbvDecide (← getMainGoal) ctx
   | _ => throwUnsupportedSyntax
 
 end Veir.Meta.Tactic.PBVDecide

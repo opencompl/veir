@@ -7,7 +7,6 @@ This file defines the `OpCode` inductive type, which represents the set of regis
 operation codes in the Veir intermediate representation (IR). Each `OpCode` corresponds
 to an operation definition.
 -/
-
 import Veir.Meta.OpCode
 public import Veir.Dialects.Arith.OpInfo
 public import Veir.Dialects.Builtin.OpInfo
@@ -48,8 +47,8 @@ A type class that defines an MLIR dialect and translates from `DialectCode` to
 the dialect type.
 -/
 /-
-  An operation code (OpCode) identifies the type of an operation.
-  Each OpCode corresponds to a specific operation.
+An operation code (OpCode) identifies the type of an operation.
+Each OpCode corresponds to a specific operation.
 -/
 set_option maxRecDepth 100000
 #generate_op_codes

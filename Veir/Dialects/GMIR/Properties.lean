@@ -9,15 +9,13 @@ namespace Veir
 
 public section
 
-/--
-Properties of `gmir.g_constant`.
--/
+/-- Properties of `gmir.g_constant`. -/
 structure GMIRConstantProperties where
   value : IntegerAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def GMIRConstantProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String GMIRConstantProperties := do
+def GMIRConstantProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String GMIRConstantProperties := do
   if attrDict.size > 1 then
     throw s!"gmir.g_constant: expected only 'value' property, but got {attrDict.size} properties"
   let some attr := attrDict["value".toUTF8]?
@@ -27,8 +25,9 @@ def GMIRConstantProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attrib
   return { value := intAttr }
 
 /-- The negation of the constant, wrapped to its type. -/
-def GMIRConstantProperties.neg (props : GMIRConstantProperties) : GMIRConstantProperties :=
-  { value := IntegerAttr.ofInt (-props.value.value) props.value.type }
+def GMIRConstantProperties.neg (props : GMIRConstantProperties) : GMIRConstantProperties := {
+  value := IntegerAttr.ofInt (-props.value.value) props.value.type
+}
 
 /-- Whether the constant is the minimum signed value of its type. -/
 def GMIRConstantProperties.isMinSigned (props : GMIRConstantProperties) : Bool :=
@@ -36,8 +35,8 @@ def GMIRConstantProperties.isMinSigned (props : GMIRConstantProperties) : Bool :
   BitVec.ofInt bitwidth props.value.value = BitVec.intMin bitwidth
 
 /-- The bits of the constant at the width of its type. -/
-def GMIRConstantProperties.bits (props : GMIRConstantProperties) :
-    BitVec props.value.type.bitwidth :=
+def GMIRConstantProperties.bits (props : GMIRConstantProperties)
+    : BitVec props.value.type.bitwidth :=
   BitVec.ofInt _ props.value.value
 
 /-- Whether the constant is zero at the width of its type. -/
@@ -53,10 +52,11 @@ def GMIRConstantProperties.isAllOnes (props : GMIRConstantProperties) : Bool := 
 def GMIRConstantProperties.isOffsetOf (t f : GMIRConstantProperties) (delta : Int) : Bool :=
   t.bits == BitVec.ofInt _ (f.value.value + delta)
 
-/-- `k` when `v` is the power of two `2^k`: `v &&& (v - 1)` clears the lowest set bit of `v`, and
-    is `0` only when that was the only one. -/
-def exactLog2? (v : Nat) : Option Nat :=
-  if v ≠ 0 ∧ v &&& (v - 1) = 0 then some v.log2 else none
+/--
+`k` when `v` is the power of two `2^k`: `v &&& (v - 1)` clears the lowest set bit of `v`, and
+is `0` only when that was the only one.
+-/
+def exactLog2? (v : Nat) : Option Nat := if v ≠ 0 ∧ v &&& (v - 1) = 0 then some v.log2 else none
 
 /-- `k` when the constant, read as a signed integer, is the positive power of two `2^k`. -/
 def GMIRConstantProperties.log2? (props : GMIRConstantProperties) : Option Nat :=
@@ -67,21 +67,21 @@ def GMIRConstantProperties.log2? (props : GMIRConstantProperties) : Option Nat :
 def GMIRConstantProperties.ulog2? (props : GMIRConstantProperties) : Option Nat :=
   exactLog2? props.bits.toNat
 
-/-- `(k, negative)` when the constant, read as a signed integer, is `2^k` (`negative = false`) or
-    `-2^k` (`negative = true`). -/
+/--
+`(k, negative)` when the constant, read as a signed integer, is `2^k` (`negative = false`) or
+`-2^k` (`negative = true`).
+-/
 def GMIRConstantProperties.slog2? (props : GMIRConstantProperties) : Option (Nat × Bool) :=
   let value := props.bits.toInt
   (exactLog2? value.natAbs).map (·, decide (value < 0))
 
-/--
-Properties of `gmir.g_sext_inreg`. `sz` is the number of low bits that are kept.
--/
+/-- Properties of `gmir.g_sext_inreg`. `sz` is the number of low bits that are kept. -/
 structure SextInRegProperties where
   sz : BitVec 64
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def SextInRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String SextInRegProperties := do
+def SextInRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String SextInRegProperties := do
   let sz ← getI64Attr "gmir.g_sext_inreg" "sz" attrDict
   return { sz }
 
@@ -89,8 +89,8 @@ structure GMIRBrCondProperties where
   operandSegmentSizes : DenseArrayAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def GMIRBrCondProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String GMIRBrCondProperties := do
+def GMIRBrCondProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String GMIRBrCondProperties := do
   if attrDict.size > 1 then
     throw s!"gmir.g_brcond: expected only 'operandSegmentSizes' property, but got \
       {attrDict.size} properties"
@@ -122,8 +122,8 @@ structure MachineMemOperand where
   invariant : Bool
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-def MachineMemOperand.fromAttrDict (instrName : String)
-    (attrDict : Std.HashMap ByteArray Attribute) : Except String MachineMemOperand := do
+def MachineMemOperand.fromAttrDict (instrName : String) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String MachineMemOperand := do
   for key in attrDict.keys do
     let key := String.fromUTF8! key
     unless ["size", "alignment", "volatile_", "nontemporal", "invariant"].contains key do
@@ -133,10 +133,11 @@ def MachineMemOperand.fromAttrDict (instrName : String)
     alignment := ← getI64Attr instrName "alignment" attrDict
     volatile_ := ← getUnitAttr "volatile_" attrDict
     nontemporal := ← getUnitAttr "nontemporal" attrDict
-    invariant := ← getUnitAttr "invariant" attrDict }
+    invariant := ← getUnitAttr "invariant" attrDict
+  }
 
-def MachineMemOperand.toAttrDict (mmo : MachineMemOperand) :
-    Std.HashMap ByteArray Attribute := Id.run do
+def MachineMemOperand.toAttrDict (mmo : MachineMemOperand)
+    : Std.HashMap ByteArray Attribute := Id.run do
   let mut dict := Std.HashMap.emptyWithCapacity 5
   dict := dict.insert "size".toUTF8 (i64Attr mmo.size)
   dict := dict.insert "alignment".toUTF8 (i64Attr mmo.alignment)

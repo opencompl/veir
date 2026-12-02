@@ -17,13 +17,15 @@ Both `cf` operations are terminators, which return no results, so their results 
 namespace Veir
 
 /-- A verified `cf` operation declares no results: both its opcodes are terminators. -/
-private theorem cf_numResults_eq_zero {ctx : WfIRContext OpCode} {op : OperationPtr}
-    {opIn : op.InBounds ctx.raw} {cfOp : Cf} (hType : op.getOpType! ctx.raw = .cf cfOp)
-    (opVerif : op.Verified ctx opIn) : op.getNumResults! ctx.raw = 0 := by
+private theorem cf_numResults_eq_zero
+    {ctx : WfIRContext OpCode} {op : OperationPtr} {opIn : op.InBounds ctx.raw} {cfOp : Cf}
+    (hType : op.getOpType! ctx.raw = .cf cfOp) (opVerif : op.Verified ctx opIn)
+    : op.getNumResults! ctx.raw = 0 := by
   have hV : Cf.verifyLocalInvariants cfOp op ctx opIn = .ok () := by
     simp only [OperationPtr.Verified, OperationPtr.verifyLocalInvariants,
-      HasOpInfo.verifyLocalInvariants, OpCode.verifyLocalInvariants,
-      ← OperationPtr.getOpType!_eq_getOpType, hType] at opVerif
+        HasOpInfo.verifyLocalInvariants, OpCode.verifyLocalInvariants,
+        ← OperationPtr.getOpType!_eq_getOpType, hType]
+      at opVerif
     exact opVerif
   cases cfOp with
   | br =>
@@ -44,10 +46,8 @@ theorem OpCode.resultsConform_cf (cfOp : Cf) : OpCode.ResultsConform (.cf cfOp) 
     rw [OperationPtr.interpretCTree_def!, hType!] at h
     simp only [CTree.interpretOp', CTree.MayReturn.monadLift_iff] at h
     simp only [interpretOp', Cf.interpretOp'] at h
-    cases cfOp <;> (repeat' split at h) <;>
-      first
-        | (simp at h; done)
-        | (simp only [Interp.pure_eq] at h; grind)
+    cases cfOp <;> (repeat' split at h)
+      <;> first | (simp at h; done) | (simp only [Interp.pure_eq] at h; grind)
   exact ⟨by simp [OperationPtr.getResultTypes!.size_eq_getNumResults!, hR], by simp⟩
 
 instance (cfOp : Cf) : ResultsConform (.cf cfOp) := ⟨OpCode.resultsConform_cf cfOp⟩

@@ -33,11 +33,10 @@ open Veir.Parser.ParserError
 open Veir.Input
 open Veir
 
-/--
-  A map of all available compilation passes, keyed by their unique names.
--/
+/-- A map of all available compilation passes, keyed by their unique names. -/
 def availablePasses : Std.HashMap String (Pass OpCode) :=
-  ([ PrintIRPass,
+  ([
+     PrintIRPass,
      PrintDataFlowPass,
      InstCombinePass,
      ApplyPatternsPass,
@@ -60,30 +59,31 @@ def availablePasses : Std.HashMap String (Pass OpCode) :=
      PreLegalizerCombinerRISCV64Pass,
      PostLegalizerCombinerRISCV64Pass,
      CirToStdPass,
-     LLVMToGMIRPass ] : List (Pass OpCode)).foldl
-    (fun m pass => m.insert pass.name pass)
-    (Std.HashMap.emptyWithCapacity 16)
+     LLVMToGMIRPass
+   ] : List (Pass
+      OpCode)).foldl (fun m pass => m.insert pass.name pass) (Std.HashMap.emptyWithCapacity 16)
 
 /--
-  A map of named pass groups, each expanding to a comma-separated pipeline of pass names.
-  A group name may be used wherever a pass name is expected in a `-p` list and expands
-  in place to its member passes. If a name is both a pass and a group, the pass wins.
+A map of named pass groups, each expanding to a comma-separated pipeline of pass names.
+A group name may be used wherever a pass name is expected in a `-p` list and expands
+in place to its member passes. If a name is both a pass and a group, the pass wins.
 -/
 def passGroups : Std.HashMap String String :=
   (Std.HashMap.emptyWithCapacity 2)
     |>.insert "O" "canonicalize,instcombine,cse,dce"
     |>.insert "mod-arith"
-        "mod-arith-to-arith{barrett},cse,coerce-mod-arith-function-boundaries,reconcile-cast,canonicalize,cse,dce"
+      "mod-arith-to-arith{barrett},cse,coerce-mod-arith-function-boundaries,reconcile-cast,canonicalize,cse,dce"
     |>.insert "mod-arith-pow2-width"
-        "mod-arith-to-arith{barrett pow2-width},cse,coerce-mod-arith-function-boundaries{pow2-width},reconcile-cast,canonicalize,cse,dce"
+      "mod-arith-to-arith{barrett \
+        pow2-width},cse,coerce-mod-arith-function-boundaries{pow2-width},reconcile-cast,canonicalize,cse,dce"
     |>.insert "riscv"
-        "llvm-to-gmir,call-lowering-riscv64,prelegalizer-combiner-riscv64,legalize-riscv64,postlegalizer-combiner-riscv64,isel-br-riscv64,isel-riscv64,reconcile-cast,riscv-combine,dce"
+      "llvm-to-gmir,call-lowering-riscv64,prelegalizer-combiner-riscv64,legalize-riscv64,postlegalizer-combiner-riscv64,isel-br-riscv64,isel-riscv64,reconcile-cast,riscv-combine,dce"
     |>.insert "cir"
-        "cir-to-std,cse,coerce-cir-function-boundaries,reconcile-cast,canonicalize,cse,dce"
+      "cir-to-std,cse,coerce-cir-function-boundaries,reconcile-cast,canonicalize,cse,dce"
 
 /--
-  A human-readable description of every pass group and the passes it expands to,
-  used in the usage message.
+A human-readable description of every pass group and the passes it expands to,
+used in the usage message.
 -/
 def passGroupsUsage : String :=
   String.intercalate "\n"
@@ -91,21 +91,20 @@ def passGroupsUsage : String :=
       s!"    {name}: {passes}")
 
 /--
-  A human-readable description of the options taken by those passes that have any,
-  used in the usage message. Passes without options are omitted.
+A human-readable description of the options taken by those passes that have any,
+used in the usage message. Passes without options are omitted.
 -/
 def passOptionsUsage : String :=
-  let withOptions := (availablePasses.values.toArray.qsort (·.name < ·.name)).toList.filter
-    (!·.options.isEmpty)
-  String.intercalate "\n" (withOptions.flatMap fun pass =>
-    s!"    {pass.name}:" ::
-      (pass.options.toList.toArray.qsort (·.1 < ·.1)).toList.map fun (name, option) =>
-        let defaultValue := if option.defaultValue then "true" else "false"
-        s!"      {name} (default: {defaultValue}): {option.description}")
+  let withOptions :=
+    (availablePasses.values.toArray.qsort (·.name < ·.name)).toList.filter (!·.options.isEmpty)
+  String.intercalate "\n"
+    (withOptions.flatMap fun pass =>
+      s!"    {pass.name}:"
+        :: (pass.options.toList.toArray.qsort (·.1 < ·.1)).toList.map fun (name, option) =>
+          let defaultValue := if option.defaultValue then "true" else "false"
+          s!"      {name} (default: {defaultValue}): {option.description}")
 
-/--
-  Arguments for the `veir-opt` command-line tool, parsed from the CLI.
--/
+/-- Arguments for the `veir-opt` command-line tool, parsed from the CLI. -/
 structure VeirOptArgs where
   /-- The input filename. -/
   filename : Option String
@@ -123,40 +122,42 @@ structure VeirOptArgs where
   timePasses : Bool
 
 /--
-  Replace every pass-group name in a pipeline string by the passes it stands for, leaving
-  everything else alone. Names that are neither a pass nor a group are left in place so
-  that `PassPipeline.ofString?` reports them. Groups do not take options.
+Replace every pass-group name in a pipeline string by the passes it stands for, leaving
+everything else alone. Names that are neither a pass nor a group are left in place so
+that `PassPipeline.ofString?` reports them. Groups do not take options.
 -/
 def expandPassGroups (pipeline : String) : Except String String := do
-  let elements ← (pipeline.splitOn ",").mapM fun element => do
-    let (name, options) ← splitPipelineElement element
-    if availablePasses.contains name then return element
-    match passGroups.get? name with
-    | none => return element
-    | some expansion =>
-      unless options.isEmpty do
-        throw s!"pass group '{name}' does not take options"
-      return expansion
+  let elements ←
+    (pipeline.splitOn ",").mapM fun element => do
+      let (name, options) ← splitPipelineElement element
+      if availablePasses.contains name then return element
+      match passGroups.get? name with
+      | none => return element
+      | some expansion =>
+        unless options.isEmpty do
+          throw s!"pass group '{name}' does not take options"
+        return expansion
   return String.intercalate "," elements
 
 /--
-  Parse the `-p` flags to construct a pass pipeline.
-  `-p` takes a comma-separated list of pass names and pass-group names; a group name
-  (see `passGroups`) expands in place to its member passes. A pass name may be followed by
-  a brace-enclosed, space-separated list of boolean options, as in
-  `pass{opt1 opt2=false}`. Bare option names mean `true`; omitted options take their declared
-  defaults. The flag may appear any number of times; the resulting pipeline
-  is the concatenation of their passes, in the order the flags appear on the command line.
-  Returns an error if a flag is malformed, if any name is neither a pass nor a group, or if
-  a pass is given an option it does not accept.
+Parse the `-p` flags to construct a pass pipeline.
+`-p` takes a comma-separated list of pass names and pass-group names; a group name
+(see `passGroups`) expands in place to its member passes. A pass name may be followed by
+a brace-enclosed, space-separated list of boolean options, as in
+`pass{opt1 opt2=false}`. Bare option names mean `true`; omitted options take their declared
+defaults. The flag may appear any number of times; the resulting pipeline
+is the concatenation of their passes, in the order the flags appear on the command line.
+Returns an error if a flag is malformed, if any name is neither a pass nor a group, or if
+a pass is given an option it does not accept.
 -/
-def parsePipelineOption (args : List String) :
-    Except String (PassPipeline OpCode × List String) := do
+def parsePipelineOption (args : List String)
+    : Except String (PassPipeline OpCode × List String) := do
   let (pipelineFlags, rest) := args.partition (·.startsWith "-p=")
   let mut passes : Array (Pass OpCode × PassOptions) := #[]
   for flag in pipelineFlags do
     let arg := (flag.drop 3).toString
-    let expanded ← match expandPassGroups arg with
+    let expanded ←
+      match expandPassGroups arg with
       | .ok expanded => pure expanded
       | .error errMsg => throw s!"Error parsing -p flag: {errMsg}"
     match PassPipeline.ofString? availablePasses expanded with
@@ -165,7 +166,7 @@ def parsePipelineOption (args : List String) :
   return ({ passes }, rest)
 
 /--
-  The marker given by a `--split-input-file[=<marker>]` flag or `defaultSplitMarker` if it has none.
+The marker given by a `--split-input-file[=<marker>]` flag or `defaultSplitMarker` if it has none.
 -/
 def splitMarkerOfFlag? (flag : String) : Option String :=
   if flag == "--split-input-file" || flag == "--split-input-file=" then
@@ -173,9 +174,7 @@ def splitMarkerOfFlag? (flag : String) : Option String :=
   else
     (flag.dropPrefix? "--split-input-file=").map (·.toString)
 
-/--
-  Parse CLI arguments. Returns an error if the arguments are malformed.
--/
+/-- Parse CLI arguments. Returns an error if the arguments are malformed. -/
 def parseArgs (args : List String) : Except String VeirOptArgs := do
   let (flags, positional) := args.partition (·.startsWith "-")
   -- Consume any `-p` flags.
@@ -201,22 +200,32 @@ def parseArgs (args : List String) : Except String VeirOptArgs := do
 
   match inputSourceOfArgs positional with
   | .ok filename =>
-    return { filename, passes := pipeline, allowUnregisteredDialect, disableVerifiers,
-             printGenericOpForm, splitInputFile, timePasses }
+    return {
+      filename
+      passes := pipeline
+      allowUnregisteredDialect
+      disableVerifiers
+      printGenericOpForm
+      splitInputFile
+      timePasses
+    }
   | .error errMsg => .error errMsg
 
 set_option warn.sorry false in
-/--
-  Parse `input` starting at `start`, run the passes on it, and print the result.
--/
-def processBuffer (args : VeirOptArgs) (sourceName : String) (input : ByteArray)
-    (start : Parser.Location) : ExceptT String IO Unit := do
+/-- Parse `input` starting at `start`, run the passes on it, and print the result. -/
+def processBuffer
+    (args : VeirOptArgs) (sourceName : String) (input : ByteArray) (start : Parser.Location)
+    : ExceptT String IO Unit := do
   let totalStart ← IO.monoNanosNow
-  let (ctx, op, _) ← liftExcept (parseSourceString input sourceName
-    args.allowUnregisteredDialect (verifyAfterParse := !args.disableVerifiers) start)
+  let (ctx, op, _) ←
+    liftExcept (parseSourceString input sourceName args.allowUnregisteredDialect
+      (verifyAfterParse := !args.disableVerifiers) start)
   if args.timePasses then reportTime "parse" totalStart
-  let ctx ← try args.passes.run ⟨ctx, by sorry⟩ op args.disableVerifiers args.timePasses
-            catch errMsg => throw s!"Error: {errMsg}"
+  let ctx ←
+    try
+      args.passes.run ⟨ctx, by sorry⟩ op args.disableVerifiers args.timePasses
+    catch errMsg =>
+      throw s!"Error: {errMsg}"
   let printStart ← IO.monoNanosNow
   Veir.Printer.printModule ctx.raw op { printGenericOpForm := args.printGenericOpForm }
   if args.timePasses then
@@ -224,9 +233,9 @@ def processBuffer (args : VeirOptArgs) (sourceName : String) (input : ByteArray)
     reportTime "total" totalStart
 
 /--
-  Run `processBuffer` on each chunk of `content`, printing `defaultSplitMarker` between their
-  outputs. A failing chunk has its error printed and does not stop the following ones.
-  Returns whether all chunks succeeded.
+Run `processBuffer` on each chunk of `content`, printing `defaultSplitMarker` between their
+outputs. A failing chunk has its error printed and does not stop the following ones.
+Returns whether all chunks succeeded.
 -/
 def processInput (args : VeirOptArgs) (sourceName : String) (content : ByteArray) : IO Bool := do
   let mut succeeded := true
@@ -243,9 +252,12 @@ def main (args : List String) : IO Unit := do
   match parseArgs args with
   | .error errMsg =>
     IO.eprintln s!"Error: {errMsg}"
-    IO.eprintln "Usage: veir-opt <filename> [-p=\"pass1,pass2,...\"]... [--allow-unregistered-dialect] [--disable-verifiers] [--print-op-generic] [--split-input-file[=<marker>]] [--time-passes]"
+    IO.eprintln
+      "Usage: veir-opt <filename> [-p=\"pass1,pass2,...\"]... [--allow-unregistered-dialect] \
+        [--disable-verifiers] [--print-op-generic] [--split-input-file[=<marker>]] [--time-passes]"
     IO.eprintln "  -p may be repeated; passes run in the order the flags appear."
-    IO.eprintln "  --time-passes reports to stderr the time taken by parsing, each pass, and printing."
+    IO.eprintln
+      "  --time-passes reports to stderr the time taken by parsing, each pass, and printing."
     IO.eprintln "  A pass name may be followed by boolean options: pass{opt1 opt2=false}."
     IO.eprintln "  Bare option names mean true; omitted options take their declared defaults."
     IO.eprintln "  The passes taking options are:"

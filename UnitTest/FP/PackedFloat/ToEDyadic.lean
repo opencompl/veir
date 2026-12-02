@@ -53,14 +53,12 @@ The smallest representable positive double is the subnormal `2^(-1074)`. -/
 def smallestPositiveSubnormal : PackedFloat 11 52 :=
   PackedFloat.mk (sign := false) (ex := 0#11) (sig := 1#52)
 
-#guard (toEDyadic smallestPositiveSubnormal).toExtRat =
-  .number (1 / ((2 ^ 1074 : Nat) : Rat))
+#guard (toEDyadic smallestPositiveSubnormal).toExtRat = .number (1 / ((2 ^ 1074 : Nat) : Rat))
 
 /-- The negative counterpart: `-2^(-1074)`. -/
 def smallestNegativeSubnormal : PackedFloat 11 52 :=
   PackedFloat.mk (sign := true) (ex := 0#11) (sig := 1#52)
 
-#guard (toEDyadic smallestNegativeSubnormal).toExtRat =
-  .number (-1 / ((2 ^ 1074 : Nat) : Rat))
+#guard (toEDyadic smallestNegativeSubnormal).toExtRat = .number (-1 / ((2 ^ 1074 : Nat) : Rat))
 
 end UnitTest.Fp.PackedFloat.ToEDyadic

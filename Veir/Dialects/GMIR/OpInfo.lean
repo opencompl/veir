@@ -22,71 +22,71 @@ public section
 
 @[opcodes]
 inductive GMIR where
-| g_add
-| g_sub
-| g_mul
-| g_smulh
-| g_umulh
-| g_and
-| g_or
-| g_xor
-| g_sdiv
-| g_udiv
-| g_srem
-| g_urem
-| g_shl
-| g_lshr
-| g_ashr
-| g_icmp
-| g_select
-| g_anyext
-| g_sext
-| g_zext
-| g_trunc
-| g_sext_inreg
-| g_constant
-| g_inttoptr
-| g_ptrtoint
-| g_bswap
-| g_bitreverse
-| g_brev8
-| g_saddsat
-| g_uaddsat
-| g_ssubsat
-| g_usubsat
-| g_sshlsat
-| g_ushlsat
-| g_smin
-| g_smax
-| g_umin
-| g_umax
-| g_scmp
-| g_ucmp
-| g_abs
-| g_ctlz
-| g_cttz
-| g_ctlz_zero_poison
-| g_cttz_zero_poison
-| g_ctpop
-| g_load
-| g_store
-| g_merge_values
-| g_unmerge_values
-| g_br
-| g_brcond
-| g_uaddo
-| g_uadde
-| g_usubo
-| g_usube
-| g_saddo
-| g_ssubo
-| g_fshl
-| g_fshr
-| g_rotl
-| g_rotr
-| g_poison
-| g_freeze
-| g_global_value
+  | g_add
+  | g_sub
+  | g_mul
+  | g_smulh
+  | g_umulh
+  | g_and
+  | g_or
+  | g_xor
+  | g_sdiv
+  | g_udiv
+  | g_srem
+  | g_urem
+  | g_shl
+  | g_lshr
+  | g_ashr
+  | g_icmp
+  | g_select
+  | g_anyext
+  | g_sext
+  | g_zext
+  | g_trunc
+  | g_sext_inreg
+  | g_constant
+  | g_inttoptr
+  | g_ptrtoint
+  | g_bswap
+  | g_bitreverse
+  | g_brev8
+  | g_saddsat
+  | g_uaddsat
+  | g_ssubsat
+  | g_usubsat
+  | g_sshlsat
+  | g_ushlsat
+  | g_smin
+  | g_smax
+  | g_umin
+  | g_umax
+  | g_scmp
+  | g_ucmp
+  | g_abs
+  | g_ctlz
+  | g_cttz
+  | g_ctlz_zero_poison
+  | g_cttz_zero_poison
+  | g_ctpop
+  | g_load
+  | g_store
+  | g_merge_values
+  | g_unmerge_values
+  | g_br
+  | g_brcond
+  | g_uaddo
+  | g_uadde
+  | g_usubo
+  | g_usube
+  | g_saddo
+  | g_ssubo
+  | g_fshl
+  | g_fshr
+  | g_rotl
+  | g_rotr
+  | g_poison
+  | g_freeze
+  | g_global_value
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
@@ -101,20 +101,57 @@ def GMIR.propertiesOf : GMIR → Type
   | .g_global_value => LLVMAddressOfProperties
   | .g_load | .g_store => MachineMemOperand
   | .g_brcond => GMIRBrCondProperties
-  | .g_select | .g_anyext | .g_sext
-  | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
-  | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
-  | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
-  | .g_smulh | .g_umulh
-  | .g_merge_values | .g_unmerge_values | .g_br
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
-  | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop
-  | .g_fshl | .g_fshr | .g_rotl | .g_rotr | .g_poison | .g_freeze => Unit
+  | .g_select
+  | .g_anyext
+  | .g_sext
+  | .g_and
+  | .g_xor
+  | .g_srem
+  | .g_urem
+  | .g_inttoptr
+  | .g_ptrtoint
+  | .g_bswap
+  | .g_bitreverse
+  | .g_brev8
+  | .g_saddsat
+  | .g_uaddsat
+  | .g_ssubsat
+  | .g_usubsat
+  | .g_sshlsat
+  | .g_ushlsat
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_scmp
+  | .g_ucmp
+  | .g_abs
+  | .g_smulh
+  | .g_umulh
+  | .g_merge_values
+  | .g_unmerge_values
+  | .g_br
+  | .g_uaddo
+  | .g_uadde
+  | .g_usubo
+  | .g_usube
+  | .g_saddo
+  | .g_ssubo
+  | .g_ctlz
+  | .g_cttz
+  | .g_ctlz_zero_poison
+  | .g_cttz_zero_poison
+  | .g_ctpop
+  | .g_fshl
+  | .g_fshr
+  | .g_rotl
+  | .g_rotr
+  | .g_poison
+  | .g_freeze =>
+    Unit
 
-def GMIR.fromAttrDict
-    (op : GMIR) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (GMIR.propertiesOf op) := by
+def GMIR.fromAttrDict (op : GMIR) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (GMIR.propertiesOf op) := by
   cases op
   case g_add | g_sub | g_mul | g_shl | g_trunc => exact NswNuwProperties.fromAttrDict attrDict
   case g_sdiv | g_udiv | g_lshr | g_ashr => exact ExactProperties.fromAttrDict attrDict
@@ -127,20 +164,56 @@ def GMIR.fromAttrDict
   case g_load => exact MachineMemOperand.fromAttrDict "gmir.g_load" attrDict
   case g_store => exact MachineMemOperand.fromAttrDict "gmir.g_store" attrDict
   case g_brcond => exact GMIRBrCondProperties.fromAttrDict attrDict
-  case g_select | g_anyext | g_sext
-     | g_and | g_xor | g_srem | g_urem
-     | g_inttoptr | g_ptrtoint | g_bswap | g_bitreverse | g_brev8
-     | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_sshlsat | g_ushlsat
-     | g_smin | g_smax | g_umin | g_umax | g_scmp | g_ucmp | g_abs
-     | g_smulh | g_umulh
-     | g_merge_values | g_unmerge_values | g_br
-     | g_uaddo | g_uadde | g_usubo | g_usube | g_saddo | g_ssubo
-     | g_ctlz | g_cttz | g_ctlz_zero_poison | g_cttz_zero_poison | g_ctpop
-     | g_fshl | g_fshr | g_rotl | g_rotr | g_poison | g_freeze => exact .ok ()
+  case g_select
+      | g_anyext
+      | g_sext
+      | g_and
+      | g_xor
+      | g_srem
+      | g_urem
+      | g_inttoptr
+      | g_ptrtoint
+      | g_bswap
+      | g_bitreverse
+      | g_brev8
+      | g_saddsat
+      | g_uaddsat
+      | g_ssubsat
+      | g_usubsat
+      | g_sshlsat
+      | g_ushlsat
+      | g_smin
+      | g_smax
+      | g_umin
+      | g_umax
+      | g_scmp
+      | g_ucmp
+      | g_abs
+      | g_smulh
+      | g_umulh
+      | g_merge_values
+      | g_unmerge_values
+      | g_br
+      | g_uaddo
+      | g_uadde
+      | g_usubo
+      | g_usube
+      | g_saddo
+      | g_ssubo
+      | g_ctlz
+      | g_cttz
+      | g_ctlz_zero_poison
+      | g_cttz_zero_poison
+      | g_ctpop
+      | g_fshl
+      | g_fshr
+      | g_rotl
+      | g_rotr
+      | g_poison
+      | g_freeze =>
+    exact .ok ()
 
-def GMIR.toAttrDict
-    (op : GMIR) (props : GMIR.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def GMIR.toAttrDict (op : GMIR) (props : GMIR.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => props.toAttrDict
   | .g_icmp => props.toAttrDict
@@ -148,23 +221,64 @@ def GMIR.toAttrDict
   | .g_or => props.toAttrDict
   | .g_zext => props.toAttrDict
   | .g_sext_inreg => (Std.HashMap.emptyWithCapacity 1).insert "sz".toUTF8 (i64Attr props.sz)
-  | .g_constant => (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 (.integerAttr props.value)
+  | .g_constant =>
+    (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 (.integerAttr props.value)
   | .g_global_value =>
     (Std.HashMap.ofList props.extra.entries.toList).insert "global_name".toUTF8
       (.flatSymbolRefAttr props.global_name)
-  | .g_load | .g_store => props.toAttrDict
-  | .g_brcond => (Std.HashMap.emptyWithCapacity 1).insert
-      "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
-  | .g_select | .g_anyext | .g_sext
-  | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
-  | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
-  | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs | .g_br
-  | .g_smulh | .g_umulh
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
-  | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop
-  | .g_fshl | .g_fshr | .g_rotl | .g_rotr | .g_poison | .g_freeze
-  | .g_merge_values | .g_unmerge_values => {}
+  | .g_load | .g_store =>
+    props.toAttrDict
+  | .g_brcond =>
+    (Std.HashMap.emptyWithCapacity 1).insert "operandSegmentSizes".toUTF8
+      (.denseArrayAttr props.operandSegmentSizes)
+  | .g_select
+  | .g_anyext
+  | .g_sext
+  | .g_and
+  | .g_xor
+  | .g_srem
+  | .g_urem
+  | .g_inttoptr
+  | .g_ptrtoint
+  | .g_bswap
+  | .g_bitreverse
+  | .g_brev8
+  | .g_saddsat
+  | .g_uaddsat
+  | .g_ssubsat
+  | .g_usubsat
+  | .g_sshlsat
+  | .g_ushlsat
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_scmp
+  | .g_ucmp
+  | .g_abs
+  | .g_br
+  | .g_smulh
+  | .g_umulh
+  | .g_uaddo
+  | .g_uadde
+  | .g_usubo
+  | .g_usube
+  | .g_saddo
+  | .g_ssubo
+  | .g_ctlz
+  | .g_cttz
+  | .g_ctlz_zero_poison
+  | .g_cttz_zero_poison
+  | .g_ctpop
+  | .g_fshl
+  | .g_fshr
+  | .g_rotl
+  | .g_rotr
+  | .g_poison
+  | .g_freeze
+  | .g_merge_values
+  | .g_unmerge_values =>
+    {}
 
 #generate_dialect GMIR
 
@@ -210,7 +324,7 @@ Different type groups are unconstrained relative to each other, so they may shar
 The meaning of a type group is local to a single operation
 -/
 inductive TypeGroup where
-| type (group_id : Nat)
+  | type (group_id : Nat)
 deriving Inhabited, Repr, BEq, DecidableEq, Hashable
 
 structure GenericOpInfo where
@@ -219,62 +333,101 @@ structure GenericOpInfo where
 deriving Inhabited, Repr
 
 def GMIR.genericOpInfo : GMIR → GenericOpInfo
-  | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor
-  | .g_sdiv | .g_udiv | .g_srem | .g_urem
-  | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat
-  | .g_smin | .g_smax | .g_umin | .g_umax
-  | .g_smulh | .g_umulh =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 0, .type 0] }
-  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 0, .type 1] }
-  | .g_fshl | .g_fshr =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 0, .type 0, .type 1] }
-  | .g_icmp | .g_scmp | .g_ucmp =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 1, .type 1] }
-  | .g_select =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 1, .type 0, .type 0] }
-  | .g_anyext | .g_sext | .g_zext | .g_trunc
-  | .g_inttoptr | .g_ptrtoint | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison
-  | .g_ctpop =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 1] }
-  | .g_bswap | .g_bitreverse | .g_brev8 | .g_abs | .g_sext_inreg | .g_freeze =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 0] }
-  | .g_constant | .g_poison | .g_global_value =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[] }
-  | .g_load =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 1] }
-  | .g_store =>
-    { outOperandList := #[]
-      inOperandList := #[.type 0, .type 1] }
+  | .g_add
+  | .g_sub
+  | .g_mul
+  | .g_and
+  | .g_or
+  | .g_xor
+  | .g_sdiv
+  | .g_udiv
+  | .g_srem
+  | .g_urem
+  | .g_saddsat
+  | .g_uaddsat
+  | .g_ssubsat
+  | .g_usubsat
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_smulh
+  | .g_umulh => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 0, .type 0]
+  }
+  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 0, .type 1]
+  }
+  | .g_fshl | .g_fshr => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 0, .type 0, .type 1]
+  }
+  | .g_icmp | .g_scmp | .g_ucmp => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 1, .type 1]
+  }
+  | .g_select => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 1, .type 0, .type 0]
+  }
+  | .g_anyext
+  | .g_sext
+  | .g_zext
+  | .g_trunc
+  | .g_inttoptr
+  | .g_ptrtoint
+  | .g_ctlz
+  | .g_cttz
+  | .g_ctlz_zero_poison
+  | .g_cttz_zero_poison
+  | .g_ctpop => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 1]
+  }
+  | .g_bswap | .g_bitreverse | .g_brev8 | .g_abs | .g_sext_inreg | .g_freeze => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 0]
+  }
+  | .g_constant | .g_poison | .g_global_value => {
+    outOperandList := #[.type 0]
+    inOperandList := #[]
+  }
+  | .g_load => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 1]
+  }
+  | .g_store => {
+    outOperandList := #[]
+    inOperandList := #[.type 0, .type 1]
+  }
   -- Unlike in LLVM, these are not variadic: they only split a value into two halves.
   -- TODO: Support variadic ops in `GMIR.genericOpInfo`.
-  | .g_merge_values =>
-    { outOperandList := #[.type 0]
-      inOperandList := #[.type 1, .type 1] }
-  | .g_unmerge_values =>
-    { outOperandList := #[.type 0, .type 0]
-      inOperandList := #[.type 1] }
-  | .g_br =>
-    { outOperandList := #[]
-      inOperandList := #[] }
-  | .g_brcond =>
-    { outOperandList := #[]
-      inOperandList := #[.type 0] }
-  | .g_uaddo | .g_usubo | .g_saddo | .g_ssubo =>
-    { outOperandList := #[.type 0, .type 1]
-      inOperandList := #[.type 0, .type 0] }
-  | .g_uadde | .g_usube =>
-    { outOperandList := #[.type 0, .type 1]
-      inOperandList := #[.type 0, .type 0, .type 1] }
+  | .g_merge_values => {
+    outOperandList := #[.type 0]
+    inOperandList := #[.type 1, .type 1]
+  }
+  | .g_unmerge_values => {
+    outOperandList := #[.type 0, .type 0]
+    inOperandList := #[.type 1]
+  }
+  | .g_br => {
+    outOperandList := #[]
+    inOperandList := #[]
+  }
+  | .g_brcond => {
+    outOperandList := #[]
+    inOperandList := #[.type 0]
+  }
+  | .g_uaddo | .g_usubo | .g_saddo | .g_ssubo => {
+    outOperandList := #[.type 0, .type 1]
+    inOperandList := #[.type 0, .type 0]
+  }
+  | .g_uadde | .g_usube => {
+    outOperandList := #[.type 0, .type 1]
+    inOperandList := #[.type 0, .type 0, .type 1]
+  }
 
 /-- The number of distinct type groups of `opCode`. -/
 def GMIR.numTypeGroups (opCode : GMIR) : Nat :=
@@ -282,18 +435,20 @@ def GMIR.numTypeGroups (opCode : GMIR) : Nat :=
   (info.outOperandList ++ info.inOperandList).toList.eraseDups.length
 
 /-- Each result and operand type of `op`, paired with its type group in `opCode`. -/
-def GMIR.getTypedGroups! {OpInfo : Type} [IsOpCode OpInfo] (opCode : GMIR) (op : OperationPtr)
-    (ctx : IRContext OpInfo) : Array (TypeGroup × TypeAttr) :=
+def GMIR.getTypedGroups!
+    {OpInfo : Type} [IsOpCode OpInfo] (opCode : GMIR) (op : OperationPtr) (ctx : IRContext OpInfo)
+    : Array (TypeGroup × TypeAttr) :=
   let info := opCode.genericOpInfo
-  info.outOperandList.zip (op.getResultTypes! ctx) ++
-    info.inOperandList.zip (op.getOperandTypes! ctx)
+  info.outOperandList.zip (op.getResultTypes! ctx)
+    ++ info.inOperandList.zip (op.getOperandTypes! ctx)
 
-private def OperationPtr.verifyGMIRICmp {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+private def OperationPtr.verifyGMIRICmp
+    {OpInfo : Type} [IsOpCode OpInfo]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   -- `gmir.icmp` also compares pointers.
-  for i in [0, 1]  do
+  for i in [0, 1] do
     ((op.getOperand! ctx.raw i).getType! ctx.raw).verifyIntegerOrPointerType
       s!"{instrName}: Expected operand {i} to have integer or pointer type"
   let resultType := (op.getResult 0).getType! ctx.raw
@@ -303,9 +458,10 @@ private def OperationPtr.verifyGMIRICmp {OpInfo : Type} [IsOpCode OpInfo]
 `g_scmp` and `g_ucmp` compare two integers of the same type (type group 1). The result is an integer
 of any width that can hold `-1`, `0` and `1`, so at least `i2`, as for `llvm.intr.scmp`.
 -/
-private def OperationPtr.verifyGMIRThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+private def OperationPtr.verifyGMIRThreeWayCmp
+    {OpInfo : Type} [IsOpCode OpInfo]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
     s!"{instrName}: Expected operands to have integer type"
@@ -314,314 +470,488 @@ private def OperationPtr.verifyGMIRThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
   if resultType.bitwidth < 2 then
     throw s!"{instrName}: Expected result type to be at least i2"
 
-private def OperationPtr.verifyGMIRSelect {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo) : Except String PUnit := do
+private def OperationPtr.verifyGMIRSelect
+    {OpInfo : Type} [IsOpCode OpInfo] (op : OperationPtr) (ctx : WfIRContext OpInfo)
+    : Except String PUnit := do
   ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIntegerType
     "gmir.g_select: Expected the condition to have integer type"
   -- `gmir.g_select` also selects pointers. The type groups make the other values match operand 1.
   ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
     "gmir.g_select: Expected the selected values to have integer or pointer type"
 
-def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
+def GMIR.interpretOp'
+    (opType : Veir.GMIR) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
     : Interp ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) :=
   match opType with
   | .g_anyext => do
     /- GMIR.interpretOpCTree models the extended bits as nondeterministic -/
-    let [.int w val] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    if h : resBw.bitwidth <= w then none else
-    return (#[.int resBw.bitwidth (val.zext resBw.bitwidth (_h := by omega))], mem, none)
+    let [.int w val] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    if h : resBw.bitwidth <= w then
+      none
+    else
+      return (#[.int resBw.bitwidth (val.zext resBw.bitwidth (_h := by omega))], mem, none)
   | .g_add => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.add lhs rhs properties.nsw properties.nuw)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.add lhs rhs properties.nsw properties.nuw)], mem, none)
   | .g_icmp => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simpa using h)
-    let cmp := Data.LLVM.Int.icmp lhs rhs properties.predicate
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    /- LLVM leaves the value of true in a wider result to the target; it is 1, as on RISC-V. -/
-    if h : 1 < resBw.bitwidth then return (#[.int resBw.bitwidth (cmp.zext _ false h)], mem, none)
-    return (#[.int 1 cmp], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simpa using h)
+      let cmp := Data.LLVM.Int.icmp lhs rhs properties.predicate
+      let some resType := resultTypes[0]?
+        | none
+      let .integerType resBw := resType.val
+        | none
+      /- LLVM leaves the value of true in a wider result to the target; it is 1, as on RISC-V. -/
+      if h : 1 < resBw.bitwidth then return (#[.int resBw.bitwidth (cmp.zext _ false h)], mem, none)
+      return (#[.int 1 cmp], mem, none)
   | .g_select => do
-    let [.int _ cond, .int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.GMIR.selectNonzero cond lhs rhs)], mem, none)
+    let [.int _ cond, .int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.GMIR.selectNonzero cond lhs rhs)], mem, none)
   | .g_sub => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.sub lhs rhs properties.nsw properties.nuw)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.sub lhs rhs properties.nsw properties.nuw)], mem, none)
   | .g_zext => do
-    let [.int w val] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    if h : resBw.bitwidth <= w then none else
-    return (#[.int resBw.bitwidth (Data.LLVM.Int.zext val resBw.bitwidth properties.nneg (by omega))], mem, none)
+    let [.int w val] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    if h : resBw.bitwidth <= w then
+      none
+    else
+      return (
+        #[.int resBw.bitwidth (Data.LLVM.Int.zext val resBw.bitwidth properties.nneg (by omega))],
+        mem,
+        none
+      )
   | .g_sext => do
-    let [.int w val] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    if h : resBw.bitwidth <= w then none else
-    return (#[.int resBw.bitwidth (Data.LLVM.Int.sext val resBw.bitwidth (by omega))], mem, none)
+    let [.int w val] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    if h : resBw.bitwidth <= w then
+      none
+    else
+      return (#[.int resBw.bitwidth (Data.LLVM.Int.sext val resBw.bitwidth (by omega))], mem, none)
   | .g_trunc => do
-    let [.int w val] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    if h : resBw.bitwidth >= w then none else
-    return (#[.int resBw.bitwidth (Data.LLVM.Int.trunc val resBw.bitwidth properties.nsw properties.nuw (by omega))], mem, none)
+    let [.int w val] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    if h : resBw.bitwidth >= w then
+      none
+    else
+      return (
+        #[
+          .int resBw.bitwidth
+            (Data.LLVM.Int.trunc val resBw.bitwidth properties.nsw properties.nuw (by omega))
+        ],
+        mem,
+        none
+      )
   | .g_sext_inreg => do
-    let [.int w val] := operands.toList | none
+    let [.int w val] := operands.toList
+      | none
     let sz := properties.sz.toNat
-    if h : w ≤ sz then none else
-    let low := Data.LLVM.Int.trunc val sz false false (by omega)
-    return (#[.int w (Data.LLVM.Int.sext low w (by omega))], mem, none)
+    if h : w ≤ sz then
+      none
+    else
+      let low := Data.LLVM.Int.trunc val sz false false (by omega)
+      return (#[.int w (Data.LLVM.Int.sext low w (by omega))], mem, none)
   | .g_constant => do
-    let some resType := resultTypes[0]? | none
+    let some resType := resultTypes[0]?
+      | none
     match resType.val with
     | .integerType bw =>
-      return (#[.int bw.bitwidth (.val (BitVec.ofInt bw.bitwidth properties.value.value))], mem, none)
+      return
+        (#[.int bw.bitwidth (.val (BitVec.ofInt bw.bitwidth properties.value.value))], mem, none)
     | .llvmPointerType _ =>
       return (#[.addr (mem.ptrFromInt (.val (BitVec.ofInt 64 properties.value.value)))], mem, none)
     | _ => none
   | .g_poison => do
-    let some resType := resultTypes[0]? | none
+    let some resType := resultTypes[0]?
+      | none
     match resType.val with
     | .integerType bw => return (#[.int bw.bitwidth .poison], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | _ => none
   | .g_freeze => do
-    let [.int w val] := operands.toList | none
+    let [.int w val] := operands.toList
+      | none
     return (#[.int w val.freeze], mem, none)
   | .g_global_value => do
-    let some p := mem.pointerToGlobal properties.global_name.value | none
+    let some p := mem.pointerToGlobal properties.global_name.value
+      | none
     return (#[.addr (.val p)], mem, none)
   | .g_mul => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.mul lhs rhs properties.nsw properties.nuw)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.mul lhs rhs properties.nsw properties.nuw)], mem, none)
   | .g_smulh => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.smulHigh lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.smulHigh lhs rhs)], mem, none)
   | .g_umulh => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.umulHigh lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.umulHigh lhs rhs)], mem, none)
   | .g_and => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.and lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.and lhs rhs)], mem, none)
   | .g_or => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.or lhs rhs properties.disjoint)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.or lhs rhs properties.disjoint)], mem, none)
   | .g_xor => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.xor lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.xor lhs rhs)], mem, none)
   | .g_sdiv => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    if Data.LLVM.Int.isSignedDivisionUB lhs rhs then Interp.ub none
-    return (#[.int bw (Data.LLVM.Int.sdiv lhs rhs properties.exact)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      if Data.LLVM.Int.isSignedDivisionUB lhs rhs then Interp.ub none
+      return (#[.int bw (Data.LLVM.Int.sdiv lhs rhs properties.exact)], mem, none)
   | .g_udiv => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    if Data.LLVM.Int.isUnsignedDivisionUB rhs then Interp.ub none
-    return (#[.int bw (Data.LLVM.Int.udiv lhs rhs properties.exact)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      if Data.LLVM.Int.isUnsignedDivisionUB rhs then Interp.ub none
+      return (#[.int bw (Data.LLVM.Int.udiv lhs rhs properties.exact)], mem, none)
   | .g_srem => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    if Data.LLVM.Int.isSignedDivisionUB lhs rhs then Interp.ub none
-    return (#[.int bw (Data.LLVM.Int.srem lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      if Data.LLVM.Int.isSignedDivisionUB lhs rhs then Interp.ub none
+      return (#[.int bw (Data.LLVM.Int.srem lhs rhs)], mem, none)
   | .g_urem => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    if Data.LLVM.Int.isUnsignedDivisionUB rhs then Interp.ub none
-    return (#[.int bw (Data.LLVM.Int.urem lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      if Data.LLVM.Int.isUnsignedDivisionUB rhs then Interp.ub none
+      return (#[.int bw (Data.LLVM.Int.urem lhs rhs)], mem, none)
   | .g_shl => do
-    let [.int bw lhs, .int _ rhs] := operands.toList | none
+    let [.int bw lhs, .int _ rhs] := operands.toList
+      | none
     let rhs := shiftAmount bw rhs
     return (#[.int bw (Data.LLVM.Int.shl lhs rhs properties.nsw properties.nuw)], mem, none)
   | .g_lshr => do
-    let [.int bw lhs, .int _ rhs] := operands.toList | none
+    let [.int bw lhs, .int _ rhs] := operands.toList
+      | none
     let rhs := shiftAmount bw rhs
     return (#[.int bw (Data.LLVM.Int.lshr lhs rhs properties.exact)], mem, none)
   | .g_ashr => do
-    let [.int bw lhs, .int _ rhs] := operands.toList | none
+    let [.int bw lhs, .int _ rhs] := operands.toList
+      | none
     let rhs := shiftAmount bw rhs
     return (#[.int bw (Data.LLVM.Int.ashr lhs rhs properties.exact)], mem, none)
   | .g_sshlsat => do
-    let [.int bw lhs, .int _ rhs] := operands.toList | none
+    let [.int bw lhs, .int _ rhs] := operands.toList
+      | none
     let rhs := shiftAmount bw rhs
     return (#[.int bw (Data.LLVM.Int.sshlSat lhs rhs)], mem, none)
   | .g_ushlsat => do
-    let [.int bw lhs, .int _ rhs] := operands.toList | none
+    let [.int bw lhs, .int _ rhs] := operands.toList
+      | none
     let rhs := shiftAmount bw rhs
     return (#[.int bw (Data.LLVM.Int.ushlSat lhs rhs)], mem, none)
   | .g_saddsat => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.saddSat lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.saddSat lhs rhs)], mem, none)
   | .g_uaddsat => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.uaddSat lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.uaddSat lhs rhs)], mem, none)
   | .g_ssubsat => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.ssubSat lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.ssubSat lhs rhs)], mem, none)
   | .g_usubsat => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.usubSat lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.usubSat lhs rhs)], mem, none)
   | .g_smin => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.smin lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.smin lhs rhs)], mem, none)
   | .g_smax => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.smax lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.smax lhs rhs)], mem, none)
   | .g_umin => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.umin lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.umin lhs rhs)], mem, none)
   | .g_umax => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.umax lhs rhs)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.umax lhs rhs)], mem, none)
   | .g_scmp => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    let [type] := resultTypes.toList | none
-    let .integerType resType := type.val | none
-    return (#[.int resType.bitwidth (Data.LLVM.Int.scmp lhs rhs resType.bitwidth)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      let [type] := resultTypes.toList
+        | none
+      let .integerType resType := type.val
+        | none
+      return (#[.int resType.bitwidth (Data.LLVM.Int.scmp lhs rhs resType.bitwidth)], mem, none)
   | .g_ucmp => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    let [type] := resultTypes.toList | none
-    let .integerType resType := type.val | none
-    return (#[.int resType.bitwidth (Data.LLVM.Int.ucmp lhs rhs resType.bitwidth)], mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      let [type] := resultTypes.toList
+        | none
+      let .integerType resType := type.val
+        | none
+      return (#[.int resType.bitwidth (Data.LLVM.Int.ucmp lhs rhs resType.bitwidth)], mem, none)
   | .g_abs => do
-    let [.int bw x] := operands.toList | none
+    let [.int bw x] := operands.toList
+      | none
     return (#[.int bw (Data.LLVM.Int.abs x false)], mem, none)
   | .g_bswap => do
-    let [.int bw x] := operands.toList | none
+    let [.int bw x] := operands.toList
+      | none
     return (#[.int bw (Data.LLVM.Int.bswap x)], mem, none)
   | .g_bitreverse => do
-    let [.int bw x] := operands.toList | none
+    let [.int bw x] := operands.toList
+      | none
     return (#[.int bw (Data.LLVM.Int.bitreverse x)], mem, none)
   | .g_brev8 => do
-    let [.int bw x] := operands.toList | none
+    let [.int bw x] := operands.toList
+      | none
     return (#[.int bw (brev8 x)], mem, none)
   | .g_ctlz => do
-    let [.int _ x] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    return (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.ctlz x false))], mem, none)
+    let [.int _ x] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    return
+      (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.ctlz x false))], mem, none)
   | .g_cttz => do
-    let [.int _ x] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    return (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.cttz x false))], mem, none)
+    let [.int _ x] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    return
+      (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.cttz x false))], mem, none)
   | .g_ctlz_zero_poison => do
-    let [.int _ x] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    return (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.ctlz x true))], mem, none)
+    let [.int _ x] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    return
+      (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.ctlz x true))], mem, none)
   | .g_cttz_zero_poison => do
-    let [.int _ x] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
-    return (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.cttz x true))], mem, none)
+    let [.int _ x] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
+    return
+      (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.cttz x true))], mem, none)
   | .g_ctpop => do
-    let [.int _ x] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
+    let [.int _ x] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
     return (#[.int resBw.bitwidth (resizeCount resBw.bitwidth (Data.LLVM.Int.ctpop x))], mem, none)
   | .g_inttoptr => do
-    let [.int bw val] := operands.toList | none
+    let [.int bw val] := operands.toList
+      | none
     if h : bw = 64 then return (#[.addr (mem.ptrFromInt (val.cast h))], mem, none) else .fail none
   | .g_ptrtoint => do
-    let [.addr val] := operands.toList | none
-    let some resType := resultTypes[0]? | none
-    let .integerType resBw := resType.val | none
+    let [.addr val] := operands.toList
+      | none
+    let some resType := resultTypes[0]?
+      | none
+    let .integerType resBw := resType.val
+      | none
     if resBw.bitwidth = 64 then return (#[.int 64 val.toInt], mem, none) else .fail none
   | .g_load => do
-    let [.addr addr] := operands.toList | none
-    let [type] := resultTypes.toList | none
-    let .val addr := addr | Interp.ub none
+    let [.addr addr] := operands.toList
+      | none
+    let [type] := resultTypes.toList
+      | none
+    let .val addr := addr
+      | Interp.ub none
     addr.checkAlignment properties.alignment.toNat
     let .integerType ⟨w, _⟩ := type.val
       | return (#[← mem.llvmLoad addr type], mem, none)
     let size := properties.size.toNat
     let val ← mem.intLoad addr size
-    /- The high bits of a wider result are unspecified, as for `g_anyext` (see
-       `GMIR.interpretOpCTree`); this (non-CTree) interpreter sets them to 0. -/
+    /-
+    The high bits of a wider result are unspecified, as for `g_anyext` (see
+    `GMIR.interpretOpCTree`); this (non-CTree) interpreter sets them to 0.
+    -/
     if h : size < w then return (#[.int w (val.zext w (_h := h))], mem, none)
     if h : size = w then return (#[.int w (val.cast h)], mem, none)
     none
   | .g_store => do
-    let [val, .addr addr] := operands.toList | none
-    let .val addr := addr | Interp.ub none
+    let [val, .addr addr] := operands.toList
+      | none
+    let .val addr := addr
+      | Interp.ub none
     addr.checkAlignment properties.alignment.toNat
     -- A wider value is truncated to the stored size.
     let size := properties.size.toNat
-    let val ← match val with
+    let val ←
+      match val with
       | .int w v =>
-        if h : size < w then pure (.int size (v.trunc size (_h := h)))
-        else if size = w then pure val else none
+        if h : size < w then
+          pure (.int size (v.trunc size (_h := h)))
+        else if size = w then
+          pure val
+        else
+          none
       | _ => pure val
     return (#[], ← mem.llvmStore addr val, none)
   | .g_merge_values => do
-    let [.int w lo, .int w' hi] := operands.toList | none
-    if h : w' ≠ w then none else
-    let hi := hi.cast (by simp at h; exact h)
-    return (#[.int (w + w) (mergeValues lo hi)], mem, none)
+    let [.int w lo, .int w' hi] := operands.toList
+      | none
+    if h : w' ≠ w then
+      none
+    else
+      let hi := hi.cast (by simp at h; exact h)
+      return (#[.int (w + w) (mergeValues lo hi)], mem, none)
   | .g_unmerge_values => do
-    let [.int w x] := operands.toList | none
+    let [.int w x] := operands.toList
+      | none
     let half := w / 2
-    if h : w ≠ half + half then none else
-    let (lo, hi) := unmergeValues (w := half) (x.cast (by simp at h; exact h))
-    return (#[.int half lo, .int half hi], mem, none)
+    if h : w ≠ half + half then
+      none
+    else
+      let (lo, hi) := unmergeValues (w := half) (x.cast (by simp at h; exact h))
+      return (#[.int half lo, .int half hi], mem, none)
   | .g_br => do
-    let [dest] := blockOperands.toList | none
+    let [dest] := blockOperands.toList
+      | none
     return (#[], mem, some (.branch operands dest))
   | .g_brcond => do
-    let [destTrue, destFalse] := blockOperands.toList | none
-    let some (trueSizeInt : Int) := properties.operandSegmentSizes.values[1]? | none
+    let [destTrue, destFalse] := blockOperands.toList
+      | none
+    let some (trueSizeInt : Int) := properties.operandSegmentSizes.values[1]?
+      | none
     let trueSize := trueSizeInt.toNat
-    /- As for `llvm.cond_br`, but the condition may be wider than `i1`, as legalization widens it
-       with a `g_zext`. Any nonzero value takes the first successor. -/
+    /-
+    As for `llvm.cond_br`, but the condition may be wider than `i1`, as legalization widens it
+    with a `g_zext`. Any nonzero value takes the first successor.
+    -/
     match operands[0]? with
     | some (RuntimeValue.int _ (.val cond)) =>
       if cond ≠ 0 then
@@ -631,63 +961,106 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     | some (RuntimeValue.int _ .poison) => Interp.ub none
     | _ => none
   | .g_uaddo => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.add lhs rhs), .int 1 (Data.LLVM.Int.uaddOverflowFlag lhs rhs)],
-      mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (
+        #[.int bw (Data.LLVM.Int.add lhs rhs), .int 1 (Data.LLVM.Int.uaddOverflowFlag lhs rhs)],
+        mem,
+        none
+      )
   | .g_uadde => do
-    let [.int bw lhs, .int bw' rhs, .int carryBw carry] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    if hc : carryBw ≠ 1 then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    let (sum, carry) := uaddWithCarry lhs rhs (carry.cast (by simp at hc; exact hc))
-    return (#[.int bw sum, .int 1 carry], mem, none)
+    let [.int bw lhs, .int bw' rhs, .int carryBw carry] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      if hc : carryBw ≠ 1 then
+        none
+      else
+        let rhs := rhs.cast (by simp at h; exact h)
+        let (sum, carry) := uaddWithCarry lhs rhs (carry.cast (by simp at hc; exact hc))
+        return (#[.int bw sum, .int 1 carry], mem, none)
   | .g_usubo => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.sub lhs rhs), .int 1 (Data.LLVM.Int.usubOverflowFlag lhs rhs)],
-      mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (
+        #[.int bw (Data.LLVM.Int.sub lhs rhs), .int 1 (Data.LLVM.Int.usubOverflowFlag lhs rhs)],
+        mem,
+        none
+      )
   | .g_usube => do
-    let [.int bw lhs, .int bw' rhs, .int borrowBw borrow] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    if hb : borrowBw ≠ 1 then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    let (diff, borrow) := usubWithBorrow lhs rhs (borrow.cast (by simp at hb; exact hb))
-    return (#[.int bw diff, .int 1 borrow], mem, none)
+    let [.int bw lhs, .int bw' rhs, .int borrowBw borrow] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      if hb : borrowBw ≠ 1 then
+        none
+      else
+        let rhs := rhs.cast (by simp at h; exact h)
+        let (diff, borrow) := usubWithBorrow lhs rhs (borrow.cast (by simp at hb; exact hb))
+        return (#[.int bw diff, .int 1 borrow], mem, none)
   | .g_saddo => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.add lhs rhs), .int 1 (Data.LLVM.Int.saddOverflowFlag lhs rhs)],
-      mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (
+        #[.int bw (Data.LLVM.Int.add lhs rhs), .int 1 (Data.LLVM.Int.saddOverflowFlag lhs rhs)],
+        mem,
+        none
+      )
   | .g_ssubo => do
-    let [.int bw lhs, .int bw' rhs] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.sub lhs rhs), .int 1 (Data.LLVM.Int.ssubOverflowFlag lhs rhs)],
-      mem, none)
+    let [.int bw lhs, .int bw' rhs] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let rhs := rhs.cast (by simp at h; exact h)
+      return (
+        #[.int bw (Data.LLVM.Int.sub lhs rhs), .int 1 (Data.LLVM.Int.ssubOverflowFlag lhs rhs)],
+        mem,
+        none
+      )
   | .g_fshl => do
-    let [.int bw x, .int bw' y, .int _ z] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let y := y.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.fshl x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
+    let [.int bw x, .int bw' y, .int _ z] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let y := y.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.fshl x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
   | .g_fshr => do
-    let [.int bw x, .int bw' y, .int _ z] := operands.toList | none
-    if h : bw' ≠ bw then none else
-    let y := y.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.fshr x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
+    let [.int bw x, .int bw' y, .int _ z] := operands.toList
+      | none
+    if h : bw' ≠ bw then
+      none
+    else
+      let y := y.cast (by simp at h; exact h)
+      return (#[.int bw (Data.LLVM.Int.fshr x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
   | .g_rotl => do
-    let [.int bw x, .int _ z] := operands.toList | none
+    let [.int bw x, .int _ z] := operands.toList
+      | none
     return (#[.int bw (Data.GMIR.rotl x z)], mem, none)
   | .g_rotr => do
-    let [.int bw x, .int _ z] := operands.toList | none
+    let [.int bw x, .int _ z] := operands.toList
+      | none
     return (#[.int bw (Data.GMIR.rotr x z)], mem, none)
 
-private def OperationPtr.verifyGMIRIntegerTypes {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+private def OperationPtr.verifyGMIRIntegerTypes
+    {OpInfo : Type} [IsOpCode OpInfo]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   for i in [0:op.getNumOperands ctx.raw opIn] do
     ((op.getOperand! ctx.raw i).getType! ctx.raw).verifyIntegerType
@@ -697,9 +1070,10 @@ private def OperationPtr.verifyGMIRIntegerTypes {OpInfo : Type} [IsOpCode OpInfo
       s!"{instrName}: Expected result {i} to have integer type"
 
 /-- Verifies that `sz` is at least 1 and smaller than the bitwidth of the operand. -/
-private def OperationPtr.verifyGMIRSextInReg {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo GMIR] (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+private def OperationPtr.verifyGMIRSextInReg
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo GMIR]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let .integerType ⟨width, _⟩ := ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
     | throw s!"{instrName}: Expected operand 0 to have integer type"
@@ -714,12 +1088,14 @@ Verifies that the memory operand of a `g_load` or `g_store` of a value of type `
 power-of-two alignment, and a `size` that is a positive multiple of 8 and at most the width of the
 value, or equal to it for a pointer.
 -/
-private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
-    (instrName : String) : Except String PUnit := do
+private def MachineMemOperand.verify
+    (mmo : MachineMemOperand) (type : TypeAttr) (instrName : String)
+    : Except String PUnit := do
   let alignment := mmo.alignment.toNat
   if alignment = 0 ∨ alignment &&& (alignment - 1) ≠ 0 then
     throw s!"{instrName}: Expected 'alignment' to be a power of two, but got {alignment}"
-  let some width := Attribute.bitwidthOfType type.val | pure ()
+  let some width := Attribute.bitwidthOfType type.val
+    | pure ()
   let size := mmo.size.toNat
   if size = 0 ∨ size % 8 ≠ 0 then
     throw s!"{instrName}: Expected 'size' to be a positive multiple of 8, but got {size}"
@@ -733,9 +1109,10 @@ private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
 Verifies that the operands and the results of `op` have the same total width.
 This is used to verify `g_merge_values` and `g_unmerge_values`.
 -/
-private def OperationPtr.verifyGMIRTotalWidth {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+private def OperationPtr.verifyGMIRTotalWidth
+    {OpInfo : Type} [IsOpCode OpInfo]
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
   let totalWidth (types : Array TypeAttr) :=
     types.foldl (fun width type => width + (Attribute.bitwidthOfType type.val).getD 0) 0
@@ -749,10 +1126,11 @@ private def OperationPtr.verifyGMIRTotalWidth {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of a `gmir` operation in any operation-info type
 containing the `gmir` dialect.
 -/
-def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
-    [HasDialect OpInfo GMIR] (opCode : GMIR) (opPtr : OperationPtr)
-    (ctx : WfIRContext OpInfo) (opIn : opPtr.InBounds ctx.raw) :
-    Except String PUnit := do
+def GMIR.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo GMIR]
+    (opCode : GMIR)
+    (opPtr : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : opPtr.InBounds ctx.raw)
+    : Except String PUnit := do
   let info := opCode.genericOpInfo
   -- Verify operand and result counts. Branches forward a variable number of operands, which their
   -- own checks below verify.
@@ -781,13 +1159,42 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .g_trunc =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyTruncTypes ctx opIn (allowByte := false)
-  | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
-  | .g_shl | .g_lshr | .g_ashr
-  | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
-  | .g_smin | .g_smax | .g_umin | .g_umax | .g_abs | .g_bitreverse
-  | .g_smulh | .g_umulh
-  | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop
-  | .g_fshl | .g_fshr | .g_rotl | .g_rotr =>
+  | .g_add
+  | .g_sub
+  | .g_mul
+  | .g_and
+  | .g_or
+  | .g_xor
+  | .g_sdiv
+  | .g_udiv
+  | .g_srem
+  | .g_urem
+  | .g_shl
+  | .g_lshr
+  | .g_ashr
+  | .g_saddsat
+  | .g_uaddsat
+  | .g_ssubsat
+  | .g_usubsat
+  | .g_sshlsat
+  | .g_ushlsat
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_abs
+  | .g_bitreverse
+  | .g_smulh
+  | .g_umulh
+  | .g_ctlz
+  | .g_cttz
+  | .g_ctlz_zero_poison
+  | .g_cttz_zero_poison
+  | .g_ctpop
+  | .g_fshl
+  | .g_fshr
+  | .g_rotl
+  | .g_rotr =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
   | .g_poison =>
@@ -890,20 +1297,74 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw s!"{instrName}: Expected the carry to have type i1, but got {carryType}"
 
 def GMIR.propagatesPoison : GMIR → Bool
-  | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
-  | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
-  | .g_shl | .g_lshr | .g_ashr
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
-  | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
-  | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
-  | .g_smulh | .g_umulh
-  | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop | .g_sext_inreg
-  | .g_merge_values | .g_unmerge_values
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
-  | .g_fshl | .g_fshr | .g_rotl | .g_rotr => true
+  | .g_add
+  | .g_sub
+  | .g_icmp
+  | .g_anyext
+  | .g_sext
+  | .g_zext
+  | .g_trunc
+  | .g_mul
+  | .g_and
+  | .g_or
+  | .g_xor
+  | .g_sdiv
+  | .g_udiv
+  | .g_srem
+  | .g_urem
+  | .g_shl
+  | .g_lshr
+  | .g_ashr
+  | .g_inttoptr
+  | .g_ptrtoint
+  | .g_bswap
+  | .g_bitreverse
+  | .g_brev8
+  | .g_saddsat
+  | .g_uaddsat
+  | .g_ssubsat
+  | .g_usubsat
+  | .g_sshlsat
+  | .g_ushlsat
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_scmp
+  | .g_ucmp
+  | .g_abs
+  | .g_smulh
+  | .g_umulh
+  | .g_ctlz
+  | .g_cttz
+  | .g_ctlz_zero_poison
+  | .g_cttz_zero_poison
+  | .g_ctpop
+  | .g_sext_inreg
+  | .g_merge_values
+  | .g_unmerge_values
+  | .g_uaddo
+  | .g_uadde
+  | .g_usubo
+  | .g_usube
+  | .g_saddo
+  | .g_ssubo
+  | .g_fshl
+  | .g_fshr
+  | .g_rotl
+  | .g_rotr =>
+    true
   -- Poison on the arm that `g_select` does not select does not reach its result.
-  | .g_select | .g_constant | .g_poison | .g_freeze | .g_global_value | .g_load | .g_store | .g_br
-  | .g_brcond => false
+  | .g_select
+  | .g_constant
+  | .g_poison
+  | .g_freeze
+  | .g_global_value
+  | .g_load
+  | .g_store
+  | .g_br
+  | .g_brcond =>
+    false
 
 /--
 `g_load` reads and `g_store` writes memory; a volatile access does both, as for `llvm.load` and
@@ -917,10 +1378,22 @@ def GMIR.getEffects (op : GMIR) (props : GMIR.propertiesOf op) : MemoryEffects :
   | _, _ => .none
 
 def GMIR.isCommutative : GMIR → Bool
-  | .g_add | .g_mul | .g_and | .g_or | .g_xor
-  | .g_smulh | .g_umulh
-  | .g_smin | .g_smax | .g_umin | .g_umax
-  | .g_uaddsat | .g_saddsat | .g_uaddo | .g_saddo => true
+  | .g_add
+  | .g_mul
+  | .g_and
+  | .g_or
+  | .g_xor
+  | .g_smulh
+  | .g_umulh
+  | .g_smin
+  | .g_smax
+  | .g_umin
+  | .g_umax
+  | .g_uaddsat
+  | .g_saddsat
+  | .g_uaddo
+  | .g_saddo =>
+    true
   | _ => false
 
 def GMIR.isConstantLike : GMIR → Bool
@@ -928,23 +1401,23 @@ def GMIR.isConstantLike : GMIR → Bool
   | _ => false
 
 /-- Materialize constants produced by folding GMIR operations. -/
-def GMIR.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo GMIR]
-    (_op : GMIR) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
+def GMIR.materializeConstant
+    {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo GMIR]
+    (_op : GMIR) (value : RuntimeValue) (type : TypeAttr)
+    : Option (Materialized OpInfo) :=
   match value, type.val with
   | .int _ (.val value), .integerType intType =>
     some (.of GMIR.g_constant (GMIRConstantProperties.mk (IntegerAttr.ofInt value.toInt intType)))
   | _, _ => none
 
-def GMIR.hasSSADominance (_op : GMIR) (_index : Nat) : Bool :=
-  true
+def GMIR.hasSSADominance (_op : GMIR) (_index : Nat) : Bool := true
 
 @[is_terminator]
 def GMIR.isTerminator : GMIR → Bool
   | .g_br | .g_brcond => true
   | _ => false
 
-def GMIR.unconditionalBranch? (op : GMIR) (_props : GMIR.propertiesOf op) :
-    Option (OpKind GMIR) :=
+def GMIR.unconditionalBranch? (op : GMIR) (_props : GMIR.propertiesOf op) : Option (OpKind GMIR) :=
   match op with
   | .g_br | .g_brcond => some ⟨.g_br, ()⟩
   | _ => none
@@ -961,10 +1434,11 @@ def GMIR.branchOpInterface? (op : GMIR) : Option (BranchOpInterface (GMIR.proper
   | .g_brcond =>
     some {
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
-        BranchOpInterface.getSegmentedSuccessorOperands?
-          1 props.operandSegmentSizes.values operands successorIndex
+        BranchOpInterface.getSegmentedSuccessorOperands? 1 props.operandSegmentSizes.values operands
+          successorIndex
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
-        let some (.int _ (.val condition)) ← operands[0]? | none
+        let some (.int _ (.val condition)) ← operands[0]?
+          | none
         some (BranchOpInterface.getConditionalSuccessorIndex (condition ≠ 0))
     }
   | _ => none

@@ -1,20 +1,18 @@
 import UnitTest.DataFlowFramework.Helpers
 
-
 open Std (HashMap)
 open Veir
 
 private def run
-    (mlir : String)
-    (expectedBlockLives : Array (String × Bool))
-    (expectedEdgeLives : Array ((String × String) × Bool)) : String :=
+    (mlir : String) (expectedBlockLives : Array (String × Bool))
+    (expectedEdgeLives : Array ((String × String) × Bool))
+    : String :=
   runWithAnalyses mlir #[Veir.DeadCodeAnalysis] (fun top dfCtx ctx => Id.run do
     match recoverNames top ctx mlir with
-    | Except.error err =>
-        return #[err]
+    | Except.error err => return #[err]
     | Except.ok recovered =>
-        checkNamedBlockLiveness dfCtx ctx recovered.blocks expectedBlockLives ++
-          checkNamedEdgeLiveness dfCtx ctx recovered.blocks expectedEdgeLives)
+      checkNamedBlockLiveness dfCtx ctx recovered.blocks expectedBlockLives
+        ++ checkNamedEdgeLiveness dfCtx ctx recovered.blocks expectedEdgeLives)
 
 private def testTopLevelAndFunctionEntryBlocksLive : String :=
   run
@@ -25,8 +23,7 @@ private def testTopLevelAndFunctionEntryBlocksLive : String :=
     "func.return"() : () -> ()
   }) : () -> ()
 }) : () -> ()"#
-    #[("bb0", true), ("entry", true)]
-    #[]
+    #[("bb0", true), ("entry", true)] #[]
 
 private def testLiteralBranchWithoutSCPTakesKnownSuccessor : String :=
   run
@@ -42,10 +39,7 @@ private def testLiteralBranchWithoutSCPTakesKnownSuccessor : String :=
   %y = "arith.constant"() <{ value = 20 : i32 }> : () -> i32
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[("bb1", true), ("bb2", false)]
-    #[ (("bb0", "bb1"), true)
-     , (("bb0", "bb2"), false)
-     ]
+    #[("bb1", true), ("bb2", false)] #[(("bb0", "bb1"), true), (("bb0", "bb2"), false)]
 
 private def testLlvmLiteralBranchWithoutSCPTakesKnownSuccessor : String :=
   run
@@ -59,10 +53,7 @@ private def testLlvmLiteralBranchWithoutSCPTakesKnownSuccessor : String :=
 ^bb2:
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[("bb1", false), ("bb2", true)]
-    #[ (("bb0", "bb1"), false)
-     , (("bb0", "bb2"), true)
-     ]
+    #[("bb1", false), ("bb2", true)] #[(("bb0", "bb1"), false), (("bb0", "bb2"), true)]
 
 private def testUnknownBranchWithoutSCPMarksAllSuccessorsLive : String :=
   run
@@ -78,10 +69,7 @@ private def testUnknownBranchWithoutSCPMarksAllSuccessorsLive : String :=
   %y = "arith.constant"() <{ value = 20 : i32 }> : () -> i32
   "func.return"() : () -> ()
 }) : () -> ()"#
-    #[("bb1", true), ("bb2", true)]
-    #[ (("bb0", "bb1"), true)
-     , (("bb0", "bb2"), true)
-     ]
+    #[("bb1", true), ("bb2", true)] #[(("bb0", "bb1"), true), (("bb0", "bb2"), true)]
 
 private def testDiamond : String :=
   run
@@ -105,15 +93,11 @@ private def testDiamond : String :=
   "func.return"() : () -> ()
 }) : () -> ()"#
     #[("bb1", true), ("bb2", true), ("bb3", false), ("bb4", false), ("bb5", true), ("bb6", true)]
-    #[ (("bb0", "bb1"), true)
-     , (("bb1", "bb2"), true)
-     , (("bb1", "bb3"), false)
-     , (("bb2", "bb5"), true)
-     , (("bb3", "bb4"), false)
-     , (("bb4", "bb6"), false)
-     , (("bb5", "bb6"), true)
-     ]
-
+    #[
+      (("bb0", "bb1"), true), (("bb1", "bb2"), true), (("bb1", "bb3"), false),
+      (("bb2", "bb5"), true), (("bb3", "bb4"), false), (("bb4", "bb6"), false),
+      (("bb5", "bb6"), true)
+    ]
 
 /--
 Exercise reachability that is discovered against source order.
@@ -134,43 +118,30 @@ private def testReachabilityDiscoveredAfterSourceOrderScan : String :=
   "cf.br"() [^bb1] : () -> ()
 }) : () -> ()"#
     #[("entry", true), ("bb0", true), ("bb1", true), ("bb2", true)]
-    #[ (("entry", "bb0"), true)
-     , (("bb0", "bb2"), true)
-     , (("bb2", "bb1"), true)
-     , (("bb1", "bb0"), true)
-     ]
-/--
-info: "ok"
--/
+    #[
+      (("entry", "bb0"), true), (("bb0", "bb2"), true), (("bb2", "bb1"), true),
+      (("bb1", "bb0"), true)
+    ]
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testReachabilityDiscoveredAfterSourceOrderScan
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testTopLevelAndFunctionEntryBlocksLive
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLiteralBranchWithoutSCPTakesKnownSuccessor
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testLlvmLiteralBranchWithoutSCPTakesKnownSuccessor
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testUnknownBranchWithoutSCPMarksAllSuccessorsLive
 
-/--
-info: "ok"
--/
+/-- info: "ok" -/
 #guard_msgs in
 #eval! testDiamond

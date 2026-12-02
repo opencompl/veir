@@ -26,11 +26,12 @@ variable {ctx : WfIRContext OpInfo}
 -/
 
 /--
-  Property that a hash map from `ValuePtr` to `RuntimeValue` conforms to the value types in the
-  IR context. This is an invariant that must be maintained by the variable state of the interpreter.
+Property that a hash map from `ValuePtr` to `RuntimeValue` conforms to the value types in the
+IR context. This is an invariant that must be maintained by the variable state of the interpreter.
 -/
-def VariableState.ValuesConform (state : Std.ExtHashMap ValuePtr RuntimeValue)
-    (ctx : WfIRContext OpInfo) : Prop :=
+def VariableState.ValuesConform
+    (state : Std.ExtHashMap ValuePtr RuntimeValue) (ctx : WfIRContext OpInfo)
+    : Prop :=
   ∀ val var, (h : val ∈ state) → state[val] = var → var.Conforms (val.getType! ctx.raw)
 
 structure VariableState (ctx : WfIRContext OpInfo) where
@@ -38,79 +39,82 @@ structure VariableState (ctx : WfIRContext OpInfo) where
   conforms : VariableState.ValuesConform variables ctx
   variablesIn : ∀ val, val ∈ variables → val.InBounds ctx.raw
 
-/--
-  Create a variable state with no variables defined.
--/
+/-- Create a variable state with no variables defined. -/
 def VariableState.empty (ctx : WfIRContext OpInfo) : VariableState ctx :=
   ⟨Std.ExtHashMap.emptyWithCapacity 8, by simp [VariableState.ValuesConform], by simp⟩
 
 /--
-  The state of the interpreter at a given point in time.
-  It includes a mapping from IR values to their runtime values.
+The state of the interpreter at a given point in time.
+It includes a mapping from IR values to their runtime values.
 -/
 @[ext]
 structure InterpreterState (ctx : WfIRContext OpInfo) where
   variables : VariableState ctx
   memory : MemoryState
 
-/--
-  Create an interpreter state with no variables defined.
--/
-def InterpreterState.empty (ctx : WfIRContext OpInfo) : InterpreterState ctx :=
-  { variables := .empty ctx, memory := .empty }
+/-- Create an interpreter state with no variables defined. -/
+def InterpreterState.empty (ctx : WfIRContext OpInfo) : InterpreterState ctx := {
+  variables := .empty ctx
+  memory := .empty
+}
 
 /--
-  Set the runtime value of a variable.
-  This function dynamically checks that the runtime value conforms to the variable type, and
-  return `none` otherwise.
+Set the runtime value of a variable.
+This function dynamically checks that the runtime value conforms to the variable type, and
+return `none` otherwise.
 -/
-def VariableState.setVar? (state : VariableState ctx) (var : ValuePtr)
-    (val : RuntimeValue) (inBounds : var.InBounds ctx.raw := by grind) :
-    Option (VariableState ctx) :=
+def VariableState.setVar?
+    (state : VariableState ctx)
+    (var : ValuePtr)
+    (val : RuntimeValue)
+    (inBounds : var.InBounds ctx.raw := by grind)
+    : Option (VariableState ctx) :=
   if h : val.Conforms (var.getType! ctx.raw) then
-    some ⟨state.variables.insert var val,
+    some ⟨
+      state.variables.insert var val,
       by grind [VariableState.ValuesConform, cases VariableState],
-      by grind [cases VariableState]⟩
+      by grind [cases VariableState]
+    ⟩
   else
     none
 
 /--
-  Set the runtime value of a variable.
-  This function requires a proof that the runtime value conforms to the variable type.
+Set the runtime value of a variable.
+This function requires a proof that the runtime value conforms to the variable type.
 -/
-def VariableState.setVar (state : VariableState ctx) (var : ValuePtr)
-    (val : RuntimeValue) (h : val.Conforms (var.getType! ctx.raw) := by grind)
-    (inBounds : var.InBounds ctx.raw := by grind) :
-    VariableState ctx :=
-  ⟨state.variables.insert var val,
-    by grind [VariableState.ValuesConform, cases VariableState],
-    by grind [cases VariableState]⟩
+def VariableState.setVar
+    (state : VariableState ctx)
+    (var : ValuePtr) (val : RuntimeValue) (h : val.Conforms (var.getType! ctx.raw) := by grind)
+    (inBounds : var.InBounds ctx.raw := by grind)
+    : VariableState ctx := ⟨
+  state.variables.insert var val,
+  by grind [VariableState.ValuesConform, cases VariableState],
+  by grind [cases VariableState]
+⟩
 
-/--
-  Get the value of a variable, if the variable exists.
--/
-def VariableState.getVar? (state : VariableState ctx) (var : ValuePtr)
-    : Option RuntimeValue :=
+/-- Get the value of a variable, if the variable exists. -/
+def VariableState.getVar? (state : VariableState ctx) (var : ValuePtr) : Option RuntimeValue :=
   state.variables[var]?
 
 @[ext]
-theorem VariableState.ext {s₁ s₂ : VariableState ctx} :
-    (∀ var, s₁.getVar? var = s₂.getVar? var) →
-    s₁ = s₂ := by
-  rcases s₁; rcases s₂
+theorem VariableState.ext {s₁ s₂ : VariableState ctx}
+    : (∀ var, s₁.getVar? var = s₂.getVar? var) → s₁ = s₂ := by
+  rcases s₁
+  rcases s₂
   simp only [VariableState.getVar?, mk.injEq]
   grind
 
 /--
-  Get the value of the operands of an operation.
-  If any operand is not in the state, return `none`.
+Get the value of the operands of an operation.
+If any operand is not in the state, return `none`.
 -/
 @[expose]
-def VariableState.getOperandValues (state : VariableState ctx)
-    (op : OperationPtr) : Option (Array RuntimeValue) := do
+def VariableState.getOperandValues (state : VariableState ctx) (op : OperationPtr)
+    : Option (Array RuntimeValue) := do
   (op.getOperands! ctx.raw).mapM state.getVar?
 
-def VariableState.setResultValues?_loop (state : VariableState ctx)
+def VariableState.setResultValues?_loop
+    (state : VariableState ctx)
     (op : OperationPtr) (resultValues : Array RuntimeValue) (i : Nat)
     (opInBounds : op.InBounds ctx.raw := by grind)
     (iInBounds : i ≤ op.getNumResults! ctx.raw := by grind)
@@ -124,22 +128,24 @@ def VariableState.setResultValues?_loop (state : VariableState ctx)
     let newState ← state.setVar? result value
     VariableState.setResultValues?_loop newState op resultValues i
 
-/--
-  Set the values of the results of an operation.
--/
-def VariableState.setResultValues? (state : VariableState ctx)
-    (op : OperationPtr) (resultValues : Array RuntimeValue) (opInBounds : op.InBounds ctx.raw := by grind)
+/-- Set the values of the results of an operation. -/
+def VariableState.setResultValues?
+    (state : VariableState ctx)
+    (op : OperationPtr)
+    (resultValues : Array RuntimeValue)
+    (opInBounds : op.InBounds ctx.raw := by grind)
     : Option (VariableState ctx) :=
   if hsize : resultValues.size = op.getNumResults! ctx.raw then
     VariableState.setResultValues?_loop state op resultValues (op.getNumResults! ctx.raw)
   else
     none
 
-/--
-  Implementation loop for setting the values of block arguments.
--/
-def VariableState.setArgumentValues?_loop (state : VariableState ctx)
-    (block : BlockPtr) (values : Array RuntimeValue) (i : Nat)
+/-- Implementation loop for setting the values of block arguments. -/
+def VariableState.setArgumentValues?_loop
+    (state : VariableState ctx)
+    (block : BlockPtr)
+    (values : Array RuntimeValue)
+    (i : Nat)
     (blockInBounds : block.InBounds ctx.raw := by grind)
     (iInBounds : i ≤ block.getNumArguments! ctx.raw := by grind)
     : Option (VariableState ctx) :=
@@ -151,11 +157,11 @@ def VariableState.setArgumentValues?_loop (state : VariableState ctx)
     let newState ← state.setVar? arg value
     VariableState.setArgumentValues?_loop newState block values i
 
-/--
-  Set the values of block arguments.
--/
-def VariableState.setArgumentValues? (state : VariableState ctx)
-    (block : BlockPtr) (values : Array RuntimeValue)
+/-- Set the values of block arguments. -/
+def VariableState.setArgumentValues?
+    (state : VariableState ctx)
+    (block : BlockPtr)
+    (values : Array RuntimeValue)
     (blockInBounds : block.InBounds ctx.raw := by grind)
     : Option (VariableState ctx) :=
   if values.size = block.getNumArguments! ctx.raw then

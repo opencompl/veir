@@ -12,41 +12,40 @@ public section
 
 @[opcodes]
 inductive PDL where
-| attribute
-| erase
-| operand
-| operands
-| operation
-| pattern
-| range
-| replace
-| result
-| results
-| rewrite
-| type
-| types
+  | attribute
+  | erase
+  | operand
+  | operands
+  | operation
+  | pattern
+  | range
+  | replace
+  | result
+  | results
+  | rewrite
+  | type
+  | types
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def PDL.propertiesOf (op : PDL) : Type :=
-match op with
-| .attribute => PDLAttributeProperties
-| .erase => Unit
-| .operand => Unit
-| .operands => Unit
-| .operation => PDLOperationProperties
-| .pattern => PDLPatternProperties
-| .range => Unit
-| .replace => PDLReplaceProperties
-| .result => PDLResultProperties
-| .results => PDLResultsProperties
-| .rewrite => PDLRewriteProperties
-| .type => PDLTypeProperties
-| .types => PDLTypesProperties
+  match op with
+  | .attribute => PDLAttributeProperties
+  | .erase => Unit
+  | .operand => Unit
+  | .operands => Unit
+  | .operation => PDLOperationProperties
+  | .pattern => PDLPatternProperties
+  | .range => Unit
+  | .replace => PDLReplaceProperties
+  | .result => PDLResultProperties
+  | .results => PDLResultsProperties
+  | .rewrite => PDLRewriteProperties
+  | .type => PDLTypeProperties
+  | .types => PDLTypesProperties
 
-def PDL.fromAttrDict
-    (op : PDL) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String (PDL.propertiesOf op) :=
+def PDL.fromAttrDict (op : PDL) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String (PDL.propertiesOf op) :=
   match op with
   | .attribute => PDLAttributeProperties.fromAttrDict attrDict
   | .erase => expectNoProperties "pdl.erase" attrDict
@@ -62,21 +61,23 @@ def PDL.fromAttrDict
   | .type => PDLTypeProperties.fromAttrDict attrDict
   | .types => PDLTypesProperties.fromAttrDict attrDict
 
-def PDL.toAttrDict
-    (op : PDL) (props : PDL.propertiesOf op) :
-    Std.HashMap ByteArray Attribute :=
+def PDL.toAttrDict (op : PDL) (props : PDL.propertiesOf op) : Std.HashMap ByteArray Attribute :=
   match op with
   | .attribute =>
     match props.value with
     | some value => (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 value
     | none => Std.HashMap.emptyWithCapacity 0
-  | .erase => Std.HashMap.emptyWithCapacity 0
-  | .operand => Std.HashMap.emptyWithCapacity 0
-  | .operands => Std.HashMap.emptyWithCapacity 0
-  | .range => Std.HashMap.emptyWithCapacity 0
+  | .erase =>
+    Std.HashMap.emptyWithCapacity 0
+  | .operand =>
+    Std.HashMap.emptyWithCapacity 0
+  | .operands =>
+    Std.HashMap.emptyWithCapacity 0
+  | .range =>
+    Std.HashMap.emptyWithCapacity 0
   | .replace =>
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
+    (Std.HashMap.emptyWithCapacity 1).insert "operandSegmentSizes".toUTF8
+      (.denseArrayAttr props.operandSegmentSizes)
   | .operation => Id.run do
     let mut dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 3
     if let some opName := props.opName then
@@ -112,35 +113,39 @@ def PDL.toAttrDict
       (Std.HashMap.emptyWithCapacity 1).insert "constantTypes".toUTF8 (.arrayAttr constantTypes)
     | none => Std.HashMap.emptyWithCapacity 0
 
-/-- MLIR marks only `pdl.range`, `pdl.result` and `pdl.results` `Pure` (see
-    `PDLOps.td`). The rest describe or perform rewrite actions and carry no
-    memory-effect interface, so we report the conservative answer for them. -/
+/--
+MLIR marks only `pdl.range`, `pdl.result` and `pdl.results` `Pure` (see
+`PDLOps.td`). The rest describe or perform rewrite actions and carry no
+memory-effect interface, so we report the conservative answer for them.
+-/
 @[get_effects]
 def PDL.getEffects (op : PDL) (_props : PDL.propertiesOf op) : MemoryEffects :=
   match op with
   | .range | .result | .results => .none
   | _ => .unknown
 
-def PDL.isConstantLike (_op : PDL) : Bool :=
-  false
+def PDL.isConstantLike (_op : PDL) : Bool := false
 
 def PDL.isIsolatedFromAbove (op : PDL) : Bool :=
   match op with
   | .pattern => true
   | _ => false
 
-def PDL.hasSSADominance (_op : PDL) (_index : Nat) : Bool :=
-  true
+def PDL.hasSSADominance (_op : PDL) (_index : Nat) : Bool := true
 
-/-- MLIR marks the body of a `pdl.rewrite` `NoTerminator`; it is an ordinary
-    SSACFG region otherwise. -/
+/--
+MLIR marks the body of a `pdl.rewrite` `NoTerminator`; it is an ordinary
+SSACFG region otherwise.
+-/
 def PDL.hasNoTerminator (op : PDL) (_index : Nat) : Bool :=
   match op with
   | .rewrite => true
   | _ => false
 
-/-- MLIR marks `pdl.rewrite` itself a `Terminator`: it is the last operation of
-    the `pdl.pattern` body it lives in. -/
+/--
+MLIR marks `pdl.rewrite` itself a `Terminator`: it is the last operation of
+the `pdl.pattern` body it lives in.
+-/
 @[is_terminator]
 def PDL.isTerminator (op : PDL) : Bool :=
   match op with
@@ -157,8 +162,8 @@ instance : IsOpCode PDL where
   toAttrDict := PDL.toAttrDict
 
 /--
-  The element kind of a PDL handle type, treating a non-range handle as a range
-  of itself. Mirrors MLIR's `getRangeElementTypeOrSelf`.
+The element kind of a PDL handle type, treating a non-range handle as a range
+of itself. Mirrors MLIR's `getRangeElementTypeOrSelf`.
 -/
 private def pdlElementOrSelf (ty : Attribute) : Option PDL.RangeElement :=
   match ty with
@@ -177,9 +182,11 @@ TODO: An unconstrained `pdl.type` needs a use that binds it, but that invariant
 only applies inside the matcher body of a `pdl.pattern`, which is not modelled
 yet.
 -/
-def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo PDL]
-    (opType : PDL) (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+def PDL.verifyLocalInvariants
+    {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo PDL]
+    (opType : PDL)
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit := do
   match opType with
   | .attribute =>
     if op.getNumResults ctx.raw opIn ≠ 1 then
@@ -201,8 +208,10 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     let props : PDL.propertiesOf .attribute :=
       HasDialect.toDialectProperties (OpInfo := OpInfo) PDL.attribute
         (op.getProperties! ctx.raw (ofDialect OpInfo PDL.attribute))
-    /- A `pdl.attribute` is constrained either by an expected type or by a
-       constant value, but never by both, as the constant provides its own type. -/
+    /-
+    A `pdl.attribute` is constrained either by an expected type or by a
+    constant value, but never by both, as the constant provides its own type.
+    -/
     if props.value.isSome && numOperands = 1 then
       throw "Expected only one of [`type`, `value`] to be set"
   | .erase =>
@@ -262,8 +271,10 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     let props : PDL.propertiesOf .operation :=
       HasDialect.toDialectProperties (OpInfo := OpInfo) PDL.operation
         (op.getProperties! ctx.raw (ofDialect OpInfo PDL.operation))
-    /- The operands are the `operandValues`, `attributeValues` and `typeValues`
-       groups, laid out consecutively in that order. -/
+    /-
+    The operands are the `operandValues`, `attributeValues` and `typeValues`
+    groups, laid out consecutively in that order.
+    -/
     let segments ← op.verifyOperandSegmentSizes ctx opIn props.operandSegmentSizes 3
     let valueCount := segments[0]!
     let attributeCount := segments[1]!
@@ -271,13 +282,15 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     /- Every attribute operand is named positionally by `attributeValueNames`. -/
     let nameCount := props.attributeValueNames.value.size
     if nameCount ≠ attributeCount then
-      throw s!"Expected the same number of attribute values and attribute names, got {attributeCount} values and {nameCount} names"
+      throw s!"Expected the same number of attribute values and attribute names, got \
+        {attributeCount} values and {nameCount} names"
     /- The value and type groups take single handles or ranges of them. -/
     for i in [0:valueCount] do
       if pdlElementOrSelf ((op.getOperand! ctx.raw i).getType! ctx.raw).val ≠ some .value then
         throw s!"Expected operand {i} to be of type '!pdl.value' or '!pdl.range<value>'"
     for i in [valueCount:valueCount + attributeCount] do
-      if ((op.getOperand! ctx.raw i).getType! ctx.raw).val ≠ (PDL.AttributeType.mk : TypeAttr).val then
+      if ((op.getOperand! ctx.raw i).getType! ctx.raw).val
+          ≠ (PDL.AttributeType.mk : TypeAttr).val then
         throw s!"Expected operand {i} to be of type '!pdl.attribute'"
     for i in [valueCount + attributeCount:valueCount + attributeCount + typeCount] do
       if pdlElementOrSelf ((op.getOperand! ctx.raw i).getType! ctx.raw).val ≠ some .type then
@@ -293,8 +306,8 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     if props.benefit.value < 0 then
       throw s!"Expected 'benefit' to be non-negative, but got {props.benefit.value}"
     /- The matcher body is a single block terminated by a `pdl.rewrite`. -/
-    let bodyBlock ← (op.getRegion! ctx.raw 0).getSingleBlock ctx
-      "Expected the body to contain exactly 1 block"
+    let bodyBlock ←
+      (op.getRegion! ctx.raw 0).getSingleBlock ctx "Expected the body to contain exactly 1 block"
     let some terminator := bodyBlock.getLastOp! ctx.raw
       | throw "Expected the body to terminate with a `pdl.rewrite`"
     if toDialect? PDL (terminator.getOpType! ctx.raw) ≠ some PDL.rewrite then
@@ -318,9 +331,11 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     match resultRange.element with
     | .type | .value => pure ()
     | _ => throw "Expected the result to be a range of '!pdl.type' or '!pdl.value'"
-    /- Every argument contributes elements of the result's element kind, either
-       one at a time or as a range. -/
-    for i in [0 : op.getNumOperands ctx.raw opIn] do
+    /-
+    Every argument contributes elements of the result's element kind, either
+    one at a time or as a range.
+    -/
+    for i in [0:op.getNumOperands ctx.raw opIn] do
       let operandType := ((op.getOperand! ctx.raw i).getType! ctx.raw).val
       if pdlElementOrSelf operandType ≠ some resultRange.element then
         throw s!"Expected operand {i} to have element type '!pdl.{resultRange.element}'"
@@ -340,8 +355,10 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     let props : PDL.propertiesOf .replace :=
       HasDialect.toDialectProperties (OpInfo := OpInfo) PDL.replace
         (op.getProperties! ctx.raw (ofDialect OpInfo PDL.replace))
-    /- The operands are the replaced `opValue`, the optional `replOperation`,
-       and the `replValues`, in that order. -/
+    /-
+    The operands are the replaced `opValue`, the optional `replOperation`,
+    and the `replValues`, in that order.
+    -/
     let segments ← op.verifyOperandSegmentSizes ctx opIn props.operandSegmentSizes 3
     let replOperationCount := segments[1]!
     let replValueCount := segments[2]!
@@ -356,11 +373,12 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
       if ((op.getOperand! ctx.raw 1).getType! ctx.raw).val
           ≠ (PDL.OperationType.mk : TypeAttr).val then
         throw "Expected the `replOperation` operand to be of type '!pdl.operation'"
-    /- TODO: `!pdl.range<...>` is not modelled yet, so `replValues` accepts
-       single handles only. -/
-    for i in [1 + replOperationCount : 1 + replOperationCount + replValueCount] do
-      if ((op.getOperand! ctx.raw i).getType! ctx.raw).val
-          ≠ (PDL.ValueType.mk : TypeAttr).val then
+    /-
+    TODO: `!pdl.range<...>` is not modelled yet, so `replValues` accepts
+    single handles only.
+    -/
+    for i in [1 + replOperationCount:1 + replOperationCount + replValueCount] do
+      if ((op.getOperand! ctx.raw i).getType! ctx.raw).val ≠ (PDL.ValueType.mk : TypeAttr).val then
         throw s!"Expected operand {i} to be of type '!pdl.value'"
     /- The replacement is either an operation or a list of values, never both. -/
     if replOperationCount = 1 && replValueCount ≠ 0 then
@@ -369,14 +387,17 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     op.verifyPlainOpCounts ctx opIn 1 1
     op.verifyResultTypeMatches ctx (PDL.ValueType.mk : TypeAttr)
       "Expected the result to be of type '!pdl.value'"
-    if ((op.getOperand! ctx.raw 0).getType! ctx.raw).val ≠ (PDL.OperationType.mk : TypeAttr).val then
+    if ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
+        ≠ (PDL.OperationType.mk : TypeAttr).val then
       throw "Expected the `parent` operand to be of type '!pdl.operation'"
     let props : PDL.propertiesOf .result :=
       HasDialect.toDialectProperties (OpInfo := OpInfo) PDL.result
         (op.getProperties! ctx.raw (ofDialect OpInfo PDL.result))
-    /- MLIR constrains `index` to a 32-bit signless integer attribute and
-       nothing more: it range-checks neither the sign nor the parent's result
-       count, so neither does this. -/
+    /-
+    MLIR constrains `index` to a 32-bit signless integer attribute and
+    nothing more: it range-checks neither the sign nor the parent's result
+    count, so neither does this.
+    -/
     if props.index.type.bitwidth ≠ 32 then
       throw "Expected 'index' to be a 32-bit signless integer attribute"
   | .rewrite =>
@@ -404,11 +425,15 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
       if ((op.getOperand! ctx.raw 0).getType! ctx.raw).val
           ≠ (PDL.OperationType.mk : TypeAttr).val then
         throw "Expected the `root` operand to be of type '!pdl.operation'"
-    /- An external rewrite names a native function and leaves its region empty;
-       an inline rewrite supplies a body and takes no external arguments. -/
+    /-
+    An external rewrite names a native function and leaves its region empty;
+    an inline rewrite supplies a body and takes no external arguments.
+    -/
     let body := op.getRegion! ctx.raw 0
-    /- MLIR gives `pdl.rewrite` `SingleBlock`, so the body holds no more than
-       one block. -/
+    /-
+    MLIR gives `pdl.rewrite` `SingleBlock`, so the body holds no more than
+    one block.
+    -/
     if body.getFirstBlock! ctx.raw ≠ body.getLastBlock! ctx.raw then
       throw "Expected the rewrite region to contain at most 1 block"
     if props.name.isSome then
@@ -438,14 +463,18 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
         throw "Expected the result to be of type '!pdl.value' or '!pdl.range<value>'"
     | _ => throw "Expected the result to be of type '!pdl.value' or '!pdl.range<value>'"
   | .type =>
-    /- The optional `constantType` is a property, so `pdl.type` takes no
-       operands. -/
+    /-
+    The optional `constantType` is a property, so `pdl.type` takes no
+    operands.
+    -/
     op.verifyPlainOpCounts ctx opIn 0 1
     op.verifyResultTypeMatches ctx (PDL.TypeType.mk : TypeAttr)
       "Expected the result to be of type '!pdl.type'"
   | .types =>
-    /- The optional `constantTypes` is a property, so `pdl.types` takes no
-       operands. -/
+    /-
+    The optional `constantTypes` is a property, so `pdl.types` takes no
+    operands.
+    -/
     op.verifyPlainOpCounts ctx opIn 0 1
     op.verifyResultTypeMatches ctx (PDL.RangeType.mk .type : TypeAttr)
       "Expected the result to be of type '!pdl.range<type>'"

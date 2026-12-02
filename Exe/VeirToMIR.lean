@@ -32,7 +32,8 @@ def main (args : List String) : IO Unit := do
     | .ok (ctx, moduleOp, _) =>
       let rawCtx : IRContext OpCode := ctx
       let region := moduleOp.getRegion! rawCtx 0
-      let topOps := match region.getFirstBlock! rawCtx with
+      let topOps :=
+        match region.getFirstBlock! rawCtx with
         | some b => Veir.MIRPrinter.collectOps rawCtx (b.getFirstOp! rawCtx)
         | none => #[]
       let funcOps := topOps.filter (·.isFunctionLike rawCtx)
@@ -40,11 +41,12 @@ def main (args : List String) : IO Unit := do
       -- Module flags are metadata that the MIR does not carry; anything else at the
       -- top level, such as an alias or a comdat, would be silently lost.
       for op in topOps do
-        if !op.isFunctionLike rawCtx && op.getOpType! rawCtx != .llvm .mlir__global &&
-            op.getOpType! rawCtx != .llvm .module_flags then
-          IO.eprintln s!"veir2mir: error: unsupported top-level operation '{Veir.MIRPrinter.opName rawCtx op}'"
+        if ! op.isFunctionLike rawCtx && op.getOpType! rawCtx != .llvm .mlir__global
+            && op.getOpType! rawCtx != .llvm .module_flags then
+          IO.eprintln s!"veir2mir: error: unsupported top-level operation \
+            '{Veir.MIRPrinter.opName rawCtx op}'"
           IO.Process.exit 1
-      if !funcOps.any (Veir.MIRPrinter.hasBody rawCtx) then
+      if ! funcOps.any (Veir.MIRPrinter.hasBody rawCtx) then
         IO.eprintln "Error: no function with a body found in module"
         IO.Process.exit 1
       -- Buffer the output so that a rejected module prints no partial MIR.

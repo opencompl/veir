@@ -1,4 +1,4 @@
-module 
+module
 
 public section
 
@@ -10,8 +10,8 @@ These are the only ranges we will use in this file
 -/
 abbrev CORange := Rco Nat
 
-@[grind=]
-theorem CORange.mem_range_nat (i: Nat) (r: CORange) : (i ∈ r) ↔ r.lower ≤ i ∧ i < r.upper := by
+@[grind =]
+theorem CORange.mem_range_nat (i : Nat) (r : CORange) : (i ∈ r) ↔ r.lower ≤ i ∧ i < r.upper := by
   simp only [Membership.mem]
 
 /--
@@ -19,18 +19,17 @@ This is a syntactic definition of range inclusion, that is a subset of
 the inclusion relation based on the set of elements in each range.
 The definition only disagrees when the ranges are empty.
 -/
-@[expose, grind=]
+@[expose, grind =]
 def IsIncluded (range1 range2 : CORange) : Prop :=
   range2.lower ≤ range1.lower ∧ range1.upper ≤ range2.upper
 
-instance : Decidable (IsIncluded r₁ r₂) := by 
+instance : Decidable (IsIncluded r₁ r₂) := by
   unfold IsIncluded
   infer_instance
 
-@[grind→]
-theorem isIncluded_mem (range1 range2 : CORange) :
-    IsIncluded range1 range2 →
-    ∀ (i: Nat), (i ∈ range1) → (i ∈ range2) := by
+@[grind →]
+theorem isIncluded_mem (range1 range2 : CORange)
+    : IsIncluded range1 range2 → ∀ (i : Nat), (i ∈ range1) → (i ∈ range2) := by
   simp only [IsIncluded, CORange.mem_range_nat]
   grind only
 
@@ -38,29 +37,27 @@ theorem isIncluded_mem (range1 range2 : CORange) :
 def IsDisjoint (range1 range2 : CORange) : Prop :=
   range1.upper ≤ range2.lower ∨ range2.upper ≤ range1.lower
 
-instance : Decidable (IsDisjoint r₁ r₂) := by 
+instance : Decidable (IsDisjoint r₁ r₂) := by
   unfold IsDisjoint
   infer_instance
 
-@[grind=]
-theorem isDisjoint_def (range1 range2 : CORange) :
-    IsDisjoint range1 range2 ↔
-    (range1.upper ≤ range2.lower) ∨ (range2.upper ≤ range1.lower) := by rfl
+@[grind =]
+theorem isDisjoint_def (range1 range2 : CORange)
+    : IsDisjoint range1 range2 ↔ (range1.upper ≤ range2.lower) ∨ (range2.upper ≤ range1.lower) := by
+  rfl
 
-theorem isDisjoint_comm (range1 range2 : CORange) :
-    IsDisjoint range1 range2 ↔ IsDisjoint range2 range1 := by
+theorem isDisjoint_comm (range1 range2 : CORange)
+    : IsDisjoint range1 range2 ↔ IsDisjoint range2 range1 := by
   simp only [IsDisjoint, or_comm]
 
-@[grind→]
-theorem isDisjoint_mem_left (range1 range2 : CORange) :
-    IsDisjoint range1 range2 →
-    ∀ (i: Nat), (i ∈ range1) → (i ∉ range2) := by
+@[grind →]
+theorem isDisjoint_mem_left (range1 range2 : CORange)
+    : IsDisjoint range1 range2 → ∀ (i : Nat), (i ∈ range1) → (i ∉ range2) := by
   simp only [IsDisjoint, CORange.mem_range_nat]
   grind only
 
-@[grind→]
-theorem isDisjoint_mem_right (range1 range2 : CORange) :
-    IsDisjoint range1 range2 →
-    ∀ (i: Nat), (i ∈ range2) → (i ∉ range1) := by
+@[grind →]
+theorem isDisjoint_mem_right (range1 range2 : CORange)
+    : IsDisjoint range1 range2 → ∀ (i : Nat), (i ∈ range2) → (i ∉ range1) := by
   simp only [IsDisjoint, CORange.mem_range_nat]
   grind only

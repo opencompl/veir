@@ -9,8 +9,8 @@ namespace Veir
 public section
 
 inductive RegionKind where
-| SSACFG
-| Graph
+  | SSACFG
+  | Graph
 deriving Inhabited, Repr, DecidableEq
 
 /-- The memory effects an operation may have. -/
@@ -19,9 +19,7 @@ structure MemoryEffects where
   reads : Bool
   /-- The operation may mutate memory, without necessarily dereferencing it. -/
   writes : Bool
-  /--
-  The operation may allocate memory, without necessarily reading or writing it.
-  -/
+  /-- The operation may allocate memory, without necessarily reading or writing it. -/
   allocates : Bool
 deriving Inhabited, Repr, DecidableEq
 
@@ -38,8 +36,7 @@ def readWrite : MemoryEffects := { reads := true, writes := true, allocates := f
 def allocate : MemoryEffects := { reads := false, writes := false, allocates := true }
 
 /-- A conservative summary for an operation whose memory effects are unknown. -/
-def unknown : MemoryEffects :=
-  { reads := true, writes := true, allocates := true }
+def unknown : MemoryEffects := { reads := true, writes := true, allocates := true }
 
 end MemoryEffects
 
@@ -80,40 +77,40 @@ structure SuccessorOperands where
 deriving Inhabited, Repr, DecidableEq
 
 /-- The index of the branch operand forwarded to block argument `blockArgumentIndex`. -/
-def SuccessorOperands.getOperandIndex (operands : SuccessorOperands) (blockArgumentIndex : Nat) :
-    Nat :=
+def SuccessorOperands.getOperandIndex (operands : SuccessorOperands) (blockArgumentIndex : Nat)
+    : Nat :=
   operands.beginOperandIndex + blockArgumentIndex
 
-instance : GetElem SuccessorOperands Nat ValuePtr
-    (fun operands blockArgumentIndex => blockArgumentIndex < operands.forwardedOperands.size) where
+instance
+    : GetElem SuccessorOperands Nat ValuePtr (fun operands blockArgumentIndex =>
+      blockArgumentIndex < operands.forwardedOperands.size) where
   getElem := fun operands blockArgumentIndex h => operands.forwardedOperands[blockArgumentIndex]'h
 
-instance : GetElem? SuccessorOperands Nat ValuePtr
-    (fun operands blockArgumentIndex => blockArgumentIndex < operands.forwardedOperands.size) where
+instance
+    : GetElem? SuccessorOperands Nat ValuePtr (fun operands blockArgumentIndex =>
+      blockArgumentIndex < operands.forwardedOperands.size) where
   getElem? := fun operands blockArgumentIndex => operands.forwardedOperands[blockArgumentIndex]?
 
 /-- Information exposed by operations that branch to successor blocks. -/
 structure BranchOpInterface (Properties : Type) where
   /-- Return the operands passed to the indexed successor. -/
-  getSuccessorOperandsImpl? :
-    Properties → Array ValuePtr → Nat → Option SuccessorOperands
+  getSuccessorOperandsImpl? : Properties → Array ValuePtr → Nat → Option SuccessorOperands
   /-- Return the index of the successor selected by the known constant operands. -/
-  getSuccessorIndexForOperandsImpl? :
-    Properties → Array (Option RuntimeValue) → Option Nat :=
-      fun _ _ => none
+  getSuccessorIndexForOperandsImpl? : Properties → Array (Option RuntimeValue) → Option Nat :=
+    fun _ _ => none
 
-class HasOpInfo (opCode: Type)
-    extends IsOpCode opCode where
+class HasOpInfo (opCode : Type) extends IsOpCode opCode where
   /--
   Verify the local invariants of an operation. This typically includes checking
   that the number of operands, successors, results, and regions match the
   expected values for the operation type, as well as checking that referenced
   types are in bounds.
   -/
-  verifyLocalInvariants :
-    (opType : opCode) → (op : OperationPtr) → (ctx : WfIRContext opCode) →
-    (opIn : op.InBounds ctx.raw) → Except String PUnit :=
-      fun _ _ _ _ => pure ()
+  verifyLocalInvariants
+      : (opType : opCode) → (op : OperationPtr) → (ctx : WfIRContext opCode)
+        → (opIn : op.InBounds ctx.raw)
+        → Except String PUnit := fun _ _ _ _ =>
+    pure ()
   /--
   Apply this opcode set's dialect-local fold table. The input array contains
   the known constant value of each operand, or `none` for a nonconstant
@@ -123,14 +120,15 @@ class HasOpInfo (opCode: Type)
   returning an in-range operand or a constant conforming to the corresponding
   result type.
   -/
-  tryFold : (op : opCode) → propertiesOf op → Array TypeAttr →
-    Array (Option RuntimeValue) → Option (Array FoldDecision) := fun _ _ _ _ => none
+  tryFold
+      : (op : opCode) → propertiesOf op → Array TypeAttr → Array (Option RuntimeValue)
+        → Option (Array FoldDecision) := fun _ _ _ _ =>
+    none
   /--
   The memory effects of an operation with this opcode and these properties,
   mirroring MLIR's `MemoryEffectOpInterface::getEffects`.
   -/
-  getEffects : (op : opCode) → propertiesOf op → MemoryEffects :=
-    fun _ _ => .unknown
+  getEffects : (op : opCode) → propertiesOf op → MemoryEffects := fun _ _ => .unknown
   /--
   Whether an operation with this opcode materializes a literal constant
   value: no operands, one result, no side effects, and a result that is
@@ -152,51 +150,37 @@ class HasOpInfo (opCode: Type)
   conservatively propagates nothing.
   -/
   propagatesPoison : opCode → Bool := fun _ => false
-  /--
-  Information about operations that define a symbol.
-  -/
-  symbolInterface? : (op : opCode) → Option (SymbolOpInterface (propertiesOf op)) :=
-    fun _ => none
-  /--
-  Information about operations that act like functions.
-  -/
-  functionInterface? : (op : opCode) → Option (FunctionOpInterface (propertiesOf op)) :=
-    fun _ => none
-  /--
-  Operations that act like functions must define a symbol.
-  -/
-  functionInterface_requires_symbol :
-      ∀ {op f}, functionInterface? op = some f → (symbolInterface? op).isSome := by
+  /-- Information about operations that define a symbol. -/
+  symbolInterface? : (op : opCode) → Option (SymbolOpInterface (propertiesOf op)) := fun _ => none
+  /-- Information about operations that act like functions. -/
+  functionInterface? : (op : opCode) → Option (FunctionOpInterface (propertiesOf op)) := fun _ =>
+    none
+  /-- Operations that act like functions must define a symbol. -/
+  functionInterface_requires_symbol
+      : ∀ {op f}, functionInterface? op = some f → (symbolInterface? op).isSome := by
     intro op f hf
     cases op <;> cases hf <;> rfl
   /--
   Operations that act like functions always have a symbol name: as in MLIR, a function is never
   an optional symbol.
   -/
-  functionInterface_getSymName_isSome :
-      ∀ {op f symbolInterface}, functionInterface? op = some f →
-        symbolInterface? op = some symbolInterface →
-        ∀ {props}, (symbolInterface.getSymName props).isSome := by
+  functionInterface_getSymName_isSome
+      : ∀ {op f symbolInterface},
+        functionInterface? op = some f → symbolInterface? op = some symbolInterface
+          → ∀ {props}, (symbolInterface.getSymName props).isSome := by
     intro op f symbolInterface hf hs props
     cases op <;> cases hf <;> cases hs <;> rfl
-  /--
-  Information about call-like operations.
-  -/
-  callOpInterface? : (op : opCode) → Option (CallOpInterface (propertiesOf op)) :=
-    fun _ => none
-  /--
-  Information about operations that branch to successor blocks.
-  -/
-  branchOpInterface? : (op : opCode) → Option (BranchOpInterface (propertiesOf op)) :=
-    fun _ => none
+  /-- Information about call-like operations. -/
+  callOpInterface? : (op : opCode) → Option (CallOpInterface (propertiesOf op)) := fun _ => none
+  /-- Information about operations that branch to successor blocks. -/
+  branchOpInterface? : (op : opCode) → Option (BranchOpInterface (propertiesOf op)) := fun _ => none
   /--
   The unconditional branch and properties to use when a branch's selected
   successor is known. The caller supplies that successor and its forwarded
   operands. Preserve properties that still apply to the unconditional branch;
   return `none` for non-branches or unsupported conversions.
   -/
-  unconditionalBranch? : (op : opCode) → propertiesOf op → Option (OpKind opCode) :=
-    fun _ _ => none
+  unconditionalBranch? : (op : opCode) → propertiesOf op → Option (OpKind opCode) := fun _ _ => none
   /--
   Return the kind of the indexed region inside an operation with this opcode.
   This mirrors MLIR's `RegionKindInterface` default: regions are SSACFG unless
@@ -223,9 +207,7 @@ class HasOpInfo (opCode: Type)
   terminator requirement.
   -/
   hasNoTerminator : opCode → Nat → Bool := fun _ _ => false
-  /--
-  Does this OpCode count as an MLIR basic block terminator?
-  -/
+  /-- Does this OpCode count as an MLIR basic block terminator? -/
   isTerminator : opCode → Bool := fun _ => false
   /--
   Whether this operation has MLIR's `IsolatedFromAbove` trait. Operations in
@@ -246,27 +228,29 @@ variable {OpInfo : Type} [HasOpInfo OpInfo]
 
 /-- Verify the local invariants of an operation using its opcode interface. -/
 @[inline]
-abbrev OperationPtr.verifyLocalInvariants (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit :=
+abbrev OperationPtr.verifyLocalInvariants
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    : Except String PUnit :=
   HasOpInfo.verifyLocalInvariants (op.getOpType ctx.raw opIn) op ctx opIn
 
 /--
-  Whether this region is exempt from the requirement that each of its blocks
-  ends in a terminator.
+Whether this region is exempt from the requirement that each of its blocks
+ends in a terminator.
 -/
 @[expose, inline]
 public def RegionPtr.hasNoTerminator (region : RegionPtr) (ctx : WfIRContext OpInfo) : Bool :=
   match region.getParent! ctx.raw with
   | some parentOp =>
-    HasOpInfo.hasNoTerminator (parentOp.getOpType! ctx.raw) ((parentOp.getRegions! ctx.raw).idxOf region)
+    HasOpInfo.hasNoTerminator (parentOp.getOpType! ctx.raw)
+      ((parentOp.getRegions! ctx.raw).idxOf region)
   | none => false
 
 /--
-  Reject the properties of an operation whose schema has none. `name` prefixes the
-  error message, e.g. `"tensor"` or `"pdl.erase"`.
+Reject the properties of an operation whose schema has none. `name` prefixes the
+error message, e.g. `"tensor"` or `"pdl.erase"`.
 -/
-def expectNoProperties (name : String) (attrDict : Std.HashMap ByteArray Attribute) :
-    Except String Unit :=
+def expectNoProperties (name : String) (attrDict : Std.HashMap ByteArray Attribute)
+    : Except String Unit :=
   if attrDict.size > 0 then
     let plural := if attrDict.size = 1 then "property" else "properties"
     .error s!"{name}: expected no properties, but got {attrDict.size} {plural}"

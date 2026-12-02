@@ -32,13 +32,16 @@ variable {G : TypeVec.{u} n → Type u} [MvFunctor G]
 variable {FG_abs : ∀ {α}, F α → G α}
 variable {FG_repr : ∀ {α}, G α → F α}
 
-/-- If `F` is a QPF then `G` is a QPF as well. Can be used to
+/--
+If `F` is a QPF then `G` is a QPF as well. Can be used to
 construct `QPF` instances by transporting them across
-surjective functions -/
+surjective functions
+-/
 @[instance_reducible]
-def quotientQPF (FG_abs_repr : ∀ {α} (x : G α), FG_abs (FG_repr x) = x)
-    (FG_abs_map : ∀ {α β} (f : α ⟹ β) (x : F α), FG_abs (f <$$> x) = f <$$> FG_abs x) :
-    QPF G where
+def quotientQPF
+    (FG_abs_repr : ∀ {α} (x : G α), FG_abs (FG_repr x) = x)
+    (FG_abs_map : ∀ {α β} (f : α ⟹ β) (x : F α), FG_abs (f <$$> x) = f <$$> FG_abs x)
+    : QPF G where
   P := q.P
   abs p := FG_abs (abs p)
   repr x := repr (FG_repr x)
@@ -52,8 +55,7 @@ section Rel
 variable (R : ∀ ⦃α⦄, F α → F α → Prop)
 
 /-- Functorial quotient type -/
-def Quot1 (α : TypeVec n) :=
-  Quot (@R α)
+def Quot1 (α : TypeVec n) := Quot (@R α)
 
 instance Quot1.inhabited {α : TypeVec n} [Inhabited <| F α] : Inhabited (Quot1 R α) :=
   ⟨Quot.mk _ default⟩
@@ -68,7 +70,8 @@ def Quot1.map ⦃α β⦄ (f : α ⟹ β) : Quot1.{u} R α → Quot1.{u} R β :=
 
 /-- `mvFunctor` instance for `Quot1` with well-behaved `R` -/
 @[instance_reducible]
-def Quot1.mvFunctor : MvFunctor (Quot1 R) where map := @Quot1.map _ _ R _ Hfunc
+def Quot1.mvFunctor : MvFunctor (Quot1 R) where
+  map := @Quot1.map _ _ R _ Hfunc
 
 end
 
@@ -87,8 +90,11 @@ protected noncomputable def Quot.out {r : α → α → Prop} (q : Quot r) : α 
 /-- `Quot1` is a QPF -/
 @[instance_reducible]
 noncomputable def relQuot : @QPF _ (Quot1 R) :=
-  @quotientQPF n F q _ (QPF.Quot1.mvFunctor R Hfunc) (fun x => Quot.mk _ x)
-    Quot.out (fun _x => Classical.choose_spec (Quot.exists_rep _)) fun _f _x => rfl
+  @quotientQPF n F q _ (QPF.Quot1.mvFunctor R Hfunc)
+    (fun x => Quot.mk _ x)
+    Quot.out
+    (fun _x => Classical.choose_spec (Quot.exists_rep _))
+    fun _f _x => rfl
 
 end
 

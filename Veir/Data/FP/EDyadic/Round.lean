@@ -22,7 +22,7 @@ inductive RoundingMode
   | RTP
   /-- Round toward zero. -/
   | RTZ
-  deriving DecidableEq, Repr
+deriving DecidableEq, Repr
 
 namespace Dyadic
 
@@ -85,26 +85,36 @@ when rounding from source precision `k` to target precision `prec`.
 -/
 private def lsbIndex (k prec : Int) : Nat := (k - prec).toNat
 
-/-- The bit position in `mag` of the guard bit when rounding from source
+/--
+The bit position in `mag` of the guard bit when rounding from source
 precision `k` to target precision `prec`: the highest bit strictly below
-the target LSB. Equals `(k - prec) - 1`; well-defined only when `k > prec`. -/
+the target LSB. Equals `(k - prec) - 1`; well-defined only when `k > prec`.
+-/
 private def guardBitIndex (k prec : Int) : Nat := lsbIndex k prec - 1
 
-/-- The guard bit: bit of `mag` at position `guardBitIndex k prec`.
-Returns `false` when `k ≤ prec` (no bits below the target LSB). -/
+/--
+The guard bit: bit of `mag` at position `guardBitIndex k prec`.
+Returns `false` when `k ≤ prec` (no bits below the target LSB).
+-/
 private def computeGuardBit (mag : Nat) (k prec : Int) : Bool :=
   if k ≤ prec then false else mag.testBit (guardBitIndex k prec)
 
-/-- The sticky bit: `true` iff any bit of `mag` at a position strictly
+/--
+The sticky bit: `true` iff any bit of `mag` at a position strictly
 below `guardBitIndex k prec` is set. Returns `false` when `k - prec ≤ 1`
-(the sticky range below the guard is empty). -/
+(the sticky range below the guard is empty).
+-/
 private def computeStickyBit (mag : Nat) (k prec : Int) : Bool :=
-  if k - prec ≤ 1 then false
-  else mag % (1 <<< guardBitIndex k prec) ≠ 0
+  if k - prec ≤ 1 then
+    false
+  else
+    mag % (1 <<< guardBitIndex k prec) ≠ 0
 
-/-- Whether the bit at the target LSB position is even.
+/--
+Whether the bit at the target LSB position is even.
 This is used when implementing round to nearest even.
-The truncated magnitude is even iff the LSB is false. -/
+The truncated magnitude is even iff the LSB is false.
+-/
 private def computeIsTruncatedMagEven (mag : Nat) (k prec : Int) : Bool :=
   ! mag.testBit (lsbIndex k prec)
 
@@ -114,12 +124,14 @@ Here, we implement the `lower` computation for nonnegative inputs.
 
 -/
 
-/-- Truncated magnitude when rounding from source precision `k` to target
-precision `prec`: `mag >>> (k - prec)`. -/
-private def computeTruncatedMag (mag : Nat) (k prec : Int) : Nat :=
-  mag >>> (k - prec).toNat
+/--
+Truncated magnitude when rounding from source precision `k` to target
+precision `prec`: `mag >>> (k - prec)`.
+-/
+private def computeTruncatedMag (mag : Nat) (k prec : Int) : Nat := mag >>> (k - prec).toNat
 
-/-- The largest finite representable floating point in `(e, s)`,
+/--
+The largest finite representable floating point in `(e, s)`,
 encoded as a `Dyadic`.
 
 Recall that `maxBiasedExponent e - bias e` represents the highest exponent we can use to represent a normal number, i.e., a number that is not overflowing/underflowing.
@@ -131,15 +143,17 @@ Recall that `maxBiasedExponent e - bias e` represents the highest exponent we ca
 = (2^(s+1) - 1) * 2^(-(s - (maxBiasedExponent e - bias e)))
 -/
 private def maxFiniteDyadic (e s : Nat) : Dyadic :=
-  Dyadic.ofIntWithPrec ((2 : Int)^(s+1) - 1)
-    ((s : Int) - (maxBiasedExponent e - bias e : Int))
+  Dyadic.ofIntWithPrec ((2 : Int) ^ (s + 1) - 1) ((s : Int) - (maxBiasedExponent e - bias e : Int))
 
-/-- If the exponent needed to represent `mag · 2^(-k)` is strictly larger than the largest
-exponent, then we have an overflow. -/
+/--
+If the exponent needed to represent `mag · 2^(-k)` is strictly larger than the largest
+exponent, then we have an overflow.
+-/
 private def isOverflow (mag : Nat) (k : Int) (e : Nat) : Bool :=
   (bias e : Int) + (mag.log2 : Int) - k > maxBiasedExponent e
 
-/-- We compute the `lower` of a non-negative number for `x = mag · 2^(-k) ≥ 0` as
+/--
+We compute the `lower` of a non-negative number for `x = mag · 2^(-k) ≥ 0` as
 the *greatest lower bound* of the input, i.e., the greatest representable value `≤ x`.
 We write it in format `(e, s)`, as an `EDyadic`.
 
@@ -156,8 +170,10 @@ private def computeLowerNonneg (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic 
     EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (mag : Int) k)
   else
     let truncMag := computeTruncatedMag mag k prec
-    if truncMag = 0 then .zero false
-    else EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (truncMag : Int) prec)
+    if truncMag = 0 then
+      .zero false
+    else
+      EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (truncMag : Int) prec)
 
 /-! ## Nonnegative Upper Computation
 
@@ -167,8 +183,10 @@ This corresponds to the magnitude of the `upper` candidate.
 `computeUpperNonneg` returns the least representable value `≥ x` for `x = mag · 2^(-k) ≥ 0`.
 -/
 
-/-- One plus the truncated magnitude, which is the significand of the
-first representable number that is adjacent to `lower`. -/
+/--
+One plus the truncated magnitude, which is the significand of the
+first representable number that is adjacent to `lower`.
+-/
 private def computeSuccessorMag (mag : Nat) (k prec : Int) : Nat :=
   computeTruncatedMag mag k prec + 1
 
@@ -184,9 +202,11 @@ Recall that if a number is exactly representable, then `lower = upper`.
 private def computeUpperNonnegMag (mag : Nat) (k prec : Int) : Nat :=
   if computeGuardBit mag k prec || computeStickyBit mag k prec then
     computeSuccessorMag mag k prec
-  else computeTruncatedMag mag k prec
+  else
+    computeTruncatedMag mag k prec
 
-/-- For `x = mag · 2^(-k) ≥ 0`: the least representable value `≥ x`.
+/--
+For `x = mag · 2^(-k) ≥ 0`: the least representable value `≥ x`.
 
 - if `x` overflows (`≥ maxFinite`): `upper = +maxFinite`.
 - if `x` is nonzero finite and already at target precision (`k ≤ prec`): `upper = x`
@@ -201,8 +221,10 @@ private def computeUpperNonneg (mag : Nat) (k prec : Int) (e _s : Nat) : EDyadic
     EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (mag : Int) k)
   else
     let roundedAway := computeUpperNonnegMag mag k prec
-    if isOverflow roundedAway prec e then .infinity false
-    else EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (roundedAway : Int) prec)
+    if isOverflow roundedAway prec e then
+      .infinity false
+    else
+      EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (roundedAway : Int) prec)
 
 /-! ## Full Lower and Upper
 
@@ -221,13 +243,17 @@ private def computeUpperNeg (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
 
 /-- Compute `lower` for any number, depending on the sign. -/
 private def computeLower (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeLowerNeg mag k prec e s
-  else computeLowerNonneg mag k prec e s
+  if sign then
+    computeLowerNeg mag k prec e s
+  else
+    computeLowerNonneg mag k prec e s
 
 /-- Compute `upper` for any number, depending on the sign. -/
 private def computeUpper (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeUpperNeg mag k prec e s
-  else computeUpperNonneg mag k prec e s
+  if sign then
+    computeUpperNeg mag k prec e s
+  else
+    computeUpperNonneg mag k prec e s
 
 /-! ## Position predicates: lower-half, tie-break, parity
 
@@ -240,31 +266,40 @@ These predicates classify `x`'s position within the interval `[lower, upper]`.
   This is used for RNE rounding.
 -/
 
-/-- Nonneg `x`: When `x` is finite, `x` is in the lower half iff the guard bit is zero.
+/--
+Nonneg `x`: When `x` is finite, `x` is in the lower half iff the guard bit is zero.
 For overflow inputs, the abstract definition says that `x` is *never* in the lower half.
 -/
 private def computeIsLowerHalfNonneg (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if isOverflow mag k e then false
-  else ! computeGuardBit mag k prec
+  if isOverflow mag k e then
+    false
+  else
+    ! computeGuardBit mag k prec
 
 /-- Neg `x`: `x` is not in the lower half iff `-x` is in the lower half. -/
 private def computeIsLowerHalfNeg (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
   ! computeIsLowerHalfNonneg mag k prec e
 
-/--  `x` is strictly in the lower half of the interval `[lower, upper]`. -/
+/-- `x` is strictly in the lower half of the interval `[lower, upper]`. -/
 def computeIsLowerHalf (sign : Bool) (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if sign then computeIsLowerHalfNeg mag k prec e
-  else computeIsLowerHalfNonneg mag k prec e
+  if sign then
+    computeIsLowerHalfNeg mag k prec e
+  else
+    computeIsLowerHalfNonneg mag k prec e
 
 /-- A tie: `x` is exactly at the midpoint of `[lower, upper]`. Overflows are never ties. -/
 def computeIsTieBreak (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if isOverflow mag k e then false
-  else computeGuardBit mag k prec && ! computeStickyBit mag k prec
+  if isOverflow mag k e then
+    false
+  else
+    computeGuardBit mag k prec && ! computeStickyBit mag k prec
 
 /-- Whether the significand of `lower x` is even. -/
 def computeIsLowerEven (sign : Bool) (mag : Nat) (k prec : Int) : Bool :=
-  if sign then ! computeIsTruncatedMagEven mag k prec
-  else computeIsTruncatedMagEven mag k prec
+  if sign then
+    ! computeIsTruncatedMagEven mag k prec
+  else
+    computeIsTruncatedMagEven mag k prec
 
 /-- Whether the significand of `upper x` is even. -/
 def computeIsUpperEven (sign : Bool) (mag : Nat) (k prec : Int) : Bool :=
@@ -278,20 +313,19 @@ already encode. Their integration-level behaviour is exercised in
 `UnitTest.FP.EDyadic.Round`. -/
 
 /-- Round toward `+∞`: always pick `upper`. -/
-private def computeRoundRTP
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+private def computeRoundRTP (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
   computeUpper sign mag k prec e s
 
 /-- Round toward `−∞`: always pick `lower`. -/
-private def computeRoundRTN
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+private def computeRoundRTN (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
   computeLower sign mag k prec e s
 
 /-- Round toward zero: pick the approximant whose magnitude is smaller. -/
-private def computeRoundRTZ
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeUpper sign mag k prec e s
-  else computeLower sign mag k prec e s
+private def computeRoundRTZ (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+  if sign then
+    computeUpper sign mag k prec e s
+  else
+    computeLower sign mag k prec e s
 
 /-! ## Nearest rounders: RNE, RNA, and the per-mode dispatcher
 
@@ -302,8 +336,7 @@ used by `Dyadic.round`. The end-to-end behaviour of each mode is
 exercised in `UnitTest.FP.EDyadic.Round`. -/
 
 /-- Round-to-nearest, tie to even. -/
-private def computeRoundRNE
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+private def computeRoundRNE (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
   if ! computeIsLowerHalf sign mag k prec e && ! computeIsTieBreak mag k prec e then
     computeUpper sign mag k prec e s
   else if computeIsTieBreak mag k prec e && computeIsUpperEven sign mag k prec then
@@ -317,24 +350,24 @@ private def computeRoundRNE
     computeLower sign mag k prec e s
 
 /-- Round-to-nearest, tie away from zero. -/
-private def computeRoundRNA
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+private def computeRoundRNA (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
   if sign = false && ! computeIsLowerHalf sign mag k prec e then
     computeUpper sign mag k prec e s
   else if sign = false && computeIsLowerHalf sign mag k prec e then
     computeLower sign mag k prec e s
   else if sign = true && ! computeIsLowerHalf sign mag k prec e
-        && ! computeIsTieBreak mag k prec e then
+      && ! computeIsTieBreak mag k prec e then
     computeUpper sign mag k prec e s
   else if sign = true
-        && (computeIsLowerHalf sign mag k prec e || computeIsTieBreak mag k prec e) then
+      && (computeIsLowerHalf sign mag k prec e || computeIsTieBreak mag k prec e) then
     computeLower sign mag k prec e s
   else
     computeLower sign mag k prec e s
 
 /-- Dispatcher: select the per-mode rounder. -/
-private def computeRoundByMode (mode : RoundingMode)
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+private def computeRoundByMode
+    (mode : RoundingMode) (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat)
+    : EDyadic :=
   match mode with
   | .RNE => computeRoundRNE sign mag k prec e s
   | .RNA => computeRoundRNA sign mag k prec e s
@@ -372,7 +405,7 @@ So, we cap the normal precision at `bias e + s - 1` to get the final formula.
 -/
 private def targetPrec (x : Dyadic) (e s : Nat) : Int :=
   match x with
-  | .zero => 0  -- unused: callers exclude zero
+  | .zero => 0 -- unused: callers exclude zero
   | .ofOdd n k _ =>
     -- Case 1 (normal): precision implied by the exponent of `x`.
     let normalPrec := (k : Int) - n.natAbs.log2 + s
@@ -386,8 +419,12 @@ Round nonzero `x` per IEEE-754 mode `mode` in target format `(e, s)`.
 Since zeros have ambiguous signs, we do not allow `x` to be zero,
 and instead require the caller to handle zero as a special case.
 -/
-def round (mode : RoundingMode) (x : Dyadic) (e s : Nat)
-    (hne : x ≠ .zero := by first | decide | native_decide) : EDyadic :=
+def round
+    (mode : RoundingMode)
+    (x : Dyadic)
+    (e s : Nat)
+    (hne : x ≠ .zero := by first | decide | native_decide)
+    : EDyadic :=
   match x, hne with
   | .zero, hne => absurd rfl hne
   | .ofOdd n k hn, _ =>

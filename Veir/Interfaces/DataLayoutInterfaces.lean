@@ -18,8 +18,10 @@ public section
 
 /-- Round `size` up to a positive byte alignment. -/
 def alignTo (size alignment : Nat) : Nat :=
-  if alignment = 0 then size
-  else ((size + alignment - 1) / alignment) * alignment
+  if alignment = 0 then
+    size
+  else
+    ((size + alignment - 1) / alignment) * alignment
 
 /-- The fixed-size layout facts for one type, all expressed in bytes. -/
 structure DataLayoutTypeInfo where
@@ -29,21 +31,21 @@ structure DataLayoutTypeInfo where
 deriving Inhabited, Repr, DecidableEq
 
 /--
-  The allocation size of the type, in bytes: the stride between consecutive
-  objects, including tail padding required by the ABI alignment.
+The allocation size of the type, in bytes: the stride between consecutive
+objects, including tail padding required by the ABI alignment.
 -/
 def DataLayoutTypeInfo.allocSize (info : DataLayoutTypeInfo) : Nat :=
   alignTo info.size info.abiAlignment
 
 /--
-  LLVM's `StructLayout` for a struct whose fields have the layouts `fields`: each
-  field is placed at the next multiple of its ABI alignment (1 if packed), and the
-  size is rounded up to the largest field alignment. The default `a:0:64` entry
-  makes the struct ABI alignment at least 1 and its preferred alignment at least
-  8. Returns the byte offset of each field, and the layout of the struct.
+LLVM's `StructLayout` for a struct whose fields have the layouts `fields`: each
+field is placed at the next multiple of its ABI alignment (1 if packed), and the
+size is rounded up to the largest field alignment. The default `a:0:64` entry
+makes the struct ABI alignment at least 1 and its preferred alignment at least
+8. Returns the byte offset of each field, and the layout of the struct.
 -/
-def structLayout (fields : Array DataLayoutTypeInfo) (packed : Bool) :
-    Array Nat × DataLayoutTypeInfo := Id.run do
+def structLayout (fields : Array DataLayoutTypeInfo) (packed : Bool)
+    : Array Nat × DataLayoutTypeInfo := Id.run do
   let mut offsets := #[]
   let mut offset := 0
   let mut alignment := 1
@@ -53,10 +55,14 @@ def structLayout (fields : Array DataLayoutTypeInfo) (packed : Bool) :
     offsets := offsets.push offset
     offset := offset + info.allocSize
     alignment := max alignment fieldAlignment
-  return (offsets,
-    { size := alignTo offset alignment
+  return (
+    offsets,
+    {
+      size := alignTo offset alignment
       abiAlignment := alignment
-      preferredAlignment := max 8 alignment })
+      preferredAlignment := max 8 alignment
+    }
+  )
 
 /-- One index of a `getelementptr`: a constant, or a dynamic value of type `α`. -/
 inductive GEPIndex (α : Type) where
@@ -64,12 +70,12 @@ inductive GEPIndex (α : Type) where
   | dynamic (value : α)
 
 /--
-  The indices of a `llvm.getelementptr`, in order: `rawConstantIndices` holds
-  each constant index, and the sentinel `-2^31` for each dynamic one, which takes
-  the next of the `dynamic` operands.
+The indices of a `llvm.getelementptr`, in order: `rawConstantIndices` holds
+each constant index, and the sentinel `-2^31` for each dynamic one, which takes
+the next of the `dynamic` operands.
 -/
-def GEPIndex.decode [Inhabited α] (rawConstantIndices : Array Int) (dynamic : Array α) :
-    Array (GEPIndex α) := Id.run do
+def GEPIndex.decode [Inhabited α] (rawConstantIndices : Array Int) (dynamic : Array α)
+    : Array (GEPIndex α) := Id.run do
   let mut next := 0
   let mut indices := #[]
   for raw in rawConstantIndices do
@@ -81,11 +87,11 @@ def GEPIndex.decode [Inhabited α] (rawConstantIndices : Array Int) (dynamic : A
   return indices
 
 /--
-  A target data layout. Unsupported or unsized types return `none`.
+A target data layout. Unsupported or unsized types return `none`.
 
-  Keeping the query behind an object lets passes depend on the interface rather
-  than on how layout information is obtained (currently fixed RV64 values,
-  eventually perhaps parsed DLTI entries).
+Keeping the query behind an object lets passes depend on the interface rather
+than on how layout information is obtained (currently fixed RV64 values,
+eventually perhaps parsed DLTI entries).
 -/
 structure DataLayout where
   query : Attribute → Option DataLayoutTypeInfo
@@ -105,19 +111,19 @@ def getTypePreferredAlignment (layout : DataLayout) (type : Attribute) : Option 
   (layout.query type).map (·.preferredAlignment)
 
 /--
-  Return the allocation size of `type`, in bytes: the stride between consecutive
-  objects, including tail padding required by the ABI alignment.
+Return the allocation size of `type`, in bytes: the stride between consecutive
+objects, including tail padding required by the ABI alignment.
 -/
 def getTypeAllocSize (layout : DataLayout) (type : Attribute) : Option Nat :=
   (layout.query type).map (·.allocSize)
 
 /--
-  Decompose the address a `getelementptr` over `elemType` computes into a
-  constant byte offset plus, for each dynamic index, its byte stride: the address
-  is the base, plus the constant, plus each dynamic index times its stride.
+Decompose the address a `getelementptr` over `elemType` computes into a
+constant byte offset plus, for each dynamic index, its byte stride: the address
+is the base, plus the constant, plus each dynamic index times its stride.
 -/
-def gepOffsets (layout : DataLayout) (elemType : Attribute) (indices : Array (GEPIndex α)) :
-    Option (Int × Array (α × Nat)) := do
+def gepOffsets (layout : DataLayout) (elemType : Attribute) (indices : Array (GEPIndex α))
+    : Option (Int × Array (α × Nat)) := do
   let mut offset : Int := 0
   let mut dynamic := #[]
   let mut outer := Attribute.llvmArrayType { size := 0, type := elemType }

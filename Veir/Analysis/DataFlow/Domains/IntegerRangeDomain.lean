@@ -48,12 +48,10 @@ instance : LE IntegerRangeLattice where
 theorem le_def (a b : IntegerRangeLattice) : (a ≤ b) ↔ le a b := Iff.rfl
 
 @[simp, grind .]
-theorem le_top (a : IntegerRangeLattice) : a ≤ .top := by
-  cases a <;> trivial
+theorem le_top (a : IntegerRangeLattice) : a ≤ .top := by cases a <;> trivial
 
 @[simp, grind .]
-theorem bot_le (a : IntegerRangeLattice) : .bottom ≤ a := by
-  cases a <;> trivial
+theorem bot_le (a : IntegerRangeLattice) : .bottom ≤ a := by cases a <;> trivial
 
 instance : BoundedOrder IntegerRangeLattice where
   top := .top
@@ -62,17 +60,22 @@ instance : BoundedOrder IntegerRangeLattice where
   bot_le := bot_le
 
 /-- The set of concrete integers denoted by an abstract range. -/
-@[expose] def γ : IntegerRangeLattice → Set Int
+@[expose]
+def γ : IntegerRangeLattice → Set Int
   | .bottom => fun _ => False
   | .top => fun _ => True
   | .interval range => fun value => range.lower ≤ value ∧ value ≤ range.upper
 
-@[simp] theorem mem_γ_bottom (value : Int) : value ∈ γ .bottom ↔ False := Iff.rfl
+@[simp]
+theorem mem_γ_bottom (value : Int) : value ∈ γ .bottom ↔ False := Iff.rfl
 
-@[simp] theorem mem_γ_top (value : Int) : value ∈ γ .top ↔ True := Iff.rfl
+@[simp]
+theorem mem_γ_top (value : Int) : value ∈ γ .top ↔ True := Iff.rfl
 
-@[simp] theorem mem_γ_interval (value : Int) (range : IntegerRange) :
-    value ∈ γ (.interval range) ↔ range.lower ≤ value ∧ value ≤ range.upper := Iff.rfl
+@[simp]
+theorem mem_γ_interval (value : Int) (range : IntegerRange)
+    : value ∈ γ (.interval range) ↔ range.lower ≤ value ∧ value ≤ range.upper :=
+  Iff.rfl
 
 /-- Construct the exact range of a known integer. -/
 def singleton (value : Int) : IntegerRangeLattice :=
@@ -85,13 +88,14 @@ def join : IntegerRangeLattice → IntegerRangeLattice → IntegerRangeLattice
   | .top, _ => .top
   | _, .top => .top
   | .interval lhs, .interval rhs =>
-      .interval
-        { lower := min lhs.lower rhs.lower
-          upper := max lhs.upper rhs.upper
-          lower_le_upper := by
-            have hl := lhs.lower_le_upper
-            have hr := rhs.lower_le_upper
-            omega }
+    .interval {
+      lower := min lhs.lower rhs.lower
+      upper := max lhs.upper rhs.upper
+      lower_le_upper := by
+        have hl := lhs.lower_le_upper
+        have hr := rhs.lower_le_upper
+        omega
+    }
 
 instance : Join IntegerRangeLattice where
   join := join
@@ -103,68 +107,81 @@ def meet : IntegerRangeLattice → IntegerRangeLattice → IntegerRangeLattice
   | .top, rhs => rhs
   | lhs, .top => lhs
   | .interval lhs, .interval rhs =>
-      let lower := max lhs.lower rhs.lower
-      let upper := min lhs.upper rhs.upper
-      if h : lower ≤ upper then
-        .interval { lower, upper, lower_le_upper := h }
-      else
-        .bottom
+    let lower := max lhs.lower rhs.lower
+    let upper := min lhs.upper rhs.upper
+    if h : lower ≤ upper then
+      .interval { lower, upper, lower_le_upper := h }
+    else
+      .bottom
 
 /-- Add two abstract integer ranges. -/
 def add (lhs rhs : IntegerRangeLattice) : IntegerRangeLattice :=
   match lhs, rhs with
-  | .bottom, _ | _, .bottom => .bottom
-  | .top, _ | _, .top => .top
+  | .bottom, _
+  | _, .bottom =>
+    .bottom
+  | .top, _
+  | _, .top =>
+    .top
   | .interval lhs, .interval rhs =>
-      .interval
-        { lower := lhs.lower + rhs.lower
-          upper := lhs.upper + rhs.upper
-          lower_le_upper := by
-            have hl := lhs.lower_le_upper
-            have hr := rhs.lower_le_upper
-            omega }
+    .interval {
+      lower := lhs.lower + rhs.lower
+      upper := lhs.upper + rhs.upper
+      lower_le_upper := by
+        have hl := lhs.lower_le_upper
+        have hr := rhs.lower_le_upper
+        omega
+    }
 
 /-- Subtract two abstract integer ranges. -/
 def sub (lhs rhs : IntegerRangeLattice) : IntegerRangeLattice :=
   match lhs, rhs with
-  | .bottom, _ | _, .bottom => .bottom
-  | .top, _ | _, .top => .top
+  | .bottom, _
+  | _, .bottom =>
+    .bottom
+  | .top, _
+  | _, .top =>
+    .top
   | .interval lhs, .interval rhs =>
-      .interval
-        { lower := lhs.lower - rhs.upper
-          upper := lhs.upper - rhs.lower
-          lower_le_upper := by
-            have hl := lhs.lower_le_upper
-            have hr := rhs.lower_le_upper
-            omega }
+    .interval {
+      lower := lhs.lower - rhs.upper
+      upper := lhs.upper - rhs.lower
+      lower_le_upper := by
+        have hl := lhs.lower_le_upper
+        have hr := rhs.lower_le_upper
+        omega
+    }
 
 /-- Multiply two abstract integer ranges. -/
 def mul (lhs rhs : IntegerRangeLattice) : IntegerRangeLattice :=
   match lhs, rhs with
-  | .bottom, _ | _, .bottom => .bottom
-  | .top, _ | _, .top => .top
+  | .bottom, _
+  | _, .bottom =>
+    .bottom
+  | .top, _
+  | _, .top =>
+    .top
   | .interval lhs, .interval rhs =>
-      let candidates := #[
-        lhs.lower * rhs.lower,
-        lhs.lower * rhs.upper,
-        lhs.upper * rhs.lower,
-        lhs.upper * rhs.upper]
-      let lower := candidates.foldl min candidates[0]!
-      let upper := candidates.foldl max candidates[0]!
-      if h : lower ≤ upper then
-        .interval { lower, upper, lower_le_upper := h }
-      else
-        .bottom
+    let candidates := #[
+      lhs.lower * rhs.lower,
+      lhs.lower * rhs.upper,
+      lhs.upper * rhs.lower,
+      lhs.upper * rhs.upper
+    ]
+    let lower := candidates.foldl min candidates[0]!
+    let upper := candidates.foldl max candidates[0]!
+    if h : lower ≤ upper then
+      .interval { lower, upper, lower_le_upper := h }
+    else
+      .bottom
 
 theorem γ_monotone (a b : IntegerRangeLattice) : a ≤ b → γ a ⊆ γ b := by
   intro hab value hvalue
-  cases a <;> cases b <;>
-    simp only [mem_γ_bottom, mem_γ_top, mem_γ_interval] at hvalue ⊢ <;>
-    simp [le_def, le] at hab <;> omega
+  cases a <;> cases b <;> simp only [mem_γ_bottom, mem_γ_top, mem_γ_interval] at hvalue ⊢
+    <;> simp [le_def, le] at hab <;> omega
 
 @[simp, grind .]
-theorem le_refl (a : IntegerRangeLattice) : a ≤ a := by
-  cases a <;> simp [le_def, le]
+theorem le_refl (a : IntegerRangeLattice) : a ≤ a := by cases a <;> simp [le_def, le]
 
 @[grind →]
 theorem le_trans (a b c : IntegerRangeLattice) : a ≤ b → b ≤ c → a ≤ c := by

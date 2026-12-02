@@ -22,5 +22,4 @@ def toExtRat {e s : Nat} : EScientificBV e s → ExtRat
   | .infinity sign => .infinity sign
   | .nan => .nan
 
-  end -- public section
-
+end -- public section

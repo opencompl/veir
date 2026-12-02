@@ -19,12 +19,16 @@ https://standards.ieee.org/ieee/754/6210/):
 -/
 def state (pf : PackedFloat e s) : State :=
   if pf.ex = BitVec.allOnes e then
-    if pf.sig = 0#s then .infinite
-    else .nan
+    if pf.sig = 0#s then
+      .infinite
+    else
+      .nan
   else if pf.ex = 0#e then
-    if pf.sig = 0#s then .zero
-    else .subnormal
-  else .normal
+    if pf.sig = 0#s then
+      .zero
+    else
+      .subnormal
+  else
+    .normal
 
 end
-

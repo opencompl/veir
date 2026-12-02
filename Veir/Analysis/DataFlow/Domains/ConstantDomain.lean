@@ -48,12 +48,10 @@ instance : LE AbstractConstant where
 theorem le_def (a b : AbstractConstant) : (a ≤ b) ↔ le a b := Iff.rfl
 
 @[simp, grind .]
-theorem le_top (a : AbstractConstant) : a ≤ .top := by
-  cases a <;> trivial
+theorem le_top (a : AbstractConstant) : a ≤ .top := by cases a <;> trivial
 
 @[simp, grind .]
-theorem bot_le (a : AbstractConstant) : .bottom ≤ a := by
-  cases a <;> trivial
+theorem bot_le (a : AbstractConstant) : .bottom ≤ a := by cases a <;> trivial
 
 instance : BoundedOrder AbstractConstant where
   top := .top
@@ -66,7 +64,8 @@ def ofFoldDecision (result : FoldDecision) (operands : Array AbstractConstant) :
   | .useOperand index => operands[index]?.getD ⊤
   | .useConstant value => .constant value
 
-@[expose] def γ (absVal : AbstractConstant) : Set RuntimeValue :=
+@[expose]
+def γ (absVal : AbstractConstant) : Set RuntimeValue :=
   match absVal with
   | .top => fun _ => True
   | .bottom => fun _ => False
@@ -104,20 +103,20 @@ theorem le_refl (a : AbstractConstant) : a ≤ a := by
 @[grind →]
 theorem le_trans (a b c : AbstractConstant) : a ≤ b → b ≤ c → a ≤ c := by
   intro h h'
-  cases a <;> cases b <;> cases c <;> simp only [le_def, le] at h h' ⊢ <;>
-    first | trivial | exact h.elim | exact h'.elim | exact RuntimeValue.isRefinedBy_trans h h'
+  cases a <;> cases b <;> cases c <;> simp only [le_def, le] at h h' ⊢
+    <;> first | trivial | exact h.elim | exact h'.elim | exact RuntimeValue.isRefinedBy_trans h h'
 
 @[grind →]
 theorem le_antisymm (a b : AbstractConstant) : a ≤ b → b ≤ a → a = b := by
   intro h h'
-  cases a <;> cases b <;> simp only [le_def, le] at h h' ⊢ <;>
-    first | rfl | exact h.elim | exact h'.elim | rw [RuntimeValue.isRefinedBy_antisymm h h']
+  cases a <;> cases b <;> simp only [le_def, le] at h h' ⊢
+    <;> first | rfl | exact h.elim | exact h'.elim | rw [RuntimeValue.isRefinedBy_antisymm h h']
 
 @[simp, grind .]
 theorem le_join_left (a b : AbstractConstant) : a ≤ a ⊔ b := by
   show a ≤ join a b
-  cases a <;> cases b <;> simp only [join] <;>
-    first | exact le_refl _ | exact le_top _ | exact bot_le _ | skip
+  cases a <;> cases b <;> simp only [join]
+    <;> first | exact le_refl _ | exact le_top _ | exact bot_le _ | skip
   case constant.constant c d =>
     split
     · next e he => exact (RuntimeValue.glb?_isRefinedBy he).1
@@ -126,8 +125,8 @@ theorem le_join_left (a b : AbstractConstant) : a ≤ a ⊔ b := by
 @[simp, grind .]
 theorem le_join_right (a b : AbstractConstant) : b ≤ a ⊔ b := by
   show b ≤ join a b
-  cases a <;> cases b <;> simp only [join] <;>
-    first | exact le_refl _ | exact le_top _ | exact bot_le _ | skip
+  cases a <;> cases b <;> simp only [join]
+    <;> first | exact le_refl _ | exact le_top _ | exact bot_le _ | skip
   case constant.constant c d =>
     split
     · next e he => exact (RuntimeValue.glb?_isRefinedBy he).2

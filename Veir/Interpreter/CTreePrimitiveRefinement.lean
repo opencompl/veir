@@ -15,18 +15,18 @@ operation CTree-based semantics.
 @[expose]
 def OpCode.interpretCTree_monotone (opType : OpCode) : Prop :=
   ∀ (ctx : WfIRContext OpCode) (op : OperationPtr) (opIn : op.InBounds ctx.raw),
-    op.getOpType ctx.raw opIn = opType →
-    op.Verified ctx opIn →
-    ∀ (sourceValues targetValues : Array RuntimeValue)
-      (sourceMemory targetMemory : MemoryState),
-      RuntimeValue.ArrayConforms sourceValues (op.getOperandTypes! ctx.raw) →
-      RuntimeValue.arrayIsRefinedBy sourceValues targetValues →
-      sourceMemory.isRefinedBy targetMemory →
-      _root_.CTree.Sim
-        (fun target source => OperationResult.isRefinedBy source target ∧
-          RuntimeValue.ArrayConforms target.1 (op.getResultTypes! ctx.raw))
-        (op.interpretCTree opIn targetValues targetMemory)
-        (op.interpretCTree opIn sourceValues sourceMemory)
+    op.getOpType ctx.raw opIn = opType → op.Verified ctx opIn
+      → ∀ (sourceValues targetValues : Array RuntimeValue)
+          (sourceMemory targetMemory : MemoryState),
+        RuntimeValue.ArrayConforms sourceValues (op.getOperandTypes! ctx.raw)
+          → RuntimeValue.arrayIsRefinedBy sourceValues targetValues
+          → sourceMemory.isRefinedBy targetMemory
+          → _root_.CTree.Sim
+            (fun target source =>
+              OperationResult.isRefinedBy source target
+                ∧ RuntimeValue.ArrayConforms target.1 (op.getResultTypes! ctx.raw))
+            (op.interpretCTree opIn targetValues targetMemory)
+            (op.interpretCTree opIn sourceValues sourceMemory)
 
 /--
 Assumed CTree monotonicity and result typing for verified operations.

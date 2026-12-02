@@ -15,7 +15,6 @@ abbrev Cofix (F : Type u → Type u) [QPF F] : Type u :=
   QPFTypes.QPF.Cofix (@TypeFun.ofCurried 1 F) TypeVec.nil
 
 /-- A choice of bottom shape in `F PUnit` for a unary type function. -/
-abbrev HasBot (F : Type u → Type u) :=
-  QPFTypes.HasBot (@TypeFun.ofCurried 1 F) TypeVec.nil
+abbrev HasBot (F : Type u → Type u) := QPFTypes.HasBot (@TypeFun.ofCurried 1 F) TypeVec.nil
 
 end QPFTypes.Unary

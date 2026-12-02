@@ -1,4 +1,5 @@
 module
+
 public import Veir.Data.FP.Sign
 public import Veir.Data.FP.ExtRat
 public import Veir.Data.FP.ScientificBV
@@ -23,7 +24,7 @@ inductive EScientificBV (e s : Nat) where
   | infinity (sign : Bool)
   /-- A NaN (not a number). -/
   | nan
-  deriving Inhabited, Repr
+deriving Inhabited, Repr
 
 end -- public section
 

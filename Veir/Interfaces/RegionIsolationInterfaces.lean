@@ -19,8 +19,8 @@ Find the region that establishes the nearest `IsolatedFromAbove` scope around
 region is one of the isolated operation's direct regions; different regions of
 the same isolated operation are separate scopes.
 -/
-def RegionPtr.nearestIsolatedScope?
-    (region : RegionPtr) (ctx : IRContext OpInfo) : Option RegionPtr := do
+def RegionPtr.nearestIsolatedScope? (region : RegionPtr) (ctx : IRContext OpInfo)
+    : Option RegionPtr := do
   let parentOp ← region.getParent! ctx
   if HasOpInfo.isIsolatedFromAbove (parentOp.getOpType! ctx) then
     return region
@@ -38,12 +38,11 @@ when no boundary encloses `region`. Verification uses `nearestIsolatedScope?`
 instead, so existing captures in unregistered operations remain legal.
 -/
 partial def RegionPtr.nearestPossiblyIsolatedScope?
-    [HasDialect OpInfo Builtin]
-    (region : RegionPtr) (ctx : IRContext OpInfo) : Option RegionPtr := do
+    [HasDialect OpInfo Builtin] (region : RegionPtr) (ctx : IRContext OpInfo)
+    : Option RegionPtr := do
   let parentOp ← region.getParent! ctx
   let opType := parentOp.getOpType! ctx
-  if HasOpInfo.isIsolatedFromAbove opType ||
-      toDialect? Builtin opType == some .unregistered then
+  if HasOpInfo.isIsolatedFromAbove opType || toDialect? Builtin opType == some .unregistered then
     return region
   let parentRegion ← parentOp.getParentRegion! ctx
   parentRegion.nearestPossiblyIsolatedScope? ctx

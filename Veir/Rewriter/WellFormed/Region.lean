@@ -11,18 +11,17 @@ namespace Veir
 variable {OpInfo : Type} [HasOpInfo OpInfo]
 variable {ctx : IRContext OpInfo}
 
-theorem IRContext.wellFormed_Rewriter_createRegion (hctx : ctx.WellFormed) :
-    Rewriter.createRegion ctx = some (newCtx, region) →
-    newCtx.WellFormed := by
+theorem IRContext.wellFormed_Rewriter_createRegion (hctx : ctx.WellFormed)
+    : Rewriter.createRegion ctx = some (newCtx, region) → newCtx.WellFormed := by
   intro h
   constructor
   · grind
   · intro value valueInBounds
-    have ⟨array, harray⟩ :=  hctx.valueDefUseChains value (by grind)
+    have ⟨array, harray⟩ := hctx.valueDefUseChains value (by grind)
     exists array
     apply ValuePtr.DefUse.unchanged (ctx := ctx) <;> grind
   · intro block blockInBounds
-    have ⟨array, harray⟩ :=  hctx.blockDefUseChains block (by grind)
+    have ⟨array, harray⟩ := hctx.blockDefUseChains block (by grind)
     exists array
     apply BlockPtr.DefUse.unchanged (ctx := ctx) <;> grind
   · intro block blockInBounds
@@ -50,18 +49,17 @@ theorem IRContext.wellFormed_Rewriter_createRegion (hctx : ctx.WellFormed) :
 
 theorem BlockPtr.opChain_rewriter_createRegion
     (hWf : BlockPtr.OpChain block' ctx array)
-    (h : Rewriter.createRegion ctx = some (newCtx, region)) :
-    BlockPtr.OpChain block' newCtx array := by
+    (h : Rewriter.createRegion ctx = some (newCtx, region))
+    : BlockPtr.OpChain block' newCtx array := by
   apply BlockPtr.OpChain_unchanged (ctx := ctx) <;> grind
 
 theorem BlockPtr.operationList_rewriter_createRegion
-    (h : Rewriter.createRegion ctx = some (newCtx, region))
-    (ctxWf : ctx.WellFormed) :
-    BlockPtr.operationList block' newCtx newCtxWf blockInBounds' =
-    BlockPtr.operationList block' ctx ctxWf (by grind) := by
-  have := BlockPtr.opChain_rewriter_createRegion (block' := block')
-    (array := block'.operationList ctx ctxWf (by grind))
-    (by grind [BlockPtr.operationListWF]) h
+    (h : Rewriter.createRegion ctx = some (newCtx, region)) (ctxWf : ctx.WellFormed)
+    : BlockPtr.operationList block' newCtx newCtxWf blockInBounds'
+      = BlockPtr.operationList block' ctx ctxWf (by grind) := by
+  have :=
+    BlockPtr.opChain_rewriter_createRegion (block' := block')
+      (array := block'.operationList ctx ctxWf (by grind)) (by grind [BlockPtr.operationListWF]) h
   grind
 
 grind_pattern BlockPtr.operationList_rewriter_createRegion =>

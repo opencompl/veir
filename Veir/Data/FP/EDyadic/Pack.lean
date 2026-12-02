@@ -7,8 +7,8 @@ namespace Veir.Data.FP.EDyadic
 
 public section
 
-open FloatFormat (biasedExp normalSigShift subnormalSigShift trailingSigMask
-  minBiasedExponent maxBiasedExponent)
+open FloatFormat
+  (biasedExp normalSigShift subnormalSigShift trailingSigMask minBiasedExponent maxBiasedExponent)
 
 /-- Pack a nonzero dyadic `(-1)^sign * |n| * 2^(-k)` (with `n` odd) into a `PackedFloat e s`. -/
 def packOfOdd (e s : Nat) (n k : Int) : PackedFloat e s :=
@@ -36,7 +36,9 @@ def packOfOdd (e s : Nat) (n k : Int) : PackedFloat e s :=
     -- Overflow: biased exponent exceeds `maxBiasedExponent`; saturate.
     PackedFloat.mkInfinity e s sign
 
-/-- Pack an `EDyadic` value into a `PackedFloat e s`; `∀ (x : PackedFloat e s), pack (toEDyadic x) = x` on representable `x`. -/
+/--
+Pack an `EDyadic` value into a `PackedFloat e s`; `∀ (x : PackedFloat e s), pack (toEDyadic x) = x` on representable `x`.
+-/
 def pack (e s : Nat) : EDyadic → PackedFloat e s
   | .nan => PackedFloat.mkNaN e s
   | .infinity sign => PackedFloat.mkInfinity e s sign

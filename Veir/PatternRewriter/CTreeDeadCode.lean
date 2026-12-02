@@ -15,14 +15,13 @@ are observable in the current memory model.
 -/
 def VerifiedDeadCodeErasure : Prop :=
   ∀ {ctx : WfIRContext OpCode} {moduleOp op : OperationPtr},
-    (verified : ctx.Verified moduleOp) →
-    (moduleCode : moduleOp.getOpType! ctx.raw = .builtin .module) →
-    (moduleNoParent : moduleOp.getParent! ctx.raw = none) →
-    (opIn : op.InBounds ctx.raw) →
-    (dead : op.isTriviallyDead ctx.raw) →
-    (noAllocation : (op.getEffects ctx.raw).allocates = false) →
-    let result := WfRewriter.eraseOp ctx op dead.1 dead.2.1 opIn
-    result.Verified moduleOp ∧ moduleOp.isModuleRefinedByCTree ctx moduleOp result
+    (verified : ctx.Verified moduleOp)
+      → (moduleCode : moduleOp.getOpType! ctx.raw = .builtin .module)
+      → (moduleNoParent : moduleOp.getParent! ctx.raw = none) → (opIn : op.InBounds ctx.raw)
+      → (dead : op.isTriviallyDead ctx.raw)
+      → (noAllocation : (op.getEffects ctx.raw).allocates = false)
+      → let result := WfRewriter.eraseOp ctx op dead.1 dead.2.1 opIn
+        result.Verified moduleOp ∧ moduleOp.isModuleRefinedByCTree ctx moduleOp result
 
 /--
 Erasing a verified, trivially dead, nonallocating operation preserves verification

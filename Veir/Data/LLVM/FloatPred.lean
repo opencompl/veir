@@ -4,9 +4,7 @@ namespace Veir.Data.LLVM
 
 public section
 
-/--
-The predicate of an `llvm.fcmp`.
--/
+/-- The predicate of an `llvm.fcmp`. -/
 inductive FloatPred where
   | _false
   | oeq

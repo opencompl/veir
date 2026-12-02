@@ -11,24 +11,23 @@ and to enable a shared representation of the FP state across
 packed/unpacked representations.
 -/
 inductive State
-/-- A zero floating point value. -/
-| zero
-/-- A finite subnormal value. -/
-| subnormal
-/-- A finite normal value. -/
-| normal
-/-- An infinite value. -/
-| infinite
-/-- A not a number (NaN) value. -/
-| nan
+  /-- A zero floating point value. -/
+  | zero
+  /-- A finite subnormal value. -/
+  | subnormal
+  /-- A finite normal value. -/
+  | normal
+  /-- An infinite value. -/
+  | infinite
+  /-- A not a number (NaN) value. -/
+  | nan
 deriving DecidableEq, Repr
 
 namespace State
 
 /-- A state is finite iff it is zero, subnormal, or normal. -/
 @[expose]
-def isFinite (s : State) : Prop :=
-  s = .zero ∨ s = .subnormal ∨ s = .normal
+def isFinite (s : State) : Prop := s = .zero ∨ s = .subnormal ∨ s = .normal
 
 instance {s : State} : Decidable (s.isFinite) := by
   simp [State.isFinite]
@@ -36,8 +35,7 @@ instance {s : State} : Decidable (s.isFinite) := by
 
 /-- A state is nonzero finite iff it is subnormal or normal. -/
 @[expose]
-def isNonzeroFinite (s : State) : Prop :=
-  s = .subnormal ∨ s = .normal
+def isNonzeroFinite (s : State) : Prop := s = .subnormal ∨ s = .normal
 
 instance {s : State} : Decidable (s.isNonzeroFinite) := by
   simp [State.isNonzeroFinite]
@@ -46,4 +44,3 @@ instance {s : State} : Decidable (s.isNonzeroFinite) := by
 end State
 end -- public section
 end Veir.Data.FP
-

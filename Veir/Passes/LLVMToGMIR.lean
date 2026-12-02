@@ -44,12 +44,13 @@ namespace Veir
 /-! ## Lowering Patterns -/
 
 /--
-  GMIR lowerings with Puddle for binary operations on values that gMIR can represent, i.e. whose
-  types have an `LLT`. (This is intended to guard against matching byte type operands.)
+GMIR lowerings with Puddle for binary operations on values that gMIR can represent, i.e. whose
+types have an `LLT`. (This is intended to guard against matching byte type operands.)
 -/
-def lowerBinop (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+def lowerBinop
+    (lOp : Llvm) (gOp : GMIR)
+    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl)
+    : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let lhsType ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
@@ -60,8 +61,7 @@ def lowerBinop (lOp : Llvm) (gOp : GMIR)
       let root ← Puddle.MatchProg.root (.llvm lOp) #[lhs, rhs] #[resultType]
       return (resultType, lhs, rhs, root))
     (fun (resultType, lhs, rhs, root) => do
-      let props ← Puddle.CreateProg.applyNative root.properties
-                    (fun p => some (cast h p))
+      let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
       let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[lhs, rhs] #[resultType] (.inr props)
       return newOp)
     (fun newOp => newOp)
@@ -70,7 +70,7 @@ def g_add := (lowerBinop .add .g_add).compile
 
 def g_sub := (lowerBinop .sub .g_sub).compile
 
-def g_icmp := (lowerBinop .icmp  .g_icmp).compile
+def g_icmp := (lowerBinop .icmp .g_icmp).compile
 
 def g_and := (lowerBinop .and .g_and).compile
 
@@ -99,13 +99,14 @@ def g_srem := (lowerBinop .srem .g_srem).compile
 def g_urem := (lowerBinop .urem .g_urem).compile
 
 /--
-  GMIR lowerings with Puddle for unary operations on values that gMIR can represent, whose
-  properties satisfy `guard` and are converted with `convert`.
+GMIR lowerings with Puddle for unary operations on values that gMIR can represent, whose
+properties satisfy `guard` and are converted with `convert`.
 -/
-def lowerUnop (lOp : Llvm) (gOp : GMIR)
+def lowerUnop
+    (lOp : Llvm) (gOp : GMIR)
     (convert : propertiesOf (OpCode.llvm lOp) → propertiesOf (OpCode.gmir gOp))
-    (guard : propertiesOf (OpCode.llvm lOp) → Bool := fun _ => true) :
-    Puddle.Pattern OpCode :=
+    (guard : propertiesOf (OpCode.llvm lOp) → Bool := fun _ => true)
+    : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
@@ -160,8 +161,8 @@ def g_sshlsat := (lowerBinop .intr__sshl__sat .g_sshlsat).compile
 def g_ushlsat := (lowerBinop .intr__ushl__sat .g_ushlsat).compile
 
 /--
-  `llvm.intr.scmp`/`llvm.intr.ucmp` -> `g_scmp`/`g_ucmp`, as LLVM's `IRTranslator`. Only operands
-  and results of at most 64 bits are translated; wider ones stay in the LLVM dialect.
+`llvm.intr.scmp`/`llvm.intr.ucmp` -> `g_scmp`/`g_ucmp`, as LLVM's `IRTranslator`. Only operands
+and results of at most 64 bits are translated; wider ones stay in the LLVM dialect.
 -/
 def lowerThreeWayCmp (lOp : Llvm) (gOp : GMIR) : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -181,15 +182,15 @@ def g_scmp := (lowerThreeWayCmp .intr__scmp .g_scmp).compile
 def g_ucmp := (lowerThreeWayCmp .intr__ucmp .g_ucmp).compile
 
 /--
-  `llvm.intr.fshl`/`llvm.intr.fshr` -> `g_fshl`/`g_fshr`, except for `i32` and `i64`: instruction
-  selection still matches those widths in the LLVM dialect (as rotates or LLVM's
-  `expandFunnelShift`), while the legalizer lowers the other widths to shifts.
+`llvm.intr.fshl`/`llvm.intr.fshr` -> `g_fshl`/`g_fshr`, except for `i32` and `i64`: instruction
+selection still matches those widths in the LLVM dialect (as rotates or LLVM's
+`expandFunnelShift`), while the legalizer lowers the other widths to shifts.
 -/
 def lowerFunnelShift (lOp : Llvm) (gOp : GMIR) : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let type ← Puddle.MatchProg.type (Attr := IntegerType)
-        fun t => t.bitwidth ≠ 32 && t.bitwidth ≠ 64
+      let type ←
+        Puddle.MatchProg.type (Attr := IntegerType) fun t => t.bitwidth ≠ 32 && t.bitwidth ≠ 64
       let x ← Puddle.MatchProg.value type
       let y ← Puddle.MatchProg.value type
       let z ← Puddle.MatchProg.value type
@@ -203,9 +204,9 @@ def g_fshl := (lowerFunnelShift .intr__fshl .g_fshl).compile
 def g_fshr := (lowerFunnelShift .intr__fshr .g_fshr).compile
 
 /--
-  `llvm.select` -> `g_select`, as in LLVM's `IRTranslator::translateSelect`. The `i1` condition
-  selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
-  pointers.
+`llvm.select` -> `g_select`, as in LLVM's `IRTranslator::translateSelect`. The `i1` condition
+selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
+pointers.
 -/
 def lowerSelect : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -223,12 +224,11 @@ def lowerSelect : Puddle.Pattern OpCode :=
 
 def g_select := lowerSelect.compile
 
-/--
-  GMIR lowerings with Puddle for integer casts.
--/
-def lowerIntegerCast (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+/-- GMIR lowerings with Puddle for integer casts. -/
+def lowerIntegerCast
+    (lOp : Llvm) (gOp : GMIR)
+    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl)
+    : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := IntegerType)
@@ -237,8 +237,7 @@ def lowerIntegerCast (lOp : Llvm) (gOp : GMIR)
       let root ← Puddle.MatchProg.root (.llvm lOp) #[operand] #[resultType]
       return (resultType, operand, root))
     (fun (resultType, operand, root) => do
-      let props ← Puddle.CreateProg.applyNative root.properties
-                    (fun p => some (cast h p))
+      let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
       let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[operand] #[resultType] (.inr props)
       return newOp)
     (fun newOp => newOp)
@@ -250,120 +249,141 @@ def g_zext := (lowerIntegerCast .zext .g_zext).compile
 def g_trunc := (lowerIntegerCast .trunc .g_trunc).compile
 
 /--
-  Normalize dynamic GEP indices to the current 64-bit pointer index type, as in
-  LLVM's `IRTranslator::translateGetElementPtr`: sign-extend narrower indices
-  and truncate wider ones before scaling them. Rewrite a dynamic index that is a
-  constant as an `i64` constant instead. Preserve constant indices and GEP flags. Plain truncation may refine poison from a violated GEP no-wrap flag.
+Normalize dynamic GEP indices to the current 64-bit pointer index type, as in
+LLVM's `IRTranslator::translateGetElementPtr`: sign-extend narrower indices
+and truncate wider ones before scaling them. Rewrite a dynamic index that is a
+constant as an `i64` constant instead. Preserve constant indices and GEP flags. Plain truncation may refine poison from a violated GEP no-wrap flag.
 -/
 private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
-  let some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw | return (ctx, none)
+  let some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw
+    | return (ctx, none)
   let mut ctx := ctx
   let mut ops := #[]
   let mut operands := #[ptr]
   for index in indices do
     if let .integerType type := (index.getType! ctx.raw).val then
       if type.bitwidth ≠ 0 && type.bitwidth ≠ 64 then
-        /- Fold a constant index into an `i64` `g_constant`, so that load/store selection can
-           still fold it into the access's immediate offset. -/
+        /-
+        Fold a constant index into an `i64` `g_constant`, so that load/store selection can
+        still fold it into the access's immediate offset.
+        -/
         let constant := matchConstantIntVal index ctx.raw <|> matchGConstantIntVal index ctx.raw
-        let (ctx', castOp) ← if let some value := constant then
+        let (ctx', castOp) ←
+          if let some value := constant then
             WfRewriter.createOp! ctx GMIR.g_constant #[IntegerType.signless 64] #[] #[] #[]
-                (GMIRConstantProperties.mk (.ofInt (BitVec.ofInt 64 value).toInt (.signless 64)))
-                none
+              (GMIRConstantProperties.mk (.ofInt (BitVec.ofInt 64 value).toInt (.signless 64))) none
           else if type.bitwidth < 64 then
-            WfRewriter.createOp! ctx GMIR.g_sext #[IntegerType.signless 64]
-                #[index] #[] #[] () none
+            WfRewriter.createOp! ctx GMIR.g_sext #[IntegerType.signless 64] #[index] #[] #[] () none
           else
-            WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless 64]
-                #[index] #[] #[] (NswNuwProperties.mk false false) none
+            WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless 64] #[index] #[] #[]
+              (NswNuwProperties.mk false false) none
         ctx := ctx'
         ops := ops.push castOp
         operands := operands.push (castOp.getResult 0)
         continue
     operands := operands.push index
   if ops.isEmpty then return (ctx, none)
-  let (ctx', gep) ← WfRewriter.createOp! ctx Llvm.getelementptr (op.getResultTypes! ctx.raw)
-      operands #[] #[] props none
+  let (ctx', gep) ←
+    WfRewriter.createOp! ctx Llvm.getelementptr (op.getResultTypes! ctx.raw) operands #[] #[] props
+      none
   return (ctx', some (ops.push gep, #[gep.getResult 0]))
 
 /--
-  The properties of the fixed RISC-V stack object for the `llvm.alloca` `op`, or `none` if it is
-  not a constant-count allocation in the entry block of its function, or its size or alignment
-  does not fit the object. The checks on its own opcode, operand and result counts, `inalloca`,
-  and result type are made by `lowerStaticAlloca_pattern`.
+The properties of the fixed RISC-V stack object for the `llvm.alloca` `op`, or `none` if it is
+not a constant-count allocation in the entry block of its function, or its size or alignment
+does not fit the object. The checks on its own opcode, operand and result counts, `inalloca`,
+and result type are made by `lowerStaticAlloca_pattern`.
 -/
-private def staticAllocaProperties? (ctx : IRContext OpCode) (op : OperationPtr) :
-    Option RISCVStackAllocaProperties := do
+private def staticAllocaProperties? (ctx : IRContext OpCode) (op : OperationPtr)
+    : Option RISCVStackAllocaProperties := do
   let properties := op.getProperties! ctx Llvm.alloca
-  let some parentOp := op.getParentOp! ctx | none
-  let some funcOp := FunctionOp.of? parentOp ctx | none
-  let some entry := funcOp.getEntryBlock? | none
+  let some parentOp := op.getParentOp! ctx
+    | none
+  let some funcOp := FunctionOp.of? parentOp ctx
+    | none
+  let some entry := funcOp.getEntryBlock?
+    | none
   if (op.getParent! ctx) != some entry then none
-  let some (.int _ (.val count)) := (op.getOperands! ctx)[0]!.constantValue ctx | none
-  let some layout := DataLayout.riscv64.query properties.elem_type.val | none
+  let some (.int _ (.val count)) := (op.getOperands! ctx)[0]!.constantValue ctx
+    | none
+  let some layout := DataLayout.riscv64.query properties.elem_type.val
+    | none
   let size := count.toNat * layout.allocSize
   /- Do not silently wrap the fixed object's size to a signed 64-bit value. -/
   if size >= 2 ^ 63 then none
-  let alignment : Int := if properties.alignment.value = 0 then layout.preferredAlignment
-    else properties.alignment.value
-  if !isValidLLVMAlignment alignment || alignment >= 2 ^ 63 then none
-  return { size := BitVec.ofNat 64 size
-           alignment := BitVec.ofInt 64 alignment }
+  let alignment : Int :=
+    if properties.alignment.value = 0 then
+      layout.preferredAlignment
+    else
+      properties.alignment.value
+  if ! isValidLLVMAlignment alignment || alignment >= 2 ^ 63 then none
+  return { size := BitVec.ofNat 64 size, alignment := BitVec.ofInt 64 alignment }
 
 /--
-  Lower a constant-count entry-block allocation to a fixed RISC-V stack object, as
-  `IRTranslator` turns a static alloca into a frame index. Dynamic allocations and
-  `inalloca` need additional stack-lifetime support in the backend. This must run before
-  legalization, which can hide a narrow constant count behind `g_trunc`.
+Lower a constant-count entry-block allocation to a fixed RISC-V stack object, as
+`IRTranslator` turns a static alloca into a frame index. Dynamic allocations and
+`inalloca` need additional stack-lifetime support in the backend. This must run before
+legalization, which can hide a narrow constant count behind `g_trunc`.
 -/
 private def lowerStaticAlloca_pattern : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let countType ← Puddle.MatchProg.type (Attr := TypeAttr)
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr)
-          fun t => t.val matches .llvmPointerType _
+      let resultType ←
+        Puddle.MatchProg.type (Attr := TypeAttr) fun t => t.val matches .llvmPointerType _
       let count ← Puddle.MatchProg.value countType
-      let root ← Puddle.MatchProg.root (.llvm .alloca) #[count] #[resultType]
-          fun props => !props.inalloca
-      let props ← Puddle.MatchProg.inspectOperation
+      let root ←
+        Puddle.MatchProg.root (.llvm .alloca) #[count] #[resultType] fun props => !props.inalloca
+      let props ←
+        Puddle.MatchProg.inspectOperation
           (Outputs := Puddle.Handle OpCode (.prop (.riscv_stack .alloca))) root.op
           staticAllocaProperties?
       return (resultType, props))
     (fun (resultType, props) => do
       let regType ← Puddle.CreateProg.type (RegisterType.mk .int none)
       let stackOp ← Puddle.CreateProg.operation (.riscv_stack .alloca) #[] #[regType] (.inr props)
-      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[stackOp.res[0]!] #[resultType])
+      Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[stackOp.res[0]!]
+        #[resultType])
     (fun castBackOp => castBackOp)
 
 private def lowerStaticAlloca := lowerStaticAlloca_pattern.compile
 
 /--
-  The memory operand of a load or store of `type`, if it is a naturally aligned access of an `i8`,
-  `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`). A missing alignment is the ABI one. Byte
-  accesses are not translated, since gMIR would lose their per-bit poison (LLVM lowers them to
-  `G_LOAD` and `G_STORE` anyway, see LangRef's byte type). They were not selected from our LLVM
-  dialect either.
+The memory operand of a load or store of `type`, if it is a naturally aligned access of an `i8`,
+`i16`, `i32`, `i64` or pointer (see `memAccessWidth?`). A missing alignment is the ABI one. Byte
+accesses are not translated, since gMIR would lose their per-bit poison (LLVM lowers them to
+`G_LOAD` and `G_STORE` anyway, see LangRef's byte type). They were not selected from our LLVM
+dialect either.
 -/
-def memOperand? (type : TypeAttr) (alignment : IntegerAttr) (syncscope : Option StringAttr)
-    (volatile_ nontemporal invariant : Bool) : Option MachineMemOperand := do
+def memOperand?
+    (type : TypeAttr) (alignment : IntegerAttr) (syncscope : Option StringAttr)
+    (volatile_ nontemporal invariant : Bool)
+    : Option MachineMemOperand := do
   let width ← memAccessWidth? type
   -- Only atomic accesses have a `syncscope`; we do not model them.
   guard syncscope.isNone
-  let alignment ← if alignment.value = 0
-    then (DataLayout.riscv64.query type.val).map (·.abiAlignment)
-    else some alignment.value.toNat
+  let alignment ←
+    if alignment.value = 0 then
+      (DataLayout.riscv64.query type.val).map (·.abiAlignment)
+    else
+      some alignment.value.toNat
   guard (width ≤ alignment)
-  return { size := .ofNat 64 (8 * width), alignment := .ofNat 64 alignment, volatile_,
-           nontemporal, invariant }
+  return {
+    size := .ofNat 64 (8 * width)
+    alignment := .ofNat 64 alignment
+    volatile_
+    nontemporal
+    invariant
+  }
 
 /-- The memory operand of the `g_load` for an `llvm.load` of `type` (see `memOperand?`). -/
 def loadMemOperand? (type : TypeAttr) (props : LoadProperties) : Option MachineMemOperand :=
-  memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal
-    props.invariant
+  memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal props.invariant
 
-/-- The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
-  `memOperand?`). -/
+/--
+The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
+`memOperand?`).
+-/
 def storeMemOperand? (type : TypeAttr) (props : StoreProperties) : Option MachineMemOperand :=
   memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal false
 
@@ -375,13 +395,13 @@ def lowerLoad_pattern : Puddle.Pattern OpCode :=
       let resultType ← Puddle.MatchProg.type (Attr := TypeAttr)
       let addr ← Puddle.MatchProg.value addrType
       let root ← Puddle.MatchProg.root (.llvm .load) #[addr] #[resultType]
-      Puddle.MatchProg.matchNative (resultType, root.properties)
-          fun (type, props) => (loadMemOperand? type props).isSome
+      Puddle.MatchProg.matchNative (resultType, root.properties) fun (type, props) =>
+        (loadMemOperand? type props).isSome
       return (resultType, addr, root.properties))
     (fun (resultType, addr, props) => do
-      let mmo ← Puddle.CreateProg.applyNative
-          (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_load))) (resultType, props)
-          fun (type, props) => loadMemOperand? type props
+      let mmo ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_load)))
+          (resultType, props) fun (type, props) => loadMemOperand? type props
       Puddle.CreateProg.operation (.gmir .g_load) #[addr] #[resultType] mmo)
     (fun load => load)
 
@@ -396,13 +416,13 @@ def lowerStore_pattern : Puddle.Pattern OpCode :=
       let value ← Puddle.MatchProg.value valueType
       let addr ← Puddle.MatchProg.value addrType
       let root ← Puddle.MatchProg.root (.llvm .store) #[value, addr] #[]
-      Puddle.MatchProg.matchNative (valueType, root.properties)
-          fun (type, props) => (storeMemOperand? type props).isSome
+      Puddle.MatchProg.matchNative (valueType, root.properties) fun (type, props) =>
+        (storeMemOperand? type props).isSome
       return (valueType, value, addr, root.properties))
     (fun (valueType, value, addr, props) => do
-      let mmo ← Puddle.CreateProg.applyNative
-          (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_store))) (valueType, props)
-          fun (type, props) => storeMemOperand? type props
+      let mmo ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_store)))
+          (valueType, props) fun (type, props) => storeMemOperand? type props
       let _ ← Puddle.CreateProg.operation (.gmir .g_store) #[value, addr] #[] mmo
       return ())
     (fun () => ⟨#[]⟩)
@@ -414,14 +434,16 @@ def lowerIntegerConstant : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let resultType ← Puddle.MatchProg.type (Attr := IntegerType)
-      let root ← Puddle.MatchProg.root (.llvm .mlir__constant) #[] #[resultType]
+      let root ←
+        Puddle.MatchProg.root (.llvm .mlir__constant) #[] #[resultType]
           (fun props => props.value matches .integer _)
       return (resultType, root))
     (fun (resultType, root) => do
-      let props ← Puddle.CreateProg.applyNative root.properties fun props =>
-        match props.value with
-        | .integer value => some (GMIRConstantProperties.mk value)
-        | _ => none
+      let props ←
+        Puddle.CreateProg.applyNative root.properties fun props =>
+          match props.value with
+          | .integer value => some (GMIRConstantProperties.mk value)
+          | _ => none
       Puddle.CreateProg.operation (.gmir .g_constant) #[] #[resultType] (.inr props))
     (fun newOp => newOp)
 
@@ -431,11 +453,12 @@ def g_constant := lowerIntegerConstant.compile
 def lowerZero : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) fun t =>
-        match LLT.ofType? t with
-        | some (.scalar width) => width ≤ 64
-        | some (.pointer _) => true
-        | none => false
+      let resultType ←
+        Puddle.MatchProg.type (Attr := TypeAttr) fun t =>
+          match LLT.ofType? t with
+          | some (.scalar width) => width ≤ 64
+          | some (.pointer _) => true
+          | none => false
       let _ ← Puddle.MatchProg.root (.llvm .mlir__zero) #[] #[resultType]
       return resultType)
     (fun resultType => createConstant resultType 0)
@@ -444,8 +467,8 @@ def lowerZero : Puddle.Pattern OpCode :=
 def g_zero := lowerZero.compile
 
 /--
-  `llvm.mlir.poison` (integer or pointer) -> `gmir.g_poison`, as LLVM's IRTranslator turns poison
-  of any type into `G_IMPLICIT_DEF`. Byte poison is translated by `lowerBytePoison`.
+`llvm.mlir.poison` (integer or pointer) -> `gmir.g_poison`, as LLVM's IRTranslator turns poison
+of any type into `G_IMPLICIT_DEF`. Byte poison is translated by `lowerBytePoison`.
 -/
 def lowerPoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -466,8 +489,9 @@ def lowerAddressof : Puddle.Pattern OpCode :=
       let root ← Puddle.MatchProg.root (.llvm .mlir__addressof) #[] #[resultType]
       return (resultType, root))
     (fun (resultType, root) => do
-      let props ← Puddle.CreateProg.applyNative
-        (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_global_value))) root.properties some
+      let props ←
+        Puddle.CreateProg.applyNative
+          (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_global_value))) root.properties some
       Puddle.CreateProg.operation (.gmir .g_global_value) #[] #[resultType] (.inr props))
     (fun newOp => newOp)
 
@@ -517,21 +541,22 @@ def lowerIntToPtr : Puddle.Pattern OpCode :=
 def g_inttoptr := lowerIntToPtr.compile
 
 /--
-  The integer type with the same width as the byte type `type`.
-  Returns `none` if `type` is not a byte type.
+The integer type with the same width as the byte type `type`.
+Returns `none` if `type` is not a byte type.
 -/
 def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
   let type ← type.cast? LLVM.ByteType
   return IntegerType.signless type.bitwidth
 
 /--
-  `lOp` on bytes -> `gOp` on integers of the same widths, between `builtin.unrealized_conversion_cast`s.
-  LLVM converts all byte types to integer types of the same width when translating to gMIR
-  (see `getLLTForType`); this mirrors that conversion.
+`lOp` on bytes -> `gOp` on integers of the same widths, between `builtin.unrealized_conversion_cast`s.
+LLVM converts all byte types to integer types of the same width when translating to gMIR
+(see `getLLTForType`); this mirrors that conversion.
 -/
-def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+def lowerUnaryByteOp
+    (lOp : Llvm) (gOp : GMIR)
+    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl)
+    : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
@@ -540,23 +565,26 @@ def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
       let root ← Puddle.MatchProg.root (.llvm lOp) #[operand] #[resultType]
       return (operandType, resultType, operand, root))
     (fun (operandType, resultType, operand, root) => do
-      let intOperandType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
-          operandType TypeAttr.intOfByte?
-      let intResultType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
-          resultType TypeAttr.intOfByte?
-      let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[operand] #[intOperandType]
+      let intOperandType ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type) operandType
+          TypeAttr.intOfByte?
+      let intResultType ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type) resultType
+          TypeAttr.intOfByte?
+      let castOp ←
+        Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[operand]
+          #[intOperandType]
       let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!]
-          #[intResultType] (.inr props)
+      let newOp ←
+        Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!] #[intResultType] (.inr props)
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
-          #[resultType])
+        #[resultType])
     (fun castBackOp => castBackOp)
 
 /--
-  `llvm.mlir.poison` (byte) -> `gmir.g_poison` on the integer of the same width, cast back to the
-  byte type, as in `lowerUnaryByteOp`. An integer poison casts to a wholly poison byte
-  (see `LLVM.Byte.fromInt`).
+`llvm.mlir.poison` (byte) -> `gmir.g_poison` on the integer of the same width, cast back to the
+byte type, as in `lowerUnaryByteOp`. An integer poison casts to a wholly poison byte
+(see `LLVM.Byte.fromInt`).
 -/
 def lowerBytePoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -565,11 +593,12 @@ def lowerBytePoison : Puddle.Pattern OpCode :=
       let _ ← Puddle.MatchProg.root (.llvm .mlir__poison) #[] #[resultType]
       return resultType)
     (fun resultType => do
-      let intType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
-          resultType TypeAttr.intOfByte?
+      let intType ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type) resultType
+          TypeAttr.intOfByte?
       let poison ← Puddle.CreateProg.operation (.gmir .g_poison) #[] #[intType]
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[poison.res[0]!]
-          #[resultType])
+        #[resultType])
     (fun castOp => castOp)
 
 def g_bytePoison := lowerBytePoison.compile
@@ -577,12 +606,13 @@ def g_bytePoison := lowerBytePoison.compile
 def g_truncByte := (lowerUnaryByteOp .trunc .g_trunc).compile
 
 /--
-  A shift of a byte by an integer amount -> `gOp` on the integer of the same width, between
-  `builtin.unrealized_conversion_cast`s, as in `lowerUnaryByteOp`.
+A shift of a byte by an integer amount -> `gOp` on the integer of the same width, between
+`builtin.unrealized_conversion_cast`s, as in `lowerUnaryByteOp`.
 -/
-def lowerByteShift (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+def lowerByteShift
+    (lOp : Llvm) (gOp : GMIR)
+    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl)
+    : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let byteType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
@@ -592,15 +622,16 @@ def lowerByteShift (lOp : Llvm) (gOp : GMIR)
       let root ← Puddle.MatchProg.root (.llvm lOp) #[value, amount] #[byteType]
       return (byteType, value, amount, root))
     (fun (byteType, value, amount, root) => do
-      let intType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
-          byteType TypeAttr.intOfByte?
-      let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
-          #[value] #[intType]
+      let intType ←
+        Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type) byteType
+          TypeAttr.intOfByte?
+      let castOp ←
+        Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[value] #[intType]
       let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!, amount]
-          #[intType] (.inr props)
+      let newOp ←
+        Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!, amount] #[intType] (.inr props)
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
-          #[byteType])
+        #[byteType])
     (fun castBackOp => castBackOp)
 
 def g_shlByte := (lowerByteShift .shl .g_shl).compile
@@ -610,12 +641,14 @@ def g_lshrByte := (lowerByteShift .lshr .g_lshr).compile
 /-- Whether `opType` and `resType` are a byte and an integer type of the same width. -/
 def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
   match opType.val, resType.val with
-  | .byteType b, .integerType i | .integerType i, .byteType b => b.bitwidth = i.bitwidth
+  | .byteType b, .integerType i
+  | .integerType i, .byteType b =>
+    b.bitwidth = i.bitwidth
   | _, _ => false
 
 /--
-  `llvm.bitcast` between a byte and an integer of the same width -> `builtin.unrealized_conversion_cast`.
-  LLVM reuses the source register for these (see `translateBitCast`).
+`llvm.bitcast` between a byte and an integer of the same width -> `builtin.unrealized_conversion_cast`.
+LLVM reuses the source register for these (see `translateBitCast`).
 -/
 def lowerByteIntBitcast : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -624,8 +657,8 @@ def lowerByteIntBitcast : Puddle.Pattern OpCode :=
       let resultType ← Puddle.MatchProg.type (Attr := TypeAttr)
       let operand ← Puddle.MatchProg.value operandType
       let _ ← Puddle.MatchProg.root (.llvm .bitcast) #[operand] #[resultType]
-      Puddle.MatchProg.matchNative (operandType, resultType)
-          fun (operandType, resultType) => isByteIntBitcast operandType resultType
+      Puddle.MatchProg.matchNative (operandType, resultType) fun (operandType, resultType) =>
+        isByteIntBitcast operandType resultType
       return (resultType, operand))
     (fun (resultType, operand) => do
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[operand] #[resultType])
@@ -634,8 +667,8 @@ def lowerByteIntBitcast : Puddle.Pattern OpCode :=
 def byteIntBitcast := lowerByteIntBitcast.compile
 
 /--
-  Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
-  The round trip from a byte freezes its poison bits, so it is not folded.
+Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
+The round trip from a byte freezes its poison bits, so it is not folded.
 -/
 def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
   match inputType.val, interType.val with
@@ -646,37 +679,42 @@ def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 
 /-! ## Pass implementation -/
 
-def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw)
+    : ExceptT String IO (WfIRContext OpCode) := do
   -- Switches become chains of gMIR tests first.
   let ctx ← ExceptT.mk (pure (convertLLVMSwitches ctx))
   -- Branches are translated by a separate step, which is proved to refine the module.
   let ctx ← ExceptT.mk (pure (convertLLVMBranches ctx))
-  let pattern := RewritePattern.GreedyRewritePattern #[
-    g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
-    g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
-    g_mul.run, g_smulh.run, g_umulh.run, g_sdiv.run, g_udiv.run, g_srem.run, g_urem.run,
-    g_bswap.run, g_bitreverse.run,
-    g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run, g_fshr.run,
-    g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
-    g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
-    g_constant.run, g_zero.run, g_poison.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
-    .fromLocalRewrite normalizeGEPIndices,
-    lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
-    g_ptrtoint.run, g_inttoptr.run,
-    intToByteRoundTrip.run
-  ]
+  let pattern :=
+    RewritePattern.GreedyRewritePattern #[
+      g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
+      g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
+      g_mul.run, g_smulh.run, g_umulh.run, g_sdiv.run, g_udiv.run, g_srem.run, g_urem.run,
+      g_bswap.run, g_bitreverse.run,
+      g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run,
+      g_fshr.run,
+      g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
+      g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
+      g_constant.run, g_zero.run, g_poison.run, g_bytePoison.run, g_freeze.run, g_truncByte.run,
+      g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
+      .fromLocalRewrite normalizeGEPIndices,
+      lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
+      g_ptrtoint.run, g_inttoptr.run,
+      intToByteRoundTrip.run
+    ]
   match RewritePattern.applyToFunctions pattern ctx op with
   | none => throw "Error while applying llvm-to-gmir translation"
   | some ctx =>
     -- A local rewrite may only erase the matched cast, so the folded first cast is left dead.
-    match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx op with
+    match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx
+      op with
     | none => throw "Error while applying DCE after llvm-to-gmir translation"
     | some ctx => pure ctx
 
-public def LLVMToGMIRPass : Pass OpCode :=
-  { name := "llvm-to-gmir"
-    description := "Lower llvm dialect operations to the gmir dialect."
-    run := fun _ => LLVMToGMIRPass.impl }
+public def LLVMToGMIRPass : Pass OpCode := {
+  name := "llvm-to-gmir"
+  description := "Lower llvm dialect operations to the gmir dialect."
+  run := fun _ => LLVMToGMIRPass.impl
+}
 
 end Veir

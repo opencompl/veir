@@ -13,22 +13,22 @@ public section
 /-! # Floating point formats -/
 
 /--
-  A floating point format. There are lots of them in MLIR, and their
-  differences can be summarised into the following fields:
+A floating point format. There are lots of them in MLIR, and their
+differences can be summarised into the following fields:
 
-  - sign (implicit): always 1 bit, not stored.
-  - mantissa, exponent: bits of storage.
-  - bias: term added to exponent when storing it as a binary number.
-  - hasInf: whether Infinity is expressible.
-  - hasNaN: whether NaN is expressible.
-  - hasNegZero: whether -0.0 is expressible.
-  - explicitLeadingBit: whether the mantissa field stores the leading bit of
-    the significand, as x87 extended precision does, instead of implying it.
+- sign (implicit): always 1 bit, not stored.
+- mantissa, exponent: bits of storage.
+- bias: term added to exponent when storing it as a binary number.
+- hasInf: whether Infinity is expressible.
+- hasNaN: whether NaN is expressible.
+- hasNegZero: whether -0.0 is expressible.
+- explicitLeadingBit: whether the mantissa field stores the leading bit of
+  the significand, as x87 extended precision does, instead of implying it.
 -/
 structure FloatFormat where
   mantissa : Nat
   exponent : Nat
-  bias: Nat
+  bias : Nat
   hasInf : Bool := true
   hasNaN : Bool := true
   hasNegZero : Bool := true
@@ -38,8 +38,7 @@ deriving Inhabited, Repr, DecidableEq, Hashable
 
 /-- The total number of bits of storage, including the implicit sign bit. -/
 @[expose]
-def FloatFormat.bitwidth (format : FloatFormat) : Nat :=
-  1 + format.exponent + format.mantissa
+def FloatFormat.bitwidth (format : FloatFormat) : Nat := 1 + format.exponent + format.mantissa
 
 /--
 The mantissa bits below the leading bit of the significand. This is the whole
@@ -59,9 +58,10 @@ explicitly maps to a model with one mantissa bit fewer. Such a model unpacks
 values correctly, but packs them one bit too narrow; see `ofUnpackedFloat`.
 -/
 @[expose]
-def FloatFormat.toLeanFormat (format : FloatFormat)
-    (hm : 0 < format.mantissaWithoutLeadingBit := by grind)
-    (he : 2 ≤ format.exponent := by grind) : _root_.Float.Model.Format where
+def FloatFormat.toLeanFormat
+    (format : FloatFormat)
+    (hm : 0 < format.mantissaWithoutLeadingBit := by grind) (he : 2 ≤ format.exponent := by grind)
+    : _root_.Float.Model.Format where
   exponentBits := format.exponent
   mantissaBitsWithoutImplicit := format.mantissaWithoutLeadingBit
   hm := hm
@@ -69,10 +69,9 @@ def FloatFormat.toLeanFormat (format : FloatFormat)
 
 @[simp]
 theorem FloatFormat.numBits_toLeanFormat_eq_bitwidth
-    (format : FloatFormat)
-    (hm : 0 < format.mantissaWithoutLeadingBit) (he : 2 ≤ format.exponent)
-    (hx : format.explicitLeadingBit = false) :
-    (format.toLeanFormat hm he).numBits = format.bitwidth := by
+    (format : FloatFormat) (hm : 0 < format.mantissaWithoutLeadingBit) (he : 2 ≤ format.exponent)
+    (hx : format.explicitLeadingBit = false)
+    : (format.toLeanFormat hm he).numBits = format.bitwidth := by
   simp [toLeanFormat, mantissaWithoutLeadingBit, hx, _root_.Float.Model.Format.numBits, bitwidth]
 
 /--
@@ -101,12 +100,10 @@ def ofNat (format : FloatFormat) (n : Nat) : FloatValue format :=
   .ofBits (BitVec.ofNat format.bitwidth n)
 
 /-- `+0.0`, the value all of whose bits are zero. -/
-def positiveZero (format : FloatFormat) : FloatValue format :=
-  .ofBits 0#_
+def positiveZero (format : FloatFormat) : FloatValue format := .ofBits 0#_
 
 /-- Whether the value is `+0.0`, i.e. all of its bits are zero. -/
-def isPositiveZero (value : FloatValue format) : Bool :=
-  value.toBits == 0#_
+def isPositiveZero (value : FloatValue format) : Bool := value.toBits == 0#_
 
 /-- The sign bit; `true` when the value is negative. -/
 def sign (value : FloatValue format) : Bool :=
@@ -128,7 +125,6 @@ def cast (h : format = format') (value : FloatValue format) : FloatValue format'
 instance : ToString (FloatValue format) where
   toString value := toString value.toBits
 
-
 open Float.Model (UnpackedFloat)
 /--
 Pack an `UnpackedFloat` into a format whose leading significand bit is implied.
@@ -137,46 +133,45 @@ This uses Lean's builtin floating point packing algorithm, but with `format`'s
 own bias instead of the default IEEE-based exponent bias. It is an adaptation
 of `UnpackedFloat.pack`. Use `ofUnpackedFloat`, which handles every format.
 -/
-private def ofUnpackedFloatImplicit (format : FloatFormat) (uf : UnpackedFloat)
-    (hm : 0 < format.mantissaWithoutLeadingBit) (he : 2 ≤ format.exponent)
-    (hx : format.explicitLeadingBit = false) : FloatValue format :=
+private def ofUnpackedFloatImplicit
+    (format : FloatFormat)
+    (uf : UnpackedFloat) (hm : 0 < format.mantissaWithoutLeadingBit) (he : 2 ≤ format.exponent)
+    (hx : format.explicitLeadingBit = false)
+    : FloatValue format :=
   .ofBits <| match uf with
-  | .notANumber =>
-    (UnpackedFloat.packedNaN format.toLeanFormat).cast (by simp [hx])
-  | .infinity s =>
-    (UnpackedFloat.packedInfinity format.toLeanFormat s).cast (by simp [hx])
-  | .zero s => (UnpackedFloat.packedZero format.toLeanFormat s).cast (by simp [hx])
-  | .finite s m e _ =>
-    let actualMantissaBits := m.log2
-    -- The floating point is stored mantissa * 2^exp without leading 1.
-    -- So we add `format.mantissa` to compensate.
-    let biasedExponent := (e + format.bias + format.mantissa).toNat
-    -- Overflow: the value is larger than the largest finite value of the
-    -- format. The all-ones exponent field is reserved for infinity when the
-    -- format has one, so the largest representable exponent field is
-    -- `2 ^ format.exponent - 2` there, and `2 ^ format.exponent - 1` in
-    -- formats without infinity.
-    if (if format.hasInf then biasedExponent + 1 else biasedExponent) ≥ 2 ^ format.exponent then
-      if format.hasInf then
-        (UnpackedFloat.packedInfinity format.toLeanFormat s).cast (by simp [hx])
-      else if format.hasNegZero then
-        -- NaN: the all-ones exponent and mantissa, with the sign of the value.
-        (UnpackedFloat.packComponents format.toLeanFormat s (-1#_) (-1#_)).cast (by simp [hx])
+    | .notANumber => (UnpackedFloat.packedNaN format.toLeanFormat).cast (by simp [hx])
+    | .infinity s => (UnpackedFloat.packedInfinity format.toLeanFormat s).cast (by simp [hx])
+    | .zero s => (UnpackedFloat.packedZero format.toLeanFormat s).cast (by simp [hx])
+    | .finite s m e _ =>
+      let actualMantissaBits := m.log2
+      -- The floating point is stored mantissa * 2^exp without leading 1.
+      -- So we add `format.mantissa` to compensate.
+      let biasedExponent := (e + format.bias + format.mantissa).toNat
+      -- Overflow: the value is larger than the largest finite value of the
+      -- format. The all-ones exponent field is reserved for infinity when the
+      -- format has one, so the largest representable exponent field is
+      -- `2 ^ format.exponent - 2` there, and `2 ^ format.exponent - 1` in
+      -- formats without infinity.
+      if (if format.hasInf then biasedExponent + 1 else biasedExponent) ≥ 2 ^ format.exponent then
+        if format.hasInf then
+          (UnpackedFloat.packedInfinity format.toLeanFormat s).cast (by simp [hx])
+        else if format.hasNegZero then
+          -- NaN: the all-ones exponent and mantissa, with the sign of the value.
+          (UnpackedFloat.packComponents format.toLeanFormat s (-1#_) (-1#_)).cast (by simp [hx])
+        else
+          -- No negative zero: the negative-zero pattern is repurposed as the NaN.
+          (UnpackedFloat.packedZero format.toLeanFormat .negative).cast (by simp [hx])
+      -- For normal floating point numbers, mantissa should start with a 1,
+      -- so actual mantissa bits is equal to mantissa bitwidth.
+      else if actualMantissaBits = format.mantissa then
+        let pf :=
+          UnpackedFloat.packComponents format.toLeanFormat s (BitVec.ofNat _ biasedExponent)
+            (BitVec.ofNat _ m)
+        pf.cast (by simp [hx])
       else
-        -- No negative zero: the negative-zero pattern is repurposed as the NaN.
-        (UnpackedFloat.packedZero format.toLeanFormat .negative).cast (by simp [hx])
-
-    -- For normal floating point numbers, mantissa should start with a 1,
-    -- so actual mantissa bits is equal to mantissa bitwidth.
-    else if actualMantissaBits = format.mantissa then
-      let pf := UnpackedFloat.packComponents format.toLeanFormat
-        s (BitVec.ofNat _ biasedExponent) (BitVec.ofNat _ m)
-      pf.cast (by simp [hx])
-
-    else
-      -- subnormal
-      let pf := UnpackedFloat.packComponents format.toLeanFormat s 0#_ (BitVec.ofNat _ m)
-      pf.cast (by simp [hx])
+        -- subnormal
+        let pf := UnpackedFloat.packComponents format.toLeanFormat s 0#_ (BitVec.ofNat _ m)
+        pf.cast (by simp [hx])
 
 /--
 Pack an `UnpackedFloat` into a format whose mantissa field stores the leading
@@ -185,12 +180,15 @@ significand is rounded to `format.mantissa` bits and stored whole, so a normal
 number has its top mantissa bit set; infinity and NaN set that bit as well, as
 x87 requires. Use `ofUnpackedFloat`, which handles every format.
 -/
-private def ofUnpackedFloatExplicit (format : FloatFormat) (uf : UnpackedFloat) : FloatValue format :=
+private def ofUnpackedFloatExplicit (format : FloatFormat) (uf : UnpackedFloat)
+    : FloatValue format :=
   let signBit : _root_.Float.Model.UnpackedFloat.Sign → BitVec 1
     | .negative => 1#1
     | .positive => 0#1
-  let pack (s : _root_.Float.Model.UnpackedFloat.Sign) (e : BitVec format.exponent) (m : BitVec format.mantissa) :
-      FloatValue format :=
+  let pack
+      (s : _root_.Float.Model.UnpackedFloat.Sign) (e : BitVec format.exponent)
+      (m : BitVec format.mantissa)
+      : FloatValue format :=
     .ofBits (signBit s ++ e ++ m)
   let leadingBit : BitVec format.mantissa := 1#format.mantissa <<< (format.mantissa - 1)
   match uf with
@@ -210,9 +208,11 @@ private def ofUnpackedFloatExplicit (format : FloatFormat) (uf : UnpackedFloat) 
 Pack an `UnpackedFloat` into `format`, whether its leading significand bit is
 implied or, as in x87 extended precision, stored explicitly.
 -/
-def ofUnpackedFloat (format : FloatFormat) (uf : UnpackedFloat)
-    (hm : 0 < format.mantissaWithoutLeadingBit := by grind)
-    (he : 2 ≤ format.exponent := by grind) : FloatValue format :=
+def ofUnpackedFloat
+    (format : FloatFormat)
+    (uf : UnpackedFloat)
+    (hm : 0 < format.mantissaWithoutLeadingBit := by grind) (he : 2 ≤ format.exponent := by grind)
+    : FloatValue format :=
   match hx : format.explicitLeadingBit with
   | true => ofUnpackedFloatExplicit format uf
   | false => ofUnpackedFloatImplicit format uf hm he hx
@@ -223,8 +223,8 @@ The value of `(-1)^negative * significand * 10^exponent` in `format`.
 Converts a base-10 float to the exact IEEE-754 bit pattern of `format`,
 using round-to-nearest, ties-to-even.
 -/
-def ofScientific (format : FloatFormat)
-    (negative : Bool) (significand : Nat) (exponent : Int) : FloatValue format :=
+def ofScientific (format : FloatFormat) (negative : Bool) (significand : Nat) (exponent : Int)
+    : FloatValue format :=
   if hty : format.mantissaWithoutLeadingBit = 0 ∨ format.exponent < 2 then
     .ofBits 0#_
   else
@@ -234,30 +234,65 @@ def ofScientific (format : FloatFormat)
 
 end FloatValue
 
-def FloatFormat.f16 : FloatFormat := { exponent := 5, mantissa := 10, bias := 15, canonicalName := "f16" }
-def FloatFormat.f32 : FloatFormat := { exponent := 8, mantissa := 23, bias := 127, canonicalName := "f32" }
-def FloatFormat.f64 : FloatFormat := { exponent := 11, mantissa := 52, bias := 1023, canonicalName := "f64" }
-def FloatFormat.bf16 : FloatFormat := { exponent := 8, mantissa := 7, bias := 127, canonicalName := "bf16" }
-def FloatFormat.f80 : FloatFormat :=
-  { exponent := 15, mantissa := 64, bias := 16383, explicitLeadingBit := true, canonicalName := "f80" }
-def FloatFormat.f128 : FloatFormat := { exponent := 15, mantissa := 112, bias := 16383, canonicalName := "f128" }
-def FloatFormat.f8E5M2 : FloatFormat := { exponent := 5, mantissa := 2, bias := 15, canonicalName := "f8E5M2" }
+def FloatFormat.f16 : FloatFormat := {
+  exponent := 5
+  mantissa := 10
+  bias := 15
+  canonicalName := "f16"
+}
+def FloatFormat.f32 : FloatFormat := {
+  exponent := 8
+  mantissa := 23
+  bias := 127
+  canonicalName := "f32"
+}
+def FloatFormat.f64 : FloatFormat := {
+  exponent := 11
+  mantissa := 52
+  bias := 1023
+  canonicalName := "f64"
+}
+def FloatFormat.bf16 : FloatFormat := {
+  exponent := 8
+  mantissa := 7
+  bias := 127
+  canonicalName := "bf16"
+}
+def FloatFormat.f80 : FloatFormat := {
+  exponent := 15
+  mantissa := 64
+  bias := 16383
+  explicitLeadingBit := true
+  canonicalName := "f80"
+}
+def FloatFormat.f128 : FloatFormat := {
+  exponent := 15
+  mantissa := 112
+  bias := 16383
+  canonicalName := "f128"
+}
+def FloatFormat.f8E5M2 : FloatFormat := {
+  exponent := 5
+  mantissa := 2
+  bias := 15
+  canonicalName := "f8E5M2"
+}
 
 -- FN (finite only). No infinity, non-standard NaN.
 def FloatFormat.f8E4M3FN : FloatFormat := {
-  exponent := 4,
-  mantissa := 3,
-  bias := 7,
-  hasInf := false,
+  exponent := 4
+  mantissa := 3
+  bias := 7
+  hasInf := false
   canonicalName := "f8E4M3FN"
 }
 
 -- UZ (unsigned zero). No -0.0, 0x80 repurposed as NaN.
 def FloatFormat.f8E4M3FNUZ : FloatFormat := {
-  exponent := 4,
-  mantissa := 3,
-  bias := 8,
-  hasInf := false,
-  hasNegZero := false,
+  exponent := 4
+  mantissa := 3
+  bias := 8
+  hasInf := false
+  hasNegZero := false
   canonicalName := "f8E4M3FNUZ"
 }

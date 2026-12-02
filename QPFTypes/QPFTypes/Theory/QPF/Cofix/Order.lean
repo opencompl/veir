@@ -58,8 +58,7 @@ universe u v
 
 variable {n : Nat} {F : TypeVec.{u} (n + 1) → Type u} [q : QPF F] {α : TypeVec.{u} n}
 /-- A bottom shape for `F` yields one for the underlying polynomial functor. -/
-instance instHasBotP [HasBot F α] : HasBot q.P α :=
-  ⟨QPF.repr (botShape : F (α ::: PUnit))⟩
+instance instHasBotP [HasBot F α] : HasBot q.P α := ⟨QPF.repr (botShape : F (α ::: PUnit))⟩
 
 /-! ## `Cofix.repr` as an order embedding -/
 
@@ -67,24 +66,27 @@ theorem Cofix.repr_injective : Function.Injective (Cofix.repr : Cofix F α → q
   intro x y h
   rw [← Cofix.abs_repr x, ← Cofix.abs_repr y, h]
 
-/-- One step of `Cofix.repr`. This is the bridge between the two destructors: the M-type's
-`M.dest` on the representative, and `Cofix`'s own `Cofix.dest`. -/
-theorem Cofix.dest_repr (y : Cofix F α) :
-    M.dest q.P (Cofix.repr y) = (TypeVec.id ::: Cofix.repr) <$$> QPF.repr (Cofix.dest y) := by
+/--
+One step of `Cofix.repr`. This is the bridge between the two destructors: the M-type's
+`M.dest` on the representative, and `Cofix`'s own `Cofix.dest`.
+-/
+theorem Cofix.dest_repr (y : Cofix F α)
+    : M.dest q.P (Cofix.repr y) = (TypeVec.id ::: Cofix.repr) <$$> QPF.repr (Cofix.dest y) := by
   rw [Cofix.repr, M.dest_corec]
   rfl
 
-theorem Cofix.dest_abs (m : q.P.M α) :
-    Cofix.dest (Cofix.abs m : Cofix F α)
+theorem Cofix.dest_abs (m : q.P.M α)
+    : Cofix.dest (Cofix.abs m : Cofix F α)
       = (TypeVec.id ::: Cofix.abs) <$$> QPF.abs (M.dest q.P m) :=
   rfl
 
 /-! ## The order on `Cofix` -/
 
-/-- The order on `Cofix F α`: `x` approximates `y` when their canonical M-type
-representatives do. -/
-abbrev Cofix.le [HasBot F α] (x y : Cofix F α) : Prop :=
-  M.le q.P (Cofix.repr x) (Cofix.repr y)
+/--
+The order on `Cofix F α`: `x` approximates `y` when their canonical M-type
+representatives do.
+-/
+abbrev Cofix.le [HasBot F α] (x y : Cofix F α) : Prop := M.le q.P (Cofix.repr x) (Cofix.repr y)
 
 instance Cofix.instPartialOrder [HasBot F α] : PartialOrder (Cofix F α) where
   rel := Cofix.le
@@ -93,8 +95,8 @@ instance Cofix.instPartialOrder [HasBot F α] : PartialOrder (Cofix F α) where
   rel_antisymm h₁ h₂ := Cofix.repr_injective (M.le_antisymm q.P h₁ h₂)
 
 @[simp]
-theorem Cofix.rel_eq [HasBot F α] (x y : Cofix F α) :
-    (x ⊑ y) ↔ (Cofix.repr x) ⊑ (Cofix.repr y) := by
+theorem Cofix.rel_eq [HasBot F α] (x y : Cofix F α)
+    : (x ⊑ y) ↔ (Cofix.repr x) ⊑ (Cofix.repr y) := by
   rfl
 
 variable (F α) in
@@ -108,9 +110,8 @@ class Cofix.ReprChainClosed extends HasBot F α where
   equivalence class of must itself be the representative of another equivalence
   class.
   -/
-  csup_mem (c : q.P.M α → Prop) (hc : chain c)
-    (h : ∀ m, c m → ∃ x : Cofix F α, x.repr = m) :
-    ∃ x : Cofix F α, x.repr = M.csup q.P c
+  csup_mem (c : q.P.M α → Prop) (hc : chain c) (h : ∀ m, c m → ∃ x : Cofix F α, x.repr = m)
+    : ∃ x : Cofix F α, x.repr = M.csup q.P c
 
 instance [HasBot F α] [IsPolynomial F] : Cofix.ReprChainClosed F α where
   csup_mem c _ _ := ⟨Cofix.abs (M.csup q.P c), Cofix.repr_abs _⟩
@@ -118,19 +119,20 @@ instance [HasBot F α] [IsPolynomial F] : Cofix.ReprChainClosed F α where
 /-! ## The bottom element -/
 
 /-- The least element of `Cofix F α`. -/
-def Cofix.bot (F : TypeVec.{u} (n + 1) → Type u) [q : QPF F] {α : TypeVec.{u} n}
-    [HasBot F α] : Cofix F α :=
+def Cofix.bot (F : TypeVec.{u} (n + 1) → Type u) [q : QPF F] {α : TypeVec.{u} n} [HasBot F α]
+    : Cofix F α :=
   Cofix.abs (M.bot q.P)
 
-theorem Cofix.repr_bot [Cofix.ReprChainClosed F α] :
-    (bot F (α := α)).repr = M.bot q.P := by
-  obtain ⟨z, hz⟩ := Cofix.ReprChainClosed.csup_mem (F := F) (α := α) (fun _ => False)
-    (fun _ _ h => h.elim) (fun _ h => h.elim)
+theorem Cofix.repr_bot [Cofix.ReprChainClosed F α] : (bot F (α := α)).repr = M.bot q.P := by
+  obtain ⟨z, hz⟩ :=
+    Cofix.ReprChainClosed.csup_mem (F := F) (α := α)
+      (fun _ => False)
+      (fun _ _ h => h.elim)
+      (fun _ h => h.elim)
   rw [M.csup_eq_bot q.P (by simp)] at hz
   rw [bot, ← hz, Cofix.abs_repr, hz]
 
-theorem Cofix.bot_le [Cofix.ReprChainClosed F α] (y : Cofix F α) :
-    bot F ⊑ y := by
+theorem Cofix.bot_le [Cofix.ReprChainClosed F α] (y : Cofix F α) : bot F ⊑ y := by
   rw [Cofix.rel_eq, Cofix.repr_bot]
   exact M.bot_le q.P _
 
@@ -140,15 +142,15 @@ theorem Cofix.bot_le [Cofix.ReprChainClosed F α] (y : Cofix F α) :
 The CCPO instance on `Cofix F α`, which enables the definition of functions via
 `partial_fixpoint`.
 -/
-instance (priority := default + 100) Cofix.instCCPO
-    [Cofix.ReprChainClosed F α] : CCPO (Cofix F α) where
+instance (priority := default + 100) Cofix.instCCPO [Cofix.ReprChainClosed F α]
+    : CCPO (Cofix F α) where
   has_csup {c} hc := by
     let c' := fun m => ∃ m', c m' ∧ Cofix.repr m' = m
     have hc' : chain c' := by
       rintro _ _ ⟨x, hx, rfl⟩ ⟨y, hy, rfl⟩
       exact hc _ _ hx hy
-    obtain ⟨z, hz⟩ := Cofix.ReprChainClosed.csup_mem c' hc'
-      (by rintro _ ⟨x, -, rfl⟩; exact ⟨x, rfl⟩)
+    obtain ⟨z, hz⟩ :=
+      Cofix.ReprChainClosed.csup_mem c' hc' (by rintro _ ⟨x, -, rfl⟩; exact ⟨x, rfl⟩)
     exists z
     intro x
     rw [Cofix.rel_eq, hz, M.csup_spec q.P hc']
@@ -167,50 +169,62 @@ feeds. They are the `Cofix` analogues of the reference's `CoInd.le_unfold` and
 -/
 
 /-- Every value decomposes as `⟨a, splitFun fd g⟩` under `QPF.repr ∘ Cofix.dest`. -/
-theorem Cofix.exists_repr_dest (x : Cofix F α) :
-    ∃ (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (g : q.P.last.B a → Cofix F α),
+theorem Cofix.exists_repr_dest (x : Cofix F α)
+    : ∃ (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (g : q.P.last.B a → Cofix F α),
       QPF.repr (Cofix.dest x) = ⟨a, splitFun fd g⟩ := by
   rcases h : QPF.repr (Cofix.dest x) with ⟨a, hf⟩
   exact ⟨a, dropFun hf, lastFun hf, by rw [split_dropFun_lastFun]⟩
 
-/-- Transfer a decomposition of `QPF.repr (Cofix.dest x)` to one of
-`M.dest (Cofix.repr x)`. -/
-theorem Cofix.dest_repr_split {x : Cofix F α} {a : q.P.A}
-    {fd : q.P.drop.B a ⟹ α} {g : q.P.last.B a → Cofix F α}
-    (h : QPF.repr (Cofix.dest x) = ⟨a, splitFun fd g⟩) :
-    M.dest q.P (Cofix.repr x) = ⟨a, splitFun fd (fun i => Cofix.repr (g i))⟩ := by
+/--
+Transfer a decomposition of `QPF.repr (Cofix.dest x)` to one of
+`M.dest (Cofix.repr x)`.
+-/
+theorem Cofix.dest_repr_split
+    {x : Cofix F α} {a : q.P.A} {fd : q.P.drop.B a ⟹ α} {g : q.P.last.B a → Cofix F α}
+    (h : QPF.repr (Cofix.dest x) = ⟨a, splitFun fd g⟩)
+    : M.dest q.P (Cofix.repr x) = ⟨a, splitFun fd (fun i => Cofix.repr (g i))⟩ := by
   erw [Cofix.dest_repr, h, MvPFunctor.appendFun_map_splitFun, id_comp]
   rfl
 
-/-- One coinductive step of the order, stated with `Cofix.dest` rather than with the
+/--
+One coinductive step of the order, stated with `Cofix.dest` rather than with the
 M-type's destructor: `x` is `⊥`, or `x` and `y` have the same shape and the same
-non-recursive content, and their children are related by `pred`. -/
-def Cofix.LeStep [HasBot F α] (pred : Cofix F α → Cofix F α → Prop)
-    (x y : Cofix F α) : Prop :=
-  x = Cofix.bot F ∨
-    ∃ (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (g g' : q.P.last.B a → Cofix F α),
-      QPF.repr (Cofix.dest x) = ⟨a, splitFun fd g⟩ ∧
-      QPF.repr (Cofix.dest y) = ⟨a, splitFun fd g'⟩ ∧
-      ∀ i, pred (g i) (g' i)
+non-recursive content, and their children are related by `pred`.
+-/
+def Cofix.LeStep [HasBot F α] (pred : Cofix F α → Cofix F α → Prop) (x y : Cofix F α) : Prop :=
+  x = Cofix.bot F
+    ∨ ∃ (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (g g' : q.P.last.B a → Cofix F α),
+      QPF.repr (Cofix.dest x) = ⟨a, splitFun fd g⟩ ∧ QPF.repr (Cofix.dest y) = ⟨a, splitFun fd g'⟩
+        ∧ ∀ i, pred (g i) (g' i)
 
-/-- Coinduction for `⊑`: a relation closed under `Cofix.LeStep` is contained in the
-order. -/
-theorem Cofix.le_coinduct [Cofix.ReprChainClosed F α]
-    (pred : Cofix F α → Cofix F α → Prop)
-    (step : ∀ x y, pred x y → Cofix.LeStep pred x y)
-    {x y : Cofix F α} (h : pred x y) : x ⊑ y := by
+/--
+Coinduction for `⊑`: a relation closed under `Cofix.LeStep` is contained in the
+order.
+-/
+theorem Cofix.le_coinduct
+    [Cofix.ReprChainClosed F α]
+    (pred : Cofix F α → Cofix F α → Prop) (step : ∀ x y, pred x y → Cofix.LeStep pred x y)
+    {x y : Cofix F α} (h : pred x y)
+    : x ⊑ y := by
   rw [Cofix.rel_eq]
   let R (u v) := ∃ x y, pred x y ∧ u = Cofix.repr x ∧ v = Cofix.repr y
   apply M.le.coinduct q.P R ?_ _ _ ⟨x, y, h, rfl, rfl⟩
   rintro _ _ ⟨x, y, hp, rfl, rfl⟩
   rcases step _ _ hp with rfl | ⟨a, fd, g, g', hx, hy, h₃⟩
   · exact Or.inl Cofix.repr_bot
-  · exact Or.inr ⟨a, fd, _, _, Cofix.dest_repr_split hx, Cofix.dest_repr_split hy,
-      fun i => ⟨g i, g' i, h₃ i, rfl, rfl⟩⟩
+  · exact Or.inr ⟨
+      a,
+      fd,
+      _,
+      _,
+      Cofix.dest_repr_split hx,
+      Cofix.dest_repr_split hy,
+      fun i => ⟨g i, g' i, h₃ i, rfl, rfl⟩
+    ⟩
 
 /-- The converse of `Cofix.le_coinduct`: the order itself satisfies one step. -/
-theorem Cofix.le_step [Cofix.ReprChainClosed F α] {x y : Cofix F α}
-    (h : x ⊑ y) : Cofix.LeStep (· ⊑ ·) x y := by
+theorem Cofix.le_step [Cofix.ReprChainClosed F α] {x y : Cofix F α} (h : x ⊑ y)
+    : Cofix.LeStep (· ⊑ ·) x y := by
   obtain ⟨a, fd, g, hx⟩ := Cofix.exists_repr_dest x
   rw [Cofix.rel_eq] at h
   rcases M.le_dest q.P h (Cofix.dest_repr_split hx) with hb | ⟨k', hy, h₃⟩
@@ -224,7 +238,6 @@ theorem Cofix.le_step [Cofix.ReprChainClosed F α] {x y : Cofix F α}
     subst k'
     exact Or.inr ⟨a, fd, g, g', hx, hy', fun i => h₃ i⟩
 
-
 /-! ## Monotonicity of the constructor
 
 `partial_fixpoint` discharges its monotonicity side conditions with the lemmas tagged
@@ -235,15 +248,17 @@ instantiates to — compare `tau_mono` and `vis_mono` in the reference's
 -/
 
 @[partial_fixpoint_monotone]
-theorem Cofix.mk_mono {γ : Type v} [PartialOrder γ]
-    [HasBot F α] [IsPolynomial F]
-    (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (fl : γ → q.P.last.B a → Cofix F α)
-    (hfl : monotone fl) :
-    monotone (fun x => Cofix.mk (QPF.abs ⟨a, splitFun fd (fl x)⟩) : γ → Cofix F α) := by
+theorem Cofix.mk_mono
+    {γ : Type v} [PartialOrder γ] [HasBot F α] [IsPolynomial F]
+    (a : q.P.A) (fd : q.P.drop.B a ⟹ α) (fl : γ → q.P.last.B a → Cofix F α) (hfl : monotone fl)
+    : monotone (fun x => Cofix.mk (QPF.abs ⟨a, splitFun fd (fl x)⟩) : γ → Cofix F α) := by
   intro x y hxy
   rw [Cofix.rel_eq]
-  refine M.le.step q.P (f := fd) (g := fun i => Cofix.repr (fl x i))
-    (g' := fun i => Cofix.repr (fl y i)) ?_ ?_ fun i => hfl x y hxy i
+  refine M.le.step q.P (f := fd)
+    (g := fun i => Cofix.repr (fl x i))
+    (g' := fun i => Cofix.repr (fl y i))
+    ?_ ?_
+    fun i => hfl x y hxy i
   · erw [Cofix.dest_repr, Cofix.dest_mk, IsPolynomial.repr_abs]
     set_option backward.isDefEq.respectTransparency false in
     simp only [MvPFunctor.map_eq, appendFun_comp_splitFun, id_comp, Function.comp_def]
@@ -253,20 +268,24 @@ theorem Cofix.mk_mono {γ : Type v} [PartialOrder γ]
     simp only [MvPFunctor.map_eq, appendFun_comp_splitFun, id_comp, Function.comp_def]
     rfl
 
-/-- `Cofix.mk_mono`, stated at the level of `F` instead of its polynomial functor: a fixed
+/--
+`Cofix.mk_mono`, stated at the level of `F` instead of its polynomial functor: a fixed
 layer `s`, whose recursive positions `ι` are filled in monotonically. A concrete constructor,
 such as `cons x xs = Cofix.mk (.inr (x, xs))`, is (definitionally) of this form with
-`ι := PUnit`, so its monotonicity lemma is a direct instance. -/
-theorem Cofix.mk_map_mono {γ : Type v} [PartialOrder γ]
-    [HasBot F α] [IsPolynomial F] {ι : Type u}
-    (s : F (α ::: ι)) (f : γ → ι → Cofix F α) (hf : monotone f) :
-    monotone (fun x => Cofix.mk ((TypeVec.id ::: f x) <$$> s)) := by
+`ι := PUnit`, so its monotonicity lemma is a direct instance.
+-/
+theorem Cofix.mk_map_mono
+    {γ : Type v} [PartialOrder γ] [HasBot F α] [IsPolynomial F]
+    {ι : Type u} (s : F (α ::: ι)) (f : γ → ι → Cofix F α) (hf : monotone f)
+    : monotone (fun x => Cofix.mk ((TypeVec.id ::: f x) <$$> s)) := by
   rcases h : QPF.repr s with ⟨a, g⟩
   obtain rfl : s = QPF.abs ⟨a, g⟩ := by rw [← h, QPF.abs_repr]
   obtain ⟨gd, gl, rfl⟩ : ∃ gd gl, g = splitFun gd gl :=
     ⟨dropFun g, lastFun g, (split_dropFun_lastFun g).symm⟩
-  have key : ∀ x, (TypeVec.id ::: f x) <$$> (QPF.abs ⟨a, splitFun gd gl⟩ : F (α ::: ι))
-      = QPF.abs (⟨a, splitFun gd (fun i => f x (gl i))⟩ : q.P (α ::: Cofix F α)) := by
+  have key
+      : ∀ x,
+        (TypeVec.id ::: f x) <$$> (QPF.abs ⟨a, splitFun gd gl⟩ : F (α ::: ι))
+          = QPF.abs (⟨a, splitFun gd (fun i => f x (gl i))⟩ : q.P (α ::: Cofix F α)) := by
     intro x
     erw [← abs_map, MvPFunctor.map_eq, appendFun_comp_splitFun, id_comp]
     rfl

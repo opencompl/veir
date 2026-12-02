@@ -11,17 +11,17 @@ public section
 namespace Veir
 
 /--
-  The type-erased representation of a value used by interpretation and
-  compile-time evaluation.
+The type-erased representation of a value used by interpretation and
+compile-time evaluation.
 -/
 inductive RuntimeValue where
-| int (bitwidth : Nat) (value : Data.LLVM.Int bitwidth)
-| byte (bitwidth : Nat) (value : Data.LLVM.Byte bitwidth)
-| float (type : FloatType) (value : Data.Float.FloatValue type.format)
-| addr (value : Data.LLVM.Ptr)
-| reg (value : Data.RISCV.Reg)
-/-- A canonical natural-number representative in the field identified by `fieldType`. -/
-| felt (fieldType : FeltType) (value : Nat)
+  | int (bitwidth : Nat) (value : Data.LLVM.Int bitwidth)
+  | byte (bitwidth : Nat) (value : Data.LLVM.Byte bitwidth)
+  | float (type : FloatType) (value : Data.Float.FloatValue type.format)
+  | addr (value : Data.LLVM.Ptr)
+  | reg (value : Data.RISCV.Reg)
+  /-- A canonical natural-number representative in the field identified by `fieldType`. -/
+  | felt (fieldType : FeltType) (value : Nat)
 deriving Inhabited, BEq, DecidableEq
 
 instance : ToString RuntimeValue where
@@ -34,9 +34,9 @@ instance : ToString RuntimeValue where
     | .felt fieldType val => s!"{val} : {fieldType}"
 
 /--
-  Whether a runtime value is wholly poison. A `byte` is wholly poison when
-  every one of its bits is, matching the value that `getPoisonForType`
-  constructs.
+Whether a runtime value is wholly poison. A `byte` is wholly poison when
+every one of its bits is, matching the value that `getPoisonForType`
+constructs.
 -/
 def RuntimeValue.isPoison : RuntimeValue → Bool
   | .int _ .poison => true
@@ -45,8 +45,8 @@ def RuntimeValue.isPoison : RuntimeValue → Bool
   | _ => false
 
 /--
-  The wholly-poisoned `RuntimeValue` of type `ty`, for the types that have one.
-  Used to materialize a result for an operation whose evaluation triggers UB.
+The wholly-poisoned `RuntimeValue` of type `ty`, for the types that have one.
+Used to materialize a result for an operation whose evaluation triggers UB.
 -/
 def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
   match ty.val with
@@ -56,9 +56,9 @@ def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
   | _ => none
 
 /--
-  How the control flow should proceed after interpreting a terminator.
-  - `return` indicates that the current block should return with the given values.
-  - `branch` indicates that the interpreter should jump to another block
+How the control flow should proceed after interpreting a terminator.
+- `return` indicates that the current block should return with the given values.
+- `branch` indicates that the interpreter should jump to another block
 -/
 inductive ControlFlowAction where
   | return (vals : Array RuntimeValue)

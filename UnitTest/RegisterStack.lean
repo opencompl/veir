@@ -1,4 +1,5 @@
 module
+
 import Veir.Passes.RegisterAllocation.RegisterStack
 meta import Veir.Passes.RegisterAllocation.RegisterStack
 
@@ -16,8 +17,8 @@ open Veir
 #guard Id.run do
   let (first, stack) := (default : RegisterStack .int).pop
   let (second, stack) := stack.pop
-  return first.index == some (-1) && second.index == some (-2) &&
-    stack.next == 2 && stack.free.isEmpty
+  return first.index == some (-1) && second.index == some (-2) && stack.next == 2
+    && stack.free.isEmpty
 
 /- Registers that are pushed on the stack are reused -/
 #guard Id.run do
@@ -27,8 +28,8 @@ open Veir
   let (reusedSecond, stack) := stack.pop
   let (reusedFirst, stack) := stack.pop
   let (fresh, stack) := stack.pop
-  return reusedSecond == second && reusedFirst == first &&
-    fresh.index == some (-3) && stack.next == 3 && stack.free.isEmpty
+  return reusedSecond == second && reusedFirst == first && fresh.index == some (-3)
+    && stack.next == 3 && stack.free.isEmpty
 
 /- A stack hands out registers of its own class, both fresh and reused -/
 #guard (default : RegisterStack .int).pop.1 == RegisterType.mk .int (some (-1))

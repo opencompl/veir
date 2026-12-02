@@ -19,7 +19,8 @@ The first stage also evaluates literal `Nat` and `Int` arithmetic, which dischar
 conditions of lemmas such as `BitVec.le_toInt_iff_sle`. These simprocs are passed explicitly,
 because builtin simprocs cannot be added to the `veir_bv_normalize` simp set.
 -/
-@[expose] macro "veir_bv_normalize" : tactic =>
+@[expose]
+macro "veir_bv_normalize" : tactic =>
   `(tactic| ((
       simp -failIfUnchanged only [veir_bv_normalize, Nat.reduceSub, Int.reducePow, Int.reduceNeg,
         Int.reduceLE, Int.reduceLT] <;>
@@ -36,17 +37,17 @@ We should figure out which ones, and add just those to `veir_bv_normalize_post`.
 Veir types into a form suitable for bitblasting, via `veir_bv_normalize`, and
 then calls `bv_decide` to automatically close the goal.
 -/
-@[expose] macro "veir_bv_decide" : tactic =>
+@[expose]
+macro "veir_bv_decide" : tactic =>
   `(tactic| ((veir_bv_normalize <;> bv_decide (config := { timeout := 300 }))))
 
-attribute [veir_bv_normalize] Bool.false_eq_true false_and or_self decide_false
-  dite_eq_ite Bool.ite_false_right Bool.and_true implies_true
-  BitVec.truncate_eq_setWidth BitVec.setWidth_eq forall_const true_and
-  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false Bool.ite_true_left
-  BitVec.not_le Nat.sub_zero Bool.decide_or Bool.decide_eq_true
-  Bool.or_eq_false_iff decide_eq_false_iff_not and_imp
+attribute [veir_bv_normalize]
+  Bool.false_eq_true false_and or_self decide_false dite_eq_ite Bool.ite_false_right Bool.and_true
+  implies_true BitVec.truncate_eq_setWidth BitVec.setWidth_eq forall_const true_and
+  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false Bool.ite_true_left BitVec.not_le Nat.sub_zero
+  Bool.decide_or Bool.decide_eq_true Bool.or_eq_false_iff decide_eq_false_iff_not and_imp
   BitVec.udiv_eq
 
-attribute [veir_bv_normalize_post] dite_eq_ite Bool.ite_true_left Bool.decide_or
-  Bool.decide_eq_true Bool.or_eq_false_iff decide_eq_false_iff_not
-  BitVec.not_le and_imp Bool.false_eq_true implies_true Decidable.not_not
+attribute [veir_bv_normalize_post]
+  dite_eq_ite Bool.ite_true_left Bool.decide_or Bool.decide_eq_true Bool.or_eq_false_iff
+  decide_eq_false_iff_not BitVec.not_le and_imp Bool.false_eq_true implies_true Decidable.not_not

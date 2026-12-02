@@ -29,8 +29,8 @@ private def isArtifact : GMIR → Bool
   | _ => false
 
 /-- Whether an operand of `op` is the result of a gMIR operation that is not legal yet. -/
-private def hasIllegalSource (info : LegalizerInfo) (ctx : IRContext OpCode) (op : OperationPtr) :
-    Bool :=
+private def hasIllegalSource (info : LegalizerInfo) (ctx : IRContext OpCode) (op : OperationPtr)
+    : Bool :=
   (op.getOperands! ctx).any fun
     | .opResult result =>
       match toDialect? GMIR (result.op.getOpType! ctx) with
@@ -46,28 +46,32 @@ other instructions before it combines artifacts, and only legalizes the artifact
 Legalizing the source first may turn it into an artifact that the artifact combiner folds away,
 e.g. widening a `g_icmp` under a `g_zext` leaves `g_zext (g_trunc (g_icmp))`.
 -/
-private def legalizeInstrStep (info : LegalizerInfo) : LocalRewritePattern OpCode :=
-  fun ctx op => do
-    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw) | return (ctx, none)
-    if isArtifact opcode && hasIllegalSource info ctx.raw op then return (ctx, none)
-    let pattern? : Option (LocalRewritePattern OpCode) := match info.getAction ctx.raw op opcode with
-      | .widenScalar typeIdx width => widenScalar? opcode typeIdx width
-      | .narrowScalar typeIdx width =>
-        (narrowScalar? opcode typeIdx width).map Puddle.Pattern.interpret
-      | .lower => (lower? opcode).map Puddle.Pattern.interpret
-      | .custom => (info.legalizeCustom opcode).map Puddle.Pattern.interpret
-      | .legal | .unsupported => none
-    let some pattern := pattern? | return (ctx, none)
-    pattern ctx op
+private def legalizeInstrStep (info : LegalizerInfo)
+    : LocalRewritePattern OpCode := fun ctx op => do
+  let some opcode := toDialect? GMIR (op.getOpType! ctx.raw)
+    | return (ctx, none)
+  if isArtifact opcode && hasIllegalSource info ctx.raw op then return (ctx, none)
+  let pattern? : Option (LocalRewritePattern OpCode) :=
+    match info.getAction ctx.raw op opcode with
+    | .widenScalar typeIdx width => widenScalar? opcode typeIdx width
+    | .narrowScalar typeIdx width =>
+      (narrowScalar? opcode typeIdx width).map Puddle.Pattern.interpret
+    | .lower => (lower? opcode).map Puddle.Pattern.interpret
+    | .custom => (info.legalizeCustom opcode).map Puddle.Pattern.interpret
+    | .legal | .unsupported => none
+  let some pattern := pattern?
+    | return (ctx, none)
+  pattern ctx op
 
 /-- Combines the artifact `op` away with the first `tryCombineInstruction` pattern that applies. -/
-private def combineArtifactStep : LocalRewritePattern OpCode :=
-  fun ctx op => do
-    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw) | return (ctx, none)
-    go op (tryCombineInstruction opcode) ctx
+private def combineArtifactStep : LocalRewritePattern OpCode := fun ctx op => do
+  let some opcode := toDialect? GMIR (op.getOpType! ctx.raw)
+    | return (ctx, none)
+  go op (tryCombineInstruction opcode) ctx
 where
-  go (op : OperationPtr) : List (Puddle.Pattern OpCode) → WfIRContext OpCode →
-      Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr))
+  go (op : OperationPtr)
+      : List (Puddle.Pattern OpCode) → WfIRContext OpCode
+        → Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr))
     | [], ctx => some (ctx, none)
     | pattern :: patterns, ctx =>
       match pattern.interpret ctx op with
@@ -75,9 +79,10 @@ where
       | result => result
 
 /-- The error message when `action` cannot legalize `name`, whose type groups have `types`. -/
-private def illegalReason (name : String) (types : Array TypeAttr) (action : LegalizeAction) :
-    String :=
-  let reason := match action, types.find? fun type => (LLT.ofType? type).isNone with
+private def illegalReason (name : String) (types : Array TypeAttr) (action : LegalizeAction)
+    : String :=
+  let reason :=
+    match action, types.find? fun type => (LLT.ofType? type).isNone with
     | .widenScalar (.type idx) _, _ => s!"widening type group {idx} is not implemented"
     | .narrowScalar (.type idx) _, _ => s!"narrowing type group {idx} is not implemented"
     | .lower, _ => "the lowering is not implemented"
@@ -89,13 +94,12 @@ private def illegalReason (name : String) (types : Array TypeAttr) (action : Leg
 /-! ## Block arguments -/
 
 /-- The action for a block argument of type `type`, or `none` if it has no low-level type. -/
-private def blockArgumentAction? (info : LegalizerInfo) (type : TypeAttr) :
-    Option LegalizeAction :=
+private def blockArgumentAction? (info : LegalizerInfo) (type : TypeAttr) : Option LegalizeAction :=
   (LegalityQuery.ofTypes? #[type] ()).map info.getBlockArgumentAction
 
 /--
-  The blocks in the functions under `root` that a branch jumps to. Only their arguments are phis:
-  the arguments of an entry block are the parameters of the function.
+The blocks in the functions under `root` that a branch jumps to. Only their arguments are phis:
+the arguments of an entry block are the parameters of the function.
 -/
 private def phiBlocks (ctx : IRContext OpCode) (root : OperationPtr) : List BlockPtr := Id.run do
   let mut blocks := []
@@ -107,22 +111,25 @@ private def phiBlocks (ctx : IRContext OpCode) (root : OperationPtr) : List Bloc
   return blocks.reverse
 
 /-- Widens the block arguments in the functions under `root` as the block-argument rules ask. -/
-private def legalizeBlockArguments (info : LegalizerInfo) (ctx : WfIRContext OpCode)
-    (root : OperationPtr) : Except String (WfIRContext OpCode) :=
+private def legalizeBlockArguments
+    (info : LegalizerInfo) (ctx : WfIRContext OpCode) (root : OperationPtr)
+    : Except String (WfIRContext OpCode) :=
   (phiBlocks ctx.raw root).foldlM (init := ctx) fun ctx block => do
-    let args := (block.getArguments! ctx.raw).toList.zipIdx.filterMap fun (arg, i) => do
-      let .widenScalar (.type 0) width ← blockArgumentAction? info (arg.getType! ctx.raw) | none
-      return (i, width)
+    let args :=
+      (block.getArguments! ctx.raw).toList.zipIdx.filterMap fun (arg, i) => do
+        let .widenScalar (.type 0) width ← blockArgumentAction? info (arg.getType! ctx.raw)
+          | none
+        return (i, width)
     if args.isEmpty then return ctx
     let some ctx := widenBlockArguments block args ctx
       | throw "unable to widen a block argument: a predecessor is not a branch"
     return ctx
 
 /-- Fails if a block argument that is a phi is not legal. -/
-private def checkBlockArguments (info : LegalizerInfo) (ctx : IRContext OpCode) :
-    Except String Unit :=
+private def checkBlockArguments (info : LegalizerInfo) (ctx : IRContext OpCode)
+    : Except String Unit :=
   ctx.forBlocksDepM fun block _ => do
-    if !block.hasPredecessor! ctx then return
+    if ! block.hasPredecessor! ctx then return
     for arg in block.getArguments! ctx do
       let type := arg.getType! ctx
       match blockArgumentAction? info type with
@@ -133,19 +140,21 @@ private def checkBlockArguments (info : LegalizerInfo) (ctx : IRContext OpCode) 
 Legalizes the block arguments and all GMIR operations in the functions under `root`. Fails if one of
 them remains illegal.
 -/
-def legalize (info : LegalizerInfo) (ctx : WfIRContext OpCode) (root : OperationPtr) :
-    Except String (WfIRContext OpCode) := do
+def legalize (info : LegalizerInfo) (ctx : WfIRContext OpCode) (root : OperationPtr)
+    : Except String (WfIRContext OpCode) := do
   let ctx ← info.legalizeBlockArguments ctx root
   -- As in LLVM, an artifact is combined before it is legalized.
   -- TODO: Use a proper worklist for artifacts.
-  let pattern := RewritePattern.GreedyRewritePattern
-    #[.fromLocalRewrite combineArtifactStep, .fromLocalRewrite info.legalizeInstrStep]
+  let pattern :=
+    RewritePattern.GreedyRewritePattern
+      #[.fromLocalRewrite combineArtifactStep, .fromLocalRewrite info.legalizeInstrStep]
   let some ctx := RewritePattern.applyToFunctions pattern ctx root
     | throw "error while applying legalization"
   -- The greedy rewriter does not report the operations it could not rewrite, so we check the
   -- legality of every operation afterwards.
   ctx.raw.forOpsDepM fun op _ => do
-    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw) | return
+    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw)
+      | return
     match info.getAction ctx.raw op opcode with
     | .legal => pure ()
     | action =>

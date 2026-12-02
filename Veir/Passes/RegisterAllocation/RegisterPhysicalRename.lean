@@ -25,7 +25,7 @@ code than llc until copies are coalesced.
 Assignment uses the values collected during backward allocation, without walking the IR again.
 -/
 
-structure Assignment (cls: RegisterClass) where
+structure Assignment (cls : RegisterClass) where
   /-- Physical registers not handed out yet in allocation order. -/
   pool : List Nat
   /-- Mapping from virtual register to its assigned physical register. -/
@@ -45,8 +45,8 @@ def assign {cls : RegisterClass} (a : Assignment cls) (v : Int) : Option (Nat ×
 end Assignment
 
 /-- Map the virtual registers in the function's collected values to physical registers. -/
-public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr) :
-    Except String (WfIRContext OpCode) := do
+public def renameToPhysicalRegisters (ctx : WfIRContext OpCode) (values : List ValuePtr)
+    : Except String (WfIRContext OpCode) := do
   let mut assignment : Assignment .int := { pool := availableRegisters ctx values }
   let available := assignment.pool.length
   let mut ctx := ctx
