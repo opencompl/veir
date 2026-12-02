@@ -26,8 +26,11 @@ LLC_TARGET_FLAGS = (f"-mtriple={TRIPLE}", f"-mattr={FEATURES}", f"-target-abi={A
 # QEMU's rv64 CPU enables C by default; disable it so compressed instructions trap.
 QEMU_CPU = "rv64,c=false," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
 
-# Programs linked against system libraries must allow their compressed code.
-QEMU_LIBC_CPU = "rv64," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
+# Programs linked against system libraries must allow whatever those libraries were
+# built for: compressed code at least, and on newer distributions (e.g. Ubuntu
+# 26.04's riscv64 glibc) the whole RVA23 profile, vector instructions included.
+# The rva23u64 CPU, a superset of rv64's defaults, covers both.
+QEMU_LIBC_CPU = "rva23u64," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
 # The Lima VM that runs QEMU on macOS, where qemu-riscv64 doesn't exist.
 RISCV_VM = "rv64"
 # Runs the ELF read from stdin, so that the VM needn't see the file; $1 is the -cpu
