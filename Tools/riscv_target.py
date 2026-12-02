@@ -33,11 +33,15 @@ LLC_TARGET_FLAGS = (f"-mtriple={TRIPLE}", f"-mattr={FEATURES}", f"-target-abi={A
 QEMU_CPU = "rv64,c=false," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
 
 # Programs linked against system libraries must allow whatever those libraries were
-# built for: Ubuntu 24.04's riscv64 glibc is rv64gc, so C must stay on. Beyond that,
-# allow only the extensions VeIR targets, so that anything else VeIR's code uses
-# (vector instructions, say) traps. Compressed instructions can't come from VeIR:
-# its assembly is assembled with MARCH, which leaves C out.
-QEMU_LIBC_CPU = "rv64," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
+# built for: Ubuntu 24.04's riscv64 glibc is rv64gc, so C must stay on. Ubuntu 26.04's
+# is built for RVA23, and its libc and libm also use V, Zcb, Zfa and Zvkb. Name the
+# extensions one by one rather than use QEMU's rva23u64 CPU, which older QEMUs (such
+# as the one in the Lima VM) lack. Beyond those, allow only the extensions VeIR
+# targets, so that anything else VeIR's code uses traps. Compressed instructions
+# can't come from VeIR: its assembly is assembled with MARCH, which leaves C out.
+LIBC_EXTENSIONS = ("v", "zcb", "zfa", "zvkb")
+QEMU_LIBC_CPU = "rv64," + ",".join(f"{ext}=true"
+                                   for ext in (*LIBC_EXTENSIONS, *VEIR_EXTENSIONS))
 # The Lima VM that runs QEMU on macOS, where qemu-riscv64 doesn't exist.
 RISCV_VM = "rv64"
 # Runs the ELF read from stdin, so that the VM needn't see the file; $1 is the -cpu
