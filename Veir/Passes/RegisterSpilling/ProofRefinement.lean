@@ -2,14 +2,10 @@ module
 
 public import Veir.Interpreter.Refinement.Basic
 public import Veir.Verifier
-public import Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Dialects.RISCV_RegAlloc.OpInfo
-import Veir.Interpreter.Lemmas
 import all Veir.Verifier
 import Veir.Dialects.Monotonicity
 import Veir.Dialects.ResultsConform
-import all Veir.Dialects.RISCV_RegAlloc.OpInfo
-import all Veir.Interpreter.Refinement.Basic
 import all Veir.Interpreter.CTreeInterpreter
 
 public section
@@ -167,7 +163,7 @@ theorem ReturnsCopyOf.interpretOpF_eq (hVerif : ctx.Verified root) (hc : Returns
       state'.memory = state.memory ∧ state'.variables.getVar? (c.getResult 0) = some xv ∧
       ∀ y : ValuePtr, y ≠ c.getResult 0 →
         state'.variables.getVar? y = state.variables.getVar? y := by
-  obtain ⟨cIn, hType, hNum, rfl⟩ := hc
+  obtain ⟨cIn, hType, rfl⟩ := hc
   have hOps : state.variables.getOperandValues c = some #[xv] := by
     sorry
   have hConf := VariableState.getOperandValues_conforms hOps
