@@ -14,77 +14,78 @@ meta def getBitvecType? (e : Expr) : Option Expr :=
   | BitVec w => some w
   | _ => none
 
+public meta def getFreshId : ReifyM Nat := do
+  modifyGet fun s => (s.id, { s with id := s.id + 1 })
+
 meta def getIdOrPush (width : Expr) : ReifyM Nat := do
-  if let some id := (← get).env.idxOf? width then
-    return id
-  else
-    modifyGet fun s => (s.env.size, { s with env := s.env.push width })
+  let s ← get
+  let list : List <| Nat × Expr := Iter.toList <| s.env.iter.filter (·.2 == width)
+  match list with
+  | [] => do
+    let newId ← getFreshId
+    modifyGet fun s => (newId, { s with env := s.env.insert newId width })
+  | [(id, _)] => return id
+  | _ => throwError m!"More than one id for the width Expr : {width}"
 
 /--
-Reify a `Nat` width: fvars, literals and `+` become the corresponding `Tm`
-constructors, anything else becomes an opaque atom.
+Reify a `Nat` width: fvars, literals, `+` and `-` become the corresponding
+`WidthTm` constructors, anything else becomes an opaque atom.
 -/
-public meta partial def Tm.reifyWidth (e : Expr) : ReifyM WidthTm := do
+public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
   if let some fvarid := e.fvarId? then
-    return .widthFVar (← getIdOrPush e) fvarid
-  else if let some val := e.nat? then
-    return .widthLit val
-  else
-    let op ← match_expr e with
-    | HAdd.hAdd ty _ _ _ ae be =>
-        let .true := Expr.isNat ty | pure none
-        let a ← Tm.reifyWidth ae
-        let b ← Tm.reifyWidth be
-        pure <| some (widthAdd a b)
-    | HSub.hSub ty _ _ _ ae be =>
-        let .true := Expr.isNat ty | pure none
-        let a ← Tm.reifyWidth ae
-        let b ← Tm.reifyWidth be
-        pure <| some (widthSub a b)
-    | _ => pure none
-
-    if let some reified := op then
-      return reified
-    else
-      return (.widthAtom (← getIdOrPush e))
+    let id ← getIdOrPush e
+    modify fun s => { s with fvarMap := s.fvarMap.insert id fvarid }
+    return .atom id
+  if let some val := e.nat? then
+    return .lit val
+  match_expr e with
+  | HAdd.hAdd ty _ _ _ ae be =>
+    if Expr.isNat ty then
+      return .bin (← WidthTm.reify ae) .add (← WidthTm.reify be)
+  | HSub.hSub ty _ _ _ ae be =>
+    if Expr.isNat ty then
+      return .bin (← WidthTm.reify ae) .sub (← WidthTm.reify be)
+  | _ => pure ()
+  return .atom (← getIdOrPush e)
 
 /--
-Match a width relation over `Nat`, returning the `Tm .prop` constructor for it
+Match a width relation over `Nat`, returning the `WidthProp` constructor for it
 together with the `Expr`s on either side. `>` and `≥` are normalized into
-`widthLt` and `widthLe` by swapping the two sides. Returns `none` for anything
+`lt` and `le` by swapping the two sides. Returns `none` for anything
 else, including the same relations at a type other than `Nat`.
 -/
 meta def matchWidthRel (e : Expr) :
-    Option ((Tm TmKind.width → Tm TmKind.width → Tm TmKind.prop) × Expr × Expr) :=
+    Option (RelOp × Expr × Expr) :=
   match_expr e with
-  | LT.lt ty _inst ea eb => if Expr.isNat ty then some (.widthLt, ea, eb) else none
-  | LE.le ty _inst ea eb => if Expr.isNat ty then some (.widthLe, ea, eb) else none
-  | GT.gt ty _inst ea eb => if Expr.isNat ty then some (.widthLt, eb, ea) else none
-  | GE.ge ty _inst ea eb => if Expr.isNat ty then some (.widthLe, eb, ea) else none
-  | Eq ty ea eb          => if Expr.isNat ty then some (.widthEq, ea, eb) else none
+  | LT.lt ty _inst ea eb => if Expr.isNat ty then some (.lt, ea, eb) else none
+  | LE.le ty _inst ea eb => if Expr.isNat ty then some (.le, ea, eb) else none
+  | GT.gt ty _inst ea eb => if Expr.isNat ty then some (.lt, eb, ea) else none
+  | GE.ge ty _inst ea eb => if Expr.isNat ty then some (.le, eb, ea) else none
+  | Eq ty ea eb          => if Expr.isNat ty then some (.eq, ea, eb) else none
   | _ => none
 
 /--
 Reify a proposition on widths: a relation between widths, or a conjunction of
 them. Returns `none` for anything else.
 -/
-meta partial def Tm.reifyProp (e : Expr) : ReifyM (Option WidthProp) := do
-  if let some (rel, ea, eb) := matchWidthRel e then
-    let wa ← Tm.reifyWidth ea
-    let wb ← Tm.reifyWidth eb
-    return some (rel wa wb)
+public meta partial def WidthProp.reify (e : Expr) : ReifyM (Option WidthProp) := do
+  if let some (op, ea, eb) := matchWidthRel e then
+    let wa ← WidthTm.reify ea
+    let wb ← WidthTm.reify eb
+    return some (.rel wa op wb)
   else
     match_expr e with
     | And ea eb => do
-      let some pa ← Tm.reifyProp ea | return none
-      let some pb ← Tm.reifyProp eb | return none
+      let some pa ← WidthProp.reify ea | return none
+      let some pb ← WidthProp.reify eb | return none
       return some (.and pa pb)
     | _ => return none
 
-/-- Insert a `WidthProp`, checking that the type of `expr` matches the `Tm`. -/
-meta def pushProp (prop : Tm .prop) (expr : Expr) : ReifyM Unit := do
-  unless ← isDefEq (← inferType expr) (prop.toExpr (← get).env)
-    do throwError m!"Cannot insert prop {prop.toExpr (← get).env}: it doesn't match the type of the corresponding fvar: {← inferType expr}"
+/-- Insert a `WidthProp`, checking that the type of `expr` matches the `WidthProp`. -/
+meta def pushProp (prop : WidthProp) (expr : Expr) : ReifyM Unit := do
+  let propExpr ← prop.toExpr (← get).env
+  unless ← isDefEq (← inferType expr) propExpr
+    do throwError m!"Cannot insert prop {propExpr}: it doesn't match the type of the corresponding fvar: {← inferType expr}"
   modify fun s => { s with props := s.props.insert prop expr }
 
 /--
@@ -93,11 +94,11 @@ Traverse the local context and try to reify `Prop`s on width terms.
 meta def reifyPreconditions (visitedFvars : HashMap FVarId LocalDecl) : ReifyM Unit := do
   (← getLCtx).forM fun ldecl => do
     unless visitedFvars.contains ldecl.fvarId do
-      if let some prop ← Tm.reifyProp (ldecl.type) then
+      if let some prop ← WidthProp.reify (ldecl.type) then
         pushProp prop ldecl.toExpr
 
 /--
-Given an expression, if it is of `BitVec w` type then create a term `Tm` for the
+Given an expression, if it is of `BitVec w` type then create a `WidthTm` for the
 width `w`. If it is also an FVar then it is a variable, and hence has to be
 added to the set of FVars to be reverted. A let-bound FVar is not a variable:
 its value is returned instead, for the caller to visit.
@@ -105,7 +106,7 @@ its value is returned instead, for the caller to visit.
 meta def visitExprNonrec (e : Expr) : ReifyM (Option Expr) := do
   let te ← inferType e
   let some wExpr := getBitvecType? te | return none
-  let widthTm ← Tm.reifyWidth wExpr
+  let widthTm ← WidthTm.reify wExpr
   modify fun s => { s with widthTms := s.widthTms.insert widthTm }
   if let some fvarId := e.fvarId? then
     if let some value ← fvarId.getValue? then
@@ -126,7 +127,7 @@ meta partial def visitExprRec (e : Expr) : ReifyM Unit := do
     -- `w` in a `BitVec w` type, hence it needs to be reified separately.
     match f, args with
     | .const ``BitVec.extractLsb' _, #[_, start, _, _] =>
-      let startTm ← Tm.reifyWidth start
+      let startTm ← WidthTm.reify start
       modify fun s => { s with widthTms := s.widthTms.insert startTm }
     | _, _ => pure ()
     args.forM fun arg =>
@@ -154,12 +155,8 @@ meta partial def getBvLocalDecls (visited : HashMap FVarId LocalDecl := {}) : Re
       else
         -- Run reification on the local decl to extract width terms
         let (_, reified) ← (visitExprRec (ldecl.type)).run { (← get) with widthTms := {} }
-        let rec atoms : WidthTm → Std.HashSet WidthTm
-          | .widthLit _ => {}
-          | t@(.widthAtom _) | t@(.widthFVar _ _) => {t}
-          | .widthAdd a b | .widthSub a b => (atoms a).union (atoms b)
-        let newAtoms := reified.widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
-        let oldAtoms := (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union (atoms t)
+        let newAtoms := reified.widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union t.getAtoms
+        let oldAtoms := (← get).widthTms.fold (init := {}) fun (acc : HashSet WidthTm) t => acc.union t.getAtoms
         -- Only if the term contains widths variables which also exist in the main goal
         -- then it should be reverted into the goal and translated
         if (newAtoms.inter oldAtoms).size > 0 then

@@ -58,8 +58,8 @@ meta def getWidthCounterExamples (translated : Translated) (counterExample : Cou
   let mut widthMaskCexs : WidthMaskCexs := {}
 
   for (widthTm, winfo) in translated.widthInfos do
-    let name ← widthTm.toName
-    let originalNatWidth := widthTm.toExpr translated.env
+    let name ← widthTm.toName translated.toReifyState.fvarMap
+    let originalNatWidth ← widthTm.toExpr translated.env
     match findFVarIdInCounterExample? counterExample winfo.widthMaskFVar with
     | some (eq, bv) => do
       -- Check that the mask is a mask.
@@ -83,13 +83,13 @@ meta def getWidthCounterExamples (translated : Translated) (counterExample : Cou
 Find bitvecs in the counterexamples and convert them to their corresponding width.
 -/
 meta def getBitVecCounterExamples (bvInfos : BitVecInfos) (widthCexs: WidthMaskCexs)
-    (counterExample : CounterExample) : MetaM BitVecCexs := do
+    (counterExample : CounterExample) (fvarMap : FvarMap) : MetaM BitVecCexs := do
   bvInfos.mapM (fun bvinfo => counterExample.goal.withContext do
     let name ← bvinfo.bvVar.getUserName
     match findFVarIdInCounterExample? counterExample bvinfo.bvVar with
     | some (eq, bv) => do
       let some widthCex := widthCexs[bvinfo.bvWidthTm]?
-        | throwError m!"Width ({← bvinfo.bvWidthTm.toName}) of BitVec {name} is missing from the generated counterexamples."
+        | throwError m!"Width ({← bvinfo.bvWidthTm.toName fvarMap}) of BitVec {name} is missing from the generated counterexamples."
       return {counterExample := (eq, bv), width := widthCex, name}
     | none =>
       throwError m!"No counterexample generated for BitVec {name}"
@@ -102,7 +102,7 @@ together with the value of the atom truncated to the width of `t`.
 meta def leafCounterExample? (translated : Translated) (widthCexs : WidthMaskCexs)
     (e : Expr) (bv : BVExpr.PackedBitVec) : MetaM (Option MessageData) := do
   let_expr BitVec.setWidth w _ t := e | return none
-  let (widthTm, _) ← ReifyM.run (Tm.reifyWidth w) { env := translated.env }
+  let (widthTm, _) ← ReifyM.run (WidthTm.reify w) { env := translated.env }
   let some widthCex := widthCexs[widthTm]? | return none
   return some m!"{t} = {bv.bv.setWidth widthCex.val}"
 
@@ -114,7 +114,7 @@ widths were abstracted as atoms independent of the other widths.
 -/
 meta def prettyPrintCounterExample (counterExample : CounterExample) (translated : Translated) : MetaM MessageData := do
   let widthCexs ← getWidthCounterExamples translated counterExample
-  let bitvecCexs ← getBitVecCounterExamples translated.bitvecInfos widthCexs counterExample
+  let bitvecCexs ← getBitVecCounterExamples translated.bitvecInfos widthCexs counterExample translated.fvarMap
 
   let visitedExamples : HashSet Expr := widthCexs.fold (fun acc _ cex => acc.insert cex.counterExample.fst)
                                      <| bitvecCexs.foldl (fun acc cex => acc.insert cex.counterExample.fst) {}
@@ -132,7 +132,7 @@ meta def prettyPrintCounterExample (counterExample : CounterExample) (translated
   -- Widths that are neither variables, literals nor sums are atoms whose masks
   -- are unrelated to the masks of the other widths.
   let opaqueWidths : Array Expr :=
-    translated.widthInfos.keys.filterMap (fun | .widthAtom id => some id | _ => none)
+    translated.widthInfos.keys.filterMap (fun | .atom id => if translated.fvarMap.contains id then none else some id | _ => none)
       |>.toArray.qsort (· < ·) |>.map (translated.env[·]!)
 
   let mut err := m!""
@@ -149,7 +149,7 @@ meta def prettyPrintCounterExample (counterExample : CounterExample) (translated
     err := err ++ "Consider the following assignment:\n"
 
   -- Sort the counterexamples by name
-  let widthCexsA := (widthCexs.filter fun tm _ => !(tm matches .widthLit _)).valuesArray |>
+  let widthCexsA := (widthCexs.filter fun tm _ => !(tm matches .lit _)).valuesArray |>
                       Array.qsort (lt := (fun a b => Name.lt a.name b.name))
   let bitvecCexs := bitvecCexs.qsort (fun a b => Name.lt a.name b.name)
 

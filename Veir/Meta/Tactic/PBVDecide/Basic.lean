@@ -14,60 +14,65 @@ namespace Veir.Meta.Tactic.PBVDecide
 meta def mkNatLT (a b : Expr) : Expr :=
   mkApp2 (mkApp2 (mkConst ``LT.lt [0]) Nat.mkType Nat.mkInstLT) a b
 
-inductive TmKind
-| width
-| prop
+meta inductive BinOp
+| add | sub
+deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
 /--
-The expressions this tactic handles: `Nat` width terms (`Tm .width`) and the
-propositions relating them (`Tm .prop`). Width atoms are referred to by their
-index in a `TmWidthEnv`.
+The `Nat` width terms this tactic handles. Width atoms are referred to by their
+index in a `WidthEnv`.
 -/
-meta inductive Tm : TmKind → Type
-| widthLit (val : Nat) : Tm .width
-| widthAtom (id : Nat) : Tm .width
-| widthFVar (id : Nat) (fid : FVarId) : Tm .width
-| widthAdd (v w : Tm .width) : Tm .width
-| widthSub (v w : Tm .width) : Tm .width
-| widthLt (v w : Tm .width) : Tm .prop
-| widthLe (v w : Tm .width) : Tm .prop
-| widthEq (v w : Tm .width) : Tm .prop
-| and (v w : Tm .prop) : Tm .prop
-deriving BEq, Hashable
+meta inductive WidthTm : Type
+| lit (val : Nat)
+| atom (id : Nat)
+| bin (v : WidthTm) (op : BinOp) (w : WidthTm)
+deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
-abbrev WidthTm := Tm .width
-abbrev WidthProp := Tm .prop
-/-- The `Expr`s of the width atoms of a `Tm`, indexed by the atom's id. -/
-abbrev TmWidthEnv := Array Expr
+meta inductive RelOp
+| lt | le | eq
+deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
-meta def Tm.toExpr {k : TmKind} (this : Tm k) (env : TmWidthEnv) : Expr :=
-  match this with
-  | .widthLit val => mkNatLit val
-  | .widthAtom id | .widthFVar id _ => env[id]!
-  | .widthAdd v w => mkNatAdd (v.toExpr env) (w.toExpr env)
-  | .widthSub v w => mkNatSub (v.toExpr env) (w.toExpr env)
-  | .widthLt  v w => mkNatLT (v.toExpr env) (w.toExpr env)
-  | .widthLe  v w => mkNatLE (v.toExpr env) (w.toExpr env)
-  | .widthEq  v w => mkNatEq (v.toExpr env) (w.toExpr env)
-  | .and      a b => mkAnd (a.toExpr env) (b.toExpr env)
+/-- The propositions relating `WidthTm`s that this tactic handles. -/
+meta inductive WidthProp : Type
+| rel (v : WidthTm) (op : RelOp) (w : WidthTm)
+| and (v w : WidthProp)
+deriving BEq, Hashable, ToExpr, DecidableEq, Repr
+
+meta def WidthTm.getAtoms : WidthTm → Std.HashSet WidthTm
+  | .lit _ => {}
+  | t@(.atom _) => {t}
+  | .bin a _ b => a.getAtoms.union b.getAtoms
+
+meta def WidthProp.getAtoms : WidthProp → Std.HashSet WidthTm
+  | .rel v _ w
+  | .and v w => v.getAtoms.union w.getAtoms
+
+/-- A mapping between atom Id's and FVarId, if they exist. -/
+abbrev FvarMap := HashMap Nat FVarId
 
 /--
-Generate a `Name` from a `Tm`. Width variables keep their user name (`w{id}` if
+Generate a `Name` from a `WidthTm`. Width variables keep their user name (`w{id}` if
 it is inaccessible), opaque atoms are named `a{id}` after their index.
 -/
-meta def Tm.toName {k : TmKind} (tm : Tm k) : MetaM Name :=
+meta def WidthTm.toName (tm : WidthTm) (fvarMap : FvarMap) : MetaM Name :=
   match tm with
-  | .widthLit val => return Name.mkSimple s!"lit{val}"
-  | .widthFVar id fvarid => do
-    let name ← fvarid.getUserName
-    if name.hasMacroScopes then return Name.mkSimple s!"w{id}" else return name
-  | .widthAtom id => return Name.mkSimple s!"a{id}"
-  | .widthAdd v w => return Name.mkSimple s!"{← v.toName}_add_{← w.toName}"
-  | .widthSub v w => return Name.mkSimple s!"{← v.toName}_sub_{← w.toName}"
-  | .widthLt  v w => return Name.mkSimple s!"{← v.toName}_lt_{← w.toName}"
-  | .widthLe  v w => return Name.mkSimple s!"{← v.toName}_le_{← w.toName}"
-  | .widthEq  v w => return Name.mkSimple s!"{← v.toName}_eq_{← w.toName}"
-  | .and      a b => return Name.mkSimple s!"{← a.toName}_and_{← b.toName}"
+  | .lit val => return Name.mkSimple s!"lit{val}"
+  | .atom id => do
+    if let some fvarid := fvarMap[id]? then
+      let name ← fvarid.getUserName
+      if name.hasMacroScopes then
+        return Name.mkSimple s!"w{id}"
+      else return name
+    return Name.mkSimple s!"a{id}"
+  | .bin v .add w => return Name.mkSimple s!"{← v.toName fvarMap}_add_{← w.toName fvarMap}"
+  | .bin v .sub w => return Name.mkSimple s!"{← v.toName fvarMap}_sub_{← w.toName fvarMap}"
+
+meta def WidthProp.toName (tm : WidthProp) (fvarMap : FvarMap) : MetaM Name :=
+  match tm with
+  | .rel v .lt w => return Name.mkSimple s!"{← v.toName fvarMap}_lt_{← w.toName fvarMap}"
+  | .rel v .le w => return Name.mkSimple s!"{← v.toName fvarMap}_le_{← w.toName fvarMap}"
+  | .rel v .eq w => return Name.mkSimple s!"{← v.toName fvarMap}_eq_{← w.toName fvarMap}"
+  | .and a b => return Name.mkSimple s!"{← a.toName fvarMap}_and_{← b.toName fvarMap}"
 
 /--
 Compute an upper bound on the widths in this term: an atom is bounded by
@@ -76,16 +81,17 @@ maximum of the bounds of its parts.
 The maximum over all widths and width props gives the blast width used for the
 whole goal.
 -/
-meta def Tm.getUpperBound {k : TmKind} (tm : Tm k) (bound : Nat) : Nat :=
+meta def WidthTm.getUpperBound (tm : WidthTm) (bound : Nat) : Nat :=
   match tm with
-  | .widthLit val => val
-  | .widthAtom _ | .widthFVar _ _ => bound
-  | .widthAdd wa wb => (wa.getUpperBound bound) + (wb.getUpperBound bound)
-  | .widthSub wa wb => (wa.getUpperBound bound).max (wb.getUpperBound bound)
-  | .widthLt  v w
-  | .widthLe  v w
-  | .widthEq  v w
-  | .and      v w => (v.getUpperBound bound).max (w.getUpperBound bound)
+  | .lit val => val
+  | .atom _ => bound
+  | .bin wa .add wb => (wa.getUpperBound bound) + (wb.getUpperBound bound)
+  | .bin wa .sub wb => (wa.getUpperBound bound).max (wb.getUpperBound bound)
+
+meta def WidthProp.getUpperBound (tm : WidthProp) (bound : Nat) : Nat :=
+  match tm with
+  | .rel v _ w
+  | .and v w => (v.getUpperBound bound).max (w.getUpperBound bound)
 
 /-- The set of width terms found in the goal. -/
 abbrev WidthTms := HashSet WidthTm
@@ -94,7 +100,7 @@ meta def WidthTms.getUpperBound (this : WidthTms) (bound : Nat) : Nat :=
   this.fold (init := bound) fun acc wTm =>
     acc.max <| wTm.getUpperBound bound
 
-/-- A map from a `Tm .prop` to the `Nat` proof it was reified from -/
+/-- A map from a `WidthProp` to the `Nat` proof it was reified from -/
 abbrev WidthProps := HashMap WidthProp Expr
 
 meta def WidthProps.getUpperBound (this : WidthProps) (bound : Nat) : Nat :=
@@ -104,12 +110,16 @@ meta def WidthProps.getUpperBound (this : WidthProps) (bound : Nat) : Nat :=
 /-- The `BitVec` variables to eliminate, mapped to the width term of their type. -/
 abbrev BitVecFVarsToRevert := HashMap FVarId WidthTm
 
+/-- The `Expr`s of the width atoms of a `WidthTm`, indexed by the atom's id. -/
+abbrev WidthEnv := HashMap Nat Expr
+
 structure ReifyState where
-  env : TmWidthEnv := #[]
+  env : WidthEnv := {}
+  id : Nat := 0
   widthTms : WidthTms := {}
   bvs : BitVecFVarsToRevert := {}
-  /-- The props on widths found in the local context (the preconditions). -/
   props : WidthProps := {}
+  fvarMap : FvarMap := {}
 
 meta def ReifyState.dependsOnBvs (self : ReifyState) (ldecl : LocalDecl) : MetaM Bool :=
   localDeclDependsOnPred ldecl (fun fvar => self.bvs.contains fvar)
@@ -119,8 +129,27 @@ abbrev ReifyM := StateRefT ReifyState MetaM
 @[inline] meta def ReifyM.run (x : ReifyM α) (state : ReifyState := {}) : MetaM (α × ReifyState) :=
   StateRefT'.run x state
 
+meta def WidthTm.toExpr (this : WidthTm) (env : WidthEnv) : MetaM Expr :=
+  match this with
+  | .lit val => return mkNatLit val
+  | .atom id => do
+    if let some e := env[id]? then
+      return e
+    else
+      throwError m!"Trying to get expr of nonexisting atom? {id}"
+  | .bin v .add w => return mkNatAdd (← v.toExpr env) (← w.toExpr env)
+  | .bin v .sub w => return mkNatSub (← v.toExpr env) (← w.toExpr env)
+
+meta def WidthProp.toExpr (this : WidthProp) (env : WidthEnv) : MetaM Expr :=
+  match this with
+  | .rel v .lt w => return mkNatLT (← v.toExpr env) (← w.toExpr env)
+  | .rel v .le w => return mkNatLE (← v.toExpr env) (← w.toExpr env)
+  | .rel v .eq w => return mkNatEq (← v.toExpr env) (← w.toExpr env)
+  | .and a b => return mkAnd  (← a.toExpr env) (← b.toExpr env)
+
 /-- The mask a width term was translated into, and the hypotheses about it. -/
 structure WidthInfo where
+  /-- The FVarId of the generated mask. -/
   widthMaskFVar : FVarId
   /-- The FVarId of the pure-BV hypothesis that this width is a mask variable. -/
   widthMaskHypFvar : FVarId
@@ -139,6 +168,7 @@ meta structure BitVecInfo where
   bvVar : FVarId
   /-- The FVarId of the hypothesis encoding the mask constraint on the variable. -/
   bvHyp : FVarId
+  /-- The reified width of this bitvector. -/
   bvWidthTm : WidthTm
 
 abbrev BitVecInfos := Array BitVecInfo
@@ -147,6 +177,7 @@ public structure TranslateState where
   /-- The side goals generated by the translation, proving that the widths are
       bounded by the blast width. -/
   freshMVars : HashMap WidthProp MVarId := {}
+  /-- The widths converted to masks. -/
   widthInfos : WidthInfos := {}
   /-- The `BitVec` variables converted to masked form. -/
   bitvecInfos : BitVecInfos := #[]
@@ -169,6 +200,5 @@ input and the final state together as a `Translated`.
 @[inline] meta def TranslateM.run (reifiedState : Reified) (x : TranslateM α) : MetaM (α × Translated) := do
   let (a, s) ← ReaderT.run x reifiedState |>.run {}
   return (a, { toReified := reifiedState, toTranslateState := s })
-
 
 end Veir.Meta.Tactic.PBVDecide
