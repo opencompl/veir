@@ -54,7 +54,7 @@ private def legalizeInstrStep (info : LegalizerInfo) : LocalRewritePattern OpCod
       | .widenScalar typeIdx width => widenScalar? opcode typeIdx width
       | .narrowScalar typeIdx width =>
         (narrowScalar? opcode typeIdx width).map Puddle.Pattern.interpret
-      | .lower => (lower? opcode).map Puddle.Pattern.interpret
+      | .lower => lower? opcode
       | .custom => (info.legalizeCustom opcode).map Puddle.Pattern.interpret
       | .legal | .unsupported => none
     let some pattern := pattern? | return (ctx, none)

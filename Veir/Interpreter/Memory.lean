@@ -244,6 +244,20 @@ def MemoryState.loadByte (mem : MemoryState) (p : Pointer) (w : Nat)
   return ⟨val &&& ~~~poison, poison, by ext; simp⟩
 
 /--
+  Loads a `w`-bit integer from `p`. It is poison if any of its bits is poison, so translating
+  `llvm.load` to `g_load` is exact, and splitting a `g_load` is a refinement. A width that is not
+  a multiple of 8 reads the fewest whole bytes that hold it and ignores the bits past it.
+  Yields UB if the access is out of bounds or `p` is null.
+-/
+def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
+    : Interp (Data.LLVM.Int w) := do
+  if p = .null then Interp.ub none else
+  if w % 8 = 0 then return (← mem.loadByte p w).toInt
+  let b ← mem.loadByte p (8 * ((w + 7) / 8))
+  if b.poison.truncate w ≠ 0 then return .poison
+  return .val (b.val.truncate w)
+
+/--
   Load an LLVM value from the given memory address.
   Yields UB if access is out of bounds or the address is 0.
 
@@ -279,10 +293,7 @@ def MemoryState.llvmLoad (mem : MemoryState) (p : Pointer) (type : TypeAttr)
       if ← mem.hasPoison p 8 then return .int 64 .poison
       return .int 64 (.val (BitVec.ofNat 64 ba.toUInt64LE!.toNat))
   | Attribute.integerType { bitwidth := n, .. } =>
-      -- The bits past the `n` bits of the value, up to the next whole byte, are ignored.
-      let b ← mem.loadByte p (8 * ((n + 7) / 8))
-      if b.poison.truncate n ≠ 0 then return .int n .poison
-      return .int n (.val (b.val.truncate n))
+      return .int n (← mem.intLoad p n)
   | Attribute.byteType { bitwidth := 8 } =>
       return .byte 8 (← mem.loadByte p 8)
   | Attribute.byteType { bitwidth := 64 } =>
@@ -290,21 +301,6 @@ def MemoryState.llvmLoad (mem : MemoryState) (p : Pointer) (type : TypeAttr)
   | Attribute.llvmPointerType _ =>
       return .addr (mem.ptrOfByte (← mem.loadByte p 64))
   | _ => none
-
-/--
-  Loads a `w`-bit integer from `p`. It is poison if any bit is, as an integer `llvmLoad`, so
-  translating `llvm.load` to `g_load` is exact, and splitting a `g_load` is a refinement.
-  As in `llvmLoad`, a width that is not a multiple of 8 reads the fewest whole bytes that hold it,
-  and ignores the bits past it.
-  Yields UB if the access is out of bounds or `p` is null.
--/
-def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
-    : Interp (Data.LLVM.Int w) := do
-  if p = .null then Interp.ub none else
-  if w % 8 = 0 then return (← mem.loadByte p w).toInt
-  let b ← mem.loadByte p (8 * ((w + 7) / 8))
-  if b.poison.truncate w ≠ 0 then return .poison
-  return .val (b.val.truncate w)
 
 /-- The type `b8`, which keeps the poison bits of a byte loaded from memory. -/
 def byte8Type : TypeAttr := TypeAttr.of LLVM.ByteType ⟨8⟩
