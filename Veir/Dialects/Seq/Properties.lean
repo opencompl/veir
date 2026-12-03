@@ -91,6 +91,31 @@ def SeqFirMemPortProperties.fromAttrDict (opName : String)
     | throw s!"{opName}: expected 'operandSegmentSizes' to be a dense array attribute, but got {sizesAttr}"
   return { operandSegmentSizes := sizesAttr }
 
+/--
+  Properties of the `seq.compreg` operation.
+
+  Its operands are `input`, `clk` and the optional `reset`, `resetValue` and `initialValue`,
+  so, as in MLIR, the operand list is split by an `operandSegmentSizes` dense array holding one
+  entry per declared operand, `1` when it is present and `0` when it is not.
+-/
+structure SeqCompRegProperties where
+  name : Option StringAttr
+  operandSegmentSizes : DenseArrayAttr
+deriving Inhabited, Repr, Hashable, DecidableEq
+
+def SeqCompRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
+    Except String SeqCompRegProperties := do
+  let name ← match attrDict["name".toUTF8]? with
+    | none => pure none
+    | some (.stringAttr name) => pure (some name)
+    | some other => throw s!"seq.compreg: expected 'name' to be a string attribute, but got {other}"
+  let some sizesAttr := attrDict["operandSegmentSizes".toUTF8]?
+    | throw "seq.compreg: missing 'operandSegmentSizes' property"
+  let .denseArrayAttr sizesAttr := sizesAttr
+    | throw s!"seq.compreg: expected 'operandSegmentSizes' to be a dense array attribute, \
+        but got {sizesAttr}"
+  return { name, operandSegmentSizes := sizesAttr }
+
 end
 
 end Veir
