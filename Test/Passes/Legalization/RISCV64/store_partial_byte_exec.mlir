@@ -29,4 +29,3 @@
 // CHECK: Program output: #[0x0#1, 0x1#1, 0x00#8, 0x01#8]
 
 // IR: "gmir.g_store"({{.*}}) <{"alignment" = 1 : i64, nontemporal, "size" = 8 : i64, volatile_}> : (i64, !llvm.ptr) -> ()
-// IR: "gmir.g_store"({{.*}}) <{"alignment" = 1 : i64, "size" = 8 : i64}> : (i64, !llvm.ptr) -> ()

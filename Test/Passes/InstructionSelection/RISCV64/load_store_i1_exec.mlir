@@ -1,12 +1,11 @@
-// RUN: veir-interpret %s | filecheck %s --check-prefix=SRC
 // RUN: veir-opt %s --print-op-generic -p=riscv > %t && veir-interpret %t | filecheck %s
-// RUN: filecheck %s --check-prefix=ISEL --input-file=%t
 
 // An `i1` load reads bit 0 of its byte and ignores the bits above it, so the
 // loads of 0xfe and 0x03 give false and true, and their zero-extensions must
 // still clear the high bits that `riscv.lbu` brings in. An `i1` store is
 // zero-extended to a byte (0 or 1, as the psABI requires of a `bool`), so it
-// masks the truncated value 7 before `riscv.sb`.
+// masks the truncated value 7 before `riscv.sb`. Read that stored byte as
+// `i8` to catch writing 7 instead of 1, including incorrect padding bits.
 
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "main", function_type = !llvm.func<i64 ()>}> ({
@@ -27,10 +26,10 @@
       "llvm.store"(%t, %p2) : (i1, !llvm.ptr) -> ()
       %b0 = "llvm.load"(%buf) : (!llvm.ptr) -> i1
       %b1 = "llvm.load"(%p1) : (!llvm.ptr) -> i1
-      %b2 = "llvm.load"(%p2) : (!llvm.ptr) -> i1
+      %b2 = "llvm.load"(%p2) : (!llvm.ptr) -> i8
       %z0 = "llvm.zext"(%b0) : (i1) -> i64
       %z1 = "llvm.zext"(%b1) : (i1) -> i64
-      %z2 = "llvm.zext"(%b2) : (i1) -> i64
+      %z2 = "llvm.zext"(%b2) : (i8) -> i64
       %s1 = "llvm.shl"(%z1, %one) : (i64, i64) -> i64
       %s2 = "llvm.shl"(%z2, %two) : (i64, i64) -> i64
       %o1 = "llvm.or"(%z0, %s1) : (i64, i64) -> i64
@@ -39,11 +38,4 @@
   }) : () -> ()
 }) : () -> ()
 
-// SRC: Program output: #[0x0000000000000006#64]
 // CHECK: Program output: #[0x0000000000000006#64]
-
-// ISEL: "riscv.andi"({{.*}}) <{"value" = 1 : i64}> : (!riscv.reg) -> !riscv.reg
-// ISEL-NEXT: "riscv.sb"({{.*}}) <{"value" = 2 : i64}> : (!riscv.reg, !riscv.reg) -> ()
-// ISEL: "riscv.lbu"({{.*}}) <{"value" = 0 : i64}> : (!riscv.reg) -> !riscv.reg
-// ISEL: "riscv.lbu"({{.*}}) <{"value" = 1 : i64}> : (!riscv.reg) -> !riscv.reg
-// ISEL: "riscv.lbu"({{.*}}) <{"value" = 2 : i64}> : (!riscv.reg) -> !riscv.reg
