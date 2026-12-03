@@ -43,6 +43,18 @@ def testAttrWithAliases (s : String) (aliases : List (String × TypeAttr))
   let parser ← ParserState.fromInput (s.toByteArray)
   parseAttribute.run' { allowUnregisteredDialect, typeAliases := aliasMap aliases } parser
 
+/-- Build the alias map of an `AttrParserState` from `(name, attribute)` pairs. -/
+def attrAliasMap (aliases : List (String × Attribute)) : Std.HashMap ByteArray Attribute :=
+  aliases.foldl (fun map (name, attr) => map.insert name.toByteArray attr) {}
+
+/--
+  Run parseAttribute on the given input string with the given attribute aliases in scope.
+-/
+def testAttrWithAttrAliases (s : String) (aliases : List (String × Attribute))
+    (allowUnregisteredDialect : Bool := false) : Except ParserError Attribute := do
+  let parser ← ParserState.fromInput (s.toByteArray)
+  parseAttribute.run' { allowUnregisteredDialect, attrAliases := attrAliasMap aliases } parser
+
 /--
   Run parseOptionalAttr on the given input string.
 -/
@@ -471,6 +483,42 @@ macro "#assert " e:term : command =>
   = .error ("integer type expected in dense array attribute", some 6))
 #assert ((testAttrWithAliases "1 : !p" [("p", LLVM.PointerType.mk)]).mapError errorInfo
   = .error ("integer or float type expected after ':' in numeric attribute", some 4))
+
+/-! ## Attribute aliases -/
+
+-- An alias resolves to its definition and needs no unregistered-dialect flag.
+#assert (testAttrWithAttrAliases "#one" [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))]
+  = .ok (IntegerAttr.mk 1 (IntegerType.signless 32)))
+#assert (testAttrWithAttrAliases "#one" [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))] true
+  = .ok (IntegerAttr.mk 1 (IntegerType.signless 32)))
+-- An alias defines the attribute ahead of time, use the alias inline.
+#assert (testAttrWithAttrAliases "#kind" [("kind", (VectorKindAttr.mk "add" : Attribute))]
+  = .ok (VectorKindAttr.mk "add"))
+-- An alias may stand for any attribute kind.
+#assert (testAttrWithAttrAliases "#s" [("s", (StringAttr.mk "hi".toByteArray : Attribute))]
+  = .ok (StringAttr.mk "hi".toByteArray))
+-- Aliases resolve inside compound attributes (arrays and dictionaries).
+#assert (testAttrWithAttrAliases "[#one, #one]"
+    [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))]
+  = .ok (ArrayAttr.mk #[IntegerAttr.mk 1 (IntegerType.signless 32),
+      IntegerAttr.mk 1 (IntegerType.signless 32)]))
+#assert (testAttrWithAttrAliases "{a = #kind}"
+    [("kind", (VectorKindAttr.mk "mul" : Attribute))]
+  = .ok (DictionaryAttr.mk #[("a".toByteArray, VectorKindAttr.mk "mul")]))
+-- An undefined alias is an error whether or not unregistered dialects are allowed.
+#assert ((testAttrWithAttrAliases "#map" []).mapError errorInfo
+  = .error ("undefined attribute alias id 'map'", some 0))
+#assert ((testAttrWithAttrAliases "#map" [] true).mapError errorInfo
+  = .error ("undefined attribute alias id 'map'", some 0))
+-- A dialect dot or an adjacent body is a dialect attribute, not an alias; rejected as unregistered.
+#assert ((testAttrWithAttrAliases "#foo.bar"
+    [("foo", (UnitAttr.mk : Attribute))]).mapError errorInfo
+  = .error ("attribute '#foo.bar' is not registered. Consider using --allow-unregistered-dialect.", some 0))
+#assert ((testAttrWithAttrAliases "#foo<bar>"
+    [("foo", (UnitAttr.mk : Attribute))]).mapError errorInfo
+  = .error ("attribute '#foo' is not registered. Consider using --allow-unregistered-dialect.", some 0))
+#assert ((testAttrWithAttrAliases "#foo <bar>" [] true).mapError errorInfo
+  = .error ("undefined attribute alias id 'foo'", some 0))
 
 /-! ## Unregistered dialect attribute -/
 

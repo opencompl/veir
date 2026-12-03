@@ -83,6 +83,8 @@ structure MlirParserState (OpInfo : Type) [HasOpInfo OpInfo] where
   allowUnregisteredDialect : Bool := false
   /-- Type aliases defined so far, keyed by name without the `!`. -/
   typeAliases : Std.HashMap ByteArray TypeAttr := {}
+  /-- Attribute aliases defined so far, keyed by name without the `#`. -/
+  attrAliases : Std.HashMap ByteArray Attribute := {}
   /-- The location of each parsed operation. -/
   opLocations : Std.HashMap OperationPtr Location := {}
   deriving Inhabited
@@ -519,6 +521,7 @@ def attrParserState : MlirParserM OpInfo AttrParserState := do
   return {
     allowUnregisteredDialect := state.allowUnregisteredDialect
     typeAliases := state.typeAliases
+    attrAliases := state.attrAliases
   }
 
 /--
@@ -538,6 +541,17 @@ def parseType (errorMsg : String := "type expected") : MlirParserM OpInfo TypeAt
   match ← parseOptionalType with
   | some ty => return ty
   | none => throwAtCurrentPos errorMsg
+
+/--
+  Parse an attribute, otherwise return an error.
+-/
+def parseAttribute (errorMsg : String := "attribute expected") :
+    MlirParserM OpInfo Attribute := do
+  match (AttrParser.parseAttribute errorMsg).run (← attrParserState) (← getThe ParserState) with
+  | .ok (attr, _, parserState) =>
+    set parserState
+    return attr
+  | .error err => throw err
 
 /--
   Parse an operation type, consisting of a colon followed by a function type.
@@ -815,27 +829,39 @@ def checkNoUnresolvedForwardValues : MlirParserM OpInfo Unit := do
     throwAt fwd.loc s!"use of undefined value %{String.fromUTF8! valueName}"
 
 /--
-  Parse the `!name = type` alias definitions preceding the top-level operation. As in MLIR, a
-  definition may use earlier aliases, a name may not be redefined, and names containing a `.` are
-  reserved for dialect types.
+  Parse the `!name = type` type-alias and `#name = attribute` attribute-alias definitions
+  preceding the top-level operation. As in MLIR, a definition may use earlier aliases, a name may
+  not be redefined, and names containing a `.` are reserved for dialect-defined names.
 -/
-def parseTypeAliasDefs : MlirParserM OpInfo Unit := do
+def parseAliasDefs : MlirParserM OpInfo Unit := do
   repeat
     let startPos ← getPos
-    let some name ← parseOptionalPrefixedKeyword .exclamationIdent | break
-    if (← get).typeAliases.contains name then
-      throwAt startPos s!"redefinition of type alias id '{String.fromUTF8! name}'"
-    if name.toList.contains '.'.toUInt8 then
-      throwAt startPos "type names with a '.' are reserved for dialect-defined names"
-    parsePunctuation "=" "expected '=' in type alias definition"
-    let type ← parseType
-    modify fun state => { state with typeAliases := state.typeAliases.insert name type }
+    match (← peekToken).kind with
+    | .exclamationIdent =>
+      let some name ← parseOptionalPrefixedKeyword .exclamationIdent | break
+      if (← get).typeAliases.contains name then
+        throwAt startPos s!"redefinition of type alias id '{String.fromUTF8! name}'"
+      if name.toList.contains '.'.toUInt8 then
+        throwAt startPos "type names with a '.' are reserved for dialect-defined names"
+      parsePunctuation "=" "expected '=' in type alias definition"
+      let type ← parseType
+      modify fun state => { state with typeAliases := state.typeAliases.insert name type }
+    | .hashIdent =>
+      let some name ← parseOptionalPrefixedKeyword .hashIdent | break
+      if (← get).attrAliases.contains name then
+        throwAt startPos s!"redefinition of attribute alias id '{String.fromUTF8! name}'"
+      if name.toList.contains '.'.toUInt8 then
+        throwAt startPos "attribute names with a '.' are reserved for dialect-defined names"
+      parsePunctuation "=" "expected '=' in attribute alias definition"
+      let attr ← parseAttribute
+      modify fun state => { state with attrAliases := state.attrAliases.insert name attr }
+    | _ => break
 
 /--
   Parse the top-level alias definitions and operation, and report unresolved forward references.
 -/
 partial def parseTopLevelOp : MlirParserM OpInfo OperationPtr := do
-  parseTypeAliasDefs
+  parseAliasDefs
   let op ← parseOp none
   checkNoUnresolvedForwardValues
   return op

@@ -19,6 +19,8 @@ structure AttrParserState where
   allowUnregisteredDialect : Bool := false
   /-- Type aliases in scope, keyed by name without the `!`. -/
   typeAliases : Std.HashMap ByteArray TypeAttr := {}
+  /-- Attribute aliases in scope, keyed by name without the `#`. -/
+  attrAliases : Std.HashMap ByteArray Attribute := {}
   /--
     Keep integer literals exactly as written instead of range-checking them and
     normalizing them to their width the way MLIR does. Set only for `mod_arith`
@@ -637,16 +639,35 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
     ("vector.kind".toByteArray, fun body => (VectorKindAttr.mk body : Attribute)) ]
 
 /--
-  Parse a dialect attribute, if present.
-  A dialect attribute has the form `#dialect.name` or `#dialect.name<body>`. Attributes VeIR
-  understands are decoded; any other one is kept as an `UnregisteredAttr` when unregistered
-  dialects are allowed. Its optional trailing `: type` is parsed by `parseOptionalAttribute`,
-  since the type parser is defined further down.
+  Resolve a just-consumed `#name` as an attribute alias. Returns `none` when the name denotes a
+  dialect attribute instead, i.e. it contains a `.` or is directly followed by `<body>`.
+-/
+def resolveOptionalAttrAlias (startPos : Location) (name : ByteArray) :
+    AttrParserM (Option Attribute) := do
+  let next ← peekToken
+  -- `startPos + 1 + name.size` is the end of the `#name` token, so this `<` has no space before it.
+  let hasBody := next.kind == .less
+    && next.slice.start.byteOffset == startPos.byteOffset + 1 + name.size
+  if hasBody || name.toList.contains '.'.toUInt8 then
+    return none
+  let some attr := (← getThe AttrParserState).attrAliases[name]?
+    | throwAt startPos s!"undefined attribute alias id '{String.fromUTF8! name}'"
+  return some attr
+
+/--
+  Parse a dialect attribute or an attribute alias, if present.
+  A dialect attribute has the form `#dialect.name` or `#dialect.name<body>`; a bare `#name` is an
+  alias. Attributes VeIR understands are decoded; any other one is kept as an `UnregisteredAttr`
+  when unregistered dialects are allowed. Its optional trailing `: type` is parsed by
+  `parseOptionalAttribute`, since the type parser is defined further down.
 -/
 partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
   let startPos ← getPos
   let dialectName ← parseOptionalPrefixedKeyword .hashIdent
   let some dialectName := dialectName | return none
+
+  if let some attr ← resolveOptionalAttrAlias startPos dialectName then
+    return some attr
 
   if dialectName = "llvm.fastmath".toByteArray then do
     return ← parseFloatFastMathFlagsAttr
