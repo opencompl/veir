@@ -254,9 +254,11 @@ def MemoryState.loadByte (mem : MemoryState) (p : Pointer) (w : Nat)
 def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
     : Interp (Data.LLVM.Int w) := do
   if p = .null then Interp.ub none else
-  if hw : w % 8 = 0 then return (← mem.loadByte p w).toInt
-  let b ← mem.loadByte p (8 * ((w + 7) / 8))
-  return b.toInt.trunc w (nuw := true) (_h := by omega)
+  if hw : w % 8 = 0 then
+    return (← mem.loadByte p w).toInt
+  else
+    let b ← mem.loadByte p (8 * ((w + 7) / 8))
+    return b.toInt.trunc w (nuw := true) (_h := by omega)
 
 /--
   Load an LLVM value from the given memory address.
