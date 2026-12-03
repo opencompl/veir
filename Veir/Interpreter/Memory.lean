@@ -193,10 +193,11 @@ def MemoryState.llvmStore (mem : MemoryState) (p : Pointer) (val : RuntimeValue)
   if p = .null then Interp.ub none else
   match val with
   | .int n v =>
-      -- An integer takes the fewest whole bytes that hold it; the bits past it are poison.
+      -- An integer takes the fewest whole bytes that hold it. Defined values have zero padding;
+      -- storing poison poisons the padding too, as a zero extension followed by a byte-sized store.
       let w := 8 * ((n + 7) / 8)
       match v with
-      | .val v => mem.storeBits p (v.setWidth w) (BitVec.allOnes w <<< n)
+      | .val v => mem.storeBits p (v.setWidth w) 0
       | .poison => mem.empoison p (w / 8)
   | .byte 8 v =>
       mem.store p (ByteArray.empty.push (UInt8.ofBitVec v.val))
@@ -244,18 +245,18 @@ def MemoryState.loadByte (mem : MemoryState) (p : Pointer) (w : Nat)
   return ⟨val &&& ~~~poison, poison, by ext; simp⟩
 
 /--
-  Loads a `w`-bit integer from `p`. It is poison if any of its bits is poison, so translating
-  `llvm.load` to `g_load` is exact, and splitting a `g_load` is a refinement. A width that is not
-  a multiple of 8 reads the fewest whole bytes that hold it and ignores the bits past it.
+  Loads a `w`-bit integer from `p`. It is poison if any of the accessed bits is poison, so
+  translating `llvm.load` to `g_load` is exact, and splitting a `g_load` is a refinement. A width
+  that is not a multiple of 8 reads the fewest whole bytes that hold it and truncates with `nuw`:
+  nonzero or poison padding makes the result poison, as in LLVM's load semantics.
   Yields UB if the access is out of bounds or `p` is null.
 -/
 def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
     : Interp (Data.LLVM.Int w) := do
   if p = .null then Interp.ub none else
-  if w % 8 = 0 then return (← mem.loadByte p w).toInt
+  if hw : w % 8 = 0 then return (← mem.loadByte p w).toInt
   let b ← mem.loadByte p (8 * ((w + 7) / 8))
-  if b.poison.truncate w ≠ 0 then return .poison
-  return .val (b.val.truncate w)
+  return b.toInt.trunc w (nuw := true) (_h := by omega)
 
 /--
   Load an LLVM value from the given memory address.

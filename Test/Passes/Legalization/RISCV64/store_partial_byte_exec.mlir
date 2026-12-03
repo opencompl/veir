@@ -1,10 +1,10 @@
-// RUN: veir-interpret %s | filecheck %s --check-prefix=SRC
+// RUN: veir-interpret %s | filecheck %s
 // RUN: veir-opt %s --print-op-generic -p=legalize-riscv64 > %t && veir-interpret %t | filecheck %s
 // RUN: filecheck %s --check-prefix=IR --input-file=%t
 
 // A 1-bit store truncates to its memory size even when the operand is wider.
-// Legalization then zeroes the padding bits, refining the source's poison
-// padding. Check both the stored bit and the complete byte.
+// Legalization preserves the zero padding of a defined store. Check both
+// the stored bit and the complete byte.
 
 "builtin.module"() ({
   "func.func"() <{sym_name = "main", function_type = () -> (i1, i1, i8, i8)}> ({
@@ -25,7 +25,6 @@
   }) : () -> ()
 }) : () -> ()
 
-// SRC: Program output: #[0x0#1, 0x1#1, poison, poison]
 // CHECK: Program output: #[0x0#1, 0x1#1, 0x00#8, 0x01#8]
 
 // IR: "gmir.g_store"({{.*}}) <{"alignment" = 1 : i64, nontemporal, "size" = 8 : i64, volatile_}> : (i64, !llvm.ptr) -> ()

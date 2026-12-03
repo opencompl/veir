@@ -175,8 +175,8 @@ def lowerZext : Pattern OpCode :=
 /--
 Lowers a `g_store` whose memory size is `w` bits, not a whole number of bytes (e.g. `i1`),
 by truncating a wider operand to `w` bits and zero-extending to the fewest whole bytes that hold
-it, as LLVM's `LegalizerHelper::lowerStore`. The narrow store leaves the bits past `w` poison,
-so writing zeros there refines it.
+it, as LLVM's `LegalizerHelper::lowerStore`. The zero extension preserves the narrow store's
+zero padding for defined values and poison padding for poison values.
 -/
 def lowerStore : LocalRewritePattern OpCode := fun ctx op => do
   if op.getOpType! ctx.raw ≠ GMIR.g_store then return (ctx, none)

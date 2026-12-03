@@ -298,10 +298,9 @@ def riscv64LegalizerInfo : LegalizerInfo where
     -- We do not support misaligned loads and stores.
     -- TODO: Split odd-sized loads and stores, as LLVM's `lowerIfMemSizeNotByteSizePow2`.
     --
-    -- A 1-bit (`i1`) load is legal, and selected as `lbu`: an `i1` load ignores the 7 bits above it
-    -- in its byte, and the high bits of the widened result are unspecified. LLVM instead lowers it
-    -- to a zero-extending byte load, as it assumes that those 7 bits are zero, which our memory
-    -- model does not.
+    -- A 1-bit (`i1`) load is legal, and selected as `lbu`: a defined `i1` load has zero padding
+    -- in its byte, and the high bits of the widened result are unspecified. Nonzero or poison
+    -- padding makes the source load poison, which the concrete byte load refines.
     | .g_load => [
       .legalForTypesWithMemDesc [⟨s64, p0, 1, 8⟩, ⟨s64, p0, 8, 8⟩, ⟨s64, p0, 16, 16⟩,
         ⟨s64, p0, 32, 32⟩, ⟨s64, p0, 64, 64⟩, ⟨p0, p0, 64, 64⟩],
