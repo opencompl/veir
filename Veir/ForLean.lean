@@ -502,18 +502,20 @@ theorem umulOverflow_comm {w : Nat} (x y : BitVec w) :
 
 /-- The unsigned product overflows exactly when the high half of the full product is not zero, as
 LLVM's lowering of `G_UMULO` checks it. -/
-theorem umulOverflow_eq_extractLsb'_ne {w : Nat} (x y : BitVec w) :
-    x.umulOverflow y ↔
-      ¬ (extractLsb' w w (setWidth (w + w) x * setWidth (w + w) y) = 0#w) := by
+theorem umulOverflow_iff_not_extractLsb' {w : Nat} (x y : BitVec w) :
+    x.umulOverflow y =
+      (extractLsb' w w (setWidth (w + w) x * setWidth (w + w) y) != 0#w) := by
   have hx := x.isLt
   have hy := y.isLt
   have hp : x.toNat * y.toNat < 2 ^ w * 2 ^ w := Nat.mul_lt_mul'' hx hy
   have hpos : 0 < 2 ^ w := Nat.two_pow_pos w
   have hdiv : x.toNat * y.toNat / 2 ^ w < 2 ^ w := Nat.div_lt_of_lt_mul hp
-  simp [umulOverflow, ge_iff_le, decide_eq_true_eq, ← toNat_inj, extractLsb'_toNat, toNat_mul,
-    toNat_setWidth, Nat.mul_mod_mod, Nat.mod_mul_mod, toNat_ofNat, Nat.zero_mod, Nat.shiftRight_eq_div_pow,
+  simp [umulOverflow, ge_iff_le, Lean.Grind.bne_eq_decide_not_eq,
+    ← toNat_inj, extractLsb'_toNat, toNat_mul, toNat_setWidth, Nat.mul_mod_mod,
+    Nat.mod_mul_mod,
     Nat.mod_eq_of_lt (show x.toNat * y.toNat < 2 ^ (w + w) by rw [Nat.pow_add]; exact hp),
-    Nat.mod_eq_of_lt hdiv, Nat.div_eq_zero_iff_lt hpos]
+    Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt hdiv, toNat_ofNat, Nat.zero_mod,
+    Nat.div_eq_zero_iff_lt hpos, Nat.not_lt]
 
 
 /-- A value of `w + w` bits is the sign extension of its low half exactly when its high half is

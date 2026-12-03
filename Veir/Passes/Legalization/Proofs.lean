@@ -706,11 +706,7 @@ theorem umulo_lowering {w : Nat} (x y : LLVM.Int w) :
         LLVM.Int.icmp (LLVM.Int.umulHigh x y) (LLVM.Int.constant w 0) .ne) := by
   cases x <;> cases y <;>
     simp [LLVM.Int.umulOverflowFlag, LLVM.Int.umulHigh, LLVM.Int.icmp, LLVM.Int.constant, Id.run,
-      IntPred.eval, BitVec.umulOverflow_eq_extractLsb'_ne]
-  -- Both sides say that the high half is not zero.
-  rename_i x y
-  cases h : decide (BitVec.extractLsb' w w (BitVec.setWidth (w + w) x * BitVec.setWidth (w + w) y)
-    = 0#w) <;> simp_all [bne] <;> (rw [beq_eq_false_iff_ne.mpr h]; rfl)
+      IntPred.eval, BitVec.umulOverflow_iff_not_extractLsb']
 
 /--
 Prove the correctness of lowering `g_smulo` to a `g_mul` and a `g_smulh`, at every width.
@@ -731,11 +727,7 @@ theorem smulo_lowering {w : Nat} (hw : 0 < w) (x y : LLVM.Int w) :
     simp [LLVM.Int.smulOverflowFlag, LLVM.Int.smulHigh, LLVM.Int.icmp, LLVM.Int.constant,
       LLVM.Int.mul, LLVM.Int.ashr, Id.run, IntPred.eval,
       BitVec.smulOverflow_eq_extractLsb'_ne hw, hmod, hlt]
-  -- Both sides say that the high half is not the shifted low half.
-  rename_i x y
-  cases h : decide (BitVec.extractLsb' w w (BitVec.signExtend (w + w) x * BitVec.signExtend (w + w) y)
-    = (x * y).sshiftRight (w - 1)) <;> simp_all [bne] <;>
-    (rw [beq_eq_false_iff_ne.mpr h]; rfl)
+  grind
 
 /--
 Prove the correctness of lowering `g_usube`, at every width wider than `i1`.
