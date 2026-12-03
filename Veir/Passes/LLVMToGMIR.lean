@@ -649,26 +649,18 @@ def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 
   The overflow step of the `llvm-to-gmir` pass replaces every
   `llvm.intr.{s,u}{add,sub,mul}.with.overflow` by the gMIR operation with two
-  results, the value and the `i1` overflow bit, as LLVM's
-  `IRTranslator::translateOverflowIntrinsic`.
+  results: the value and the `i1` overflow bit (as LLVM's
+  `IRTranslator::translateOverflowIntrinsic`)
 
   In LLVM IR these intrinsics return a struct `{iN, i1}`, whose fields are read
-  with `extractvalue`. The IRTranslator unfolds a struct value into one virtual
-  register per field, so `IRTranslator::translateExtractValue` emits no
-  instruction: the `extractvalue` *is* the register of the field it reads. We do
-  the same, and replace each `llvm.extractvalue` of the struct by the matching
-  result of the gMIR operation.
+  with `extractvalue`, and the IRTranslator unfolds a struct value into one virtual
+  register per field. We do the same, and replace each `llvm.extractvalue`
+  of the struct by the matching result of the gMIR operation.
+  These structs and their unfolding are the only supported case at the moment.
 
-  Only this unfolding is supported: a struct that is used by anything other than
-  an `llvm.extractvalue` of one of its two fields is rejected.
-
-  The LLVM operations have no semantics yet, because a `RuntimeValue` cannot be
-  a struct, so this step is not proved to refine the module.
-
-  TODO: write this step as a Puddle pattern, once Puddle supports it. It is
-  written by hand because a pattern replaces the results of its root one for
-  one, and only rewrites its root, while this step replaces an operation with
-  one result by an operation with two, and rewrites every use of that result.
+  TODO: write this step as a Puddle pattern, once Puddle supports replacing
+    nodes with operations with multiple return values and replacing nodes
+    that are not root.
 -/
 
 /-- The gMIR operation that computes the two fields of an LLVM overflow intrinsic. -/
