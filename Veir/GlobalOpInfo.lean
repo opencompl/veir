@@ -751,6 +751,7 @@ def Opcode.refineParsedType (op : OpCode) (t : TypeAttr) : TypeAttr :=
   | .tensor op => HasOpInfo.refineParsedType op t
   | .smt op => HasOpInfo.refineParsedType op t
   | .wasmssa op =>  HasOpInfo.refineParsedType op t
+  | .riscv_regalloc op => HasOpInfo.refineParsedType op t
 
 instance : HasOpInfo OpCode where
   verifyLocalInvariants := OpCode.verifyLocalInvariants
