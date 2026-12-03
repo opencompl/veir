@@ -134,8 +134,9 @@ def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
         let (state, results) ← expectOk name <|
           if useCTree then
             CTree.resolveCalls (ctx := ctx) functions
-              (CTree.interpretRegion region #[] ⟨.empty ctx, mem⟩) |>.run
-          else interpretRegion region #[] (ctx := ctx) ⟨.empty ctx, mem⟩
+              (CTree.interpretRegion ⟨region, by grind⟩ #[] ⟨.empty ctx, mem⟩) |>.run
+          else (interpretRegion region #[] (ctx := ctx) ⟨.empty ctx, mem⟩).map (fun (ctx, vals) => (ctx, .return vals))
+        let .return results := results | pure state.memory
         let some value := results[0]? | pure state.memory
         expectOk name (state.memory.llvmStore ptr value)
 

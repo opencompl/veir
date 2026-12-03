@@ -59,9 +59,31 @@ def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
   How the control flow should proceed after interpreting a terminator.
   - `return` indicates that the current block should return with the given values.
   - `branch` indicates that the interpreter should jump to another block
+- `regionExit` indicates that the interpreter should unwind region
+      frames (within a function) and return control to the enclosing op at
+      De Bruijn index `levels`.
+  - `regionYield` indicates that the interpreter should exit the current region and
+      continue to the region's parent's successor
 -/
 inductive ControlFlowAction where
   | return (vals : Array RuntimeValue)
   | branch (vals : Array RuntimeValue) (dest : BlockPtr)
+| regionExit (vals : Array RuntimeValue) (levels : Nat)
+  | regionYield (vals : Array RuntimeValue)
+
+/--
+  Subset of `ControlFlowAction` that crosses region boundaries
+-/
+inductive RegionExitAction where
+  | return (vals : Array RuntimeValue)
+  | regionExit (vals : Array RuntimeValue) (levels : Nat)
+  | regionYield (vals : Array RuntimeValue)
+
+instance : Coe RegionExitAction ControlFlowAction where
+  coe := fun a =>
+    match a with
+    | .return vals => .return vals
+    | .regionExit vals levels => .regionExit vals levels
+    | .regionYield vals => .regionYield vals
 
 end Veir

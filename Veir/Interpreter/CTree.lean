@@ -145,25 +145,37 @@ def interpretCall {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [Ca
 
 /-! ## Region Runner Effect -/
 
-/-- A region call effect (input type), including its arguments and the state visible to its body. -/
-structure RunRegionEIn (ctx : WfIRContext OpCode) (σ : Type) where
-  region : RegionPtr
+/-- Allows dialects to access the RegionPtr of an opaque Region type -/
+class RegionLike (Region : Type) where
+  ptr : Region → RegionPtr
+
+/--
+  A region call effect (input type), including its arguments and the state visible to its body.
+
+  The `Region` type is an opaque type representing the region to execute. Using an opaque means
+  the interpreter can bundle context-dependent `RegionPtr.InBounds` proofs together with `RegionPtr`s
+  to pass to dialects that want to choose which region to execute, and then recover that proof when
+  the RegionRunE effect is handled, without the dialects having access to the context.
+  -/
+structure RunRegionEIn (Region σ : Type) where
+  region : Region
   values : Array RuntimeValue
   state : σ
-  regionInBounds : region.InBounds ctx.raw := by grind
 
 /-- A region call effect output type. A region returns its final state and its yielded values. -/
-abbrev RunRegionE (ctx : WfIRContext OpCode) (σ : Type) (_ : RunRegionEIn ctx σ) : Type :=
-  σ × Array RuntimeValue
+abbrev RunRegionE (Region σ : Type) (_ : RunRegionEIn Region σ) : Type :=
+  σ × RegionExitAction
 
 /-- Trees whose region calls have not yet been interpreted. -/
-abbrev RegionTree (ctx : WfIRContext OpCode) (σ α : Type) :=
-  CTree (RunRegionE ctx σ ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) FreezeC α
+abbrev RegionTree (Region σ α : Type) :=
+  CTree (RunRegionE Region σ ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) FreezeC α
 
 /-- Request region execution without choosing its recursive interpretation. -/
-def runRegion (region : RegionPtr) (values : Array RuntimeValue) (state : σ)
-    (inBounds : region.InBounds ctx.raw := by grind) : RegionTree ctx σ (σ × Array RuntimeValue) :=
-  CTree.trigger (SubE := RunRegionE ctx σ) ⟨region, values, state, inBounds⟩
+def runRegion {EIn CIn : Type} {E : EIn → Type} {C : CIn → Type} {Region σ : Type}
+    [RunRegionE Region σ -< E]
+    (region : Region) (values : Array RuntimeValue) (state : σ) :
+    CTree E C (σ × RegionExitAction) :=
+  CTree.trigger (SubE := RunRegionE Region σ) ⟨region, values, state⟩
 
 /-- A CTree with the error and UB effect, and the freeze choice. -/
 abbrev Tree (α : Type) := CTree (ErrorE ⊕ₑ UBE) FreezeC α

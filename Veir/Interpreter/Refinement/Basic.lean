@@ -99,6 +99,8 @@ the carried value payloads refine pointwise.
 def ControlFlowAction.isRefinedBy : ControlFlowAction → ControlFlowAction → Prop
   | .return vals, .return vals' => vals ⊒ vals'
   | .branch vals dest, .branch vals' dest' => dest = dest' ∧ vals ⊒ vals'
+| .regionExit vals levels, .regionExit vals' levels' => vals ⊒ vals' ∧ levels = levels'
+  | .regionYield vals, .regionYield vals' => vals ⊒ vals'
   | _, _ => False
 
 @[inherit_doc] infix:50 " ⊒ " => ControlFlowAction.isRefinedBy

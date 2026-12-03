@@ -225,6 +225,8 @@ def interpretBlockCFG (blockPtr : BlockPtr) (values : Array RuntimeValue) {ctx :
       interpretBlockCFG succ res state h
     else
       .fail none
+  -- This interpreter does not support region exits
+  | .ok (_, .regionExit _ _) | .ok (_, .regionYield _) => .fail none
   | .ub op => .ub op
   | .fail op => .fail op
 partial_fixpoint
