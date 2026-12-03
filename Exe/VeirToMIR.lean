@@ -44,9 +44,6 @@ def main (args : List String) : IO Unit := do
             op.getOpType! rawCtx != .llvm .module_flags then
           IO.eprintln s!"veir2mir: error: unsupported top-level operation '{Veir.MIRPrinter.opName rawCtx op}'"
           IO.Process.exit 1
-      if !funcOps.any (Veir.MIRPrinter.hasBody rawCtx) then
-        IO.eprintln "Error: no function with a body found in module"
-        IO.Process.exit 1
       -- Buffer the output so that a rejected module prints no partial MIR.
       let buffer ← IO.mkRef {}
       try
