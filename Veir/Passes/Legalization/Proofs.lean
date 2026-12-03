@@ -13,6 +13,7 @@ import Veir.ForLean
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.GMIR.Basic
 import all Veir.Data.GMIR_RISCV.Basic
+import all Veir.Data.Pointer.Basic
 
 public section
 
@@ -389,6 +390,19 @@ theorem constant_fold_smax {w : Nat} (a b : BitVec w) :
 theorem constant_fold_shl {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
     LLVM.Int.shl (.val a) (.val b) nsw nuw ⊒ .val (a <<< b) := by
   veir_bv_normalize
+
+/-! ### `g_ptr_add` combines
+
+The combines are proved for every pointer and offset, as the address of a `g_ptr_add` wraps around.
+-/
+
+theorem ptr_add_immed_chain (b : LLVM.Ptr) (c₁ c₂ : BitVec 64) :
+    GMIR.ptrAdd (GMIR.ptrAdd b (.val c₁)) (.val c₂) ⊒ GMIR.ptrAdd b (.val (c₁ + c₂)) := by
+  cases b <;> simp [GMIR.ptrAdd, Pointer.addBytes_addBytes]
+
+theorem right_identity_zero_ptr_add (x : LLVM.Ptr) :
+    GMIR.ptrAdd x (LLVM.Int.constant 64 0) ⊒ x := by
+  cases x <;> simp [GMIR.ptrAdd, LLVM.Int.constant, Pointer.addBytes]
 
 /-! ### `tryFoldSelectOfConstants`
 
