@@ -726,8 +726,7 @@ theorem smulo_lowering {w : Nat} (hw : 0 < w) (x y : LLVM.Int w) :
   cases x <;> cases y <;>
     simp [LLVM.Int.smulOverflowFlag, LLVM.Int.smulHigh, LLVM.Int.icmp, LLVM.Int.constant,
       LLVM.Int.mul, LLVM.Int.ashr, Id.run, IntPred.eval,
-      BitVec.smulOverflow_eq_extractLsb'_ne hw, hmod, hlt]
-  grind
+      BitVec.smulOverflow_iff_not_extractLsb' hw, hmod, hlt]
 
 /--
 Prove the correctness of lowering `g_usube`, at every width wider than `i1`.
