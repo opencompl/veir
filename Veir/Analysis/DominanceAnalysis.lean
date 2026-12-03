@@ -1,6 +1,9 @@
 module
 
-public import Veir.Analysis.DataFlowFramework
+public import Veir.GlobalOpInfo
+public import Veir.IR.WellFormed
+
+import Std.Data.HashSet
 
 public section
 
@@ -15,43 +18,35 @@ This module implements immediate dominator analysis using the Cooper-Harvey-Kenn
 described in "A Simple, Fast Dominance Algorithm."
 
 Each region is solved independently with a local boolean fixpoint loop. Once it converges, the
-stable result is published as facts in the supplied `DataFlowContext` for use by the dominance
-query API.
+result records each reachable block's immediate dominator and its next block in reverse postorder.
 -/
+
+/-- Dominance information for a block reachable from its region's entry. -/
+structure BlockDominanceInfo where
+  /-- The entry block is its own immediate dominator. -/
+  iDom : BlockPtr
+  /-- The next reachable block in reverse postorder within this region, if any. -/
+  nextInReversePostOrder : Option BlockPtr
+
+/-- Dominance results for the regions under one operation. Only reachable blocks have entries. -/
+structure DominanceInfo where
+  blocks : HashMap BlockPtr BlockDominanceInfo
+
+/-- Look up the dominance information for `block`. -/
+def DominanceInfo.get? (info : DominanceInfo) (block : BlockPtr) : Option BlockDominanceInfo :=
+  info.blocks[block]?
 
 namespace BlockPtr
 
-/-- Look up the dominator fact attached to `block`. -/
-def getDominatorFact? [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Option DominatorFact :=
-  dfCtx.getFact? .dominator (.BlockPtr block)
-
 /-- Return the immediate dominator recorded for `block`. -/
-def getIDom? [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Option BlockPtr :=
-  block.getDominatorFact? dfCtx >>= (·.iDom)
+def getIDom? (block : BlockPtr) (domInfo : DominanceInfo) : Option BlockPtr :=
+  (domInfo.get? block).map (·.iDom)
 
 /-- Return whether dominance analysis reached `block`. -/
-def isReachable [FactSpec .dominator]
-    (block : BlockPtr) (dfCtx : DataFlowContext) : Bool :=
-  (block.getIDom? dfCtx).isSome
+def isReachable (block : BlockPtr) (domInfo : DominanceInfo) : Bool :=
+  domInfo.blocks.contains block
 
 end BlockPtr
-
-namespace DominatorFact
-
-def mkDefault : DominatorFact :=
-  { payload := {} }
-
-def propagate (fact : DominatorFact) (_anchor : LatticeAnchor)
-    (dfCtx : DataFlowContext) (_irCtx : WfIRContext OpCode) : DataFlowContext :=
-  { dfCtx with workList := fact.enqueueDependents dfCtx.workList }
-
-instance : FactSpec .dominator where
-  mkDefault := mkDefault
-  propagate := propagate
-
-end DominatorFact
 
 namespace DominanceAnalysis
 
@@ -146,36 +141,33 @@ private def fixpoint
         changed := true
   iDoms
 
-/-- Solve one region to a fixpoint, then dominator facts to the dataflow context. -/
+/-- Solve one region to a fixpoint and add its reachable blocks to the result. -/
 private def computeRegionDominance
     (region : RegionPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
+    (blocks : HashMap BlockPtr BlockDominanceInfo)
+    (irCtx : WfIRContext OpCode) : HashMap BlockPtr BlockDominanceInfo := Id.run do
   -- Cache the post order of blocks
   let reversePostOrder := (collectPostOrder region irCtx).reverse
   if reversePostOrder.isEmpty then
-    return dfCtx
+    return blocks
   -- Cache the predecessor of blocks using post order indices
   let preds := collectPredecessors reversePostOrder irCtx
   -- Run a fixpoint loop on this region, calculating the immediate
   -- dominators for all reachable blocks in the region.
   let iDoms := fixpoint reversePostOrder preds
-  -- Add dominance facts to the dataflow context.
-  let mut dfCtx := dfCtx
+  let mut blocks := blocks
   for (block, index) in reversePostOrder.zipIdx do
     let iDom := reversePostOrder[iDoms[index]!]!
-    dfCtx := dfCtx.modifyFact .dominator (.BlockPtr block) fun fact =>
-      (fact.setIDom iDom).setNextInReversePostOrder reversePostOrder[index + 1]?
-  dfCtx
+    blocks := blocks.insert block { iDom, nextInReversePostOrder := reversePostOrder[index + 1]? }
+  return blocks
 
 end DominanceAnalysis
 
 /--
-Compute dominance for every region nested under `top` and add the results to `dfCtx`.
+Compute dominance for every region nested under `top`.
 
-Each region is solved independently with the Cooper-Harvey-Kennedy fixpoint algorithm. A finalized
-dominator fact is attached to every block reachable from that region's entry; empty regions and
-unreachable blocks receive no fact.
+Each region is solved independently with the Cooper-Harvey-Kennedy fixpoint algorithm. The result
+contains an entry for every block reachable from its region's entry.
 
 The operation worklist traverses the nested operation tree rooted at `top`. Because a well formed
 operation has a unique parent, each operation is added at most once, so the number of operations in
@@ -183,9 +175,8 @@ the context bounds the traversal.
 -/
 def DominanceAnalysis
     (top : OperationPtr)
-    (dfCtx : DataFlowContext)
-    (irCtx : WfIRContext OpCode) : DataFlowContext := Id.run do
-  let mut dfCtx := dfCtx
+    (irCtx : WfIRContext OpCode) : DominanceInfo := Id.run do
+  let mut blocks := {}
   let mut worklist := #[top]
   for _ in [:irCtx.raw.operations.size] do
     let some op := worklist.back?
@@ -193,7 +184,7 @@ def DominanceAnalysis
     worklist := worklist.pop
 
     for region in op.getRegions! irCtx.raw do
-      dfCtx := DominanceAnalysis.computeRegionDominance region dfCtx irCtx
+      blocks := DominanceAnalysis.computeRegionDominance region blocks irCtx
 
       let mut currentBlock := region.getFirstBlock! irCtx.raw
       while let some block := currentBlock do
@@ -202,6 +193,6 @@ def DominanceAnalysis
           worklist := worklist.push nestedOp
           currentOp := nestedOp.getNextOp! irCtx.raw
         currentBlock := block.getNextBlock! irCtx.raw
-  dfCtx
+  return { blocks }
 
 end Veir
