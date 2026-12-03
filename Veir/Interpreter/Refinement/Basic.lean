@@ -47,6 +47,8 @@ def RuntimeValue.isRefinedBy (source target : RuntimeValue) : Prop :=
         s = h ▸ t
       else
         False
+  | .wasmInt ty s, .wasmInt ty' t => ∃ h : ty = ty', s.cast (congrArg WasmSSA.IntegerType.width h) = t
+  | .wasmLocal ty p, .wasmLocal ty' p' => ty = ty' ∧ p ⊒ p'
   | _, _ => False
 
 @[inherit_doc] infix:50 " ⊒ " => RuntimeValue.isRefinedBy
@@ -99,7 +101,7 @@ the carried value payloads refine pointwise.
 def ControlFlowAction.isRefinedBy : ControlFlowAction → ControlFlowAction → Prop
   | .return vals, .return vals' => vals ⊒ vals'
   | .branch vals dest, .branch vals' dest' => dest = dest' ∧ vals ⊒ vals'
-| .regionExit vals levels, .regionExit vals' levels' => vals ⊒ vals' ∧ levels = levels'
+  | .regionExit vals levels, .regionExit vals' levels' => vals ⊒ vals' ∧ levels = levels'
   | .regionYield vals, .regionYield vals' => vals ⊒ vals'
   | _, _ => False
 

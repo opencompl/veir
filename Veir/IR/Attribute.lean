@@ -649,6 +649,10 @@ inductive IntegerType where
 | i64
 deriving Inhabited, Repr, DecidableEq, Hashable
 
+@[expose]
+def IntegerType.width (t : IntegerType) : Nat :=
+  match t with | .i32 => 32 | .i64 => 64
+
 /---
 WASM numeric types: ints and floats
 

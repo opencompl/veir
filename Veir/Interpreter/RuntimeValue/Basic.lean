@@ -22,6 +22,8 @@ inductive RuntimeValue where
 | reg (value : Data.RISCV.Reg)
 /-- A canonical natural-number representative in the field identified by `fieldType`. -/
 | felt (fieldType : FeltType) (value : Nat)
+| wasmInt (type : WasmSSA.IntegerType) (value : BitVec type.width)
+| wasmLocal (type : WasmSSA.LocalRefType) (p : Data.Pointer)
 deriving Inhabited, BEq, DecidableEq
 
 instance : ToString RuntimeValue where
@@ -32,6 +34,8 @@ instance : ToString RuntimeValue where
     | .addr val => ToString.toString val
     | .reg val => ToString.toString val
     | .felt fieldType val => s!"{val} : {fieldType}"
+    | .wasmInt _ val => ToString.toString val
+    | .wasmLocal _ p => ToString.toString p
 
 /--
   Whether a runtime value is wholly poison. A `byte` is wholly poison when
@@ -59,7 +63,7 @@ def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
   How the control flow should proceed after interpreting a terminator.
   - `return` indicates that the current block should return with the given values.
   - `branch` indicates that the interpreter should jump to another block
-- `regionExit` indicates that the interpreter should unwind region
+  - `regionExit` indicates that the interpreter should unwind region
       frames (within a function) and return control to the enclosing op at
       De Bruijn index `levels`.
   - `regionYield` indicates that the interpreter should exit the current region and
@@ -68,7 +72,7 @@ def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
 inductive ControlFlowAction where
   | return (vals : Array RuntimeValue)
   | branch (vals : Array RuntimeValue) (dest : BlockPtr)
-| regionExit (vals : Array RuntimeValue) (levels : Nat)
+  | regionExit (vals : Array RuntimeValue) (levels : Nat)
   | regionYield (vals : Array RuntimeValue)
 
 /--

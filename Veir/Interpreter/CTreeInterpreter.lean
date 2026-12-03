@@ -45,6 +45,8 @@ def interpretOp' {Region : Type} [RegionLike Region] (opType : OpCode) (properti
     Builtin.interpretOpCTree opType properties resultTypes operands blockOperands mem
   | .func .call => interpretCall Func.callInterface properties operands mem
   | .riscv_cf .call => interpretCall Riscv_Cf.callInterface properties operands mem
+  | .wasmssa opType => do
+    WasmSSA.interpretOpCTree opType properties resultTypes operands blockOperands mem regions
   /- Other dialects rely on lifting the `Interp`-based interpreter. -/
   | opType =>
     monadLift <| Veir.interpretOp' opType properties resultTypes operands blockOperands mem

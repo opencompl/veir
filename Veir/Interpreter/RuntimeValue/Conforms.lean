@@ -31,6 +31,8 @@ def Conforms (val : RuntimeValue) (ty : TypeAttr) : Prop :=
   | .addr _, ⟨.llvmPointerType _, _⟩ => True
   | .felt fieldType value, ⟨.feltType expectedType, _⟩ =>
     fieldType = expectedType ∧ FeltSemantics.IsCanonical fieldType value
+  | .wasmInt ty _,   ⟨.wasmssaIntegerType ty', _⟩  => ty = ty'
+  | .wasmLocal ty _, ⟨.wasmssaLocalRefType ty', _⟩ => ty = ty'
   | _, _ => False
 
 instance : Decidable (Conforms val ty) := by
@@ -92,6 +94,21 @@ theorem Conforms.feltType {runtimeValue feltTy} :
     ∃ val, runtimeValue = .felt feltTy val ∧ FeltSemantics.IsCanonical feltTy val := by
   simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, Conforms]
   cases runtimeValue <;> simp_all <;> grind
+
+@[simp, grind =]
+theorem Conforms.wasmIntegerType :
+    Conforms runtimeValue (.of WasmSSA.IntegerType intType) ↔
+    ∃ val, runtimeValue = .wasmInt intType val := by
+  simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, Conforms]
+  cases runtimeValue <;> simp<;> (rintro rfl; exact ⟨_, HEq.rfl⟩)
+
+@[simp, grind =]
+theorem Conforms.wasmLocalType :
+    Conforms runtimeValue (.of WasmSSA.LocalRefType refType) ↔
+    ∃ val, runtimeValue = .wasmLocal refType val := by
+  simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, Conforms]
+  cases runtimeValue <;> simp
+
 
 @[expose]
 def ArrayConforms (source : Array RuntimeValue) (target : Array TypeAttr) : Prop :=

@@ -303,6 +303,7 @@ def WasmSSA.verifyLocalInvariants
       throw s!"{opName}: {if opType = .if then "expected 2 regions" else "requires one region"}"
     let operandOffset := if opType = .if then 1 else 0
     let numInputs := op.getNumOperands ctx.raw opIn - operandOffset
+    let target := op.getSuccessor! ctx.raw 0
 
     let some entry := (op.getRegion! ctx.raw 0).getFirstBlock! ctx.raw
       | throw s!"{opName}: region #0 must not be empty"
@@ -310,13 +311,16 @@ def WasmSSA.verifyLocalInvariants
       throw s!"{opName}: region #0 entry block expected {numInputs} argument(s) \
         to match the inputs, but found {entry.getNumArguments! ctx.raw}"
     op.verifyOperandTypesMatchTypeArray ctx operandOffset ((entry.getArgumentTypes! ctx.raw).map (·.val)) s!"{opName}: region #0 entry block"
-
     if opType = .if then
       if let some secondEntry := (op.getRegion! ctx.raw 1).getFirstBlock! ctx.raw then
         if secondEntry.getNumArguments! ctx.raw ≠ numInputs then
           throw s!"{opName}: region #1 entry block expected {numInputs} argument(s) \
             to match the inputs, but found {secondEntry.getNumArguments! ctx.raw}"
         op.verifyOperandTypesMatchTypeArray ctx operandOffset ((secondEntry.getArgumentTypes! ctx.raw).map (·.val)) s!"{opName}: region #1 entry block"
+      else
+        if (op.getOperandTypes! ctx.raw).extract 1 ≠ target.getArgumentTypes! ctx.raw then
+          -- SpecTec typing rules for `if` entail this
+          throw s!"{opName}: expected operands to match target's operands when region #1 is empty"
 
   | .block_return => do
     op.verifyTerminatorCounts ctx opIn 0
@@ -375,7 +379,7 @@ def WasmSSA.verifyLocalInvariants
     match op.getProperties! ctx.raw WasmSSA.const with
     | .integerConst value intType =>
       if ((op.getResult 0).getType! ctx.raw).val ≠ .wasmssaIntegerType intType then
-      throw "wasmssa.const: failed to verify that all of {value, result} have same type"
+        throw "wasmssa.const: failed to verify that all of {value, result} have same type"
 
   | .extend => do
     let bitsToTake := (op.getProperties! ctx.raw WasmSSA.extend).bitsToTake
@@ -464,13 +468,15 @@ def WasmSSA.functionInterface? (op : WasmSSA) : Option (FunctionOpInterface (Was
     }
   | _ => none
 
+def WasmSSA.callOpInterface : CallOpInterface (propertiesOf WasmSSA.call) := {
+    getCallableForCallee? := fun props _ => some (CallInterfaceCallable.symbol props.callee)
+    getArgOperands := fun _ args => args
+}
+
 def WasmSSA.callOpInterface? (op : WasmSSA) : Option (CallOpInterface (WasmSSA.propertiesOf op)) :=
   match op with
   | .call =>
-    some {
-        getCallableForCallee? := fun props _ => some (CallInterfaceCallable.symbol props.callee)
-        getArgOperands := fun _ args => args
-    }
+    some WasmSSA.callOpInterface
   | _ => none
 
 def WasmSSA.branchOpInterface? (op : WasmSSA) : Option (BranchOpInterface (WasmSSA.propertiesOf op)) :=

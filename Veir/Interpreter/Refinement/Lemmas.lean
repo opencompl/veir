@@ -418,6 +418,14 @@ theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d
     split at hc <;> split at hd <;> (try exact hc.elim) <;> (try exact hd.elim)
     subst_vars
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
+  case wasmInt.wasmInt.wasmInt =>
+    obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
+    simp only [BitVec.cast_eq] at hx hy
+    subst hx hy
+    exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
+  case wasmLocal.wasmLocal.wasmLocal =>
+    obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
+    exact ⟨_, by grind [glb?, cases Ptr], RuntimeValue.isRefinedBy_refl _⟩
 
 /-- Two runtime values that refine each other are equal. -/
 theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) (h₂ : d ⊒ c) :
@@ -438,5 +446,12 @@ theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) 
   case float.float =>
     split at h₁ <;> (try exact h₁.elim)
     subst_vars; rfl
+  case wasmInt.wasmInt =>
+    obtain ⟨rfl, h₁⟩ := h₁;
+    obtain ⟨_, h₂⟩ := h₂;
+    simp only [BitVec.cast_eq] at h₁ h₂
+    rw [h₁]
+  case wasmLocal.wasmLocal p q =>
+    simp_all
 
 end GreatestLowerBound
