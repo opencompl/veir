@@ -30,8 +30,7 @@ namespace Veir
   - Some information represented as operation properties (e.g. the icmp condition code) is
     represented as special operands in upstream gMIR. This includes all operands with type `immediate`
     or `unknown` in upstream's llvm/include/llvm/Target/GenericOpcodes.td.
-  - GEP indices are normalized here, but GEP address arithmetic remains in the LLVM dialect
-    until instruction selection. The currently supported pointer index width is 64 bits.
+  - A GEP becomes `g_ptr_add`s without flags, as we do not model `nuw`, `nusw` or `inbounds`.
   - Only naturally aligned loads and stores of `i1`/`i8`/`i16`/`i32`/`i64` and pointers become
     `g_load` and `g_store`; the others stay in the LLVM dialect (see `memOperand?`). We do not
     support misaligned loads and stores. As in LLVM, an `i1` access has a 1-bit memory size.
@@ -249,42 +248,98 @@ def g_zext := (lowerIntegerCast .zext .g_zext).compile
 
 def g_trunc := (lowerIntegerCast .trunc .g_trunc).compile
 
+/-! ### `getelementptr` -/
+
+/-- A dynamic operand of a `getelementptr`, of the bit width `width`: an index, or a `g_constant`
+  of the signed value `value`. -/
+inductive GEPOperand where
+  | index (width : Nat)
+  | constant (width : Nat) (value : Int)
+  deriving Inhabited
+
+/-- `layout.gepSteps` of a `getelementptr` over `elemType` with the raw constant indices `raw`
+  and the dynamic `operands`, whose constants count as constant indices. The step of each
+  remaining index holds its width. -/
+def gepSteps? (layout : DataLayout) (raw : Array Int) (elemType : Attribute)
+    (operands : Array GEPOperand) : Option (Array (GEPStep Nat) × Int) := do
+  let indexWidth ← layout.getIndexWidth?
+  let indices := GEPIndex.decode raw operands
+  guard ((indices.filter (· matches .dynamic _)).size = operands.size)
+  layout.gepSteps elemType <| indices.map fun
+    | .dynamic (.index width) => .dynamic width
+    -- Like any index, a constant is sign-extended or truncated to the index width, so constants
+    -- that do not fit 64 bits are folded too, as in SelectionDAG.
+    -- TODO: Upstream to `IRTranslator::translateGetElementPtr`, which does not fold them.
+    | .dynamic (.constant _ value) | .const value => .const (BitVec.ofInt indexWidth value).toInt
+
 /--
-  Normalize dynamic GEP indices to the current 64-bit pointer index type, as in
-  LLVM's `IRTranslator::translateGetElementPtr`: sign-extend narrower indices
-  and truncate wider ones before scaling them. Rewrite a dynamic index that is a
-  constant as an `i64` constant instead. Preserve constant indices and GEP flags. Plain truncation may refine poison from a violated GEP no-wrap flag.
+  `llvm.getelementptr` -> `g_ptr_add`s of each step's offset and scaled index, then of the offset
+  `after`, as in `IRTranslator::translateGetElementPtr`. Offsets have `indexWidth` bits, and
+  constant `operands` are matched by value.
+  TODO: Prove that the `g_ptr_add`s refine the `getelementptr`.
 -/
-private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
-  let some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw | return (ctx, none)
-  let mut ctx := ctx
-  let mut ops := #[]
-  let mut operands := #[ptr]
-  for index in indices do
-    if let .integerType type := (index.getType! ctx.raw).val then
-      if type.bitwidth ≠ 0 && type.bitwidth ≠ 64 then
-        /- Fold a constant index into an `i64` `g_constant`, so that load/store selection can
-           still fold it into the access's immediate offset. -/
-        let constant := matchConstantIntVal index ctx.raw <|> matchGConstantIntVal index ctx.raw
-        let (ctx', castOp) ← if let some value := constant then
-            WfRewriter.createOp! ctx GMIR.g_constant #[IntegerType.signless 64] #[] #[] #[]
-                (GMIRConstantProperties.mk (.ofInt (BitVec.ofInt 64 value).toInt (.signless 64)))
-                none
-          else if type.bitwidth < 64 then
-            WfRewriter.createOp! ctx GMIR.g_sext #[IntegerType.signless 64]
-                #[index] #[] #[] () none
-          else
-            WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless 64]
-                #[index] #[] #[] (NswNuwProperties.mk false false) none
-        ctx := ctx'
-        ops := ops.push castOp
-        operands := operands.push (castOp.getResult 0)
-        continue
-    operands := operands.push index
-  if ops.isEmpty then return (ctx, none)
-  let (ctx', gep) ← WfRewriter.createOp! ctx Llvm.getelementptr (op.getResultTypes! ctx.raw)
-      operands #[] #[] props none
-  return (ctx', some (ops.push gep, #[gep.getResult 0]))
+def lowerGetelementptr (layout : DataLayout) (indexWidth : Nat) (operands : Array GEPOperand)
+    (steps : Array (GEPStep Nat)) (after : Int) : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let base ← Puddle.MatchProg.value (← Puddle.MatchProg.type (Attr := TypeAttr))
+      let values ← operands.mapM fun
+        | .index width => do
+          let type ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth = width)
+          Puddle.MatchProg.value type
+        | .constant width value => do
+          let type ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth = width)
+          let constant ← Puddle.MatchProg.operation (.gmir .g_constant) #[] #[type] fun props =>
+            (BitVec.ofInt width props.value.value).toInt == value
+          return constant.res[0]!
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr)
+      let _ ← Puddle.MatchProg.root (.llvm .getelementptr) (#[base] ++ values) #[resultType]
+        fun gep => gepSteps? layout gep.rawConstantIndices.values gep.elem_type.val operands =
+          some (steps, after)
+      let indices := (operands.zip values).filterMap fun (operand, value) =>
+        if operand matches .index _ then some value else none
+      return (base, indices, resultType))
+    (fun (base, indices, resultType) => do
+      let offsetType ← Puddle.CreateProg.type (IntegerType.signless indexWidth)
+      let ptrAdd addr offset := do
+        let op ← Puddle.CreateProg.operation (.gmir .g_ptr_add) #[addr, offset] #[resultType]
+        return op.res[0]!
+      /- As in LLVM, a zero offset and a stride of one add no operation. -/
+      let ptrAddConst addr offset := do
+        if offset = 0 then return addr
+        ptrAdd addr (← createConstant offsetType offset).res[0]!
+      let mul index stride := do
+        if stride = 1 then return index
+        let size ← createConstant offsetType stride
+        let op ← Puddle.CreateProg.operation (.gmir .g_mul) #[index, size.res[0]!] #[offsetType]
+        return op.res[0]!
+      let mut addr := base
+      for (step, index) in steps.zip indices do
+        addr ← ptrAddConst addr step.before
+        let index ← createSExtOrTrunc offsetType index (srcWidth := step.index)
+          (dstWidth := indexWidth)
+        addr ← ptrAdd addr (← mul index step.stride)
+      ptrAddConst addr after)
+    (fun addr => addr)
+
+/--
+  The `lowerGetelementptr` rule for `op`, if it is an `llvm.getelementptr` that only indexes into
+  arrays and structs of types `layout` can size.
+-/
+def getelementptrRules (layout : DataLayout) (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    List (Puddle.Pattern OpCode) := Id.run do
+  let some indexWidth := layout.getIndexWidth? | return []
+  let some (_, indices, props) := matchGetelementptrIndices op ctx.raw | return []
+  let operand? (index : ValuePtr) : Option GEPOperand := do
+    let .integerType type := (index.getType! ctx.raw).val | none
+    guard (type.bitwidth ≠ 0)
+    if let some value := matchGConstantIntVal index ctx.raw then
+      return .constant type.bitwidth value
+    return .index type.bitwidth
+  let some operands := indices.mapM operand? | return []
+  let some (steps, after) :=
+    gepSteps? layout props.rawConstantIndices.values props.elem_type.val operands | return []
+  return [lowerGetelementptr layout indexWidth operands steps after]
 
 /--
   The properties of the fixed RISC-V stack object for the `llvm.alloca` `op`, or `none` if it is
@@ -666,7 +721,8 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
     g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
     g_constant.run, g_zero.run, g_poison.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
-    .fromLocalRewrite normalizeGEPIndices,
+    -- TODO: Use the module's data layout instead of RV64's.
+    RewritePattern.ofRules (getelementptrRules DataLayout.riscv64),
     lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
     g_ptrtoint.run, g_inttoptr.run,
     intToByteRoundTrip.run
