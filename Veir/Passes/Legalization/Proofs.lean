@@ -43,6 +43,18 @@ theorem anyext_trunc_same (w n : Nat) (h : n < w) (x : LLVM.Int w) (nsw nuw : Bo
     simp [BitVec.eq_of_getElem_eq_iff, BitVec.getElem_append]
     grind⟩
 
+/-- `combineExtOfTruncNoWrap true`: a sign extension undoes a non-overflowing signed truncation. -/
+theorem sext_trunc_nsw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nuw : Bool) :
+    LLVM.Int.sext (LLVM.Int.trunc x n true nuw h) w h ⊒ x := by
+  veir_bv_normalize
+  grind
+
+/-- `combineExtOfTruncNoWrap false`: a zero extension undoes a non-overflowing unsigned truncation. -/
+theorem zext_trunc_nuw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nsw nneg : Bool) :
+    LLVM.Int.zext (LLVM.Int.trunc x n nsw true h) w nneg h ⊒ x := by
+  veir_bv_normalize
+  grind
+
 /--
 Prove the correctness of combining `g_anyext (g_trunc x)` to a narrower `g_trunc x`, at every
 width.
