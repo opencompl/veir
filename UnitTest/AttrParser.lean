@@ -766,6 +766,15 @@ macro "#assert " e:term : command =>
 #assert expectSuccessAttr "#llvm.loop_annotation<peeled = <count = 2 : i32>>"
   (LoopAnnotationAttr.mk "peeled = <count = 2 : i32>")
 
+/-! ## Vector combining kind attribute -/
+#assert expectSuccessAttr "#vector.kind<add>" (VectorKindAttr.mk "add")
+#assert expectSuccessAttr "#vector.kind<mul>" (VectorKindAttr.mk "mul")
+#assert expectSuccessAttr "#vector.kind<maxnumf>" (VectorKindAttr.mk "maxnumf")
+#assert expectSuccessAttr "#vector.kind<minsi>" (VectorKindAttr.mk "minsi")
+#assert expectRoundTripAttr "#vector.kind<add>"
+#assert expectRoundTripAttr "#vector.kind<xor>"
+#assert ToString.toString (VectorKindAttr.mk "add") == "#vector.kind<add>"
+
 /-! ## CUDA Pointer type -/
 #assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))
 #assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (IntegerType.signless 32))
