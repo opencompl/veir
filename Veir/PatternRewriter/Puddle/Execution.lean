@@ -341,7 +341,7 @@ def MatchDecl.run (decl : MatchDecl OpInfo) (ctx : IRContext OpInfo)
   | .operation opCode operands resultTypes property propertyHandle opHandle results _ =>
     /- First, find the matched operation through its handle or one of its result handles. -/
     let matchedOp ← Assignment.findOp assignment opHandle results
-    /- Reject a different opcode before allocating bindings for this operation. -/
+    /- Check that the opcode is valid. -/
     guard (matchedOp.getOpType! ctx = opCode)
     /- Then, bind the operation and result handles. -/
     let assignment ← Assignment.bindOp assignment opHandle matchedOp
@@ -518,7 +518,6 @@ def Pattern.compile (rule : Pattern OpInfo) : CompiledPattern OpInfo :=
     | some assignment =>
       RewritePattern.fromLocalRewrite (rule.applyMatch assignment) rewriter root rootIn⟩
 
-/-- Moving matching before the rewrite adapter preserves its exact result. -/
 theorem Pattern.compile_run_eq (rule : Pattern OpInfo) (rewriter : PatternRewriter OpInfo)
     (root : OperationPtr) (rootIn : root.InBounds rewriter.ctx.raw) :
     rule.compile.run rewriter root rootIn =
