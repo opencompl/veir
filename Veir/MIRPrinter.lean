@@ -86,17 +86,19 @@ private def sectionName? (extra : DictionaryAttr) : Option String :=
   | some (_, .stringAttr s) => some s!"section {llvmQuoted s.value}"
   | _ => none
 
-/-- The keywords around the stub of `llvm.func` `op`: those before its return type
+/-- The keywords around the stub of `llvm.func` or `riscv_cf.func` `op`: those before its return type
     (linkage and visibility) and those after its parameters (section and alignment).
     Any other function op is an external, default-visibility function. -/
 private def functionKeywords (ctx : IRContext OpCode) (op : OperationPtr) : String × String :=
-  if op.getOpType! ctx != .llvm .func then ("", "") else
-  let extra := (op.getProperties! ctx Llvm.func).extra
+  let extra := match op.getOpType! ctx with
+    | .llvm .func => (op.getProperties! ctx Llvm.func).extra
+    | .riscv_cf .func => (op.getProperties! ctx Riscv_Cf.func).extra
+    | _ => DictionaryAttr.empty
   let linkage := match extra.entries.find? (·.1 == "linkage".toUTF8) with
     | some (_, .linkageAttr l) => l.value
     | _ => "external"
   let align := match extra.entries.find? (·.1 == "alignment".toUTF8) with
-    | some (_, .integerAttr a) => some s!"align {a.value}"
+    | some (_, .integerAttr a) => if a.value == 0 then none else some s!"align {a.value}"
     | _ => none
   let suffix := ((sectionName? extra).toList ++ align.toList).foldl (· ++ " " ++ ·) ""
   (symbolKeywords linkage extra, suffix)
