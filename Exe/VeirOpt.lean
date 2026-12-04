@@ -17,10 +17,11 @@ import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.FunctionBoundaryCoercion.Coercion
 import Veir.Passes.RISCVCombines.Combine
 import Veir.Passes.RegisterAllocation.RegisterAllocation
+import Veir.Passes.RegisterSpilling.RegisterSpilling
+import Veir.Passes.RegisterAllocation.RegisterPrecolouring
 import Veir.Passes.ModArithToArith
 import Veir.Passes.ArithToLLVM
 import Veir.Passes.Canonicalize
-import Veir.Passes.Legalization
 import Veir.Passes.Legalization.RISCV64LegalizerInfo
 import Veir.Passes.Legalization.RISCV64PreLegalizerCombiner
 import Veir.Passes.Legalization.RISCV64PostLegalizerCombiner
@@ -50,10 +51,11 @@ def availablePasses : Std.HashMap String (Pass OpCode) :=
      CoerceCirFunctionBoundariesPass,
      RISCV.Combine,
      RegisterAllocationPass,
+     RegisterSpillingPass,
+     RegisterPrecolouringPass,
      ModArithToArithPass,
      ArithToLLVMPass,
      CanonicalizePass,
-     LegalizePass,
      LegalizeRISCV64Pass,
      PreLegalizerCombinerRISCV64Pass,
      PostLegalizerCombinerRISCV64Pass,

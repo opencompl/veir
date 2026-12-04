@@ -17,6 +17,7 @@ public import Veir.Dialects.LLVM.OpInfo
 public import Veir.Dialects.RISCV.OpInfo
 public import Veir.Dialects.RISCV_Cf.OpInfo
 public import Veir.Dialects.RISCV_Stack.OpInfo
+public import Veir.Dialects.RISCV_RegAlloc.OpInfo
 public import Veir.Dialects.RV64.OpInfo
 public import Veir.Dialects.ModArith.OpInfo
 public import Veir.Dialects.Datapath.OpInfo
@@ -35,7 +36,6 @@ public import Veir.Dialects.Cir.OpInfo
 public import Veir.Dialects.Seq.OpInfo
 public import Veir.Dialects.Tensor.OpInfo
 public import Veir.Dialects.SMT.OpInfo
-public import Veir.Dialects.Linalg.OpInfo
 
 open Std
 
