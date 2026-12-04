@@ -6,8 +6,9 @@
 // Storing a defined `i12` zeroes the four padding bits in its second byte,
 // overwriting the previous contents, so an `i16` load gives the zero-extended value.
 //
-// The pinned alive-exec still uses poison padding; llubi agrees with LLVM's
-// current zero-padding semantics.
+// llubi agrees. alive-exec still implements the older rule that a non-byte-sized
+// value can only be loaded with the type that stored it: the bytes are tagged as
+// part of an `i12` store, so the `i16` load is poison whatever the padding holds.
 
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "main", function_type = !llvm.func<i16 ()>}> ({
