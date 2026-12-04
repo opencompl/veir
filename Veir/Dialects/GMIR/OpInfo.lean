@@ -10,9 +10,11 @@ public import Veir.Interpreter.RuntimeValue.Basic
 public import Veir.Interpreter.Interp
 public import Veir.Interpreter.Memory
 public import Veir.Data.LLVM.Int.Basic
-public import Veir.Dialects.GMIR.Semantics
+public import Veir.Data.GMIR.Basic
 import Veir.Dialects.Builtin.Properties
 meta import Veir.Meta.OpCode
+
+open Veir.Data.GMIR
 
 namespace Veir
 
@@ -45,6 +47,7 @@ inductive GMIR where
 | g_constant
 | g_inttoptr
 | g_ptrtoint
+| g_ptr_add
 | g_bswap
 | g_bitreverse
 | g_brev8
@@ -101,7 +104,7 @@ def GMIR.propertiesOf : GMIR → Type
   | .g_brcond => GMIRBrCondProperties
   | .g_select | .g_anyext | .g_sext
   | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
   | .g_smulh | .g_umulh
@@ -127,7 +130,7 @@ def GMIR.fromAttrDict
   case g_brcond => exact GMIRBrCondProperties.fromAttrDict attrDict
   case g_select | g_anyext | g_sext
      | g_and | g_xor | g_srem | g_urem
-     | g_inttoptr | g_ptrtoint | g_bswap | g_bitreverse | g_brev8
+     | g_inttoptr | g_ptrtoint | g_ptr_add | g_bswap | g_bitreverse | g_brev8
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_sshlsat | g_ushlsat
      | g_smin | g_smax | g_umin | g_umax | g_scmp | g_ucmp | g_abs
      | g_smulh | g_umulh
@@ -140,27 +143,10 @@ def GMIR.toAttrDict
     (op : GMIR) (props : GMIR.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
   match op with
-  | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    let val := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
-    if val > 0 then
-      dict := dict.insert "overflowFlags".toUTF8
-        (.integerAttr (IntegerAttr.mk (Int.ofNat val) (IntegerType.signless 32)))
-    dict
-  | .g_icmp =>
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr value)
-  | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    if props.exact then
-      dict := dict.insert "isExact".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
-  | .g_or => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    if props.disjoint then
-      dict := dict.insert "isDisjoint".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
+  | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => props.toAttrDict
+  | .g_icmp => props.toAttrDict
+  | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => props.toAttrDict
+  | .g_or => props.toAttrDict
   | .g_zext => props.toAttrDict
   | .g_sext_inreg => (Std.HashMap.emptyWithCapacity 1).insert "sz".toUTF8 (i64Attr props.sz)
   | .g_constant => (Std.HashMap.emptyWithCapacity 1).insert "value".toUTF8 (.integerAttr props.value)
@@ -172,7 +158,7 @@ def GMIR.toAttrDict
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
   | .g_select | .g_anyext | .g_sext
   | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs | .g_br
   | .g_smulh | .g_umulh
@@ -189,6 +175,29 @@ instance : IsOpCode GMIR where
   propertiesOf := GMIR.propertiesOf
   fromAttrDict := GMIR.fromAttrDict
   toAttrDict := GMIR.toAttrDict
+
+/--
+Low Level Type
+
+For legalization, we only care about the bits occupied by a *scalar*, not by floats or integers.
+
+Also see: https://llvm.org/docs/GlobalISel/GMIR.html#low-level-type
+-/
+inductive LLT where
+  /-- A scalar of `width` bits. -/
+  | scalar (width : Nat)
+  /-- A pointer in address space `addressSpace`. -/
+  | pointer (addressSpace : Nat)
+deriving Inhabited, Repr, DecidableEq
+
+/--
+The low-level type of `type`. Returns `none` if `type` is neither an integer nor a pointer type.
+-/
+def LLT.ofType? (type : TypeAttr) : Option LLT :=
+  match type.val with
+  | .integerType type => some (.scalar type.bitwidth)
+  | .llvmPointerType type => some (.pointer type.addressSpace)
+  | _ => none
 
 /--
 This replicates the type-group information in LLVM's `GenericOpcodes.td`
@@ -218,7 +227,7 @@ def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_smulh | .g_umulh =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 0, .type 0] }
-  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr =>
+  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr | .g_ptr_add =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 0, .type 1] }
   | .g_fshl | .g_fshr =>
@@ -314,84 +323,13 @@ private def OperationPtr.verifyGMIRSelect {OpInfo : Type} [IsOpCode OpInfo]
   ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
     "gmir.g_select: Expected the selected values to have integer or pointer type"
 
-/--
-Converts a shift amount (type group 1) to the width `w` of the shifted value (type group 0).
-An amount that does not fit in `w` bits is out of range, so it is replaced by the all-ones value,
-which is also out of range and hence yields the same (poison) result.
--/
-private def shiftAmount {w' : Nat} (w : Nat) : Data.LLVM.Int w' → Data.LLVM.Int w
-  | .val v => .val (if v.toNat < w then BitVec.ofNat w v.toNat else BitVec.allOnes w)
-  | .poison => .poison
-
-/-- Converts a bit count to the width `w` of the result (type group 0) of `g_ctlz`/`g_cttz`/`g_ctpop`. -/
-private def resizeCount {w' : Nat} (w : Nat) : Data.LLVM.Int w' → Data.LLVM.Int w
-  | .val v => .val (BitVec.ofNat w v.toNat)
-  | .poison => .poison
-
-/--
-The `2 * w`-bit value whose low half is `lo` and whose high half is `hi`, as produced by gMIR's
-`g_merge_values`. If either half is poison, the result is poison.
--/
--- TODO: A poison half should not make the other half poison, so that a half padded with
--- `g_implicit_def` (as LLVM does when narrowing `g_anyext`) keeps the defined half.
-private def mergeValues {w : Nat} (lo hi : Data.LLVM.Int w) : Data.LLVM.Int (w + w) :=
-  match lo, hi with
-  | .val lo, .val hi => .val (hi ++ lo)
-  | _, _ => .poison
-
-/--
-The low and the high half of the `2 * w`-bit `x`, as produced by gMIR's `g_unmerge_values`.
-If `x` is poison, both halves are poison.
--/
-private def unmergeValues {w : Nat} (x : Data.LLVM.Int (w + w)) :
-    Data.LLVM.Int w × Data.LLVM.Int w :=
-  match x with
-  | .val x => (.val (x.truncate w), .val (x.extractLsb' w w))
-  | .poison => (.poison, .poison)
-
-/--
-The sum of `x`, `y` and the carry `c`, and the carry out, as produced by gMIR's `g_uadde`. The sum
-is taken modulo `2^w`, and the carry out is `1` if it does not fit in `w` bits. If any operand is
-poison, both results are poison.
--/
-private def uaddWithCarry {w : Nat} (x y : Data.LLVM.Int w) (c : Data.LLVM.Int 1) :
-    Data.LLVM.Int w × Data.LLVM.Int 1 :=
-  match x, y, c with
-  | .val x, .val y, .val c =>
-    let sum := x + y + c.zeroExtend w
-    -- `BitVec.carry w` is the carry out of a `w`-bit add, i.e. whether `x + y + c ≥ 2^w`.
-    (.val sum, .val (BitVec.ofBool (BitVec.carry w x y (c.getLsbD 0))))
-  | _, _, _ => (.poison, .poison)
-
-/--
-The difference of `x`, `y` and the borrow `b`, and the borrow out, as produced by gMIR's `g_usube`.
-The difference is taken modulo `2^w`, and the borrow out is `1` if `x < y + b` as unsigned integers.
-If any operand is poison, both results are poison.
--/
-private def usubWithBorrow {w : Nat} (x y : Data.LLVM.Int w) (b : Data.LLVM.Int 1) :
-    Data.LLVM.Int w × Data.LLVM.Int 1 :=
-  match x, y, b with
-  | .val x, .val y, .val b =>
-    -- `y + b` is at most `2^w`, so it fits in `w + 1` bits.
-    let borrow := (x.zeroExtend (w + 1)).ult (y.zeroExtend (w + 1) + b.zeroExtend (w + 1))
-    (.val (x - y - b.zeroExtend w), .val (BitVec.ofBool borrow))
-  | _, _, _ => (.poison, .poison)
-
-/--
-Reverses the bits within each byte of `x`, as RISC-V's `brev8` (LLVM's `RISCV::G_BREV8`).
-Reversing all bits also reverses the byte order, which `bswap` undoes. The verifier only accepts
-widths of 8, 16, 32 and 64 bits.
--/
-def brev8 {w : Nat} (x : Data.LLVM.Int w) : Data.LLVM.Int w :=
-  if w = 8 then Data.LLVM.Int.bitreverse x else Data.LLVM.Int.bitreverse (Data.LLVM.Int.bswap x)
-
 def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
     : Interp ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) :=
   match opType with
   | .g_anyext => do
-    /- TODO: the semantics need to be updated once we support nondeterminism. -/
+    /- GMIR.interpretOpCTree models the extended bits as nondeterministic -/
     let [.int w val] := operands.toList | none
     let some resType := resultTypes[0]? | none
     let .integerType resBw := resType.val | none
@@ -416,7 +354,7 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let [.int _ cond, .int bw lhs, .int bw' rhs] := operands.toList | none
     if h : bw' ≠ bw then none else
     let rhs := rhs.cast (by simp at h; exact h)
-    return (#[.int bw (GMIR.selectNonzero cond lhs rhs)], mem, none)
+    return (#[.int bw (Data.GMIR.selectNonzero cond lhs rhs)], mem, none)
   | .g_sub => do
     let [.int bw lhs, .int bw' rhs] := operands.toList | none
     if h : bw' ≠ bw then none else
@@ -639,6 +577,9 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let some resType := resultTypes[0]? | none
     let .integerType resBw := resType.val | none
     if resBw.bitwidth = 64 then return (#[.int 64 val.toInt], mem, none) else .fail none
+  | .g_ptr_add => do
+    let [.addr ptr, .int 64 offset] := operands.toList | none
+    return (#[.addr (Data.GMIR.ptrAdd ptr offset)], mem, none)
   | .g_load => do
     let [.addr addr] := operands.toList | none
     let [type] := resultTypes.toList | none
@@ -735,18 +676,18 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let [.int bw x, .int bw' y, .int _ z] := operands.toList | none
     if h : bw' ≠ bw then none else
     let y := y.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.fshl x y (GMIR.funnelShiftAmount bw z))], mem, none)
+    return (#[.int bw (Data.LLVM.Int.fshl x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
   | .g_fshr => do
     let [.int bw x, .int bw' y, .int _ z] := operands.toList | none
     if h : bw' ≠ bw then none else
     let y := y.cast (by simp at h; exact h)
-    return (#[.int bw (Data.LLVM.Int.fshr x y (GMIR.funnelShiftAmount bw z))], mem, none)
+    return (#[.int bw (Data.LLVM.Int.fshr x y (Data.GMIR.funnelShiftAmount bw z))], mem, none)
   | .g_rotl => do
     let [.int bw x, .int _ z] := operands.toList | none
-    return (#[.int bw (GMIR.rotl x z)], mem, none)
+    return (#[.int bw (Data.GMIR.rotl x z)], mem, none)
   | .g_rotr => do
     let [.int bw x, .int _ z] := operands.toList | none
-    return (#[.int bw (GMIR.rotr x z)], mem, none)
+    return (#[.int bw (Data.GMIR.rotr x z)], mem, none)
 
 private def OperationPtr.verifyGMIRIntegerTypes {OpInfo : Type} [IsOpCode OpInfo]
     (op : OperationPtr) (ctx : WfIRContext OpInfo)
@@ -895,6 +836,16 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       "gmir.g_ptrtoint: Expected operand 0 to have !llvm.ptr type"
     ((opPtr.getResult 0).getType! ctx.raw).verifyIntegerType
       "gmir.g_ptrtoint: Expected result to have integer type"
+  | .g_ptr_add =>
+    opPtr.checkIsNonNullIntegerType ctx opIn
+    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+      "gmir.g_ptr_add: Expected operand 0 to have !llvm.ptr type"
+    -- As in LLVM, the offset has the index width of the pointer.
+    let offsetType := (opPtr.getOperand! ctx.raw 1).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 64) then
+      throw s!"gmir.g_ptr_add: Expected operand 1 to have type i64, but got {offsetType}"
+    ((opPtr.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+      "gmir.g_ptr_add: Expected result to have !llvm.ptr type"
   | .g_sext_inreg =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
@@ -956,7 +907,7 @@ def GMIR.propagatesPoison : GMIR → Bool
   | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
   | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
   | .g_smulh | .g_umulh
