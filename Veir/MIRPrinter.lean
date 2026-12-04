@@ -71,6 +71,36 @@ private def llvmQuoted (bytes : ByteArray) : String := Id.run do
 private def llvmSymbol (name : String) : String :=
   if isBareName name then "@" ++ name else "@" ++ llvmQuoted name.toUTF8
 
+/-- The LLVM IR linkage and visibility keywords, each followed by a space, of a
+    symbol with linkage `linkage` and other properties `extra`. -/
+private def symbolKeywords (linkage : String) (extra : DictionaryAttr) : String :=
+  let linkage := if linkage == "external" then "" else linkage ++ " "
+  let visibility := match extra.entries.find? (·.1 == "visibility_".toUTF8) with
+    | some (_, .integerAttr v) => if v.value == 1 then "hidden " else if v.value == 2 then "protected " else ""
+    | _ => ""
+  linkage ++ visibility
+
+/-- The LLVM IR `section "name"` of a symbol with properties `extra`, if it has one. -/
+private def sectionName? (extra : DictionaryAttr) : Option String :=
+  match extra.entries.find? (·.1 == "section".toUTF8) with
+  | some (_, .stringAttr s) => some s!"section {llvmQuoted s.value}"
+  | _ => none
+
+/-- The keywords around the stub of `llvm.func` `op`: those before its return type
+    (linkage and visibility) and those after its parameters (section and alignment).
+    Any other function op is an external, default-visibility function. -/
+private def functionKeywords (ctx : IRContext OpCode) (op : OperationPtr) : String × String :=
+  if op.getOpType! ctx != .llvm .func then ("", "") else
+  let extra := (op.getProperties! ctx Llvm.func).extra
+  let linkage := match extra.entries.find? (·.1 == "linkage".toUTF8) with
+    | some (_, .linkageAttr l) => l.value
+    | _ => "external"
+  let align := match extra.entries.find? (·.1 == "alignment".toUTF8) with
+    | some (_, .integerAttr a) => some s!"align {a.value}"
+    | _ => none
+  let suffix := ((sectionName? extra).toList ++ align.toList).foldl (· ++ " " ++ ·) ""
+  (symbolKeywords linkage extra, suffix)
+
 /-- A YAML scalar for the MIR function name. YAML's escapes differ from LLVM's;
     quote punctuation and escape controls so the name stays on one line. -/
 private def yamlName (name : String) : String := Id.run do
@@ -792,6 +822,10 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   let nargs := numArgs ctx blocks
   IO.println "---"
   IO.println s!"name:            {yamlName name}"
+  -- Without it, the MIR parser gives the function alignment 1, which a function
+  -- in a section of its own then has in the object file. 4 is what `llc` itself
+  -- uses without the C extension, which the stub's target features disable.
+  IO.println "alignment:       4"
   IO.println "tracksRegLiveness: true"
   if nargs != 0 then
     IO.println "liveins:"
@@ -1120,12 +1154,14 @@ def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array St
   let align := match props.alignment with
     | some a => s!", align {a.value}"
     | none => ""
+  let sectionSuffix := match sectionName? props.extra with
+    | some s => ", " ++ s
+    | none => ""
   match init? with
   | some init =>
-    let linkage := if props.linkage.value == "external" then ""
-      else props.linkage.value ++ " "
-    IO.println s!"  {name} = {linkage}{kind} {type} {init}{align}"
-  | none => IO.println s!"  {name} = external {kind} {type}{align}"
+    IO.println s!"  {name} = {symbolKeywords props.linkage.value props.extra}{kind} {type} {init}{sectionSuffix}{align}"
+  | none =>
+    IO.println s!"  {name} = external {symbolKeywords "external" props.extra}{kind} {type}{sectionSuffix}{align}"
 
 /-- Print a full MIR module for the given function-like and global ops: a stub
     IR module, then one MIR document per function with a body.  The stub defines
@@ -1145,14 +1181,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
       none
     else
       pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
-  -- The stub definitions carry each function's linkage, so that a `static`
-  -- function is emitted as a local symbol rather than `.globl`.
-  let linkages := funcOps.filterMap fun op => do
-    guard (op.getOpType! ctx == .llvm .func)
-    let props := op.getProperties! ctx Llvm.func
-    let (_, .linkageAttr linkage) ← props.extra.entries.find? (·.1 == "linkage".toUTF8)
-      | none
-    pure (String.fromUTF8! props.sym_name.value, linkage.value)
+  -- Symbol properties reach the object file only through the stub IR module, so
+  -- each stub carries its function's linkage, visibility, section and alignment.
+  let keywords : Std.HashMap String (String × String) := funcOps.foldl (init := {}) fun m op =>
+    match FunctionOp.of? op ctx with
+    | some funcOp => m.insert (String.fromUTF8! funcOp.getSymName.value) (functionKeywords ctx op)
+    | none => m
   let globals := globalOps.map fun op =>
     String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
   let defined := funcs.map (·.1) ++ globals
@@ -1173,14 +1207,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
       ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
-    let linkage := match linkages.find? (·.1 == name) with
-      | some (_, l) => if l == "external" then "" else l ++ " "
-      | none => ""
-    IO.println s!"  define {linkage}i64 {llvmSymbol name}({params}) #0 \{"
+    let (before, after) := keywords.getD name ("", "")
+    IO.println s!"  define {before}i64 {llvmSymbol name}({params}) #0{after} \{"
     IO.println "    ret i64 0"
     IO.println "  }"
   for name in externs do
-    IO.println s!"  declare void {llvmSymbol name}()"
+    IO.println s!"  declare {(keywords.getD name ("", "")).1}void {llvmSymbol name}()"
   IO.println "  attributes #0 = { \"target-features\"=\"+m,+a,+f,+d,+zicsr,+zifencei,+zba,+zbb,+zbs,+zbc,+zbkb,+zicond,-c\" }"
   IO.println "  !llvm.module.flags = !{!0}"
   IO.println "  !0 = !{i32 1, !\"target-abi\", !\"lp64d\"}"
