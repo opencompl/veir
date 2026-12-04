@@ -5,6 +5,7 @@ public import Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.FoldDecision
 import all Veir.Data.LLVM.Int.Basic
+import all Veir.Data.GMIR.Basic
 import all Veir.IR.Attribute
 import all Veir.Interpreter.Refinement.Basic
 import Veir.Interpreter.Refinement.Lemmas
@@ -23,6 +24,7 @@ values, and refinement of poison.
 
 namespace Veir
 open Data
+open Veir.Data.GMIR
 
 namespace GMIRFold
 
