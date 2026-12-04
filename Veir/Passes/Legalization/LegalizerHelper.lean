@@ -413,6 +413,98 @@ def widenScalarAddSubOverflow (opcode : GMIR) (width : Nat) : Pattern OpCode :=
     (fun results => results)
 
 /--
+Lowers `g_smulo` (`signed`) or `g_umulo`, as LLVM's `LegalizerHelper::lower`. The product is a
+plain `g_mul`, and it overflows exactly when the high half of the full product, a `g_smulh` or
+`g_umulh`, is not the extension of the low half:
+
+  smulo a b = (a * b, smulh a b != (a * b) >>s (w - 1))
+  umulo a b = (a * b, umulh a b != 0)
+
+The operations are created in the same order as in LLVM, which turns the instruction itself into
+the `g_mul`, and builds the zero constant for both signs.
+-/
+def lowerMulo (signed : Bool) : Pattern OpCode :=
+  Pattern.Builder
+    (matchOverflowing (if signed then .g_smulo else .g_umulo))
+    (fun (type, ovType, lhs, rhs) => do
+      let mul ← CreateProg.operation (.gmir .g_mul) #[lhs, rhs] #[type]
+      let hiPart ← CreateProg.operation (.gmir (if signed then .g_smulh else .g_umulh))
+        #[lhs, rhs] #[type]
+      let zero ← createConstant type 0
+      let neProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
+      let ov ← if signed then do
+          let shiftAmt ← widthConstant type type fun width => width - 1
+          let shifted ← CreateProg.operation (.gmir .g_ashr)
+            #[mul.res[0]!, shiftAmt.res[0]!] #[type]
+          CreateProg.operation (.gmir .g_icmp) #[hiPart.res[0]!, shifted.res[0]!] #[ovType] neProps
+        else
+          CreateProg.operation (.gmir .g_icmp) #[hiPart.res[0]!, zero.res[0]!] #[ovType] neProps
+      return #[mul.res[0]!, ov.res[0]!])
+    (fun results => results)
+
+/--
+Widens the result and operands of `g_smulo` (`signed`) or `g_umulo` to `width` bits, as LLVM's
+`LegalizerHelper::widenScalarMulo`. The operands are extended according to the signedness, and the
+narrow product overflows when the wide product is not the extension of its low bits:
+
+  [su]mulo a b = let r := ext a * ext b; (trunc r, r != ext_inreg r)
+
+When `width` is less than twice the narrow width, the wide product can overflow as well
+(`wideMulCanOverflow`), so it is an overflowing multiplication, whose overflow bit is or-ed in.
+The pattern only matches the types for which `wideMulCanOverflow` holds as given.
+-/
+def widenScalarMuloPattern (signed wideMulCanOverflow : Bool) (width : Nat) : Pattern OpCode :=
+  let opcode : GMIR := if signed then .g_smulo else .g_umulo
+  let extOp : GMIR := if signed then .g_sext else .g_zext
+  Pattern.Builder
+    (do
+      let type ← MatchProg.type (Attr := IntegerType) fun type =>
+        type.bitwidth < width && (decide (width < 2 * type.bitwidth) == wideMulCanOverflow)
+      let ovType ← MatchProg.type (Attr := IntegerType)
+      let lhs ← MatchProg.value type
+      let rhs ← MatchProg.value type
+      let _ ← MatchProg.root (.gmir opcode) #[lhs, rhs] #[type, ovType]
+      return (type, ovType, lhs, rhs))
+    (fun (type, ovType, lhs, rhs) => do
+      let wideType ← CreateProg.type (IntegerType.signless width)
+      let leftOperand ← CreateProg.operation (.gmir extOp) #[lhs] #[wideType]
+      let rightOperand ← CreateProg.operation (.gmir extOp) #[rhs] #[wideType]
+      let mulo ← if wideMulCanOverflow then
+          CreateProg.operation (.gmir opcode)
+            #[leftOperand.res[0]!, rightOperand.res[0]!] #[wideType, ovType]
+        else
+          CreateProg.operation (.gmir .g_mul)
+            #[leftOperand.res[0]!, rightOperand.res[0]!] #[wideType]
+      let mul := mulo.res[0]!
+      let trunc ← CreateProg.operation (.gmir .g_trunc) #[mul] #[type]
+      let extResult ← if signed then
+          createSextInReg mul type wideType
+        else do
+          -- As LLVM's `MachineIRBuilder::buildZExtInReg`: an `and` with the low bits set.
+          let mask ← widthConstant type wideType fun srcWidth => 2 ^ srcWidth - 1
+          CreateProg.operation (.gmir .g_and) #[mul, mask.res[0]!] #[wideType]
+      let neProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
+      let overflow ← CreateProg.operation (.gmir .g_icmp)
+        #[mul, extResult.res[0]!] #[ovType] neProps
+      if wideMulCanOverflow then
+        let ov ← CreateProg.operation (.gmir .g_or) #[mulo.res[1]!, overflow.res[0]!] #[ovType]
+        return #[trunc.res[0]!, ov.res[0]!]
+      else
+        return #[trunc.res[0]!, overflow.res[0]!])
+    (fun results => results)
+
+/--
+Widens `g_smulo` (`signed`) or `g_umulo` to `width` bits, with the pattern for the wide
+multiplication that the narrow type calls for. A pattern that does not match leaves the context
+alone, so the second one is tried on the same context.
+-/
+def widenScalarMulo (signed : Bool) (width : Nat) : LocalRewritePattern OpCode :=
+  fun ctx op =>
+    match (widenScalarMuloPattern signed true width).interpret ctx op with
+    | some (ctx, none) => (widenScalarMuloPattern signed false width).interpret ctx op
+    | result => result
+
+/--
 Lowers `g_uadde` to a `g_add` of the operands, and a `g_add` of the carry-in to that sum, and
 `g_usube` to the same with `g_sub`, as LLVM's `LegalizerHelper::lower` does. The first operation
 carries when its result is less than either operand (for `g_add`) or greater than the left operand
@@ -651,6 +743,8 @@ def lower? : GMIR → Option (LocalRewritePattern OpCode)
   | .g_usubo => lowerUAddSubO false
   | .g_saddo => lowerSAddSubO true
   | .g_ssubo => lowerSAddSubO false
+  | .g_smulo => lowerMulo true
+  | .g_umulo => lowerMulo false
   | .g_uadde => lowerAddSubE true
   | .g_usube => lowerAddSubE false
   | .g_smulh => lowerMulh true
@@ -663,6 +757,8 @@ def lower? : GMIR → Option (LocalRewritePattern OpCode)
 def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
     Option (LocalRewritePattern OpCode)
   | .g_brcond, .type 0, width => widenBrcondCondition width
+  | .g_smulo, .type 0, width => widenScalarMulo true width
+  | .g_umulo, .type 0, width => widenScalarMulo false width
   | opcode, typeIdx, width => Option.map Puddle.Pattern.interpret <|
   match opcode, typeIdx, width with
   -- The high bits of the operands never reach the low bits of the result, so any extension is
