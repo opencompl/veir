@@ -101,20 +101,9 @@ def Arith.toAttrDict
         "overflowFlags".toUTF8
         (Attribute.arithIntegerOverflowFlagsAttr props.attr)
     dict
-  | .cmpi =>
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr value)
-  | .divsi | .divui | .shrsi | .shrui => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.exact then
-      dict := dict.insert "isExact".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
-  | .ori => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.disjoint then
-      dict := dict.insert "isDisjoint".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
+  | .cmpi => props.toAttrDict
+  | .divsi | .divui | .shrsi | .shrui => props.toAttrDict
+  | .ori => props.toAttrDict
   | .extui => props.toAttrDict
   | _ => Std.HashMap.emptyWithCapacity 0
 

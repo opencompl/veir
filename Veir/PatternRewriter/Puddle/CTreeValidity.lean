@@ -4,7 +4,6 @@ public import Veir.PatternRewriter.Puddle.Builders
 public import Veir.Interpreter.Refinement.Lemmas
 public import Veir.PatternRewriter.Puddle.Validity
 public import Veir.Interpreter.CTreeInterpreter
-public import Veir.Dialects.Arith.OpInfo
 import Veir.Data.Casting
 
 /-!
