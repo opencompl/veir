@@ -223,10 +223,10 @@ private partial def lookupGlobal? (ctx : IRContext OpCode) (op : OperationPtr)
     candidate := target.getNextOp! ctx
   none
 
-/-- Whether the `llvm.mlir.addressof` `op` names a global that `riscv.la` can address: one that
+/-- Whether the `gmir.g_global_value` `op` names a global that `riscv.la` can address: one that
   is not thread-local or external weak, or one that cannot be resolved in an enclosing module. -/
 private def isLaAddressable (ctx : IRContext OpCode) (op : OperationPtr) : Option Unit := do
-  let properties := op.getProperties! ctx Llvm.mlir__addressof
+  let properties := op.getProperties! ctx GMIR.g_global_value
   let some name := properties.global_name.getName? | none
   if let some global := lookupGlobal? ctx op name then
     -- An undefined weak symbol resolves to zero, which a PC-relative `la`
@@ -234,13 +234,13 @@ private def isLaAddressable (ctx : IRContext OpCode) (op : OperationPtr) : Optio
     if global.isThreadLocal || global.linkage.value = "extern_weak" then none
   return ()
 
-/-- `llvm.mlir.addressof` -> `riscv.la` and a cast back to the pointer type, except for TLS and
+/-- `gmir.g_global_value` -> `riscv.la` and a cast back to the pointer type, except for TLS and
   external weak globals. -/
-def addressof_pattern : Pattern OpCode :=
+def gmirGlobalValue_pattern : Pattern OpCode :=
   Pattern.Builder
     (do
       let resType ← MatchProg.type (Attr := TypeAttr)
-      let root ← MatchProg.root (.llvm .mlir__addressof) #[] #[resType]
+      let root ← MatchProg.root (.gmir .g_global_value) #[] #[resType]
       let () ← MatchProg.inspectOperation (Outputs := Unit) root.op isLaAddressable
       return (resType, root.properties))
     (fun (resType, props) => do
@@ -251,8 +251,8 @@ def addressof_pattern : Pattern OpCode :=
       CreateProg.operation (.builtin .unrealized_conversion_cast) #[laOp.res[0]!] #[resType])
     (fun castBackOp => castBackOp)
 
-/-- `llvm.mlir.addressof` -> `riscv.la` and a cast back to the pointer type. -/
-def addressof : Puddle.CompiledPattern OpCode := addressof_pattern.compile
+/-- `gmir.g_global_value` -> `riscv.la` and a cast back to the pointer type. -/
+def gmirGlobalValue : Puddle.CompiledPattern OpCode := gmirGlobalValue_pattern.compile
 
 /--
   The signed 12-bit immediate offset of a load/store address `getelementptr base, c*`, with
@@ -1458,6 +1458,45 @@ def lowerBinaryImm (srcOp : OpCode) (riscvOp : Riscv)
 def gmirAddi_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir .g_add) .addi rfl (-2048) 2047 (guard := matchLegal .g_add)
 
+/--
+  `gmir.g_ptr_add` -> `riscv.add`, as LLVM selects the `G_ADD` that `preISelLower` makes of it.
+  TODO: Prove that `add`, `addi` and `sh{1,2,3}add` refine `g_ptr_add`, and that loads and stores
+  may fold its constant offset.
+-/
+def gmirPtrAdd_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := TypeAttr)
+      let base ← MatchProg.value ptrType
+      let offset ← MatchProg.value offsetType
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, offset] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      return (ptrType, base, offset))
+    (fun (ptrType, base, offset) => createRegOp ptrType #[base, offset] .add (.inl ()))
+    (fun castBackOp => castBackOp)
+
+/-- `gmir.g_ptr_add` with a simm12 constant offset -> `riscv.addi`, as `gmirAddi`. -/
+def gmirPtrAddi_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
+      let base ← MatchProg.value ptrType
+      let constant ← MatchProg.operation (.gmir .g_constant) #[] #[offsetType]
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, constant.res[0]!] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      MatchProg.matchNative constant.properties fun constant =>
+        let imm := constant.bits.toInt
+        imm ≥ -2048 && imm ≤ 2047
+      return (ptrType, base, constant.properties))
+    (fun (ptrType, base, constProps) => do
+      let immProps ← CreateProg.applyNative
+          (Outputs := Handle OpCode (.prop (.riscv .addi))) constProps fun constant =>
+        some (mkRISCVImm constant.bits.toInt)
+      createRegOp ptrType #[base] .addi (.inr immProps))
+    (fun castBackOp => castBackOp)
+
 /-- `gmir.g_and` (`i64`) with a simm12 constant rhs -> `riscv.andi`. -/
 def gmirAndi_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir .g_and) .andi rfl (-2048) 2047 (guard := matchLegal .g_and)
@@ -1525,6 +1564,8 @@ def gmirRiscvSraiw_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir_riscv .g_sraw) .sraiw rfl 0 31
 
 def gmirAddi : Puddle.CompiledPattern OpCode := gmirAddi_pattern.compile
+def gmirPtrAdd : Puddle.CompiledPattern OpCode := gmirPtrAdd_pattern.compile
+def gmirPtrAddi : Puddle.CompiledPattern OpCode := gmirPtrAddi_pattern.compile
 def gmirAndi : Puddle.CompiledPattern OpCode := gmirAndi_pattern.compile
 def gmirZexth : Puddle.CompiledPattern OpCode := gmirZexth_pattern.compile
 def gmirZextw : Puddle.CompiledPattern OpCode := gmirZextw_pattern.compile
@@ -1738,6 +1779,26 @@ def gmirCpopw_pattern (masked : Bool) : Pattern OpCode :=
     (fun (type, x) => createRegOp type #[x] .cpopw (.inl ()))
     (fun castBackOp => castBackOp)
 
+/--
+  `gmir.g_ptr_add b, (g_shl i, k)` -> `riscv.sh{k}add i, b` for `k` ∈ {1, 2, 3}, as LLVM's Zba
+  pattern `(add (shl x, k), y)`.
+-/
+def gmirPtrShAdd_pattern (k : Nat) (riscvOp : Riscv) (props : propertiesOf (OpCode.riscv riscvOp)) :
+    Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
+      let base ← MatchProg.value ptrType
+      let index ← MatchProg.value offsetType
+      let amount ← matchConstant64 offsetType (.ofNat 64 k)
+      let shl ← MatchProg.operation (.gmir .g_shl) #[index, amount.res[0]!] #[offsetType]
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, shl.res[0]!] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      return (ptrType, base, index))
+    (fun (ptrType, base, index) => createRegOp ptrType #[index, base] riscvOp (.inl props))
+    (fun castBackOp => castBackOp)
+
 /-- The composed patterns, in the order they are tried. -/
 def gmirComposed : Array (Puddle.CompiledPattern OpCode) :=
   let binopNot := #[false, true].flatMap fun notLhs =>
@@ -1745,8 +1806,10 @@ def gmirComposed : Array (Puddle.CompiledPattern OpCode) :=
       gmirBinopNot_pattern .g_xor .xnor () notLhs]
   let zext32 := #[false, true].flatMap fun masked =>
     #[gmirSlliuw_pattern masked, gmirCpopw_pattern masked]
+  let shAdd := #[gmirPtrShAdd_pattern 1 .sh1add (), gmirPtrShAdd_pattern 2 .sh2add (),
+    gmirPtrShAdd_pattern 3 .sh3add ()]
   (binopNot ++ (List.range 8).toArray.map gmirOrcb_pattern ++ #[gmirBexti_pattern] ++
-    zext32).map (·.compile)
+    zext32 ++ shAdd).map (·.compile)
 
 /-- `gmir.g_mul` (`i64`) -> `riscv.mul`. -/
 def gmirMul_pattern : Pattern OpCode :=
@@ -2126,7 +2189,7 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     fshlConst64.run, fshlConst32.run, fshrConst64.run, fshrConst32.run,
     fshlConst32Trunc.run, fshrConst32Trunc.run,
     gmirAddi.run, gmirAndi.run, gmirOri.run, gmirXori.run, gmirSlli.run, gmirSrli.run, gmirSrai.run,
-    gmirZexth.run, gmirZextw.run,
+    gmirZexth.run, gmirZextw.run, gmirPtrAddi.run,
     gmirRiscvAddiw.run, gmirRiscvSlliw.run, gmirRiscvSrliw.run, gmirRiscvSraiw.run,
     gmirBseti.run, gmirBinvi.run, gmirBclri.run] ++ gmirSlti.map (·.run)
   let ctx ← match RewritePattern.applyToFunctions early ctx op with
@@ -2135,7 +2198,7 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
   /- Main loop: the existing per-op lowerings. -/
   let pattern := RewritePattern.GreedyRewritePattern <|
     #[gmirSelect.run,
-    constant.run, addressof.run] ++
+    constant.run, gmirGlobalValue.run] ++
     #[
     sext32.run, sext16.run, sextInReg8.run, sextInReg16.run, sextInReg32.run, sextInRegShift.run,
     zext32.run, zext16.run, trunc.run,
@@ -2144,7 +2207,7 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     gmirStore.map (·.run) ++ #[
     fshl64.run, fshl32.run, fshr64.run, fshr32.run, fshlGeneral64.run, fshlGeneral32.run, fshrGeneral64.run, fshrGeneral32.run,
     gmirPoison.run, gmirFreeze.run,
-    gmirAdd.run, gmirSub.run, gmirTrunc.run, gmirAnyextOfReg.run, gmirAnyext.run, gmirPtrToInt.run, gmirIntToPtr.run, gmirShl.run, gmirLshr.run, gmirAshr.run,
+    gmirAdd.run, gmirPtrAdd.run, gmirSub.run, gmirTrunc.run, gmirAnyextOfReg.run, gmirAnyext.run, gmirPtrToInt.run, gmirIntToPtr.run, gmirShl.run, gmirLshr.run, gmirAshr.run,
     gmirAnd.run, gmirOr.run, gmirXor.run,
     gmirMul.run, gmirSmulh.run, gmirUmulh.run, gmirSdiv.run, gmirUdiv.run, gmirSrem.run, gmirUrem.run,
     gmirRiscvAddw.run, gmirRiscvSubw.run, gmirRiscvMulw.run,

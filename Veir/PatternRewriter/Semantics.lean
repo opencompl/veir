@@ -1,7 +1,6 @@
 module
 
 public import Veir.Interpreter
-public import Veir.Passes.Matching
 public import Veir.PatternRewriter.Basic
 import Veir.Dominance.Basic
 

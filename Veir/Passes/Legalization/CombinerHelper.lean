@@ -4,7 +4,8 @@ public import Veir.Passes.Legalization.LegalizerInfo
 public import Veir.PatternRewriter.Puddle.Execution
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.Interfaces.ConstantLikeInterfaces
-import Veir.Passes.Legalization.LegalizerHelper
+import Veir.Passes.GlobalISel.MachineIRBuilder
+import Veir.Passes.Matching.GMIR.Basic
 
 /-!
 # Combines
@@ -143,11 +144,12 @@ def redundant_and_select : Array (CompiledPattern OpCode) :=
 
 /-! ### identity_combines -/
 
-/-- `x op 0` → `x`, for `op` ∈ {`g_sub`, `g_add`, `g_or`, `g_xor`, `g_shl`, `g_ashr`, `g_lshr`}. -/
+/-- `x op 0` → `x`, for `op` ∈ {`g_sub`, `g_add`, `g_or`, `g_xor`, `g_shl`, `g_ashr`, `g_lshr`,
+    `g_ptr_add`}. -/
 def right_identity_zero_pattern (opcode : GMIR) : Pattern OpCode :=
   Pattern.Builder
     (do
-      let type ← MatchProg.type (Attr := IntegerType)
+      let type ← MatchProg.type (Attr := TypeAttr)
       let rhsType ← MatchProg.type (Attr := IntegerType)
       let x ← MatchProg.value type
       let zero ← matchConstant rhsType (·.bits = 0)
@@ -537,21 +539,6 @@ def mul_by_neg_one_pattern : Pattern OpCode :=
       CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
     (fun op => op)
 
-/-- `x * 2` → `x + x`. Both overflow in the same cases, so the flags carry over. -/
-def mulo_by_2_pattern : Pattern OpCode :=
-  Pattern.Builder
-    (do
-      let type ← MatchProg.type (Attr := IntegerType)
-      let x ← MatchProg.value type
-      let two ← matchConstant type (·.bits.toInt = 2)
-      let root ← MatchProg.root (.gmir .g_mul) #[x, two.res[0]!] #[type]
-      return (type, x, root.properties))
-    (fun (type, x, mulProps) => do
-      let addProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_add)))
-          mulProps fun props => some { nsw := props.nsw, nuw := props.nuw }
-      CreateProg.operation (.gmir .g_add) #[x, x] #[type] addProps)
-    (fun op => op)
-
 /-- `a + ((0 - b) << c)` → `a - (b << c)`, and the same with the operands of the addition swapped
     when `shiftFirst` is set. -/
 def add_shift_pattern (shiftFirst : Bool) : Pattern OpCode :=
@@ -590,6 +577,53 @@ def NotAPlusNegOne_pattern : Pattern OpCode :=
       let subProps ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sub)))
           addProps fun props => some { nsw := props.nsw, nuw := props.nuw }
       CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
+    (fun op => op)
+
+/-! ### ptr_add_immed_chain
+
+Unlike in LLVM, `g_ptr_add` has no flags to carry over. For LLVM's `isLegalAddressingMode`, a
+RISC-V load or store takes any signed 12-bit offset.
+-/
+
+/-- Whether `offset` fits the signed 12-bit offset of a RISC-V load or store. -/
+private def isSImm12 (offset : Int) : Bool := -2048 ≤ offset && offset ≤ 2047
+
+/--
+Rejects folding `ptr_add (ptr_add b, c₁), c₂` to `ptr_add b, (c₁ + c₂)` when a load or store would
+lose its offset: `c₂` fits the 12-bit offset, `c₁ + c₂` does not, and `ptr_add b, c₁` has other
+uses. LLVM folds in all other cases, through `ptr_add_immed_chain` or `reassoc_ptradd`.
+-/
+private def keepsAddressingMode (ctx : IRContext OpCode) (op : OperationPtr) : Option Unit := do
+  let inner := op.getOperand! ctx 0
+  let .opResult innerResult := inner | none
+  let c₁ ← matchGConstantIntVal (innerResult.op.getOperand! ctx 1) ctx
+  let c₂ ← matchGConstantIntVal (op.getOperand! ctx 1) ctx
+  let folded := (BitVec.ofInt 64 (c₁ + c₂)).toInt
+  let accessed := ((op.getResult 0 : ValuePtr).users! ctx).any fun user =>
+    [OpCode.gmir .g_load, .gmir .g_store, .llvm .load, .llvm .store].contains (user.getOpType! ctx)
+  guard (inner.hasOneUse! ctx || !accessed || !isSImm12 c₂ || isSImm12 folded)
+
+/--
+`ptr_add (ptr_add b, c₁), c₂` → `ptr_add b, (c₁ + c₂)`, unless a load or store would lose its
+offset (see `keepsAddressingMode`). This covers LLVM's `ptr_add_immed_chain` and the
+`matchReassocFoldConstantsInSubTree` case of `reassoc_ptradd`.
+-/
+def ptr_add_immed_chain_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType)
+      let b ← MatchProg.value ptrType
+      let c₁ ← matchConstant offsetType
+      let inner ← MatchProg.operation (.gmir .g_ptr_add) #[b, c₁.res[0]!] #[ptrType]
+      let c₂ ← matchConstant offsetType
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[inner.res[0]!, c₂.res[0]!] #[ptrType]
+      let () ← MatchProg.inspectOperation (Outputs := Unit) root.op keepsAddressingMode
+      return (ptrType, offsetType, b, c₁.properties, c₂.properties))
+    (fun (ptrType, offsetType, b, c₁, c₂) => do
+      let folded ← createConstantWith offsetType (c₁, c₂) fun (c₁, c₂) =>
+        c₁.bits.toInt + c₂.bits.toInt
+      CreateProg.operation (.gmir .g_ptr_add) #[b, folded.res[0]!] #[ptrType])
     (fun op => op)
 
 /-! ### hoist_logic_op_with_same_opcode_hands
@@ -1054,8 +1088,9 @@ def urem_pow2_to_mask_pattern : Pattern OpCode :=
 
 /-! ### constant_fold_binops -/
 
-/-- `c₁ op c₂` → the constant `fold c₁ c₂`, with both constants read as signed integers. -/
-def constant_fold_binop_pattern (opcode : GMIR) (fold : Int → Int → Int) : Pattern OpCode :=
+/-- `c₁ op c₂` → the constant `fold c₁ c₂`, at the width of the constants. -/
+def constant_fold_binop_pattern (opcode : GMIR)
+    (fold : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← MatchProg.type (Attr := IntegerType)
@@ -1064,7 +1099,7 @@ def constant_fold_binop_pattern (opcode : GMIR) (fold : Int → Int → Int) : P
       let _ ← MatchProg.root (.gmir opcode) #[c₁.res[0]!, c₂.res[0]!] #[type]
       return (type, c₁.properties, c₂.properties))
     (fun (type, c₁, c₂) =>
-      createConstantWith type (c₁, c₂) fun (c₁, c₂) => fold c₁.bits.toInt c₂.bits.toInt)
+      createConstantWith type (c₁, c₂) fun (c₁, c₂) => (fold c₁.bits (c₂.bits.setWidth _)).toInt)
     (fun op => op)
 
 /-! ### select_combines
@@ -1164,12 +1199,6 @@ condition could not produce, and values wider than 64 bits, whose extensions the
 not lower.
 -/
 
-/-- The `g_xor` of the `i1` value `c` with all ones, as LLVM's `MachineIRBuilder::buildNot`. -/
-def createNot (type : Handle OpCode .type) (c : Handle OpCode .value) :
-    CreateProg.Builder CreatedOpHandle := do
-  let ones ← createConstant type (-1)
-  CreateProg.operation (.gmir .g_xor) #[c, ones.res[0]!] #[type]
-
 /-- What the select of constants rewrites read: the type of the values, the type of the condition,
     the condition, the constant false value, and the properties of the true and false constants. -/
 abbrev SelectOfConstants :=
@@ -1193,11 +1222,6 @@ def select_of_constants_pattern
       return (type, condType, c, f.res[0]!, t.properties, f.properties))
     rewrite
     (fun op => op)
-
-/-- `k` when the constant is `2^k`, read as an unsigned integer. -/
-def createLog2 (type : Handle OpCode .type) (c : Handle OpCode (.prop (.gmir .g_constant))) :
-    CreateProg.Builder CreatedOpHandle :=
-  createConstantWith type c fun c => c.ulog2?.get!
 
 /-- The combines of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
     `c ? 1 : 0` also has the form `c ? C : C - 1`, and the first match wins. -/
@@ -1266,7 +1290,7 @@ https://github.com/llvm/llvm-project/blob/027da639d255a4990d0d83262a5f66c0628a14
 
 Unlike LLVM, these combines:
 - only fold a constant `K` on the right of `op`, which is where instcombine leaves it;
-- have no one-use check, which Puddle cannot express: when `op x, K` has other uses it stays, and
+- have no one-use check: when `op x, K` has other uses it stays, and
   the select is replaced by arithmetic that is no longer than the `czero` sequence it avoids;
 - do not fold `g_umin`, `g_umax`, `g_rotl` or `g_rotr`.
 
@@ -1309,8 +1333,8 @@ def combines : Array (CompiledPattern OpCode) :=
       #[GMIR.g_and, .g_or, .g_xor].map (hoist_logic_op_pattern · hand)) ++
   #[sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
     sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
-    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext, mulo_by_2_pattern,
-    add_shift_pattern false, add_shift_pattern true] ++
+    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
+    add_shift_pattern false, add_shift_pattern true, ptr_add_immed_chain_pattern] ++
   (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
       #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·)) ++
   #[not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,
@@ -1333,10 +1357,14 @@ def combines : Array (CompiledPattern OpCode) :=
     sub_of_mul_const_pattern, canonicalize_icmp_pattern,
     bitreverse_shift_pattern .g_shl .g_lshr, bitreverse_shift_pattern .g_lshr .g_shl,
     udiv_by_pow2_pattern, mul_to_shl_pattern, urem_pow2_to_mask_pattern] ++
-  #[(GMIR.g_add, fun a b => a + b), (.g_sub, (· - ·)), (.g_mul, (· * ·)),
-    (.g_smin, min), (.g_smax, max)].map (fun (opcode, fold) => constant_fold_binop_pattern opcode fold) ++
+  #[constant_fold_binop_pattern .g_add (· + ·), constant_fold_binop_pattern .g_sub (· - ·),
+    constant_fold_binop_pattern .g_mul (· * ·),
+    constant_fold_binop_pattern .g_smin fun a b => if a.sle b then a else b,
+    constant_fold_binop_pattern .g_smax fun a b => if a.sle b then b else a,
+    constant_fold_binop_pattern .g_shl (· <<< ·)] ++
   #[sub_minus_one_pattern] ++
-  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr].map right_identity_zero_pattern ++
+  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr, .g_ptr_add].map
+    right_identity_zero_pattern ++
   #[right_identity_one_int_pattern, binop_same_val_pattern .g_and, binop_same_val_pattern .g_or,
     same_val_zero_pattern .g_sub, same_val_zero_pattern .g_xor, binop_right_to_zero_pattern,
     mul_by_neg_one_pattern, or_and_xor_to_or_pattern .g_or .g_and,
