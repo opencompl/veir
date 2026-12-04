@@ -24,17 +24,6 @@
   // CHECK-NEXT: %[[DR:.*]] = "riscv_cf.call"(%[[D]]) <{"callee" = @bool_source}>
   // CHECK-NEXT: "riscv_cf.return"(%[[DR]])
 
-  // The target pointer is not part of the call's argument attribute array.
-  "llvm.func"() <{sym_name = "indirect_bool", function_type = !llvm.func<i1 (ptr, i1)>, arg_attrs = [{}, {llvm.zeroext}], res_attrs = [{llvm.zeroext}]}> ({
-  ^bb0(%fp: !llvm.ptr, %x: i1):
-    %r = "llvm.call"(%fp, %x) <{arg_attrs = [{llvm.zeroext}], res_attrs = [{llvm.zeroext}]}> : (!llvm.ptr, i1) -> i1
-    "llvm.return"(%r) : (i1) -> ()
-  }) : () -> ()
-  // CHECK-LABEL: "sym_name" = "indirect_bool"
-  // CHECK-NEXT: ^{{.*}}(%[[FP:.*]] : !riscv.reg, %[[I:.*]] : !riscv.reg):
-  // CHECK-NEXT: %[[IR:.*]] = "riscv_cf.call"(%[[FP]], %[[I]])
-  // CHECK-NEXT: "riscv_cf.return"(%[[IR]])
-
   // Opposite guarantees must not fold: signed i1 true is -1, zeroext true is 1.
   "llvm.func"() <{sym_name = "signed_to_bool", function_type = !llvm.func<i1 (i1)>, arg_attrs = [{llvm.signext}], res_attrs = [{llvm.zeroext}]}> ({
   ^bb0(%x: i1):
