@@ -5,6 +5,7 @@ public import Veir.PatternRewriter.Basic
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
 import Veir.Interfaces.ControlFlowInterfaces
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # Legalization Actions
@@ -18,43 +19,6 @@ https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/CodeGen/GlobalI
 namespace Veir
 
 open Puddle
-
-public section
-
-/-- Create a `g_constant` of `type` whose value `value` computes from the metadata `inputs`. -/
-def createConstantWith {Inputs : Type} [IsMetadataTuple OpCode Inputs]
-    (type : Handle OpCode .type) (inputs : Inputs)
-    (value : MetadataValues OpCode Inputs → Int) : CreateProg.Builder CreatedOpHandle := do
-  let props ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_constant)))
-      (type, inputs) fun (type, inputs) => do
-        let valueType ← match type.val with
-          | .integerType type => some type
-          | .llvmPointerType _ => some (IntegerType.signless 64)
-          | _ => none
-        return { value := .ofInt (value inputs) valueType }
-  CreateProg.operation (.gmir .g_constant) #[] #[type] props
-
-/-- Create a `g_constant` of `type` with the value `value`. -/
-def createConstant (type : Handle OpCode .type) (value : Int) :
-    CreateProg.Builder CreatedOpHandle :=
-  createConstantWith type () fun () => value
-
-/-- Creates the `g_constant` `value srcWidth` of type `type`, where `srcWidth` is the width of the
-integer type `srcType`. -/
-def widthConstant (srcType type : Handle OpCode .type) (value : Nat → Int) :
-    CreateProg.Builder CreatedOpHandle :=
-  createConstantWith type srcType fun srcType => value (srcType.cast? IntegerType).get!.bitwidth
-
-/-- Creates the `g_sext_inreg` of `x` of type `type` with the width of the integer type `srcType`. -/
-def createSextInReg (x : Handle OpCode .value) (srcType type : Handle OpCode .type) :
-    CreateProg.Builder CreatedOpHandle := do
-  let props ← CreateProg.applyNative (Outputs := Handle OpCode (.prop (.gmir .g_sext_inreg)))
-      srcType fun srcType => do
-        let .integerType srcType := srcType.val | none
-        return { sz := BitVec.ofNat 64 srcType.bitwidth }
-  CreateProg.operation (.gmir .g_sext_inreg) #[x] #[type] props
-
-end
 
 /--
 Widens type group `typeIdx` of `opcode` to `width` bits. Its operands are extended with `extOpcode`
@@ -90,7 +54,6 @@ def widenTypeGroup (opcode : GMIR) (typeIdx : TypeGroup) (extOpcode : GMIR) (wid
     (fun results => results)
 
 /-- Clears the no-wrap flags, which no longer hold once the high bits are unconstrained. -/
--- NOTE: (for reviewers) we could also default construct to clear.
 def clearNswNuwProperties (props : NswNuwProperties) : NswNuwProperties :=
   { props with nsw := false, nuw := false }
 

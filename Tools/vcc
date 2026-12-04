@@ -115,14 +115,55 @@ def riscv_sysroot_found() -> bool:
     return result.returncode == 0 and os.path.isabs(result.stdout.decode().strip())
 
 
+# Flags handed through to clang's front end (and to -E), as gcc-style build
+# systems such as autoconf/automake expect of $CC.
+CPP_FLAGS_WITH_ARG = ("-I", "-D", "-U", "-include", "-imacros", "-isystem", "-iquote",
+                      "-idirafter", "-MF", "-MT", "-MQ")
+CPP_FLAG_PREFIXES = ("-I", "-D", "-U", "-std=", "-f", "-W", "-M", "-w", "-pedantic",
+                     "-isystem", "-iquote", "-idirafter", "-ansi")
+LINK_FLAGS_WITH_ARG = ("-L", "-l")
+LINK_FLAG_PREFIXES = ("-L", "-l", "-Wl,", "-fuse-ld=", "-static", "-pthread", "-rdynamic")
+# Extra front-end flags for this run, set by main().
+CPP_FLAGS: list[str] = []
+
+
+def split_passthrough(argv: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """Separate gcc-style front-end and linker flags from vcc's own arguments."""
+    own: list[str] = []
+    cpp: list[str] = []
+    link: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in CPP_FLAGS_WITH_ARG and i + 1 < len(argv):
+            cpp += [a, argv[i + 1]]
+            i += 2
+            continue
+        if a in LINK_FLAGS_WITH_ARG and i + 1 < len(argv):
+            link += [a, argv[i + 1]]
+            i += 2
+            continue
+        if a.startswith("-g"):
+            # VeIR can't lower debug intrinsics, so accept and ignore -g flags.
+            pass
+        elif a.startswith(LINK_FLAG_PREFIXES):
+            link.append(a)
+        elif a.startswith(CPP_FLAG_PREFIXES):
+            cpp.append(a)
+        else:
+            own.append(a)
+        i += 1
+    return own, cpp, link
+
+
 def compile_to_mlir(src: Path, veir_optimize: bool, llvm_o2: bool, debug: bool = False) -> bytes:
     with tempfile.TemporaryDirectory(delete=not debug) as tmpdir:
         tmp = Path(tmpdir)
         bc = tmp / (src.stem + ".bc")
         bc_opt = tmp / (src.stem + "-opt.bc")
 
-        run(["clang", *CLANG_TARGET_FLAGS, "-O0", "-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm",
-             str(src), "-o", str(bc)], debug=debug)
+        run(["clang", *CLANG_TARGET_FLAGS, *CPP_FLAGS, "-O0", "-Xclang", "-disable-O0-optnone",
+             "-c", "-emit-llvm", str(src), "-o", str(bc)], debug=debug)
         if llvm_o2:
             # Run the full LLVM middle-end optimization pipeline, minus
             # autovectorization.
@@ -243,13 +284,24 @@ def normalize_args(argv: list[str]) -> list[str]:
     return result
 
 
+def version_text() -> str:
+    """vcc's version, the VeIR checkout it runs, then that of the clang it drives."""
+    rev = subprocess.run(["git", "-C", str(REPO_ROOT), "describe", "--always", "--dirty"],
+                         capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    veir = rev.stdout.strip() if rev.returncode == 0 else "unknown revision"
+    clang = run(["clang", *CLANG_TARGET_FLAGS, "--version"]).decode()
+    return f"vcc (VeIR {veir})\n{clang}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="vcc",
-        usage="vcc [-h] [-o OUTPUT] [-c | -S | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] source [--debug]",
+        usage="vcc [-h] [--version] [-v] [-o OUTPUT] [-c | -S | -E | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] "
+              "[gcc-style -D/-I/-std=/-W/-f/-M/-l/-L flags] source... [--debug]",
         description="Compile a C file via VeIR.",
     )
-    parser.add_argument("source", type=Path, help="C source file")
+    parser.add_argument("sources", type=Path, nargs="+", metavar="source",
+                        help="C source file (several, and .o/.a files, when linking)")
     parser.add_argument(
         "-o", "--output",
         help="output path, or - for stdout with non-executable outputs (default: a.out)",
@@ -262,6 +314,10 @@ def main() -> None:
     emit.add_argument(
         "-S", action="store_const", const="assembly", dest="emit",
         help="emit assembly instead of an executable",
+    )
+    emit.add_argument(
+        "-E", action="store_const", const="preprocess", dest="emit",
+        help="only preprocess, with clang",
     )
     emit.add_argument(
         "--emit-mlir", action="store_const", const="mlir", dest="emit",
@@ -302,12 +358,42 @@ def main() -> None:
 
     parser.epilog = "-O0 disables VeIR optimization; -O and other numeric -O levels run the same optimizer."
     parser.set_defaults(emit="executable", debug=False)
-    args = parser.parse_args(normalize_args(sys.argv[1:]))
+    own_args, cpp_flags, link_flags = split_passthrough(normalize_args(sys.argv[1:]))
+    # Like gcc: --version reports on stdout and stops; -v reports on stderr and
+    # stops only if there is nothing to compile. Build systems run these to log
+    # or identify the compiler.
+    if "--version" in own_args:
+        sys.stdout.write(version_text())
+        return
+    if "-v" in own_args:
+        own_args = [a for a in own_args if a != "-v"]
+        sys.stderr.write(version_text())
+        if all(a.startswith("-") for a in own_args):
+            return
+    args = parser.parse_args(own_args)
     global VEIR_STATS
     VEIR_STATS = args.veir_stats
+    CPP_FLAGS.extend(cpp_flags)
 
-    if not args.source.is_file():
-        sys.exit(f"vcc: source file not found: {args.source}")
+    for s in args.sources:
+        if not s.is_file():
+            sys.exit(f"vcc: source file not found: {s}")
+
+    if args.emit == "preprocess":
+        cmd = ["clang", *CLANG_TARGET_FLAGS, *CPP_FLAGS, "-E", *map(str, args.sources)]
+        if args.output not in (None, "-"):
+            cmd += ["-o", args.output]
+        sys.stdout.buffer.write(run(cmd, debug=args.debug))
+        return
+
+    c_sources = [s for s in args.sources if s.suffix in (".c", ".i")]
+    if args.emit == "executable" and (len(args.sources) != 1 or c_sources != args.sources
+                                      or link_flags):
+        link_many(args, c_sources, link_flags)
+        return
+    if len(args.sources) != 1:
+        sys.exit("vcc: only one source file is allowed unless linking an executable")
+    args.source = args.sources[0]
 
     veir_backend = not args.llvm_backend and args.emit not in ("mlir", "llvm")
     check_tools(BASE_TOOLS + (() if args.no_build else VEIR_TOOLS)
@@ -336,6 +422,13 @@ def main() -> None:
     else:
         dst = Path("a.out")
 
+    # Like gcc, -MD/-MMD name the dependency file and its target after the output.
+    if any(f in ("-MD", "-MMD") for f in CPP_FLAGS) and dst is not None:
+        if "-MT" not in CPP_FLAGS and "-MQ" not in CPP_FLAGS:
+            CPP_FLAGS.extend(["-MT", str(dst)])
+        if "-MF" not in CPP_FLAGS:
+            CPP_FLAGS.extend(["-MF", str(dst.with_suffix(".d"))])
+
     if not args.no_build:
         build_veir_tools(("veir-opt", "veir2mir") if veir_backend else ("veir-opt",))
 
@@ -354,6 +447,38 @@ def main() -> None:
 
     asm = veir_backend_to_asm(mlir, args.source.stem, debug=args.debug)
     finish_asm(asm, args.source.stem, dst, args.emit, debug=args.debug)
+
+
+def link_many(args: argparse.Namespace, c_sources: list[Path], link_flags: list[str]) -> None:
+    """Compile each C source to an object by re-invoking vcc -c, then link everything."""
+    if not riscv_sysroot_found():
+        sys.exit(MISSING_SYSROOT_HINT.strip())
+    if c_sources and not args.no_build:
+        # Build once here rather than in every per-source vcc.
+        check_tools(VEIR_TOOLS)
+        build_veir_tools(("veir-opt",) if args.llvm_backend else ("veir-opt", "veir2mir"))
+    with tempfile.TemporaryDirectory(delete=not args.debug) as tmpdir:
+        inputs: list[str] = []
+        for i, s in enumerate(args.sources):
+            if s in c_sources:
+                obj = Path(tmpdir) / f"{i}-{s.stem}.o"
+                cmd = [sys.executable, __file__, "-c", str(s), "-o", str(obj), "--no-build", *CPP_FLAGS]
+                if args.opt_levels:
+                    cmd.append(f"-O{args.opt_levels[-1]}")
+                for flag, on in (("--llvm-backend", args.llvm_backend), ("--llvm-O2", args.llvm_o2),
+                                 ("--debug", args.debug)):
+                    if on:
+                        cmd.append(flag)
+                if args.veir_stats:
+                    cmd += ["--veir-stats", str(args.veir_stats)]
+                rc = subprocess.run(cmd).returncode
+                if rc != 0:
+                    sys.exit(rc)
+                inputs.append(str(obj))
+            else:
+                inputs.append(str(s))
+        run(["clang", *CLANG_TARGET_FLAGS, "-fuse-ld=lld", *inputs, *link_flags,
+             "-o", args.output or "a.out"], debug=args.debug)
 
 
 if __name__ == "__main__":

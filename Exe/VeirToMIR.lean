@@ -7,8 +7,9 @@ import Veir.MIRPrinter
 
   Reads an MLIR program from a file or from standard input, whose functions
   have been lowered to the VeIR `riscv` / `riscv_cf` dialects, and prints LLVM
-  pre-register-allocation MIR for all of them, targeting riscv64 Linux with
-  the lp64d ABI.
+  MIR for all of them, targeting riscv64 Linux with the lp64d ABI. The MIR is
+  pre-register-allocation, except for functions whose registers VeIR has
+  already allocated, which are printed with their physical registers.
 
   A module that is not fully lowered is rejected: the tool prints an error and
   exits with status 1 without printing any MIR. Only functions, globals and
@@ -43,9 +44,6 @@ def main (args : List String) : IO Unit := do
             op.getOpType! rawCtx != .llvm .module_flags then
           IO.eprintln s!"veir2mir: error: unsupported top-level operation '{Veir.MIRPrinter.opName rawCtx op}'"
           IO.Process.exit 1
-      if !funcOps.any (Veir.MIRPrinter.hasBody rawCtx) then
-        IO.eprintln "Error: no function with a body found in module"
-        IO.Process.exit 1
       -- Buffer the output so that a rejected module prints no partial MIR.
       let buffer ← IO.mkRef {}
       try
