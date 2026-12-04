@@ -22,7 +22,7 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 
 end LLZK
 
-@[expose, properties_of]
+@[expose, implicit_reducible, properties_of]
 def LLZK.Global.propertiesOf (op : LLZK.Global) : Type :=
 match op with
 | .«def» => GlobalDefProperties

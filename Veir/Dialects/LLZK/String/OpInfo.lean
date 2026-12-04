@@ -19,7 +19,7 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 
 end LLZK
 
-@[expose, properties_of]
+@[expose, implicit_reducible, properties_of]
 def LLZK.String.propertiesOf (op : LLZK.String) : Type :=
 match op with
 | .new => StringNewProperties
