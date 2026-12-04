@@ -58,11 +58,11 @@ Prerequisites: LLVM and MLIR, as described below in
 described in
 [Setting up a RISC-V user-mode environment](#setting-up-a-risc-v-user-mode-environment).
 
-For example, compile the sudoku solver in [`Test/Vcc/sud.c`](Test/Vcc/sud.c) and
-run it on the puzzle in [`Test/Vcc/sud3.txt`](Test/Vcc/sud3.txt):
+For example, compile the sudoku solver in [`Test/Vcc/sud/sud.c`](Test/Vcc/sud/sud.c) and
+run it on the puzzle in [`Test/Vcc/sud/sud3.txt`](Test/Vcc/sud/sud3.txt):
 ```bash
-Tools/vcc -O Test/Vcc/sud.c -o sud
-Tools/rv64-run sud Test/Vcc/sud3.txt
+Tools/vcc -O Test/Vcc/sud/sud.c -o sud
+Tools/rv64-run sud Test/Vcc/sud/sud3.txt
 ```
 It prints the puzzle, then its solution. `Tools/rv64-run` runs the program under
 `qemu-riscv64`, or on macOS inside the Lima VM, where the program and its input
