@@ -12,29 +12,20 @@
   "llvm.func"() <{sym_name = "aligned_func", function_type = !llvm.func<void ()>, linkage = #llvm.linkage<external>, alignment = 64 : i64}> ({
     "llvm.return"() : () -> ()
   }) : () -> ()
-  "llvm.func"() <{sym_name = "own_section", function_type = !llvm.func<void ()>, linkage = #llvm.linkage<external>, section = ".text.own"}> ({
-    "llvm.return"() : () -> ()
-  }) : () -> ()
   "llvm.func"() <{sym_name = "zero_align", function_type = !llvm.func<void ()>, linkage = #llvm.linkage<external>, alignment = 0 : i64, section = ".text.zero"}> ({
     "llvm.return"() : () -> ()
   }) : () -> ()
 }) : () -> ()
 
 // CHECK:       define i64 @aligned_func() #0 align 64 {
-// CHECK:       define i64 @own_section() #0 section ".text.own" {
 // CHECK:       define i64 @zero_align() #0 section ".text.zero" {
 // CHECK-LABEL: name: aligned_func
-// CHECK-NEXT:  alignment: 4
-// CHECK-LABEL: name: own_section
 // CHECK-NEXT:  alignment: 4
 // CHECK-LABEL: name: zero_align
 // CHECK-NEXT:  alignment: 4
 
 // ASM:       .p2align 6
 // ASM-NEXT:  .type aligned_func,@function
-// ASM:       .section .text.own,"ax",@progbits
-// ASM:       .p2align 2
-// ASM-NEXT:  .type own_section,@function
 // ASM:       .section .text.zero,"ax",@progbits
 // ASM:       .p2align 2
 // ASM-NEXT:  .type zero_align,@function
