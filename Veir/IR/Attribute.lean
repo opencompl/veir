@@ -305,6 +305,14 @@ structure DlSpecAttr where
   value : String
 deriving Inhabited, Repr, DecidableEq, Hashable
 
+/--
+  Vector combining kind attribute, e.g. `#vector.kind<add>`. Names the reduction
+  operator used by the vector dialect (`add`, `mul`, `maxnumf`, ...).
+-/
+structure VectorKindAttr where
+  value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
 structure RegisterAttr where
   value : Int
   type : RegisterType
@@ -806,6 +814,8 @@ inductive Attribute
 | targetFeaturesAttr (attr : TargetFeaturesAttr)
 /-- DLTI data layout spec attribute -/
 | dlSpecAttr (attr : DlSpecAttr)
+/-- Vector combining kind attribute -/
+| vectorKindAttr (attr : VectorKindAttr)
 /-- Register type -/
 | registerType (type : RegisterType)
 /-- Register attribute -/
@@ -1056,6 +1066,9 @@ instance : ToString TargetFeaturesAttr where
 
 instance : ToString DlSpecAttr where
   toString attr := s!"#dlti.dl_spec<{attr.value}>"
+
+instance : ToString VectorKindAttr where
+  toString attr := s!"#vector.kind<{attr.value}>"
 
 instance : ToString IntegerAttr where
   toString attr :=
@@ -1337,6 +1350,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .loopAnnotationAttr attr => ToString.toString attr
   | .targetFeaturesAttr attr => ToString.toString attr
   | .dlSpecAttr attr => ToString.toString attr
+  | .vectorKindAttr attr => ToString.toString attr
   | .integerAttr attr => ToString.toString attr
   | .indexAttr attr => ToString.toString attr
   | .floatAttr attr => ToString.toString attr
@@ -1861,6 +1875,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case dlSpecAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case vectorKindAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case registerType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case registerAttr x =>
@@ -1990,6 +2006,7 @@ def isType (attr : Attribute) : Bool :=
   | .loopAnnotationAttr _ => false
   | .targetFeaturesAttr _ => false
   | .dlSpecAttr _ => false
+  | .vectorKindAttr _ => false
   | .integerAttr _ => false
   | .indexAttr _ => false
   | .floatAttr _ => false
@@ -2082,6 +2099,8 @@ theorem isType_loopAnnotation attr : (Attribute.of LoopAnnotationAttr attr).isTy
 theorem isType_targetFeatures attr : (Attribute.of TargetFeaturesAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_dlSpec attr : (Attribute.of DlSpecAttr attr).isType = false := by rfl
+@[simp, grind =]
+theorem isType_vectorKind attr : (Attribute.of VectorKindAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_unregistered unregistered :
   (Attribute.of UnregisteredAttr unregistered).isType = unregistered.isType := by rfl
