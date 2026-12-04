@@ -1,6 +1,8 @@
 // RUN: veir2mir %s > %t.mir
 // RUN: filecheck %s --input-file=%t.mir
-// RUN: %if llc %{ llc -mtriple=riscv64-unknown-linux-gnu -x mir -start-after=finalize-isel %t.mir -o - | filecheck %s --check-prefix=ASM --implicit-check-not='.globl rv_local' --implicit-check-not='.hidden rv_local_hidden' %}
+// RUN: %if llc %{ llc -mtriple=riscv64-unknown-linux-gnu -x mir -start-after=finalize-isel %t.mir -o %t.s %}
+// RUN: %if llc %{ filecheck %s --input-file=%t.s --check-prefix=ASM %}
+// RUN: %if llc %{ not grep -E '\.globl[[:space:]]+rv_local|\.hidden[[:space:]]+rv_local_hidden' %t.s %}
 
 // Direct RISC-V input carries the same function metadata as lowered llvm.func.
 // Preserve it on both definitions and declarations in the stub IR module.
