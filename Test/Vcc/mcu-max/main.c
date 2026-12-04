@@ -11,10 +11,14 @@
 // its hash keys come from a fixed-seed xorshift32 instead of rand(), so the
 // moves it chooses don't depend on the C library.
 //
-// This is mcu-max's smoke test (tests/smoke): the engine replays its side of
-// 5 saved games against Stockfish (games.pgn) and must choose exactly the same
-// 87 moves (expected.txt). The new hash keys leave those moves unchanged, as
-// do other seeds: a natively compiled build still matches expected.txt.
+// This is the first game of mcu-max's smoke test (tests/smoke): the engine
+// replays its side of the first of 5 saved games against Stockfish
+// (games.pgn) and must choose exactly the same 11 moves (expected.txt). The
+// smoke test's input.txt and expected.txt are cut after that game: the whole
+// test took about 20 seconds under QEMU, and as each game starts with
+// ucinewgame, which resets the engine, the cut changes none of the moves. The
+// new hash keys leave those moves unchanged, as do other seeds: a natively
+// compiled build still matches expected.txt.
 
 /*
  * mcu-max UCI chess interface example

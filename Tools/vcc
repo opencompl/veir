@@ -12,6 +12,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -281,6 +282,10 @@ def version_text() -> str:
 
 
 def main() -> None:
+    # Exit through SystemExit on SIGTERM, so that temporary files are removed
+    # and compiles running in parallel are stopped. vcc stops those compiles
+    # with SIGTERM rather than SIGINT, which lit's tests run with ignored.
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
     parser = argparse.ArgumentParser(
         prog="vcc",
         usage="vcc [-h] [--version] [-v] [-o OUTPUT] [-c | -S | -E | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] "
@@ -445,7 +450,10 @@ def link_many(args: argparse.Namespace, c_sources: list[Path], link_flags: list[
         check_tools(VEIR_TOOLS)
         build_veir_tools(("veir-opt",) if args.llvm_backend else ("veir-opt", "veir2mir"))
     with tempfile.TemporaryDirectory(delete=not args.debug) as tmpdir:
+        # The link inputs in command-line order, which the link must keep, and
+        # the compiles that produce the objects among them.
         inputs: list[str] = []
+        compiles: list[list[str]] = []
         for i, s in enumerate(args.sources):
             if s in c_sources:
                 obj = Path(tmpdir) / f"{i}-{s.stem}.o"
@@ -458,14 +466,104 @@ def link_many(args: argparse.Namespace, c_sources: list[Path], link_flags: list[
                         cmd.append(flag)
                 if args.veir_stats:
                     cmd += ["--veir-stats", str(args.veir_stats)]
-                rc = subprocess.run(cmd).returncode
-                if rc != 0:
-                    sys.exit(rc)
+                compiles.append(cmd)
                 inputs.append(str(obj))
             else:
                 inputs.append(str(s))
+        # Compile one source at a time when the compiles share an output: the
+        # dependency file -MF names, the --veir-stats file (whose last line
+        # without a result must name the command that was killed), or the
+        # commands that --debug prints.
+        shared_output = args.debug or args.veir_stats is not None or "-MF" in CPP_FLAGS
+        if shared_output or len(compiles) < 2:
+            for cmd in compiles:
+                rc = subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
+                if rc != 0:
+                    sys.exit(rc)
+        else:
+            compile_in_parallel(compiles)
         run(["clang", *CLANG_TARGET_FLAGS, "-fuse-ld=lld", *inputs, *link_flags,
              "-o", args.output or "a.out"], debug=args.debug)
+
+
+def compile_in_parallel(compiles: list[list[str]]) -> None:
+    """Run the per-source compiles, at most one per usable CPU at a time. Each
+    one's output is held back and then passed on in source order, so that
+    output never interleaves and does not depend on timing. After a failure,
+    no further compile starts and those after it in source order are stopped;
+    once those before it have finished, vcc exits with the first failure in
+    source order, after passing on the output of the compiles before it and
+    of that failure."""
+    jobs = min(len(compiles), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
+               else os.cpu_count() or 1)
+    running: dict[int, tuple[subprocess.Popen, object]] = {}
+    results: dict[int, tuple[int, bytes]] = {}
+    pending = list(range(len(compiles)))
+    failed = False
+    try:
+        while running or (pending and not failed):
+            while pending and not failed and len(running) < jobs:
+                i = pending.pop(0)
+                # A file rather than a pipe holds the output, so that a compile
+                # never blocks on writing it while vcc waits for another.
+                out = tempfile.TemporaryFile()
+                # Each in its own process group, so that it can be stopped
+                # together with the tools it runs.
+                running[i] = (subprocess.Popen(compiles[i], stdin=subprocess.DEVNULL,
+                                               stdout=out, stderr=subprocess.STDOUT,
+                                               start_new_session=True), out)
+            pid, status = os.wait()
+            done = next((i for i, (p, _) in running.items() if p.pid == pid), None)
+            if done is None:
+                continue
+            proc, out = running.pop(done)
+            proc.returncode = os.waitstatus_to_exitcode(status)
+            out.seek(0)
+            results[done] = (proc.returncode, out.read())
+            out.close()
+            if proc.returncode != 0:
+                failed = True
+                # Only a compile before this one could fail first in source
+                # order; those after it are no longer needed.
+                later = [i for i in running if i > done]
+                stop_compiles([running[i][0] for i in later])
+                for i in later:
+                    running.pop(i)[1].close()
+    except KeyboardInterrupt:
+        sys.exit(128 + signal.SIGINT)
+    finally:
+        stop_compiles([proc for proc, _ in running.values()])
+        for _, out in running.values():
+            out.close()
+    for i in range(len(compiles)):
+        if i not in results:
+            break
+        rc, output = results[i]
+        sys.stderr.buffer.write(output)
+        sys.stderr.flush()
+        if rc != 0:
+            # A compile killed by a signal has a negative status.
+            sys.exit(rc if rc > 0 else 128 - rc)
+
+
+def stop_compiles(procs: list[subprocess.Popen]) -> None:
+    """Terminate each compile's process group, so that the tools it runs stop
+    and it removes its temporary files; kill any group that is still there a
+    few seconds later."""
+    for proc in procs:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 5
+    for proc in procs:
+        try:
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            # Only while the leader is unreaped is its group's id sure not
+            # to have been reused.
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
 
 
 if __name__ == "__main__":
