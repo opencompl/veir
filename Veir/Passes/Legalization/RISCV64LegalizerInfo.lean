@@ -4,6 +4,7 @@ public import Veir.Pass
 public import Veir.Passes.Legalization.LegalizerInfo
 import Veir.Passes.Legalization.Legalizer
 import Veir.Passes.Legalization.LegalizerHelper
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # RISC-V 64 Legalization
@@ -289,6 +290,9 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .legalForTypePairs [(s64, p0)],
     ]
     | .g_inttoptr => [
+      .legalForTypePairs [(p0, s64)],
+    ]
+    | .g_ptr_add => [
       .legalForTypePairs [(p0, s64)],
     ]
     -- Loads and stores must be naturally aligned, as in LLVM without `+unaligned-scalar-mem`. LLVM
