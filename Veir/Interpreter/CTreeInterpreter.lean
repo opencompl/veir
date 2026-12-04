@@ -72,27 +72,28 @@ theorem OperationPtr.interpretCTree_def! {ctx : WfIRContext OpCode}
 namespace CTree
 
 /--
-An interpreter of single operations with the effects `E`, such as `interpretOp'`, which the
-functions below use to interpret the operations of a region.
+An interpreter of a single operation's opcode with the effects `E`, such as `interpretOp'`, which
+the functions below use to interpret the operations of a region.
 -/
-abbrev OpInterpreter {EIn : Type} (E : EIn → Type) :=
+abbrev OpCodeInterpreter {EIn : Type} (E : EIn → Type) :=
   (opType : OpCode) → propertiesOf opType → Array TypeAttr → Array RuntimeValue →
     Array BlockPtr → MemoryState → Array RegionPtr →
     CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction)
 
 section
 
-variable {EIn : Type} {E : EIn → Type} [ErrorE -< E] (interpOp : OpInterpreter E)
+variable {EIn : Type} {E : EIn → Type} [ErrorE -< E]
 
 /-- Interpret an operation given an operation pointer and an interpreter state. -/
-def interpretOp (op : OperationPtr) {ctx : WfIRContext OpCode}
-    (state : InterpreterState ctx) (inBounds : op.InBounds ctx.raw := by grind)
+def interpretOp (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
+    {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+    (inBounds : op.InBounds ctx.raw := by grind)
     : RegionTree E ctx (InterpreterState ctx)
         (InterpreterState ctx × Option ControlFlowAction) := do
   let some operands := state.variables.getOperandValues op
     | fail
   let opType := op.getOpType ctx.raw inBounds
-  let opCTree := (interpOp opType (op.getProperties ctx.raw opType)
+  let opCTree := (interpOpCode opType (op.getProperties ctx.raw opType)
     (op.getResultTypes ctx.raw) operands (op.getSuccessors ctx.raw) state.memory
     (op.getRegions ctx.raw))
   let opCTreeWithRegion : RegionTree E _ _ _ := CTree.interp CTree.trigger opCTree
@@ -121,8 +122,8 @@ abbrev interpretCFG.StateLocation (ctx : WfIRContext OpCode) :=
 Interpret one block entry or operation in the region's CFG, returning a tree of possible outcomes
 and next locations to interpret.
 -/
-def interpretCFG.iter {ctx : WfIRContext OpCode} (location : interpretCFG.StateLocation ctx)
-    (state : InterpreterState ctx)
+def interpretCFG.iter (interpOpCode : OpCodeInterpreter E) {ctx : WfIRContext OpCode}
+    (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx)
     : RegionTree E ctx (InterpreterState ctx)
         ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
           (InterpreterState ctx × Array RuntimeValue)) := do
@@ -134,7 +135,7 @@ def interpretCFG.iter {ctx : WfIRContext OpCode} (location : interpretCFG.StateL
     rlet some firstOp := block.getFirstOp ctx.raw | fail
     return .inl (.inr ⟨firstOp, by grind⟩, ⟨variables, state.memory⟩)
   | .inr ⟨op, opInBounds⟩ =>
-    let (state, action) ← interpretOp interpOp op state opInBounds
+    let (state, action) ← interpretOp interpOpCode op state opInBounds
     match action with
     | some (.return results) => return .inr (state, results)
     | some (.branch args dest) =>
@@ -147,32 +148,33 @@ def interpretCFG.iter {ctx : WfIRContext OpCode} (location : interpretCFG.StateL
       return .inl (.inr ⟨nextOp, by grind⟩, state)
 
 /-- Interpret a region's CFG starting at its entry block, leaving nested region calls as effects. -/
-def interpretCFG (region : RegionPtr) (values : Array RuntimeValue)
-    {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+def interpretCFG (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
+    (values : Array RuntimeValue) {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (inBounds : region.InBounds ctx.raw := by grind)
     : RegionTree E ctx (InterpreterState ctx) (InterpreterState ctx × Array RuntimeValue) := do
   rlet some firstBlock := region.getFirstBlock ctx.raw | fail
   /- Iterate (possibly infinitely) over the region's blocks and operations. -/
-  CTree.iter (fun (next, state) => interpretCFG.iter interpOp next state)
+  CTree.iter (fun (next, state) => interpretCFG.iter interpOpCode next state)
     (.inl (⟨firstBlock, by grind⟩, values), state)
 
 /-- Interpret a region starting at its entry block with the given values. -/
-def interpretRegion (region : RegionPtr) (values : Array RuntimeValue)
-    {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+def interpretRegion (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
+    (values : Array RuntimeValue) {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (inBounds : region.InBounds ctx.raw := by grind)
     : CTree E FreezeC (InterpreterState ctx × Array RuntimeValue) :=
   CTree.mrec (E := RunRegionE ctx (InterpreterState ctx)) (fun ⟨region, values, state, inBounds⟩ =>
-    interpretCFG interpOp region values state inBounds) ⟨region, values, state, inBounds⟩
+    interpretCFG interpOpCode region values state inBounds) ⟨region, values, state, inBounds⟩
 
 /-- Interpret a function body with the given runtime arguments and initial memory. -/
-def interpretFunction (op : OperationPtr) (values : Array RuntimeValue) (mem : MemoryState)
-    {ctx : WfIRContext OpCode} (opIn : op.InBounds ctx.raw := by grind)
+def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
+    (values : Array RuntimeValue) (mem : MemoryState) {ctx : WfIRContext OpCode}
+    (opIn : op.InBounds ctx.raw := by grind)
     : CTree E FreezeC (MemoryState × Array RuntimeValue) := do
   let some funcOp := FunctionOp.of? op ctx.raw | fail
   if h : op.getNumRegions ctx.raw ≠ 1 then
     fail
   else
-    let (state, results) ← interpretRegion interpOp funcOp.getFunctionBody
+    let (state, results) ← interpretRegion interpOpCode funcOp.getFunctionBody
       values ⟨.empty ctx, mem⟩
     return (state.memory, results)
 
@@ -182,16 +184,16 @@ end
 abbrev FunctionMap := Std.HashMap String OperationPtr
 
 /--
-Interpret the function calls of `tree` by running the callees in `functions` with `interpOp`.
+Interpret the function calls of `tree` by running the callees in `functions` with `interpOpCode`.
 Calling a symbol that is not a function is undefined behavior.
 -/
 def resolveCalls {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
-    (interpOp : OpInterpreter (CallE ⊕ₑ E)) (functions : FunctionMap)
+    (interpOpCode : OpCodeInterpreter (CallE ⊕ₑ E)) (functions : FunctionMap)
     {ctx : WfIRContext OpCode} (tree : CTree (CallE ⊕ₑ E) FreezeC α) : CTree E FreezeC α :=
   CTree.interp_mrec (E := CallE) (fun ⟨callee, arguments, memory⟩ => do
     let some funcPtr := functions[callee]? | ub
     if h : funcPtr.InBounds ctx.raw then
-      interpretFunction interpOp (ctx := ctx) funcPtr arguments memory
+      interpretFunction interpOpCode (ctx := ctx) funcPtr arguments memory
     else
       fail) tree
 
