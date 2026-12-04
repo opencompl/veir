@@ -18,7 +18,11 @@ MARCH = "rv64g_" + "_".join(VEIR_EXTENSIONS)
 FEATURES = ",".join(f"+{ext}" for ext in
                     ("m", "a", "f", "d", "zicsr", "zifencei", *VEIR_EXTENSIONS)) + ",-c"
 CLANG_TARGET_FLAGS = (f"--target={TRIPLE}", f"-march={MARCH}", f"-mabi={ABI}")
-LLC_TARGET_FLAGS = (f"-mtriple={TRIPLE}", f"-mattr={FEATURES}", f"-target-abi={ABI}")
+# clang links a PIE by default on Linux, so llc must use the PIC relocation model too:
+# otherwise it puts constants holding addresses (e.g. LLVM's switch lookup tables of
+# string pointers) in .rodata, where lld rejects their absolute relocations.
+LLC_TARGET_FLAGS = (f"-mtriple={TRIPLE}", f"-mattr={FEATURES}", f"-target-abi={ABI}",
+                    "-relocation-model=pic")
 # QEMU's rv64 CPU enables C by default; disable it so compressed instructions trap.
 QEMU_CPU = "rv64,c=false," + ",".join(f"{ext}=true" for ext in VEIR_EXTENSIONS)
 

@@ -35,6 +35,14 @@ def NswNuwProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nuw := (value.toNat &&& 2) ≠ 0
   return { nsw := nsw, nuw := nuw }
 
+def NswNuwProperties.toAttrDict (props : NswNuwProperties) : Std.HashMap ByteArray Attribute :=
+  let value := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
+  if value > 0 then
+    (Std.HashMap.emptyWithCapacity 1).insert "overflowFlags".toUTF8
+      (.integerAttr (IntegerAttr.mk (Int.ofNat value) (IntegerType.signless 32)))
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `exact` flags, such as
   `llvm.udiv`, or `llvm.sdiv`.
@@ -48,6 +56,12 @@ def ExactProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let exact ← getUnitAttr "isExact" attrDict
   return { exact := exact }
 
+def ExactProperties.toAttrDict (props : ExactProperties) : Std.HashMap ByteArray Attribute :=
+  if props.exact then
+    (Std.HashMap.emptyWithCapacity 1).insert "isExact".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `disjoint` flags, such as
   `llvm.or`.
@@ -60,6 +74,12 @@ def DisjointProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
     Except String DisjointProperties := do
   let disjoint ← getUnitAttr "isDisjoint" attrDict
   return { disjoint := disjoint }
+
+def DisjointProperties.toAttrDict (props : DisjointProperties) : Std.HashMap ByteArray Attribute :=
+  if props.disjoint then
+    (Std.HashMap.emptyWithCapacity 1).insert "isDisjoint".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
 
 /--
   Properties of operations that can have the `nneg` flag, such as `llvm.zext`.
@@ -413,6 +433,10 @@ def IcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
     Except String IcmpProperties :=
   IcmpProperties.fromAttrDictFor "llvm.icmp" attrDict
 
+def IcmpProperties.toAttrDict (props : IcmpProperties) : Std.HashMap ByteArray Attribute :=
+  let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
+  (Std.HashMap.emptyWithCapacity 1).insert "predicate".toUTF8 (.integerAttr value)
+
 /-- Properties of `llvm.fcmp`. -/
 structure FcmpProperties where
   predicate : Data.LLVM.FloatPred
@@ -463,13 +487,31 @@ def AllocaProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let inallocaAttr ← getUnitAttr "inalloca" attrDict
   return { alignment := alignAttr, elem_type := typeAttr.asType, inalloca := inallocaAttr }
 
+/--
+Reads the `ordering` property of `llvm.load` and `llvm.store`. Unlike for `llvm.fence`, it is
+optional: an access without one is not atomic.
+-/
+def getAtomicOrdering (opName : String) (attrDict : Std.HashMap ByteArray Attribute) :
+    Except String Data.LLVM.AtomicOrdering := do
+  let some attr := attrDict["ordering".toUTF8]?
+    | return .not_atomic
+  let .integerAttr intAttr := attr
+    | throw s!"{opName}: expected 'ordering' to be an integer attribute, but got {attr}"
+  if intAttr.type.bitwidth ≠ 64 then
+    throw s!"{opName}: expected 'ordering' to be an i64 integer attribute, but got {attr}"
+  if intAttr.value < 0 then
+    throw s!"{opName}: invalid ordering {intAttr.value}"
+  let some ordering := Data.LLVM.AtomicOrdering.fromNat intAttr.value.toNat
+    | throw s!"{opName}: invalid ordering {intAttr.value}"
+  return ordering
+
 structure LoadProperties where
   alignment : IntegerAttr
   volatile_ : Bool
   nontemporal : Bool
   invariant : Bool
   invariantGroup : Bool
-  --ordering
+  ordering : Data.LLVM.AtomicOrdering := .not_atomic
   syncscope : Option StringAttr
   --dereferenceable
   access_groups : ArrayAttr
@@ -488,6 +530,7 @@ def LoadProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nontemporalAttr ← getUnitAttr "nontemporal" attrDict
   let invariantAttr ← getUnitAttr "invariant" attrDict
   let invariantGroupAttr ← getUnitAttr "invariantGroup" attrDict
+  let ordering ← getAtomicOrdering "llvm.load" attrDict
   let syncscopeAttr ← match attrDict["syncscope".toUTF8]? with
     | some (.stringAttr syncscopeAttr) => .ok (some syncscopeAttr)
     | some attr => .error s!"expected 'syncscope' to be an optional string attribute, but got {attr}"
@@ -504,14 +547,14 @@ def LoadProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let tbaaAttr := attrDict["tbaa".toUTF8]?.getD (.arrayAttr .empty)
   let .arrayAttr tbaaAttr := tbaaAttr
     | throw s!"store: expected 'tbaa' to be an array attribute, but got {tbaaAttr}"
-  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariant := invariantAttr, invariantGroup := invariantGroupAttr, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
+  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariant := invariantAttr, invariantGroup := invariantGroupAttr, ordering, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
 
 structure StoreProperties where
   alignment : IntegerAttr
   volatile_ : Bool
   nontemporal : Bool
   invariantGroup : Bool
-  --ordering
+  ordering : Data.LLVM.AtomicOrdering := .not_atomic
   syncscope : Option StringAttr
   access_groups : ArrayAttr
   alias_scopes : ArrayAttr
@@ -528,6 +571,7 @@ def StoreProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let volatileAttr ← getUnitAttr "volatile_" attrDict
   let nontemporalAttr ← getUnitAttr "nontemporal" attrDict
   let invariantGroupAttr ← getUnitAttr "invariantGroup" attrDict
+  let ordering ← getAtomicOrdering "llvm.store" attrDict
   let syncscopeAttr ← match attrDict["syncscope".toUTF8]? with
     | some (.stringAttr syncscopeAttr) => .ok (some syncscopeAttr)
     | some attr => .error s!"expected 'syncscope' to be an optional string attribute, but got {attr}"
@@ -544,7 +588,7 @@ def StoreProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let tbaaAttr := attrDict["tbaa".toUTF8]?.getD (.arrayAttr .empty)
   let .arrayAttr tbaaAttr := tbaaAttr
     | throw s!"store: expected 'tbaa' to be an array attribute, but got {tbaaAttr}"
-  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariantGroup := invariantGroupAttr, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
+  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariantGroup := invariantGroupAttr, ordering, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
 
 /--
   Properties of the `llvm.getelementptr` operation

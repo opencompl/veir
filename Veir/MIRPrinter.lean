@@ -13,19 +13,21 @@ open Veir
 public section
 
 /-!
-  # VeIR RISC-V dialect → LLVM pre-register-allocation MIR
+  # VeIR RISC-V dialect → LLVM MIR
 
   A small, intentionally non-general printer: it takes a module whose function
-  bodies have already been lowered to the `riscv` / `riscv_cf` dialects (the
-  output of the `isel-*` pipeline) and emits textual MIR with virtual
-  registers, suitable for `llc -run-pass=none` / `-start-before=...`.
+  bodies have been lowered to the `riscv`, `riscv_cf`, `rv64`, `riscv_stack`
+  and `riscv_regalloc` dialects, whether directly after instruction selection
+  or after subsequent register allocation in VeIR passes. It emits textual MIR
+  with virtual registers, suitable for `llc -run-pass=none` / `-start-before=...`,
+  or with physical registers once VeIR has allocated them.
 
   The target is riscv64 Linux with the lp64d ABI on rv64g (no C), plus the extensions
   used by instruction selection. Keep it in sync with `Tools/riscv_target.py`.
 
   Anything that is not fully lowered is rejected with an error rather than
   printed (see `checkFunction`): every function body must consist of `riscv`,
-  `riscv_cf`, `rv64` and `riscv_stack` operations on `!riscv.reg` values, inside
+  `riscv_cf`, `rv64`, `riscv_stack` and `riscv_regalloc` operations on register values, inside
   an `llvm.func` or `riscv_cf.func`. Global initializer regions are exempt; they
   are LLVM operations by design. An operation the printer cannot translate is
   likewise an error.
@@ -39,6 +41,8 @@ public section
     results in the standard calling convention's registers (see `emitCall`).
   * `llvm.mlir.global` becomes a global in the stub IR module, where the MIR
     parser resolves the `PseudoLLA @sym` of each `riscv.la` (see `printGlobal`).
+  * `riscv_regalloc.spill` / `reload` become `SD` / `LD` on a `spill-slot`
+    stack object (see `spillObject`).
 -/
 
 namespace Veir.MIRPrinter
@@ -93,6 +97,11 @@ private def symbolName (ref : FlatSymbolRefAttr) : String :=
     carrying an index, if any. -/
 def physRegName? : Attribute → Option String
   | .registerType { cls := .int, index := some n } => if n >= 0 then some s!"$x{n}" else none
+  | _ => none
+
+/-- The slot `k` named by a stack slot type `!riscv.stack<jk>`, whose index is `-(k + 1)`. -/
+def stackSlot? : Attribute → Option Nat
+  | .registerType { cls := .stack, index := some n } => if n < 0 then some (-n - 1).toNat else none
   | _ => none
 
 /-- Virtual-register name for an op's `i`-th result: `%v<opId>`, with a
@@ -206,13 +215,19 @@ structure Frame where
   objects : Array (Int × Int)
   /-- Op ids of the allocas that fold into their accesses' base operand. -/
   folded : List Nat
+  /-- The number of spill slots. Slot `jk` is `%stack.{objects.size + k}`. -/
+  spillSlots : Nat := 0
+  /-- Whether all integer registers have physical assignments and all stack registers
+      have spill-slot assignments (see `isPhysicalAllocated`). -/
+  physical : Bool := false
 
-/-- Assign a frame index to every alloca in `blocks` and decide which of them
-    fold into their accesses. -/
+/-- Assign frame indices to allocas and spill slots in `blocks`, placing spill
+    slots after the alloca objects, and decide which allocas fold into their accesses. -/
 def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.run do
   let mut fi : Std.HashMap Nat Nat := {}
   let mut objects : Array (Int × Int) := #[]
   let mut escaped : List Nat := []
+  let mut spillSlots := 0
   for b in blocks do
     for op in collectOps ctx (b.getFirstOp! ctx) do
       match allocaShape? ctx op with
@@ -220,6 +235,9 @@ def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.r
         fi := fi.insert op.id objects.size
         objects := objects.push shape
       | none => pure ()
+      if op.getOpType! ctx == .riscv_regalloc .spill then
+        if let some k := stackSlot? ((op.getResultTypes! ctx)[0]!).val then
+          spillSlots := max spillSlots (k + 1)
       let opType := op.getOpType! ctx
       for i in 0...(op.getNumOperands! ctx) do
         match op.getOperand! ctx i with
@@ -231,17 +249,33 @@ def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.r
   return {
     fi := fi,
     objects := objects,
-    folded := fi.toList.map (·.1) |>.filter (!escaped.contains ·)
+    folded := fi.toList.map (·.1) |>.filter (!escaped.contains ·),
+    spillSlots := spillSlots
   }
 
+/-- The physical register of a value, in an allocated function. -/
+def physReg? (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : Option String :=
+  if fr.physical then physRegName? (v.getType! ctx).val else none
+
 /-- Operand text for a value: a folded alloca names its frame object directly,
-    anything else names its virtual register. -/
+    anything else names its register. -/
 def operandOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
   match v with
   | .opResult rp =>
     let owner := rp.getOwner! ctx
-    if fr.folded.contains owner.id then s!"%stack.{fr.fi[owner.id]!}" else vreg ctx v
-  | _ => vreg ctx v
+    if fr.folded.contains owner.id then s!"%stack.{fr.fi[owner.id]!}"
+    else (physReg? ctx fr v).getD (vreg ctx v)
+  | _ => (physReg? ctx fr v).getD (vreg ctx v)
+
+/-- Definition text for a value: its physical register, or a `gpr` virtual register. -/
+def defOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
+  (physReg? ctx fr v).getD s!"{vreg ctx v}:gpr"
+
+/-- The frame object of the spill slot `v`. -/
+def spillObject (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : IO String :=
+  match stackSlot? (v.getType! ctx).val with
+  | some k => pure s!"%stack.{fr.objects.size + k}"
+  | none => throw (IO.userError "a spill slot is not allocated")
 
 /-- Index of the block with the given id within `blocks`. -/
 def bbOf (blocks : Array BlockPtr) (id : Nat) : Nat := Id.run do
@@ -456,14 +490,18 @@ def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit
     String.join uses ++ ", implicit-def $x2" ++ String.join defs)
   IO.println "    ADJCALLSTACKUP 0, 0, implicit-def dead $x2, implicit $x2"
   for i in 0...nres do
-    IO.println s!"    {resultVreg op.id i}:gpr = COPY $x{10 + i}"
+    IO.println s!"    {defOf ctx fr (.opResult (op.getResult i))} = COPY $x{10 + i}"
 
 /-- Emit a return: copy the returned values into a0.. and `PseudoRET`. -/
 def emitReturn (ctx : IRContext OpCode) (fr : Frame) (ops : Array ValuePtr) : IO Unit := do
   if ops.size > maxRegResults then
     throw (IO.userError s!"returning {ops.size} values is not supported")
   for i in 0...ops.size do
-    IO.println s!"    $x{10 + i} = COPY {operandOf ctx fr (ops[i]!)}"
+    let src := operandOf ctx fr (ops[i]!)
+    -- An allocated value may already be in its return register.
+    -- Otherwise, insert COPY.
+    if src != s!"$x{10 + i}" then
+      IO.println s!"    $x{10 + i} = COPY {src}"
   let uses := (List.range ops.size).map (fun i => s!" implicit $x{10 + i}")
   IO.println ("    PseudoRET" ++ String.intercalate "," uses)
 
@@ -471,7 +509,7 @@ def emitReturn (ctx : IRContext OpCode) (fr : Frame) (ops : Array ValuePtr) : IO
 def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
   let opType := op.getOpType! ctx
   let ops := getOperands ctx op
-  let res := s!"%v{op.id}:gpr"
+  let res := if op.getNumResults! ctx == 0 then "" else defOf ctx fr (.opResult (op.getResult 0))
   let v := fun (i : Nat) => operandOf ctx fr (ops[i]!)
   let imm := (immValue? ctx op).getD 0
   let volatile_ := isVolatile ctx op
@@ -523,8 +561,17 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
   -- allocator coalesces the copy away, leaving a direct `$x0` use in assembly.
   | .rv64 .get_register =>
     match (op.getResultTypes! ctx)[0]?.bind (physRegName? ·.val) with
-    | some name => IO.println s!"    {res} = COPY {name}"
+    -- In an allocated function, no need to define virtual register to copy `$x0`
+    -- use it directly.
+    | some name => if !fr.physical then IO.println s!"    {res} = COPY {name}"
     | none => throw (unhandled op ctx)
+  -- Spills and reloads access a spill slot, as LLVM's own spiller does.
+  | .riscv_regalloc .spill =>
+    let obj ← spillObject ctx fr (.opResult (op.getResult 0))
+    IO.println s!"    SD {v 0}, {obj}, 0 :: (store (s64) into {obj})"
+  | .riscv_regalloc .reload =>
+    let obj ← spillObject ctx fr (ops[0]!)
+    IO.println s!"    {res} = LD {obj}, 0 :: (load (s64) from {obj})"
   -- A stack object is declared in the `stack` section, not by an instruction.
   -- When it folds, its accesses name it and nothing is emitted here; otherwise
   -- its address has to reach a register.
@@ -632,17 +679,20 @@ def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
         let regs := (List.range (min np maxRegArgs)).map (fun i => s!"$x{10 + i}")
         IO.println s!"    liveins: {String.intercalate ", " regs}"
       for ai in 0...np do
-        let name := s!"%arg{b.id}_{ai}"
+        let name := defOf ctx fr (.blockArgument (b.getArgument ai))
         if plist.size == 0 then
           if ai < maxRegArgs then
-            IO.println s!"    {name}:gpr = COPY $x{10 + ai}"
+            -- An allocated argument may already be in its argument register.
+            -- Otherwise, insert COPY.
+            if name != s!"$x{10 + ai}" then
+              IO.println s!"    {name} = COPY $x{10 + ai}"
           else
             let k := ai - maxRegArgs
-            IO.println s!"    {name}:gpr = LD %fixed-stack.{k}, 0 :: (load (s64) from %fixed-stack.{k}{stackArgAlignSuffix k})"
+            IO.println s!"    {name} = LD %fixed-stack.{k}, 0 :: (load (s64) from %fixed-stack.{k}{stackArgAlignSuffix k})"
         else
           let parts := plist.toList.map
             (fun (pbi, vals) => s!"{operandOf ctx fr (vals[ai]!)}, %bb.{pbi}")
-          IO.println s!"    {name}:gpr = PHI {String.intercalate ", " parts}"
+          IO.println s!"    {name} = PHI {String.intercalate ", " parts}"
     emitOps ctx fr f lsuccs
 
 /-- Emit a trampoline block: an unconditional jump to its target. -/
@@ -697,7 +747,7 @@ def isRegType (t : Attribute) : Bool :=
 /--
   Check that the function `op`, whose reachable blocks are `blocks`, is fully lowered:
   it is an `llvm.func` or `riscv_cf.func`, every argument and result is a register, and
-  every operation is from `riscv`, `riscv_cf`, `rv64` or `riscv_stack`. Block arguments
+  every operation is from `riscv`, `riscv_cf`, `rv64`, `riscv_stack` or `riscv_regalloc`. Block arguments
   then are registers too, since the verifier matches them to those operations' results.
   Only reachable blocks are checked, since only they are printed. A declaration has no
   blocks, so only its kind is checked: its LLVM types merely name an external symbol.
@@ -716,14 +766,26 @@ def checkFunction (ctx : IRContext OpCode) {op : OperationPtr} (funcOp : Functio
   for b in blocks do
     for o in collectOps ctx (b.getFirstOp! ctx) do
       match o.getOpType! ctx with
-      | .riscv _ | .riscv_cf _ | .rv64 _ | .riscv_stack _ => pure ()
+      | .riscv _ | .riscv_cf _ | .rv64 _ | .riscv_stack _ | .riscv_regalloc _ => pure ()
       | _ => throw s!"unlowered operation '{opName ctx o}'"
+
+/-- Check whether every integer register of the function is physically allocated, every stack
+    register is virtually allocated, as after `register-allocation-riscv64{physical}`. -/
+def isPhysicalAllocated (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Bool :=
+  let isPhysical := fun (v : ValuePtr) =>
+    match (v.getType! ctx).val with
+    | .registerType { cls := .int, index } => index.any (· >= 0)
+    | .registerType { cls := .stack, index } => index.any (· < 0)
+    | _ => false
+  blocks.all fun b =>
+    (b.getArguments! ctx).all isPhysical &&
+    (collectOps ctx (b.getFirstOp! ctx)).all (·.getResults! ctx |>.all isPhysical)
 
 /-- Print the MIR document for one function. -/
 def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array BlockPtr) :
     IO Unit := do
   let plan := planEdges ctx blocks
-  let frame := planFrame ctx blocks
+  let frame := { planFrame ctx blocks with physical := isPhysicalAllocated ctx blocks }
   -- Entry-block arguments are the function arguments; the first `maxRegArgs`
   -- live in the RISC-V integer argument registers a0-a7 (x10-x17). Declare
   -- them as MIR liveins so the register allocator keeps them there.
@@ -749,13 +811,15 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
     IO.println "fixedStack:"
     for k in 0...nargs - maxRegArgs do
       IO.println s!"  - \{ id: {k}, offset: {8 * k}, size: 8, alignment: {stackArgAlign k}, isImmutable: true }"
-  -- One `stack` object per alloca.  `llc` derives the frame's size and maximum
-  -- alignment from these.
-  if !frame.objects.isEmpty then
+  -- One `stack` object per alloca, then one 8-byte `spill-slot` per spill slot.
+  -- `llc` derives the frame's size and maximum alignment from these.
+  if !frame.objects.isEmpty || frame.spillSlots != 0 then
     IO.println "stack:"
     for k in 0...frame.objects.size do
       let (size, alignment) := frame.objects[k]!
       IO.println s!"  - \{ id: {k}, size: {size}, alignment: {alignment} }"
+    for k in 0...frame.spillSlots do
+      IO.println s!"  - \{ id: {frame.objects.size + k}, type: spill-slot, size: 8, alignment: 8 }"
   IO.println "body:             |"
   for bi in 0...blocks.size do
     if bi != 0 then IO.println ""

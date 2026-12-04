@@ -1,5 +1,4 @@
 import UnitTest.Lexer
-import UnitTest.LeanBugs
 import UnitTest.Deriving
 import UnitTest.ParserError
 import UnitTest.Parser
@@ -9,7 +8,6 @@ import UnitTest.IR.Operation
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
-import UnitTest.RegisterAllocation
 import UnitTest.FP
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
@@ -35,5 +33,5 @@ import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.MemoryLayout
 import UnitTest.VolatileMemory
 import UnitTest.DataLayout
-import UnitTest.RegisterAllocation
+import UnitTest.RegisterStack
 import UnitTest.ResultsConform
