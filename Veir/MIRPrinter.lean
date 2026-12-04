@@ -72,12 +72,15 @@ private def llvmSymbol (name : String) : String :=
   if isBareName name then "@" ++ name else "@" ++ llvmQuoted name.toUTF8
 
 /-- The LLVM IR linkage and visibility keywords, each followed by a space, of a
-    symbol with linkage `linkage` and other properties `extra`. -/
+    symbol with linkage `linkage` and other properties `extra`. A symbol with
+    local linkage gets no visibility: LLVM IR requires default visibility there. -/
 private def symbolKeywords (linkage : String) (extra : DictionaryAttr) : String :=
-  let linkage := if linkage == "external" then "" else linkage ++ " "
+  let isLocal := linkage == "internal" || linkage == "private"
   let visibility := match extra.entries.find? (·.1 == "visibility_".toUTF8) with
-    | some (_, .integerAttr v) => if v.value == 1 then "hidden " else if v.value == 2 then "protected " else ""
+    | some (_, .integerAttr v) =>
+      if isLocal then "" else if v.value == 1 then "hidden " else if v.value == 2 then "protected " else ""
     | _ => ""
+  let linkage := if linkage == "external" then "" else linkage ++ " "
   linkage ++ visibility
 
 /-- The LLVM IR `section "name"` of a symbol with properties `extra`, if it has one. -/

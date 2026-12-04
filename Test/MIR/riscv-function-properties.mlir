@@ -1,9 +1,10 @@
 // RUN: veir2mir %s > %t.mir
 // RUN: filecheck %s --input-file=%t.mir
-// RUN: %if llc %{ llc -mtriple=riscv64-unknown-linux-gnu -x mir -start-after=finalize-isel %t.mir -o - | filecheck %s --check-prefix=ASM --implicit-check-not='.globl rv_local' %}
+// RUN: %if llc %{ llc -mtriple=riscv64-unknown-linux-gnu -x mir -start-after=finalize-isel %t.mir -o - | filecheck %s --check-prefix=ASM --implicit-check-not='.globl rv_local' --implicit-check-not='.hidden rv_local_hidden' %}
 
 // Direct RISC-V input carries the same function metadata as lowered llvm.func.
 // Preserve it on both definitions and declarations in the stub IR module.
+// A local symbol keeps default visibility, as LLVM IR requires.
 
 "builtin.module"() ({
   "riscv_cf.func"() <{sym_name = "rv_local", function_type = () -> (), linkage = #llvm.linkage<internal>, section = ".text.rvlocal", alignment = 64 : i64}> ({
@@ -19,6 +20,9 @@
   "riscv_cf.func"() <{sym_name = "rv_protected", function_type = () -> (), visibility_ = 2 : i64}> ({
     "riscv_cf.return"() : () -> ()
   }) : () -> ()
+  "riscv_cf.func"() <{sym_name = "rv_local_hidden", function_type = () -> (), linkage = #llvm.linkage<internal>, visibility_ = 1 : i64}> ({
+    "riscv_cf.return"() : () -> ()
+  }) : () -> ()
   "riscv_cf.func"() <{sym_name = "rv_zero_align", function_type = () -> (), visibility_ = 0 : i64, alignment = 0 : i64}> ({
     "riscv_cf.return"() : () -> ()
   }) : () -> ()
@@ -27,6 +31,7 @@
 // CHECK: define internal i64 @rv_local() #0 section ".text.rvlocal" align 64 {
 // CHECK: define hidden i64 @rv_hidden() #0 {
 // CHECK: define protected i64 @rv_protected() #0 {
+// CHECK: define internal i64 @rv_local_hidden() #0 {
 // CHECK: define i64 @rv_zero_align() #0 {
 // CHECK: declare extern_weak hidden void @rv_hook()
 // CHECK-LABEL: name: rv_local

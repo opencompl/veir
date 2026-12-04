@@ -1,9 +1,8 @@
-// REQUIRES: llc, clang, llvm-readobj
+// REQUIRES: llc, llvm-readobj
 // XFAIL: *
 // RUN: veir-opt %s -p=riscv > %t.mlir
 // RUN: veir2mir %t.mlir > %t.mir
-// RUN: llc -mtriple=riscv64-unknown-linux-gnu -relocation-model=pic -x mir -start-after=finalize-isel %t.mir -o %t.s
-// RUN: clang --target=riscv64-unknown-linux-gnu -march=rv64g -mabi=lp64d -c %t.s -o %t.o
+// RUN: llc -mtriple=riscv64-unknown-linux-gnu -relocation-model=pic -x mir -start-after=finalize-isel -filetype=obj %t.mir -o %t.o
 // RUN: llvm-readobj --relocations %t.o | filecheck %s
 
 // An optional hook's address must be usable without a definition, including
