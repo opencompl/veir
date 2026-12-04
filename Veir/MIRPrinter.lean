@@ -1145,6 +1145,14 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
       none
     else
       pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
+  -- The stub definitions carry each function's linkage, so that a `static`
+  -- function is emitted as a local symbol rather than `.globl`.
+  let linkages := funcOps.filterMap fun op => do
+    guard (op.getOpType! ctx == .llvm .func)
+    let props := op.getProperties! ctx Llvm.func
+    let (_, .linkageAttr linkage) ← props.extra.entries.find? (·.1 == "linkage".toUTF8)
+      | none
+    pure (String.fromUTF8! props.sym_name.value, linkage.value)
   let globals := globalOps.map fun op =>
     String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
   let defined := funcs.map (·.1) ++ globals
@@ -1165,7 +1173,10 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
       ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
-    IO.println s!"  define i64 {llvmSymbol name}({params}) #0 \{"
+    let linkage := match linkages.find? (·.1 == name) with
+      | some (_, l) => if l == "external" then "" else l ++ " "
+      | none => ""
+    IO.println s!"  define {linkage}i64 {llvmSymbol name}({params}) #0 \{"
     IO.println "    ret i64 0"
     IO.println "  }"
   for name in externs do
