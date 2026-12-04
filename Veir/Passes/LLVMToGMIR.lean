@@ -341,8 +341,9 @@ private def lowerStaticAlloca := lowerStaticAlloca_pattern.compile
 /--
   The memory operand of a load or store of `type`, if it is a naturally aligned access of an `i8`,
   `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`), or an access of an `i1`. As in LLVM's
-  IRTranslator, the memory size of an `i1` access is 1 bit, and the legalizer turns it into a byte
-  access (see `riscv64LegalizerInfo`). A missing alignment is the ABI one. Byte
+  IRTranslator, the memory size of an `i1` access is 1 bit. The legalizer lowers an `i1` store to a
+  byte store, while an `i1` load stays legal and is selected as `lbu` (see `riscv64LegalizerInfo`).
+  A missing alignment is the ABI one. Byte
   accesses are not translated, since gMIR would lose their per-bit poison (LLVM lowers them to
   `G_LOAD` and `G_STORE` anyway, see LangRef's byte type). They were not selected from our LLVM
   dialect either.

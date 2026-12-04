@@ -176,17 +176,17 @@ def lowerZext : Pattern OpCode :=
 Lowers a `g_store` whose memory size is `w` bits, not a whole number of bytes (e.g. `i1`),
 by truncating a wider operand to `w` bits and zero-extending to the fewest whole bytes that hold
 it, as LLVM's `LegalizerHelper::lowerStore`. The zero extension preserves the narrow store's
-zero padding for defined values and poison padding for poison values.
+zero padding for defined values and poison padding for poison values (see `llvmStore_zext_bytes`).
+The legalizer only applies it to a `g_store` that `riscv64LegalizerInfo` marks for lowering, whose
+verified size is 1, so the operand is an integer at least that wide.
 -/
 def lowerStore : LocalRewritePattern OpCode := fun ctx op => do
-  if op.getOpType! ctx.raw ≠ GMIR.g_store then return (ctx, none)
   let operands := op.getOperands! ctx.raw
   let mmo := op.getProperties! ctx.raw GMIR.g_store
-  let .integerType type := (operands[0]!.getType! ctx.raw).val | return (ctx, none)
+  let bitwidth := (Attribute.bitwidthOfType (operands[0]!.getType! ctx.raw).val).get!
   let size := mmo.size.toNat
-  if size = 0 || size % 8 = 0 || type.bitwidth < size then return (ctx, none)
   let width := 8 * ((size + 7) / 8)
-  let (ctx, ops, val) ← if size < type.bitwidth then do
+  let (ctx, ops, val) ← if size < bitwidth then do
       let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless size]
         #[operands[0]!] #[] #[] (NswNuwProperties.mk false false) none
       pure (ctx, #[trunc], ValuePtr.opResult (trunc.getResult 0))

@@ -4,6 +4,7 @@ public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.Casting
 public import Veir.Data.GMIR.Basic
 public import Veir.Data.GMIR_RISCV.Basic
+public import Veir.Interpreter.Memory
 
 meta import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
@@ -14,6 +15,7 @@ import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.GMIR.Basic
 import all Veir.Data.GMIR_RISCV.Basic
 import all Veir.Data.Pointer.Basic
+import all Veir.Interpreter.Memory
 
 public section
 
@@ -43,6 +45,20 @@ theorem anyext_trunc_same (w n : Nat) (h : n < w) (x : LLVM.Int w) (nsw nuw : Bo
     veir_bv_normalize
     simp [BitVec.eq_of_getElem_eq_iff, BitVec.getElem_append]
     grind⟩
+
+/--
+`lowerStore`: storing an `n`-bit integer is the same as storing its zero extension to the fewest
+whole bytes that hold it. A defined value is stored with zero padding either way, and storing
+poison poisons the whole bytes either way. The `g_trunc` that `lowerStore` emits for a wider
+operand is the truncation the `g_store` semantics already performs, so only the zero extension
+needs this proof.
+-/
+theorem llvmStore_zext_bytes (mem : Veir.MemoryState) (p : Pointer) {n : Nat} (v : LLVM.Int n)
+    (h : n < 8 * ((n + 7) / 8)) :
+    mem.llvmStore p (.int (8 * ((n + 7) / 8)) (v.zext _ false h)) = mem.llvmStore p (.int n v) := by
+  have hm : 8 * ((8 * ((n + 7) / 8) + 7) / 8) = 8 * ((n + 7) / 8) := by omega
+  cases v <;> simp only [Veir.MemoryState.llvmStore, LLVM.Int.zext, Id.run] <;> rw [hm]
+  simp
 
 /-- `combineExtOfTruncNoWrap true`: a sign extension undoes a non-overflowing signed truncation. -/
 theorem sext_trunc_nsw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nuw : Bool) :
