@@ -16,7 +16,8 @@ namespace Veir
 
   `apply-patterns{muli-two-to-addi subi-zero-to-x}`
 
-  Currently, only the patterns from `Veir.Passes.InstCombine` are available.
+  Currently, the patterns from `Veir.Passes.InstCombine` are available, plus, in
+  `veir-opt-instcombine`, the rule families from `Veir.Passes.InstCombine.InstructionSimplify`.
 -/
 
 /-- The peephole patterns selectable through `ApplyPatternsPass`. -/
@@ -37,21 +38,26 @@ def applyPatterns : List (String × RewritePattern OpCode) := [
   ("de-morgan-or-to-and", deMorganOrToAnd)
 ]
 
-def ApplyPatternsPass.impl (options : PassOptions) (ctx : WfIRContext OpCode)
+def ApplyPatternsPass.impl (patterns : List (String × RewritePattern OpCode))
+    (options : PassOptions) (ctx : WfIRContext OpCode)
     (op : OperationPtr) (_ : op.InBounds ctx.raw) :
     ExceptT String IO (WfIRContext OpCode) := do
-  let patterns := applyPatterns.foldl (init := #[]) fun selected (name, pattern) =>
+  let patterns := patterns.foldl (init := #[]) fun selected (name, pattern) =>
     if (options.get? name).getD false then selected.push pattern else selected
   let pattern := RewritePattern.GreedyRewritePattern patterns
   match RewritePattern.applyInContext pattern ctx op with
   | none => throw "Error while applying pattern rewrites"
   | some ctx => pure ctx
 
-public def ApplyPatternsPass : Pass OpCode :=
+/-- The `apply-patterns` pass, extended with the given optional rule families. -/
+public def applyPatternsPassWith (rules : Array (String × RewritePattern OpCode)) : Pass OpCode :=
+  let patterns := applyPatterns ++ rules.toList
   { name := "apply-patterns"
     description := "Apply a selected set of peephole rewrite patterns."
-    options := .ofList (applyPatterns.map fun (name, _) =>
+    options := .ofList (patterns.map fun (name, _) =>
       (name, { description := s!"Enable the '{name}' rewrite pattern." }))
-    run := ApplyPatternsPass.impl }
+    run := ApplyPatternsPass.impl patterns }
+
+public def ApplyPatternsPass : Pass OpCode := applyPatternsPassWith #[]
 
 end Veir
