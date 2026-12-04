@@ -14,8 +14,9 @@ namespace Veir
 
   This pass runs right after `llvm-to-gmir`, like LLVM's `RISCVCallLowering`. A register
   holds an `i64`, so narrower values are copied into it with a gMIR extension and out of it
-  with a `g_trunc`. These are legalization artifacts: the legalizer folds a `g_trunc` into
-  the `g_anyext` or `g_trunc` that uses it, but not yet into a `g_sext` or `g_zext`.
+  with a `g_trunc`. These are legalization artifacts: the legalizer combines them with
+  their users. Incoming extension attributes become `nsw`/`nuw` flags on the truncation,
+  so extending back to the register width can reuse the original value.
 
   1. LLVM function boundaries are coerced to `!riscv.reg`
      (`coerceFunctionBoundaries .riscvReg`), and the arguments are copied out of
@@ -154,9 +155,10 @@ def copyToReg (ctx : WfIRContext OpCode) (ext : AbiExt) (v : ValuePtr)
 
 /--
   Copy the register `reg` out to a value of type `type`, like LLVM's `buildCopyFromRegs`.
-  A narrower integer is a `g_trunc` of the register's `i64`.
+  A narrower integer is a `g_trunc` of the register's `i64`. An explicit ABI extension
+  guarantees that truncation loses no signed (`nsw`) or unsigned (`nuw`) value bits.
 -/
-def copyFromReg (ctx : WfIRContext OpCode) (type : TypeAttr) (reg : ValuePtr)
+def copyFromReg (ctx : WfIRContext OpCode) (ext : AbiExt) (type : TypeAttr) (reg : ValuePtr)
     : Option (WfIRContext OpCode × Array OperationPtr × ValuePtr) := do
   let narrow := match type.val with
     | .integerType t => t.bitwidth < 64
@@ -166,7 +168,7 @@ def copyFromReg (ctx : WfIRContext OpCode) (type : TypeAttr) (reg : ValuePtr)
     #[wideType] #[reg] #[] #[] () none
   if !narrow then return (ctx, #[cast], cast.getResult 0)
   let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[type] #[cast.getResult 0] #[] #[]
-    default none
+    ({ nsw := decide (ext = .sext), nuw := decide (ext = .zext) } : NswNuwProperties) none
   return (ctx, #[cast, trunc], trunc.getResult 0)
 
 /--
@@ -187,7 +189,8 @@ def lowerFormalArgument : LocalRewritePattern OpCode := fun ctx op => do
   -- A full-width argument is already copied by the cast.
   let .integerType t := type.val | return (ctx, none)
   if 64 ≤ t.bitwidth then return (ctx, none)
-  let (ctx, ops, value) ← copyFromReg ctx type reg
+  let ext := abiExtOf (abiAttrEntries ctx.raw func) "arg_attrs" arg.index
+  let (ctx, ops, value) ← copyFromReg ctx ext type reg
   return (ctx, some (ops, #[value]))
 
 /--
@@ -236,13 +239,14 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
   let resultTypes := op.getResultTypes! ctx.raw
   if !operands.all (fun v => isRegPassed (v.getType! ctx.raw)) || !resultTypes.all isRegPassed then
     return (ctx, none)
-  -- The call site's extension attribute, or else the callee's, like `CallBase::paramHasAttr`.
+  -- The call site's extension attribute, or else the callee's, for arguments and results.
   let callEntries := extra.entries ++ (op.getAttributes! ctx.raw).entries
-  let argExt (i : Nat) : AbiExt :=
-    if i < numTargets then .none else
-    match abiExtOf callEntries "arg_attrs" (i - numTargets) with
-    | .none => abiExtOf calleeEntries "arg_attrs" (i - numTargets)
+  let boundaryExt (key : String) (i : Nat) : AbiExt :=
+    match abiExtOf callEntries key i with
+    | .none => abiExtOf calleeEntries key i
     | ext => ext
+  let argExt (i : Nat) : AbiExt :=
+    if i < numTargets then .none else boundaryExt "arg_attrs" (i - numTargets)
   let (ctx, newOps, regs) ← operands.zipIdx.foldlM (init := (ctx, #[], #[]))
       fun (ctx, newOps, regs) (v, i) => do
     let (ctx, copyOps, reg) ← copyToReg ctx (argExt i) v
@@ -252,7 +256,8 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
   let newOps := newOps.push call
   -- LLVM calls have at most one result.
   if resultTypes.isEmpty then return (ctx, some (newOps, #[]))
-  let (ctx, copyOps, value) ← copyFromReg ctx resultTypes[0]! (call.getResult 0)
+  let (ctx, copyOps, value) ← copyFromReg ctx (boundaryExt "res_attrs" 0)
+    resultTypes[0]! (call.getResult 0)
   return (ctx, some (newOps ++ copyOps, #[value]))
 
 /-- Lower `op` if it is an argument cast, or an LLVM return or call. -/
