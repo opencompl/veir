@@ -31,11 +31,10 @@ namespace Veir
     LLVM's `computeValueLLTs` gives the same elements. -/
 def splitArrayType? (t : Attribute) : Option (TypeAttr × Nat) :=
   match t with
-  | .llvmArrayType { size, type } =>
-    match type with
-    | .integerType _ | .llvmPointerType _ =>
-      if h : type.isType then some (type.asType h, size) else none
-    | _ => none
+  | .llvmArrayType { size, type := .integerType i } =>
+    some ((Attribute.integerType i).asType, size)
+  | .llvmArrayType { size, type := .llvmPointerType p } =>
+    some ((Attribute.llvmPointerType p).asType, size)
   | _ => none
 
 private def isSplit (ctx : IRContext OpCode) (v : ValuePtr) : Bool :=
@@ -56,19 +55,12 @@ private def position? (ctx : IRContext OpCode) (op : OperationPtr) : Option Nat 
   | #[i] => i.toNat?
   | _ => none
 
-/-- The elements of a dense `llvm.mlir.constant` array of `count` integers of `type`. -/
-private def denseElements? (ctx : IRContext OpCode) (op : OperationPtr) (type : TypeAttr)
-    (count : Nat) : Option (Array IntegerAttr) := do
-  let .integerType intType := type.val | none
-  let .dense attr := (op.getProperties! ctx Llvm.mlir__constant).value | none
-  let values ← attr.parseIntegerArray? (.llvmArrayType { size := count, type := type.val })
-  return values.map fun value => IntegerAttr.ofInt value intType
-
 /-- Whether the array value produced by `op` is one the step can split. -/
 private def isSplitProducer (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
   match op.getOpType! ctx, splitArrayType? (op.getResultTypes! ctx)[0]!.val with
   | .llvm .mlir__poison, some _ | .llvm .load, some _ => true
-  | .llvm .mlir__constant, some (type, count) => (denseElements? ctx op type count).isSome
+  | .llvm .mlir__constant, some _ =>
+    ((op.getProperties! ctx Llvm.mlir__constant).value matches .dense _)
   | .llvm .insertvalue, some (_, count) => match position? ctx op with
     | some i => i < count
     | none => false
@@ -118,7 +110,7 @@ private def repeatEntries (attrs : DictionaryAttr) (key : String) (counts : Arra
       | .arrayAttr array =>
         if k == key.toUTF8 then
           (k, .arrayAttr { value := array.value.zipIdx.flatMap fun (a, i) =>
-            Array.replicate (counts[i]?.getD 1) a })
+            Array.replicate counts[i]! a })
         else (k, v)
       | _ => (k, v) }
 
@@ -155,9 +147,11 @@ private def createElements (ctx : WfIRContext OpCode) (op : OperationPtr) (type 
       ctx := ctx'
       elements := elements.push (poison.getResult 0)
   | .llvm .mlir__constant =>
-    for value in ← denseElements? ctx.raw op type count do
+    let .integerType intType := type.val | none
+    let .dense attr := (op.getProperties! ctx.raw Llvm.mlir__constant).value | none
+    for value in ← attr.parseIntegerArray? (op.getResultTypes! ctx.raw)[0]!.val do
       let (ctx', constant) ← WfRewriter.createOp! ctx Llvm.mlir__constant #[type] #[] #[] #[]
-        (LLVMConstantProperties.mk (.integer value)) ip
+        (LLVMConstantProperties.mk (.integer (IntegerAttr.ofInt value intType))) ip
       ctx := ctx'
       elements := elements.push (constant.getResult 0)
   | .llvm .load =>
@@ -231,14 +225,17 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
   let some first := entry.getFirstOp! ctx.raw | none
   -- Detach the arguments from their uses, which `setBlockArguments` requires.
   let mut placeholders := #[]
+  let mut argTypes := #[]
   for arg in entry.getArguments! ctx.raw do
     let type := arg.getType! ctx.raw
+    argTypes := argTypes ++ match splitArrayType? type.val with
+      | some (element, count) => Array.replicate count element
+      | none => #[type]
     let (ctx', placeholder) ← WfRewriter.createOp! ctx Builtin.unrealized_conversion_cast
       #[type] #[] #[] #[] default (some (.before first))
     ctx := WfRewriter.replaceValue! ctx' arg (placeholder.getResult 0)
     placeholders := placeholders.push placeholder
-  ctx := WfRewriter.setBlockArguments! ctx entry (newInputs.filterMap fun t =>
-    if h : t.isType then some (t.asType h) else none)
+  ctx := WfRewriter.setBlockArguments! ctx entry argTypes
   let mut next := 0
   let mut elements := elements
   for (placeholder, i) in placeholders.zipIdx do
