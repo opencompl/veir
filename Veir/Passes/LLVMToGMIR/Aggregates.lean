@@ -138,14 +138,13 @@ private def splitCount (t : Attribute) : Nat :=
 private def commonAlignment (align offset : Nat) : Nat :=
   if offset = 0 then align else Nat.min align (offset - (offset &&& (offset - 1)))
 
-/-- The step's state: the elements of each array value split so far, and the operations that
-    produced them, in the order they were split. Each function below reads what it needs first
-    and then takes the context out of the state, so that the context is not shared while it is
-    changed (see `WfRewriter`). -/
+/-- Only arguments and materialized producers have cached elements. `insertvalue` chains are
+    read from the IR, whose operands stay current when extracts or calls are replaced.
+    Each function below reads what it needs first and then takes the context out of the state,
+    so that the context is not shared while it is changed (see `WfRewriter`). -/
 private structure SplitState where
   ctx : WfIRContext OpCode
   elements : Std.HashMap ValuePtr (Array ValuePtr) := {}
-  producers : Array OperationPtr := #[]
 
 /-- The scalar operations that compute the elements of the array value `v`, created in front of
     `op`, which produces it: one per element for `llvm.mlir.poison` and `llvm.mlir.constant`, and
@@ -196,8 +195,9 @@ private def createElements (ctx : WfIRContext OpCode) (op : OperationPtr) (type 
   | _ => none
   return (ctx, elements)
 
-/-- The elements of the array value `v`, from those of the value it is computed from. Like
-    LLVM's `getOrCreateVRegs`, each producer is split once, and `insertvalue` creates nothing. -/
+/-- Materialize each producer once, and resolve `insertvalue` chains from their current operands.
+    Inserted scalars may be results of extracts or calls that the step replaces, so do not cache
+    them. -/
 private def splitValue (fuel : Nat) (s : SplitState) (v : ValuePtr) :
     Option (SplitState × Array ValuePtr) := do
   if let some elements := s.elements[v]? then return (s, elements)
@@ -209,12 +209,10 @@ private def splitValue (fuel : Nat) (s : SplitState) (v : ValuePtr) :
     let position ← position? s.ctx.raw op
     let inserted := op.getOperand! s.ctx.raw 1
     let (s, aggregate) ← splitValue fuel s (op.getOperand! s.ctx.raw 0)
-    let { ctx, elements := map, producers } := s
-    let elements := aggregate.set! position inserted
-    return ({ ctx, elements := map.insert v elements, producers := producers.push op }, elements)
-  let { ctx, elements := map, producers } := s
+    return (s, aggregate.set! position inserted)
+  let { ctx, elements := map } := s
   let (ctx, elements) ← createElements ctx op type count
-  return ({ ctx, elements := map.insert v elements, producers := producers.push op }, elements)
+  return ({ ctx, elements := map.insert v elements }, elements)
 
 /-- Split the array arguments of the `llvm.func` `op` in its signature and, if it has a body, in
     its entry block. The elements of an array argument are recorded for a placeholder that stands
@@ -230,10 +228,10 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
   let props := { props with
     function_type := { props.function_type with inputs := newInputs }
     extra := repeatEntries props.extra "arg_attrs" counts }
-  let { ctx, elements, producers } := s
+  let { ctx, elements } := s
   let mut ctx := WfRewriter.setProperties! ctx op Llvm.func props
-  let some region := (op.getRegions! ctx.raw)[0]? | return { ctx, elements, producers }
-  let some entry := region.getFirstBlock! ctx.raw | return { ctx, elements, producers }
+  let some region := (op.getRegions! ctx.raw)[0]? | return { ctx, elements }
+  let some entry := region.getFirstBlock! ctx.raw | return { ctx, elements }
   let some first := entry.getFirstOp! ctx.raw | none
   -- Detach the arguments from their uses, which `setBlockArguments` requires.
   let mut placeholders := #[]
@@ -247,7 +245,6 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
     if h : t.isType then some (t.asType h) else none)
   let mut next := 0
   let mut elements := elements
-  let mut producers := producers
   for (placeholder, i) in placeholders.zipIdx do
     let count := counts[i]!
     let args := (List.range count).toArray.map fun j =>
@@ -255,11 +252,10 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
     next := next + count
     if (splitArrayType? inputs[i]!).isSome then
       elements := elements.insert (placeholder.getResult 0) args
-      producers := producers.push placeholder
     else
       ctx := WfRewriter.replaceValue! ctx (placeholder.getResult 0) args[0]!
       ctx := WfRewriter.eraseOp! ctx placeholder
-  return { ctx, elements, producers }
+  return { ctx, elements }
 
 /-- `extra` with the first operand segment of an `llvm.call` grown by `added` operands. -/
 private def growFirstSegment (extra : DictionaryAttr) (added : Nat) : DictionaryAttr :=
@@ -290,11 +286,11 @@ private def splitCall (fuel : Nat) (s : SplitState) (op : OperationPtr) : Option
   let extra := growFirstSegment
     (repeatEntries props.extra "arg_attrs" (counts.extract numTargets counts.size))
     (newOperands.size - operands.size)
-  let { ctx, elements, producers } := s
+  let { ctx, elements } := s
   let (ctx, call) ← WfRewriter.createOp! ctx Llvm.call resultTypes newOperands #[] #[]
     { props with extra } (some (.before op))
   let ctx := WfRewriter.setAttributes! ctx call attrs
-  return { ctx := WfRewriter.replaceOp! ctx op call, elements, producers }
+  return { ctx := WfRewriter.replaceOp! ctx op call, elements }
 
 /-- Replace the `llvm.extractvalue` `op` of an array the step splits by the element it reads. -/
 private def splitExtract (fuel : Nat) (s : SplitState) (op : OperationPtr) :
@@ -302,9 +298,9 @@ private def splitExtract (fuel : Nat) (s : SplitState) (op : OperationPtr) :
   let position ← position? s.ctx.raw op
   let (s, elements) ← splitValue fuel s (op.getOperand! s.ctx.raw 0)
   let element ← elements[position]?
-  let { ctx, elements, producers } := s
+  let { ctx, elements } := s
   let ctx := WfRewriter.replaceValue! ctx (op.getResult 0) element
-  return { ctx := WfRewriter.eraseOp! ctx op, elements, producers }
+  return { ctx := WfRewriter.eraseOp! ctx op, elements }
 
 /-- Split the arrays of integers or pointers in the functions of the module, if `canSplit`
     holds, and leave the module unchanged otherwise. -/
@@ -316,11 +312,12 @@ public def splitAggregates (ctx : WfIRContext OpCode) : Except String (WfIRConte
   -- computed from `ctx` would then keep it alive, and shared, while it is changed.
   let fuel := s.ctx.raw.operations.size + 1
   let ops := s.ctx.raw.operations.keys.filter (inLLVMFunc s.ctx.raw)
-  -- Split every array producer, so that none is left once their uses are split.
-  let some s := ops.foldlM (init := s) fun s op =>
-      if op.getNumResults! s.ctx.raw = 1 && isSplit s.ctx.raw (op.getResult 0) then
-        (splitValue fuel s (op.getResult 0)).map (·.1)
-      else some s
+  let producers := ops.filter fun op =>
+    op.getNumResults! s.ctx.raw = 1 && isSplit s.ctx.raw (op.getResult 0)
+  -- Materialize every leaf producer, including loads whose results have no uses.
+  let some s := producers.foldlM (init := s) fun s op =>
+      if op.getOpType! s.ctx.raw == .llvm .insertvalue then some s
+      else (splitValue fuel s (op.getResult 0)).map (·.1)
     | throw "llvm-to-gmir: cannot split an aggregate"
   let some s := ops.foldlM (init := s) fun s op =>
       match op.getOpType! s.ctx.raw with
@@ -329,8 +326,13 @@ public def splitAggregates (ctx : WfIRContext OpCode) : Except String (WfIRConte
         if isSplit s.ctx.raw (op.getOperand! s.ctx.raw 0) then splitExtract fuel s op else some s
       | _ => some s
     | throw "llvm-to-gmir: cannot split the uses of an aggregate"
-  -- Each producer is split after the ones it uses, so erase them in reverse.
-  let { ctx, producers, .. } := s
-  return producers.foldr (fun op ctx => WfRewriter.eraseOp! ctx op) ctx
+  -- Only insertvalues still use the arrays. Forward their results to their aggregate inputs
+  -- to remove the chains in any order, then erase the original leaf producers and placeholders.
+  let { ctx, .. } := s
+  let (inserts, leaves) := producers.partition (·.getOpType! ctx.raw == .llvm .insertvalue)
+  let ctx := inserts.foldl (fun ctx op =>
+    let ctx := WfRewriter.replaceValue! ctx (op.getResult 0) (op.getOperand! ctx.raw 0)
+    WfRewriter.eraseOp! ctx op) ctx
+  return leaves.foldl (fun ctx op => WfRewriter.eraseOp! ctx op) ctx
 
 end Veir
