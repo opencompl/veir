@@ -228,8 +228,10 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
   let props := { props with
     function_type := { props.function_type with inputs := newInputs }
     extra := repeatEntries props.extra "arg_attrs" counts }
+  let attrs := repeatEntries (op.getAttributes! s.ctx.raw) "arg_attrs" counts
   let { ctx, elements } := s
   let mut ctx := WfRewriter.setProperties! ctx op Llvm.func props
+  ctx := WfRewriter.setAttributes! ctx op attrs
   let some region := (op.getRegions! ctx.raw)[0]? | return { ctx, elements }
   let some entry := region.getFirstBlock! ctx.raw | return { ctx, elements }
   let some first := entry.getFirstOp! ctx.raw | none
@@ -283,9 +285,11 @@ private def splitCall (fuel : Nat) (s : SplitState) (op : OperationPtr) : Option
     s := s'
     newOperands := newOperands ++ elements
     counts := counts.push elements.size
+  let argCounts := counts.extract numTargets counts.size
   let extra := growFirstSegment
-    (repeatEntries props.extra "arg_attrs" (counts.extract numTargets counts.size))
+    (repeatEntries props.extra "arg_attrs" argCounts)
     (newOperands.size - operands.size)
+  let attrs := repeatEntries attrs "arg_attrs" argCounts
   let { ctx, elements } := s
   let (ctx, call) ← WfRewriter.createOp! ctx Llvm.call resultTypes newOperands #[] #[]
     { props with extra } (some (.before op))
