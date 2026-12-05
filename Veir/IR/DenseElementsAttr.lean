@@ -27,4 +27,52 @@ public def DenseElementsAttr.parseRawIntegers? (body : String) (count width : Na
   guard (bytes.size == stride * count)
   return (Array.range count).map element
 
+/-- Dimensions and leaf width of an LLVM integer array (possibly nested). -/
+private partial def integerArrayShape? : Attribute → Option (List Nat × Nat)
+  | .integerType t => do
+    guard (t.bitwidth > 0)
+    return ([], t.bitwidth)
+  | .llvmArrayType t => do
+    let (dims, width) ← integerArrayShape? t.type
+    return (t.size :: dims, width)
+  | _ => none
+
+private def denseInteger? (text : String) : Option Int := do
+  if text == "true" then return 1
+  if text == "false" then return 0
+  if text.startsWith "0x" then
+    let digits := text.toList.drop 2
+    guard (!digits.isEmpty)
+    let n ← digits.foldlM (fun n c => do return n * 16 + (← Char.hexDigit? c).toNat) 0
+    return Int.ofNat n
+  text.toInt?
+
+/-- Read integer lists, splats, or raw data for an LLVM array, checking its shape and width.
+    The returned integers retain their signed or unsigned spelling; callers that materialize
+    integer attributes should normalize them with `IntegerAttr.ofInt`. -/
+public def DenseElementsAttr.parseIntegerArray? (attr : DenseElementsAttr) (type : Attribute) :
+    Option (Array Int) := do
+  let (dims, width) ← integerArrayShape? type
+  guard (!dims.isEmpty)
+  let shape := String.intercalate "x" (dims.map toString ++ [s!"i{width}"])
+  let attrType := String.ofList (attr.type.toList.filter (!·.isWhitespace))
+  guard (attrType == s!"tensor<{shape}>" || attrType == s!"vector<{shape}>")
+  let count := dims.foldl (· * ·) 1
+  let text := String.ofList (attr.value.toList.filter (!·.isWhitespace))
+  if text.isEmpty then
+    guard (count == 0)
+    return #[]
+  if text.startsWith "\"" then
+    return (← DenseElementsAttr.parseRawIntegers? text count width).map Int.ofNat
+  let values ← if text.startsWith "[" then do
+      let flat := String.ofList (text.toList.filter fun c => c != '[' && c != ']')
+      if flat.isEmpty then pure #[]
+      else (flat.splitOn ",").toArray.mapM denseInteger?
+    else do
+      let value ← denseInteger? text
+      pure (Array.replicate count value)
+  guard (values.size == count)
+  guard (values.all fun v => -(2 ^ (width - 1) : Int) ≤ v && v < (2 ^ width : Int))
+  return values
+
 end Veir

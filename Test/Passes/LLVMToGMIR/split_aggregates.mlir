@@ -44,6 +44,41 @@
 
 // -----
 
+// Dense splats must not disable aggregate splitting for the module. Each scalar
+// keeps the splat's bits, including negative, unsigned, and raw hex spellings.
+
+// CHECK-LABEL: "function_type" = !llvm.func<void (i64, i64)>, "sym_name" = "consume_splat"
+// CHECK-LABEL: "sym_name" = "dense_splats"
+// CHECK:         %[[Z0:.*]] = "gmir.g_constant"() <{"value" = 0 : i64}>
+// CHECK-NEXT:    %[[Z1:.*]] = "gmir.g_constant"() <{"value" = 0 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[Z0]], %[[Z1]])
+// CHECK-NEXT:    %[[N0:.*]] = "gmir.g_constant"() <{"value" = -7 : i64}>
+// CHECK-NEXT:    %[[N1:.*]] = "gmir.g_constant"() <{"value" = -7 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[N0]], %[[N1]])
+// CHECK-NEXT:    %[[U0:.*]] = "gmir.g_constant"() <{"value" = -1 : i64}>
+// CHECK-NEXT:    %[[U1:.*]] = "gmir.g_constant"() <{"value" = -1 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[U0]], %[[U1]])
+// CHECK-NEXT:    %[[H0:.*]] = "gmir.g_constant"() <{"value" = -1 : i64}>
+// CHECK-NEXT:    %[[H1:.*]] = "gmir.g_constant"() <{"value" = -1 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[H0]], %[[H1]])
+// CHECK-NEXT:    "llvm.return"() : () -> ()
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "consume_splat", function_type = !llvm.func<void (!llvm.array<2 x i64>)>}> ({}) : () -> ()
+  "llvm.func"() <{sym_name = "dense_splats", function_type = !llvm.func<void ()>}> ({
+    %zero = "llvm.mlir.constant"() <{value = dense<0> : tensor<2xi64>}> : () -> !llvm.array<2 x i64>
+    "llvm.call"(%zero) <{callee = @consume_splat, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> ()
+    %negative = "llvm.mlir.constant"() <{value = dense<-7> : vector<2xi64>}> : () -> !llvm.array<2 x i64>
+    "llvm.call"(%negative) <{callee = @consume_splat, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> ()
+    %unsigned = "llvm.mlir.constant"() <{value = dense<18446744073709551615> : tensor<2xi64>}> : () -> !llvm.array<2 x i64>
+    "llvm.call"(%unsigned) <{callee = @consume_splat, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> ()
+    %raw = "llvm.mlir.constant"() <{value = dense<"0xFFFFFFFFFFFFFFFF"> : tensor<2xi64>}> : () -> !llvm.array<2 x i64>
+    "llvm.call"(%raw) <{callee = @consume_splat, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+}) : () -> ()
+
+// -----
+
 // A one-element array still changes type even though the argument count stays
 // the same. Split definitions, declarations, extracts, and calls consistently.
 

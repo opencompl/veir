@@ -2,6 +2,7 @@ module
 
 public import Veir.Pass
 import Veir.DataLayout.RISCV64
+import Veir.IR.DenseElementsAttr
 
 namespace Veir
 
@@ -60,9 +61,8 @@ private def denseElements? (ctx : IRContext OpCode) (op : OperationPtr) (type : 
     (count : Nat) : Option (Array IntegerAttr) := do
   let .integerType intType := type.val | none
   let .dense attr := (op.getProperties! ctx Llvm.mlir__constant).value | none
-  let values ← LLVMSwitchCaseValues.parse? attr
-  guard (values.width = intType.bitwidth && values.bits.size = count)
-  return values.bits.map fun b => IntegerAttr.mk (BitVec.ofNat intType.bitwidth b).toInt intType
+  let values ← attr.parseIntegerArray? (.llvmArrayType { size := count, type := type.val })
+  return values.map fun value => IntegerAttr.ofInt value intType
 
 /-- The number of call arguments of an `llvm.call`, its callee pointer included when it is
     indirect: its first operand segment. Operand bundles follow. -/
