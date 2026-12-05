@@ -2,6 +2,7 @@ module
 
 public import Veir.Interpreter.Basic
 public import Veir.Interpreter.CTree
+public import CTree.Code
 public import Veir.Dialects.Builtin.Interpreter
 public import Veir.Dialects.LLVM.Interpreter
 public import Veir.Dialects.GMIR.Interpreter
@@ -80,6 +81,43 @@ abbrev OpCodeInterpreter {EIn : Type} (E : EIn → Type) :=
     Array BlockPtr → MemoryState → Array RegionPtr →
     CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction)
 
+/-!
+## The interpreter, written once
+
+The interpreter below is written once, in `Exec`, as `Code` programs: inside `Exec`, `CTree`,
+`RegionTree`, the CTree combinators, `fail`, `ub` and `runRegion` name their `Code` counterparts,
+so the bodies read as the CTree code they denote. `interpretOp`, `interpretCFG`, `interpretRegion`,
+`interpretFunction` and `resolveCalls` after `Exec` are those programs' `Code.den`, so proofs see
+the same CTrees as before, and `veir-interpret --ctree` runs the programs on the machine that
+`Code.run` compiles to.
+-/
+namespace Exec
+
+/-- `CTree` as a `Code` program. -/
+abbrev CTree {EIn CIn : Type} (E : EIn → Type) (C : CIn → Type) (α : Type) := Code C E α
+
+/-- `RegionTree` as a `Code` program. -/
+abbrev RegionTree {EIn : Type} (E : EIn → Type) (ctx : WfIRContext OpCode) (σ α : Type) :=
+  Code FreezeC (RunRegionE ctx σ ⊕ₑ E) α
+
+namespace CTree
+export Code (iter interp interp_mrec mrec trigger)
+end CTree
+
+/-- `Veir.fail` as a `Code` program. -/
+abbrev fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [ErrorE -< E] : Code C E R :=
+  .lift Veir.fail
+
+/-- `Veir.ub` as a `Code` program. -/
+abbrev ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [UBE -< E] : Code C E R :=
+  .lift Veir.ub
+
+/-- `Veir.runRegion` as a `Code` program. -/
+abbrev runRegion {EIn : Type} {E : EIn → Type} (region : RegionPtr) (values : Array RuntimeValue)
+    (state : σ) (inBounds : region.InBounds ctx.raw := by grind) :
+    RegionTree E ctx σ (σ × Array RuntimeValue) :=
+  Code.trigger (SubE := RunRegionE ctx σ) ⟨region, values, state, inBounds⟩
+
 section
 
 variable {EIn : Type} {E : EIn → Type} [ErrorE -< E]
@@ -96,7 +134,7 @@ def interpretOp (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
   let opCTree := (interpOpCode opType (op.getProperties ctx.raw opType)
     (op.getResultTypes ctx.raw) operands (op.getSuccessors ctx.raw) state.memory
     (op.getRegions ctx.raw))
-  let opCTreeWithRegion : RegionTree E _ _ _ := CTree.interp CTree.trigger opCTree
+  let opCTreeWithRegion : RegionTree E _ _ _ := CTree.interp CTree.trigger (.lift opCTree)
   /- Call the dialect-specific operation interpreter.
   While the user-defined interpreter calls region with a `MemoryState`, we here attach the
   `InterpreterState` as well. This prevents the user from using the `InterpreterState` directly. -/
@@ -196,6 +234,65 @@ def resolveCalls {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
       interpretFunction interpOpCode (ctx := ctx) funcPtr arguments memory
     else
       fail) tree
+
+end Exec
+
+export Exec (interpretCFG.StateLocation FunctionMap)
+
+section
+
+variable {EIn : Type} {E : EIn → Type} [ErrorE -< E]
+
+/-- Interpret an operation given an operation pointer and an interpreter state. -/
+def interpretOp (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
+    {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+    (inBounds : op.InBounds ctx.raw := by grind)
+    : RegionTree E ctx (InterpreterState ctx)
+        (InterpreterState ctx × Option ControlFlowAction) :=
+  (Exec.interpretOp interpOpCode op state inBounds).den
+
+/--
+Interpret one block entry or operation in the region's CFG, returning a tree of possible outcomes
+and next locations to interpret.
+-/
+def interpretCFG.iter (interpOpCode : OpCodeInterpreter E) {ctx : WfIRContext OpCode}
+    (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx)
+    : RegionTree E ctx (InterpreterState ctx)
+        ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
+          (InterpreterState ctx × Array RuntimeValue)) :=
+  (Exec.interpretCFG.iter interpOpCode location state).den
+
+/-- Interpret a region's CFG starting at its entry block, leaving nested region calls as effects. -/
+def interpretCFG (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
+    (values : Array RuntimeValue) {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+    (inBounds : region.InBounds ctx.raw := by grind)
+    : RegionTree E ctx (InterpreterState ctx) (InterpreterState ctx × Array RuntimeValue) :=
+  (Exec.interpretCFG interpOpCode region values state inBounds).den
+
+/-- Interpret a region starting at its entry block with the given values. -/
+def interpretRegion (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
+    (values : Array RuntimeValue) {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
+    (inBounds : region.InBounds ctx.raw := by grind)
+    : CTree E FreezeC (InterpreterState ctx × Array RuntimeValue) :=
+  (Exec.interpretRegion interpOpCode region values state inBounds).den
+
+/-- Interpret a function body with the given runtime arguments and initial memory. -/
+def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
+    (values : Array RuntimeValue) (mem : MemoryState) {ctx : WfIRContext OpCode}
+    (opIn : op.InBounds ctx.raw := by grind)
+    : CTree E FreezeC (MemoryState × Array RuntimeValue) :=
+  (Exec.interpretFunction interpOpCode op values mem opIn).den
+
+end
+
+/--
+Interpret the function calls of `tree` by running the callees in `functions` with `interpOpCode`.
+Calling a symbol that is not a function is undefined behavior.
+-/
+def resolveCalls {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
+    (interpOpCode : OpCodeInterpreter (CallE ⊕ₑ E)) (functions : FunctionMap)
+    {ctx : WfIRContext OpCode} (tree : CTree (CallE ⊕ₑ E) FreezeC α) : CTree E FreezeC α :=
+  (Exec.resolveCalls interpOpCode functions (ctx := ctx) (.lift tree)).den
 
 end CTree
 end Veir
