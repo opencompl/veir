@@ -1,0 +1,68 @@
+// RUN: veir-opt %s --split-input-file -p=llvm-to-gmir | filecheck %s
+
+// Arrays of integers get one value per element, as in LLVM's IRTranslator. An
+// array argument becomes one argument per element, in its place, and its
+// attribute entry is repeated, so the arguments after it keep theirs.
+
+// CHECK-LABEL: "arg_attrs" = [{}, {}, {}, {llvm.signext}], "function_type" = !llvm.func<i64 (i64, i64, i64, i32)>, "sym_name" = "callee"
+// CHECK:         ^{{.*}}(%[[X:.*]] : i64, %{{.*}} : i64, %[[HI:.*]] : i64, %{{.*}} : i32):
+// CHECK-NEXT:    "gmir.g_add"(%[[X]], %[[HI]])
+
+// Elements follow the insertvalue positions; constants keep their sign; a
+// loaded element is at its offset, with the alignment that offset allows.
+// CHECK-LABEL: "sym_name" = "caller"
+// CHECK:         ^{{.*}}(%[[P:.*]] : !llvm.ptr, %[[A:.*]] : i64, %[[B:.*]] : i64):
+// CHECK:         "llvm.call"(%[[A]], %[[B]], %[[A]], %{{.*}}) <{"arg_attrs" = [{}, {}, {}, {llvm.signext}], {{.*}}"operandSegmentSizes" = array<i32: 4, 0>}>
+// CHECK:         %[[C0:.*]] = "gmir.g_constant"() <{"value" = 3 : i64}>
+// CHECK-NEXT:    %[[C1:.*]] = "gmir.g_constant"() <{"value" = -1 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[A]], %[[C0]], %[[C1]], %{{.*}})
+// CHECK-NEXT:    %[[L0:.*]] = "gmir.g_load"(%[[P]]) <{"alignment" = 16 : i64, "size" = 64 : i64}>
+// CHECK-NEXT:    %[[P1:.*]] = "llvm.getelementptr"(%[[P]]) <{"elem_type" = i8, "noWrapFlags" = 7 : i32, "rawConstantIndices" = array<i32: 8>}>
+// CHECK-NEXT:    %[[L1:.*]] = "gmir.g_load"(%[[P1]]) <{"alignment" = 8 : i64, "size" = 64 : i64}>
+// CHECK-NEXT:    "llvm.call"(%[[A]], %[[L0]], %[[L1]], %{{.*}})
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "callee", function_type = !llvm.func<i64 (i64, !llvm.array<2 x i64>, i32)>, arg_attrs = [{}, {}, {llvm.signext}]}> ({
+  ^bb0(%x: i64, %s: !llvm.array<2 x i64>, %w: i32):
+    %hi = "llvm.extractvalue"(%s) <{position = array<i64: 1>}> : (!llvm.array<2 x i64>) -> i64
+    %r = "llvm.add"(%x, %hi) <{overflowFlags = 0 : i32}> : (i64, i64) -> i64
+    "llvm.return"(%r) : (i64) -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "caller", function_type = !llvm.func<void (ptr, i64, i64)>}> ({
+  ^bb0(%p: !llvm.ptr, %a: i64, %b: i64):
+    %w = "llvm.mlir.constant"() <{value = 7 : i32}> : () -> i32
+    %u = "llvm.mlir.poison"() : () -> !llvm.array<2 x i64>
+    %s0 = "llvm.insertvalue"(%u, %a) <{position = array<i64: 1>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %s1 = "llvm.insertvalue"(%s0, %b) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %r0 = "llvm.call"(%a, %s1, %w) <{callee = @callee, operandSegmentSizes = array<i32: 3, 0>, op_bundle_sizes = array<i32>, arg_attrs = [{}, {}, {llvm.signext}]}> : (i64, !llvm.array<2 x i64>, i32) -> i64
+    %c = "llvm.mlir.constant"() <{value = dense<[3, -1]> : tensor<2xi64>}> : () -> !llvm.array<2 x i64>
+    %r1 = "llvm.call"(%a, %c, %w) <{callee = @callee, operandSegmentSizes = array<i32: 3, 0>, op_bundle_sizes = array<i32>}> : (i64, !llvm.array<2 x i64>, i32) -> i64
+    %l = "llvm.load"(%p) <{alignment = 16 : i64}> : (!llvm.ptr) -> !llvm.array<2 x i64>
+    %r2 = "llvm.call"(%a, %l, %w) <{callee = @callee, operandSegmentSizes = array<i32: 3, 0>, op_bundle_sizes = array<i32>}> : (i64, !llvm.array<2 x i64>, i32) -> i64
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+}) : () -> ()
+
+// -----
+
+// An array used in a way that is not split yet, here by a store, leaves the
+// whole module unchanged: the call in @caller is not split either, since it
+// must agree with the signature of @callee.
+
+// CHECK-LABEL: "function_type" = !llvm.func<void (!llvm.ptr, !llvm.array<2 x i64>)>, "sym_name" = "callee"
+// CHECK:         "llvm.store"
+// CHECK-LABEL: "sym_name" = "caller"
+// CHECK:         "llvm.call"({{.*}} : (!llvm.ptr, !llvm.array<2 x i64>) -> ()
+
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "callee", function_type = !llvm.func<void (ptr, !llvm.array<2 x i64>)>}> ({
+  ^bb0(%p: !llvm.ptr, %s: !llvm.array<2 x i64>):
+    "llvm.store"(%s, %p) <{alignment = 8 : i64}> : (!llvm.array<2 x i64>, !llvm.ptr) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "caller", function_type = !llvm.func<void (ptr)>}> ({
+  ^bb0(%p: !llvm.ptr):
+    %c = "llvm.mlir.constant"() <{value = dense<[3, 4]> : tensor<2xi64>}> : () -> !llvm.array<2 x i64>
+    "llvm.call"(%p, %c) <{callee = @callee, operandSegmentSizes = array<i32: 2, 0>, op_bundle_sizes = array<i32>}> : (!llvm.ptr, !llvm.array<2 x i64>) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+}) : () -> ()

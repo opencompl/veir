@@ -6,6 +6,7 @@ import Veir.DataLayout.RISCV64
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.LLVMToGMIR.Aggregates
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
 import Veir.Passes.Matching
@@ -37,6 +38,8 @@ namespace Veir
     support misaligned loads and stores. As in LLVM, an `i1` access has a 1-bit memory size.
     TODO: Translate odd-sized ones once the legalizer can split them, as LLVM's `lowerLoad` and
     `lowerStore`.
+  - Only arrays of integers or pointers are split into their elements, and only in the cases
+    clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
     using the RISC-V 64 data layout; this is the one target-specific lowering here.
 -/
@@ -657,6 +660,8 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
   let ctx ← ExceptT.mk (pure (convertLLVMSwitches ctx))
   -- Branches are translated by a separate step, which is proved to refine the module.
   let ctx ← ExceptT.mk (pure (convertLLVMBranches ctx))
+  -- Aggregates get one value per element, so that later steps only see scalars.
+  let ctx ← ExceptT.mk (pure (splitAggregates ctx))
   let pattern := RewritePattern.GreedyRewritePattern #[
     g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
     g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
