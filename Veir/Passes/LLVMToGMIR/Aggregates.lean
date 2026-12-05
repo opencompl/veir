@@ -64,14 +64,6 @@ private def denseElements? (ctx : IRContext OpCode) (op : OperationPtr) (type : 
   let values ← attr.parseIntegerArray? (.llvmArrayType { size := count, type := type.val })
   return values.map fun value => IntegerAttr.ofInt value intType
 
-/-- The number of call arguments of an `llvm.call`, its callee pointer included when it is
-    indirect: its first operand segment. Operand bundles follow. -/
-private def callArgOperands (ctx : IRContext OpCode) (op : OperationPtr) : Nat :=
-  let props := op.getProperties! ctx Llvm.call
-  match props.extra.entries.find? (·.1 == "operandSegmentSizes".toUTF8) with
-  | some (_, .denseArrayAttr sizes) => (sizes.values[0]?.bind Int.toNat?).getD 0
-  | _ => op.getNumOperands! ctx
-
 /-- Whether the array value produced by `op` is one the step can split. -/
 private def isSplitProducer (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
   match op.getOpType! ctx, splitArrayType? (op.getResultTypes! ctx)[0]!.val with
@@ -91,8 +83,10 @@ private def isSplitUse (ctx : IRContext OpCode) (op : OperationPtr) (i : Nat) : 
     | _, _ => false
   | .llvm .insertvalue => i = 0
   | .llvm .call =>
-    let numTargets := if (op.getProperties! ctx Llvm.call).callee.isSome then 0 else 1
-    numTargets ≤ i && i < callArgOperands ctx op
+    let props := op.getProperties! ctx Llvm.call
+    let numTargets := if props.callee.isSome then 0 else 1
+    let args := Llvm.callInterface.getArgOperands props (op.getOperands! ctx)
+    numTargets ≤ i && i < numTargets + args.size
   | _ => false
 
 /-- Whether every array of integers or pointers in the functions of the module is one the step
