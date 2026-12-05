@@ -44,6 +44,57 @@
 
 // -----
 
+// Replacing an extract updates the operands of later insertvalues. Resolve
+// their elements from those operands, including through another insert chain.
+
+// CHECK-LABEL: "sym_name" = "extract_insert_extract"
+// CHECK:         ^{{.*}}(%[[X:.*]] : i64):
+// CHECK-NEXT:    "llvm.return"(%[[X]]) : (i64) -> ()
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "extract_insert_extract", function_type = !llvm.func<i64 (i64)>}> ({
+  ^bb0(%x: i64):
+    %p = "llvm.mlir.poison"() : () -> !llvm.array<2 x i64>
+    %a = "llvm.insertvalue"(%p, %x) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %y = "llvm.extractvalue"(%a) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>) -> i64
+    %b = "llvm.insertvalue"(%p, %y) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %z = "llvm.extractvalue"(%b) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>) -> i64
+    %c = "llvm.insertvalue"(%b, %z) <{position = array<i64: 1>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %w = "llvm.extractvalue"(%c) <{position = array<i64: 1>}> : (!llvm.array<2 x i64>) -> i64
+    "llvm.return"(%w) : (i64) -> ()
+  }) : () -> ()
+}) : () -> ()
+
+// -----
+
+// A rewritten call's result can be inserted into an array, then extracted or
+// passed to another call. Both calls reuse the original load's scalar elements;
+// a volatile aggregate load must not be materialized again for each use.
+
+// CHECK-LABEL: "sym_name" = "split_call_result"
+// CHECK:         ^{{.*}}(%[[P:.*]] : !llvm.ptr):
+// CHECK-NEXT:    %[[L0:.*]] = "gmir.g_load"(%[[P]]) <{"alignment" = 8 : i64, "size" = 64 : i64, volatile_}>
+// CHECK-NEXT:    %[[P1:.*]] = "llvm.getelementptr"(%[[P]])
+// CHECK-NEXT:    %[[L1:.*]] = "gmir.g_load"(%[[P1]]) <{"alignment" = 8 : i64, "size" = 64 : i64, volatile_}>
+// CHECK-NEXT:    %[[R0:.*]] = "llvm.call"(%[[L0]], %[[L1]])
+// CHECK-NEXT:    %[[R1:.*]] = "llvm.call"(%[[R0]], %[[L1]])
+// CHECK-NEXT:    %[[SUM:.*]] = "gmir.g_add"(%[[R0]], %[[R1]])
+// CHECK-NEXT:    "llvm.return"(%[[SUM]]) : (i64) -> ()
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "split_call_result", function_type = !llvm.func<i64 (ptr)>}> ({
+  ^bb0(%p: !llvm.ptr):
+    %s = "llvm.load"(%p) <{alignment = 8 : i64, volatile_}> : (!llvm.ptr) -> !llvm.array<2 x i64>
+    %r0 = "llvm.call"(%s) <{callee = @callee, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> i64
+    %updated = "llvm.insertvalue"(%s, %r0) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>, i64) -> !llvm.array<2 x i64>
+    %v = "llvm.extractvalue"(%updated) <{position = array<i64: 0>}> : (!llvm.array<2 x i64>) -> i64
+    %r1 = "llvm.call"(%updated) <{callee = @callee, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<2 x i64>) -> i64
+    %sum = "llvm.add"(%v, %r1) <{overflowFlags = 0 : i32}> : (i64, i64) -> i64
+    "llvm.return"(%sum) : (i64) -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "callee", function_type = !llvm.func<i64 (!llvm.array<2 x i64>)>}> ({}) : () -> ()
+}) : () -> ()
+
+// -----
+
 // An array used in a way that is not split yet, here by a store, leaves the
 // whole module unchanged: the call in @caller is not split either, since it
 // must agree with the signature of @callee.
