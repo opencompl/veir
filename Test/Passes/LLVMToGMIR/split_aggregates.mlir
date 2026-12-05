@@ -44,6 +44,55 @@
 
 // -----
 
+// A one-element array still changes type even though the argument count stays
+// the same. Split definitions, declarations, extracts, and calls consistently.
+
+// CHECK-LABEL: "arg_attrs" = [{}, {llvm.signext}], "function_type" = !llvm.func<i64 (i64, i32)>, "sym_name" = "single_element"
+// CHECK:         ^{{.*}}(%[[X:.*]] : i64, %[[W:.*]] : i32):
+// CHECK-NEXT:    %[[R:.*]] = "llvm.call"(%[[X]], %[[W]]) <{"arg_attrs" = [{}, {llvm.signext}], {{.*}}"operandSegmentSizes" = array<i32: 2, 0>}>
+// CHECK-NEXT:    %[[SUM:.*]] = "gmir.g_add"(%[[X]], %[[R]])
+// CHECK-NEXT:    "llvm.return"(%[[SUM]]) : (i64) -> ()
+// CHECK-LABEL: "arg_attrs" = [{}, {llvm.signext}], "function_type" = !llvm.func<i64 (i64, i32)>, "sym_name" = "single_decl"
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "single_element", function_type = !llvm.func<i64 (!llvm.array<1 x i64>, i32)>, arg_attrs = [{}, {llvm.signext}]}> ({
+  ^bb0(%s: !llvm.array<1 x i64>, %w: i32):
+    %x = "llvm.extractvalue"(%s) <{position = array<i64: 0>}> : (!llvm.array<1 x i64>) -> i64
+    %r = "llvm.call"(%s, %w) <{callee = @single_decl, operandSegmentSizes = array<i32: 2, 0>, op_bundle_sizes = array<i32>, arg_attrs = [{}, {llvm.signext}]}> : (!llvm.array<1 x i64>, i32) -> i64
+    %sum = "llvm.add"(%x, %r) <{overflowFlags = 0 : i32}> : (i64, i64) -> i64
+    "llvm.return"(%sum) : (i64) -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "single_decl", function_type = !llvm.func<i64 (!llvm.array<1 x i64>, i32)>, arg_attrs = [{}, {llvm.signext}]}> ({}) : () -> ()
+}) : () -> ()
+
+// -----
+
+// Empty arrays disappear from signatures and calls. Shrink the first operand
+// segment, preserving indirect targets, operand bundles, and scalar attributes.
+
+// CHECK-LABEL: "arg_attrs" = [{}, {llvm.signext}], "function_type" = !llvm.func<void (!llvm.ptr, i32)>, "sym_name" = "empty_arguments"
+// CHECK:         ^{{.*}}(%[[F:.*]] : !llvm.ptr, %[[X:.*]] : i32):
+// CHECK-NEXT:    "llvm.call"(%[[X]]) <{"arg_attrs" = [{llvm.signext}], {{.*}}"operandSegmentSizes" = array<i32: 1, 0>}>
+// CHECK-NEXT:    "llvm.call"(%[[F]], %[[X]]) <{"arg_attrs" = [{llvm.signext}], {{.*}}"operandSegmentSizes" = array<i32: 2, 0>}>
+// CHECK-NEXT:    "llvm.call"(%[[X]], %[[X]]) <{"arg_attrs" = [{llvm.signext}], {{.*}}"op_bundle_sizes" = array<i32: 1>, "op_bundle_tags" = ["deopt"], "operandSegmentSizes" = array<i32: 1, 1>}>
+// CHECK-NEXT:    "llvm.call"() <{{.*}}"operandSegmentSizes" = array<i32: 0, 0>}>
+// CHECK-NEXT:    "llvm.return"() : () -> ()
+// CHECK-LABEL: "arg_attrs" = [{llvm.signext}], "function_type" = !llvm.func<void (i32)>, "sym_name" = "empty_decl"
+// CHECK-LABEL: "function_type" = !llvm.func<void ()>, "sym_name" = "empty_only"
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "empty_arguments", function_type = !llvm.func<void (ptr, !llvm.array<0 x i64>, i32)>, arg_attrs = [{}, {}, {llvm.signext}]}> ({
+  ^bb0(%f: !llvm.ptr, %s: !llvm.array<0 x i64>, %x: i32):
+    "llvm.call"(%s, %x) <{callee = @empty_decl, operandSegmentSizes = array<i32: 2, 0>, op_bundle_sizes = array<i32>, arg_attrs = [{}, {llvm.signext}]}> : (!llvm.array<0 x i64>, i32) -> ()
+    "llvm.call"(%f, %s, %x) <{operandSegmentSizes = array<i32: 3, 0>, op_bundle_sizes = array<i32>, arg_attrs = [{}, {llvm.signext}]}> : (!llvm.ptr, !llvm.array<0 x i64>, i32) -> ()
+    "llvm.call"(%s, %x, %x) <{callee = @empty_decl, operandSegmentSizes = array<i32: 2, 1>, op_bundle_sizes = array<i32: 1>, op_bundle_tags = ["deopt"], arg_attrs = [{}, {llvm.signext}]}> : (!llvm.array<0 x i64>, i32, i32) -> ()
+    "llvm.call"(%s) <{callee = @empty_only, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<0 x i64>) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "empty_decl", function_type = !llvm.func<void (!llvm.array<0 x i64>, i32)>, arg_attrs = [{}, {llvm.signext}]}> ({}) : () -> ()
+  "llvm.func"() <{sym_name = "empty_only", function_type = !llvm.func<void (!llvm.array<0 x i64>)>}> ({}) : () -> ()
+}) : () -> ()
+
+// -----
+
 // Replacing an extract updates the operands of later insertvalues. Resolve
 // their elements from those operands, including through another insert chain.
 

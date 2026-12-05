@@ -220,8 +220,8 @@ private def splitValue (fuel : Nat) (s : SplitState) (v : ValuePtr) :
 private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitState := do
   let props := op.getProperties! s.ctx.raw Llvm.func
   let inputs := props.function_type.inputs
+  if !inputs.any (fun t => (splitArrayType? t).isSome) then return s
   let counts := inputs.map splitCount
-  if counts.all (· = 1) then return s
   let newInputs := inputs.flatMap fun t => match splitArrayType? t with
     | some (type, count) => Array.replicate count type.val
     | none => #[t]
@@ -259,13 +259,14 @@ private def splitArguments (s : SplitState) (op : OperationPtr) : Option SplitSt
       ctx := WfRewriter.eraseOp! ctx placeholder
   return { ctx, elements }
 
-/-- `extra` with the first operand segment of an `llvm.call` grown by `added` operands. -/
-private def growFirstSegment (extra : DictionaryAttr) (added : Nat) : DictionaryAttr :=
+/-- `extra` with the first operand segment of an `llvm.call` adjusted by `delta` operands.
+    Splitting empty arrays removes operands, so the adjustment can be negative. -/
+private def adjustFirstSegment (extra : DictionaryAttr) (delta : Int) : DictionaryAttr :=
   { entries := extra.entries.map fun (k, v) =>
       match v with
       | .denseArrayAttr sizes =>
         if k == "operandSegmentSizes".toUTF8 then
-          (k, .denseArrayAttr { sizes with values := sizes.values.modify 0 (· + added) })
+          (k, .denseArrayAttr { sizes with values := sizes.values.modify 0 (· + delta) })
         else (k, v)
       | _ => (k, v) }
 
@@ -286,9 +287,9 @@ private def splitCall (fuel : Nat) (s : SplitState) (op : OperationPtr) : Option
     newOperands := newOperands ++ elements
     counts := counts.push elements.size
   let argCounts := counts.extract numTargets counts.size
-  let extra := growFirstSegment
+  let extra := adjustFirstSegment
     (repeatEntries props.extra "arg_attrs" argCounts)
-    (newOperands.size - operands.size)
+    ((newOperands.size : Int) - operands.size)
   let attrs := repeatEntries attrs "arg_attrs" argCounts
   let { ctx, elements } := s
   let (ctx, call) ← WfRewriter.createOp! ctx Llvm.call resultTypes newOperands #[] #[]
