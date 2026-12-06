@@ -291,8 +291,7 @@ def liFitsSImm12 (props : RISCVImmediateProperties) : Bool :=
 /-- `riscv.add x (riscv.li c) -> riscv.addi x c` (and `riscv.add (riscv.li c) x`
     unless `liFirst` is false) when `c` fits a signed 12-bit immediate. `addi`
     sign-extends its 12-bit immediate, which for such a `c` is `li c`'s
-    materialized value. The `getelementptr` lowering adds a constant index that
-    reached it as a `g_constant` with a register `add`, which this folds.
+    materialized value.
 
     LLVM: `PatGprSimm12<add, ADDI>`.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfo.td#L1557 -/
