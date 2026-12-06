@@ -661,7 +661,8 @@ def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
   with `extractvalue`, and the IRTranslator unfolds a struct value into one virtual
   register per field. We do the same, and replace each `llvm.extractvalue`
   of the struct by the matching result of the gMIR operation.
-  These structs and their unfolding are the only supported case at the moment.
+  These structs and their unfolding are the only supported case at the moment:
+  an intrinsic whose struct is used in any other way is left unlowered.
 
   TODO: write this step as a Puddle pattern, once Puddle supports replacing
     nodes with operations with multiple return values and replacing nodes
@@ -683,6 +684,15 @@ def OperationPtr.overflowOpcode? (op : OperationPtr) (ctx : IRContext OpCode) : 
   match op.getOpType! ctx with
   | .llvm opcode => opcode.overflowOpcode?
   | _ => none
+
+/-- Whether every use of `struct` is an `llvm.extractvalue`. -/
+def hasOnlyExtractvalueUses (ctx : IRContext OpCode) (struct : ValuePtr) : Bool := Id.run do
+  let mut maybeUse := struct.getFirstUse! ctx
+  while let some use := maybeUse do
+    if use.op.getOpType! ctx ≠ .llvm .extractvalue then
+      return false
+    maybeUse := use.getNextUse! ctx
+  return true
 
 /--
   Replace every use of `struct`, the result of an overflow intrinsic, by the
@@ -711,8 +721,10 @@ def unfoldOverflowStruct (fuel : Nat) (ctx : WfIRContext OpCode) (struct : Value
 
 /--
   Replace `op` by a gMIR overflow operation if it is an LLVM overflow intrinsic
-  on scalar integers, and leave any other operation alone. The operations that
-  an earlier step erased are skipped.
+  on scalar integers, and leave any other operation alone. An intrinsic whose
+  result has a use other than an `llvm.extractvalue` (e.g. the struct is returned
+  as a whole) is left unlowered. The operations that an earlier step erased are
+  skipped.
 -/
 def convertLLVMOverflowIntrinsic (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Except String (WfIRContext OpCode) := do
@@ -720,12 +732,14 @@ def convertLLVMOverflowIntrinsic (ctx : WfIRContext OpCode) (op : OperationPtr) 
     return ctx
   let some opcode := op.overflowOpcode? ctx.raw
     | return ctx
-  if op.getNumOperands! ctx.raw ≠ 2 ∨ op.getNumResults! ctx.raw ≠ 1 then
-    throw "llvm-to-gmir: an overflow intrinsic must have two operands and one result"
+  -- The verifier ensures that the intrinsic has two operands and one result.
   let operands := op.getOperands! ctx.raw
   let type := operands[0]!.getType! ctx.raw
   let .integerType _ := type.val
     | throw "llvm-to-gmir: overflow intrinsics are only supported on scalar integers"
+  -- Only the `extractvalue`s of the struct can be unfolded: leave the intrinsic otherwise.
+  if ¬ hasOnlyExtractvalueUses ctx.raw (op.getResult 0) then
+    return ctx
   let fuel := ctx.raw.operations.size
   -- The properties of the six gMIR operations are all `Unit`, which the match shows.
   let created := match opcode with

@@ -1,7 +1,7 @@
-// RUN: not veir-opt %s -p=llvm-to-gmir 2>&1 | filecheck %s
+// RUN: veir-opt %s -p=llvm-to-gmir | filecheck %s
 
-// Only the `extractvalue`s of an overflow result are unfolded, so a struct that is returned as a
-// whole is rejected.
+// Only the `extractvalue`s of an overflow result are unfolded, so an intrinsic whose
+// struct is returned as a whole is left unlowered.
 
 "builtin.module"() ({
   "llvm.func"() <{function_type = !llvm.func<!llvm.struct<(i32, i1)> (i32, i32)>, sym_name = "f"}> ({
@@ -11,4 +11,5 @@
   }) : () -> ()
 }) : () -> ()
 
-// CHECK: llvm-to-gmir: unsupported use of a with.overflow result
+// CHECK:      %{{.*}} = "llvm.intr.uadd.with.overflow"(%{{.*}}, %{{.*}}) : (i32, i32) -> !llvm.struct<(i32, i1)>
+// CHECK-NEXT: "llvm.return"(%{{.*}}) : (!llvm.struct<(i32, i1)>) -> ()
