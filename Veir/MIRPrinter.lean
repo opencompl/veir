@@ -70,6 +70,41 @@ private def llvmQuoted (bytes : ByteArray) : String := Id.run do
 private def llvmSymbol (name : String) : String :=
   if isBareName name then "@" ++ name else "@" ++ llvmQuoted name.toUTF8
 
+/-- The LLVM IR linkage and visibility keywords, each followed by a space, of a
+    symbol with linkage `linkage` and other properties `extra`. A symbol with
+    local linkage gets no visibility: LLVM IR requires default visibility there. -/
+private def symbolKeywords (linkage : String) (extra : DictionaryAttr) : String :=
+  let isLocal := linkage == "internal" || linkage == "private"
+  let visibility := match extra.entries.find? (·.1 == "visibility_".toUTF8) with
+    | some (_, .integerAttr v) =>
+      if isLocal then "" else if v.value == 1 then "hidden " else if v.value == 2 then "protected " else ""
+    | _ => ""
+  let linkage := if linkage == "external" then "" else linkage ++ " "
+  linkage ++ visibility
+
+/-- The LLVM IR `section "name"` of a symbol with properties `extra`, if it has one. -/
+private def sectionName? (extra : DictionaryAttr) : Option String :=
+  match extra.entries.find? (·.1 == "section".toUTF8) with
+  | some (_, .stringAttr s) => some s!"section {llvmQuoted s.value}"
+  | _ => none
+
+/-- The keywords around the stub of `llvm.func` or `riscv_cf.func` `op`: those before its return type
+    (linkage and visibility) and those after its parameters (section and alignment).
+    Any other function op is an external, default-visibility function. -/
+private def functionKeywords (ctx : IRContext OpCode) (op : OperationPtr) : String × String :=
+  let extra := match op.getOpType! ctx with
+    | .llvm .func => (op.getProperties! ctx Llvm.func).extra
+    | .riscv_cf .func => (op.getProperties! ctx Riscv_Cf.func).extra
+    | _ => DictionaryAttr.empty
+  let linkage := match extra.entries.find? (·.1 == "linkage".toUTF8) with
+    | some (_, .linkageAttr l) => l.value
+    | _ => "external"
+  let align := match extra.entries.find? (·.1 == "alignment".toUTF8) with
+    | some (_, .integerAttr a) => if a.value == 0 then none else some s!"align {a.value}"
+    | _ => none
+  let suffix := ((sectionName? extra).toList ++ align.toList).foldl (· ++ " " ++ ·) ""
+  (symbolKeywords linkage extra, suffix)
+
 /-- A YAML scalar for the MIR function name. YAML's escapes differ from LLVM's;
     quote punctuation and escape controls so the name stays on one line. -/
 private def yamlName (name : String) : String := Id.run do
@@ -460,34 +495,40 @@ def stackArgAlignSuffix (k : Nat) : String :=
   if stackArgAlign k == 8 then "" else s!", align {stackArgAlign k}"
 
 /-- Emit a `riscv_cf.call` the way LLVM's selector does: bracket the call with
-    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` (no stack arguments, so both are 0),
-    copy arguments into a0.., call with the lp64d callee-saved mask, and copy
-    results out of a0... Direct targets carry the call relocation flag needed
-    by LLVM's object emitter. An indirect target goes through a `gprjalrnonx7`
-    copy -- the register class `PseudoCALLIndirect` requires. -/
+    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` by the size of the outgoing stack
+    arguments, store arguments past the eighth to 8-byte slots at `sp`, copy the
+    others into a0.., call with the lp64d callee-saved mask, and copy results out
+    of a0... Direct targets carry the call relocation flag needed by LLVM's
+    object emitter. An indirect target goes through a `gprjalrnonx7` copy -- the
+    register class `PseudoCALLIndirect` requires. -/
 def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
   let ops := getOperands ctx op
   let callee := callee? ctx op
   -- An indirect call's first operand is the target; the rest are arguments.
   let args := if callee.isSome then ops else ops.extract 1 ops.size
   let nres := op.getNumResults! ctx
-  if args.size > maxRegArgs || nres > maxRegResults then
-    throw (IO.userError
-      s!"riscv_cf.call with {args.size} arguments and {nres} results is not supported")
+  if nres > maxRegResults then
+    throw (IO.userError s!"riscv_cf.call with {nres} results is not supported")
   let target := s!"%t{op.id}"
   if callee.isNone then
     IO.println s!"    {target}:gprjalrnonx7 = COPY {operandOf ctx fr (ops[0]!)}"
-  IO.println "    ADJCALLSTACKDOWN 0, 0, implicit-def dead $x2, implicit $x2"
-  for i in 0...args.size do
+  let nregs := min args.size maxRegArgs
+  let stackSize := 8 * (args.size - nregs)
+  IO.println s!"    ADJCALLSTACKDOWN {stackSize}, 0, implicit-def dead $x2, implicit $x2"
+  for i in nregs...args.size do
+    let offset := 8 * (i - nregs)
+    let into := if offset == 0 then "stack" else s!"stack + {offset}"
+    IO.println s!"    SD {operandOf ctx fr (args[i]!)}, $x2, {offset} :: (store (s64) into {into})"
+  for i in 0...nregs do
     IO.println s!"    $x{10 + i} = COPY {operandOf ctx fr (args[i]!)}"
-  let uses := (List.range args.size).map (fun i => s!", implicit $x{10 + i}")
+  let uses := (List.range nregs).map (fun i => s!", implicit $x{10 + i}")
   let defs := (List.range nres).map (fun i => s!", implicit-def $x{10 + i}")
   let call := match callee with
     | some c => s!"PseudoCALL target-flags(riscv-call) {llvmSymbol c}"
     | none => s!"PseudoCALLIndirect {target}"
   IO.println (s!"    {call}, csr_ilp32d_lp64d, implicit-def dead $x1" ++
     String.join uses ++ ", implicit-def $x2" ++ String.join defs)
-  IO.println "    ADJCALLSTACKUP 0, 0, implicit-def dead $x2, implicit $x2"
+  IO.println s!"    ADJCALLSTACKUP {stackSize}, 0, implicit-def dead $x2, implicit $x2"
   for i in 0...nres do
     IO.println s!"    {defOf ctx fr (.opResult (op.getResult i))} = COPY $x{10 + i}"
 
@@ -791,6 +832,10 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   let nargs := numArgs ctx blocks
   IO.println "---"
   IO.println s!"name:            {yamlName name}"
+  -- Without it, the MIR parser gives the function alignment 1, which a function
+  -- in a section of its own then has in the object file. 4 is what `llc` itself
+  -- uses without the C extension, which the stub's target features disable.
+  IO.println "alignment:       4"
   IO.println "tracksRegLiveness: true"
   if nargs != 0 then
     IO.println "liveins:"
@@ -1108,12 +1153,14 @@ def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array St
   let align := match props.alignment with
     | some a => s!", align {a.value}"
     | none => ""
+  let sectionSuffix := match sectionName? props.extra with
+    | some s => ", " ++ s
+    | none => ""
   match init? with
   | some init =>
-    let linkage := if props.linkage.value == "external" then ""
-      else props.linkage.value ++ " "
-    IO.println s!"  {name} = {linkage}{kind} {type} {init}{align}"
-  | none => IO.println s!"  {name} = external {kind} {type}{align}"
+    IO.println s!"  {name} = {symbolKeywords props.linkage.value props.extra}{kind} {type} {init}{sectionSuffix}{align}"
+  | none =>
+    IO.println s!"  {name} = external {symbolKeywords "external" props.extra}{kind} {type}{sectionSuffix}{align}"
 
 /-- Print a full MIR module for the given function-like and global ops: a stub
     IR module, then one MIR document per function with a body.  The stub defines
@@ -1133,6 +1180,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
       none
     else
       pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
+  -- Symbol properties reach the object file only through the stub IR module, so
+  -- each stub carries its function's linkage, visibility, section and alignment.
+  let keywords : Std.HashMap String (String × String) := funcOps.foldl (init := {}) fun m op =>
+    match FunctionOp.of? op ctx with
+    | some funcOp => m.insert (String.fromUTF8! funcOp.getSymName.value) (functionKeywords ctx op)
+    | none => m
   let globals := globalOps.map fun op =>
     String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
   let defined := funcs.map (·.1) ++ globals
@@ -1153,11 +1206,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
       ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
-    IO.println s!"  define i64 {llvmSymbol name}({params}) #0 \{"
+    let (before, after) := keywords.getD name ("", "")
+    IO.println s!"  define {before}i64 {llvmSymbol name}({params}) #0{after} \{"
     IO.println "    ret i64 0"
     IO.println "  }"
   for name in externs do
-    IO.println s!"  declare void {llvmSymbol name}()"
+    IO.println s!"  declare {(keywords.getD name ("", "")).1}void {llvmSymbol name}()"
   IO.println "  attributes #0 = { \"target-features\"=\"+m,+a,+f,+d,+zicsr,+zifencei,+zba,+zbb,+zbs,+zbc,+zbkb,+zicond,-c\" }"
   IO.println "  !llvm.module.flags = !{!0}"
   IO.println "  !0 = !{i32 1, !\"target-abi\", !\"lp64d\"}"
