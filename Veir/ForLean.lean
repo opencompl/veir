@@ -531,8 +531,10 @@ theorem extractLsb'_eq_sshiftRight_setWidth_iff {w : Nat} (hw : 0 < w) (x : BitV
     · simp [hlt, getLsbD_eq_getElem hi]
     · have hbit := congrArg (fun v : BitVec w => v.getLsbD (i - w)) h
       simp [show i - w < w by omega, show w + (i - w) = i by omega] at hbit
-      simp [← getLsbD_eq_getElem, hbit, msb_setWidth, hw, ← getLsbD_eq_getElem, show ¬ i < w by omega,
-        getLsbD_sshiftRight, show ¬ w ≤ i - w by omega, show w - 1 + (i - w) = i - 1 by omega]
+      simp only [← getLsbD_eq_getElem, hbit, getLsbD_sshiftRight, show ¬w ≤ i - w by omega,
+        decide_false, Bool.not_false, show w - 1 + (i - w) = i - 1 by omega, getLsbD_setWidth,
+        msb_setWidth, hw, decide_true, Bool.true_and, show ¬i < w by omega, ↓reduceDIte,
+        ite_eq_right_iff]
       by_cases hiw : i = w
       · simp [hiw, show w - 1 < w by omega]
       · simp [show ¬ i - 1 < w by omega]
