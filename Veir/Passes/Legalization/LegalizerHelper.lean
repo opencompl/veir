@@ -420,8 +420,10 @@ plain `g_mul`, and it overflows exactly when the high half of the full product, 
   smulo a b = (a * b, smulh a b != (a * b) >>s (w - 1))
   umulo a b = (a * b, umulh a b != 0)
 
-The operations are created in the same order as in LLVM, which turns the instruction itself into
-the `g_mul`, and builds the zero constant for both signs.
+As in LLVM, the zero constant is built for both signs. The emitted order differs from LLVM's:
+LLVM turns the instruction itself into the `G_MUL` and inserts the multiply-high and the zero
+constant before it, whereas here the `g_mul` comes first. This is only because the operations are
+created in the order of LLVM's statements, and a pattern cannot rewrite an operation in place.
 -/
 def lowerMulo (signed : Bool) : Pattern OpCode :=
   Pattern.Builder
