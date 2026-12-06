@@ -1,0 +1,26 @@
+uci
+isready
+ucinewgame
+position startpos
+go
+position startpos moves d2d4 g8f6
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5 f4e5 b8a6
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5 f4e5 b8a6 e5f6 d8b8
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5 f4e5 b8a6 e5f6 d8b8 d1d4 a6c7
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5 f4e5 b8a6 e5f6 d8b8 d1d4 a6c7 f6g7 d7c6
+go
+position startpos moves d2d4 g8f6 b1c3 d7d5 c1f4 c7c5 d4c5 c8d7 c3d5 e7e5 f4e5 b8a6 e5f6 d8b8 d1d4 a6c7 f6g7 d7c6 d5f6 e8e7
+go
+quit
