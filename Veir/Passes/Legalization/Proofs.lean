@@ -4,6 +4,7 @@ public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.Casting
 public import Veir.Data.GMIR.Basic
 public import Veir.Data.GMIR_RISCV.Basic
+public import Veir.Interpreter.Memory
 
 meta import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
@@ -13,6 +14,8 @@ import Veir.ForLean
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.GMIR.Basic
 import all Veir.Data.GMIR_RISCV.Basic
+import all Veir.Data.Pointer.Basic
+import all Veir.Interpreter.Memory
 
 public section
 
@@ -42,6 +45,32 @@ theorem anyext_trunc_same (w n : Nat) (h : n < w) (x : LLVM.Int w) (nsw nuw : Bo
     veir_bv_normalize
     simp [BitVec.eq_of_getElem_eq_iff, BitVec.getElem_append]
     grind⟩
+
+/--
+`lowerStore`: storing an `n`-bit integer is the same as storing its zero extension to the fewest
+whole bytes that hold it. A defined value is stored with zero padding either way, and storing
+poison poisons the whole bytes either way. The `g_trunc` that `lowerStore` emits for a wider
+operand is the truncation the `g_store` semantics already performs, so only the zero extension
+needs this proof.
+-/
+theorem llvmStore_zext_bytes (mem : Veir.MemoryState) (p : Pointer) {n : Nat} (v : LLVM.Int n)
+    (h : n < 8 * ((n + 7) / 8)) :
+    mem.llvmStore p (.int (8 * ((n + 7) / 8)) (v.zext _ false h)) = mem.llvmStore p (.int n v) := by
+  have hm : 8 * ((8 * ((n + 7) / 8) + 7) / 8) = 8 * ((n + 7) / 8) := by omega
+  cases v <;> simp only [Veir.MemoryState.llvmStore, LLVM.Int.zext, Id.run] <;> rw [hm]
+  simp
+
+/-- `combineExtOfTruncNoWrap true`: a sign extension undoes a non-overflowing signed truncation. -/
+theorem sext_trunc_nsw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nuw : Bool) :
+    LLVM.Int.sext (LLVM.Int.trunc x n true nuw h) w h ⊒ x := by
+  veir_bv_normalize
+  grind
+
+/-- `combineExtOfTruncNoWrap false`: a zero extension undoes a non-overflowing unsigned truncation. -/
+theorem zext_trunc_nuw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nsw nneg : Bool) :
+    LLVM.Int.zext (LLVM.Int.trunc x n nsw true h) w nneg h ⊒ x := by
+  veir_bv_normalize
+  grind
 
 /--
 Prove the correctness of combining `g_anyext (g_trunc x)` to a narrower `g_trunc x`, at every
@@ -389,6 +418,33 @@ theorem constant_fold_smax {w : Nat} (a b : BitVec w) :
 theorem constant_fold_shl {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
     LLVM.Int.shl (.val a) (.val b) nsw nuw ⊒ .val (a <<< b) := by
   veir_bv_normalize
+
+/-! ### `g_ptr_add` combines
+
+The combines are proved for every pointer and offset, as the address of a `g_ptr_add` wraps around.
+-/
+
+theorem ptr_add_immed_chain (b : LLVM.Ptr) (c₁ c₂ : BitVec 64) :
+    GMIR.ptrAdd (GMIR.ptrAdd b (.val c₁)) (.val c₂) ⊒ GMIR.ptrAdd b (.val (c₁ + c₂)) := by
+  cases b <;> simp [GMIR.ptrAdd, Pointer.addBytes_addBytes]
+
+theorem reassoc_ptradd_inner_lhs (x : LLVM.Ptr) (c : BitVec 64) (y : LLVM.Int 64) :
+    GMIR.ptrAdd (GMIR.ptrAdd x (.val c)) y ⊒ GMIR.ptrAdd (GMIR.ptrAdd x y) (.val c) := by
+  cases x <;> cases y <;> simp [GMIR.ptrAdd, Pointer.addBytes_addBytes, BitVec.add_comm]
+
+theorem reassoc_ptradd_inner_rhs (b : LLVM.Ptr) (x : LLVM.Int 64) (c : BitVec 64)
+    (nsw nuw : Bool) :
+    GMIR.ptrAdd b (LLVM.Int.add x (.val c) nsw nuw) ⊒ GMIR.ptrAdd (GMIR.ptrAdd b x) (.val c) := by
+  cases x with
+  | poison => cases b <;> simp [GMIR.ptrAdd, LLVM.Int.add, Id.run]
+  | val x =>
+    have h := constant_fold_add x c nsw nuw
+    generalize LLVM.Int.add (.val x) (.val c) nsw nuw = sum at h ⊢
+    cases sum <;> cases b <;> simp_all [GMIR.ptrAdd, LLVM.Int.isRefinedBy, Pointer.addBytes_addBytes]
+
+theorem right_identity_zero_ptr_add (x : LLVM.Ptr) :
+    GMIR.ptrAdd x (LLVM.Int.constant 64 0) ⊒ x := by
+  cases x <;> simp [GMIR.ptrAdd, LLVM.Int.constant, Pointer.addBytes]
 
 /-! ### `tryFoldSelectOfConstants`
 

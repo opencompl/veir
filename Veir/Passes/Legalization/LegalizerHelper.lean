@@ -173,6 +173,32 @@ def lowerZext : Pattern OpCode :=
     (fun op => op)
 
 /--
+Lowers a `g_store` whose memory size is `w` bits, not a whole number of bytes (e.g. `i1`),
+by truncating a wider operand to `w` bits and zero-extending to the fewest whole bytes that hold
+it, as LLVM's `LegalizerHelper::lowerStore`. The zero extension preserves the narrow store's
+zero padding for defined values and poison padding for poison values (see `llvmStore_zext_bytes`).
+The legalizer only applies it to a `g_store` that `riscv64LegalizerInfo` marks for lowering, whose
+verified size is 1, so the operand is an integer at least that wide.
+-/
+def lowerStore : LocalRewritePattern OpCode := fun ctx op => do
+  let operands := op.getOperands! ctx.raw
+  let mmo := op.getProperties! ctx.raw GMIR.g_store
+  let bitwidth := (Attribute.bitwidthOfType (operands[0]!.getType! ctx.raw).val).get!
+  let size := mmo.size.toNat
+  let width := 8 * ((size + 7) / 8)
+  let (ctx, ops, val) ← if size < bitwidth then do
+      let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless size]
+        #[operands[0]!] #[] #[] (NswNuwProperties.mk false false) none
+      pure (ctx, #[trunc], ValuePtr.opResult (trunc.getResult 0))
+    else pure (ctx, #[], operands[0]!)
+  let (ctx, ext) ← WfRewriter.createOp! ctx GMIR.g_zext #[IntegerType.signless width]
+    #[val] #[] #[] (NnegProperties.mk false) none
+  let (ctx, store) ← WfRewriter.createOp! ctx GMIR.g_store #[]
+    #[ValuePtr.opResult (ext.getResult 0), operands[1]!] #[] #[]
+    { mmo with size := .ofNat 64 width } none
+  return (ctx, some (ops ++ #[ext, store], #[]))
+
+/--
 Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is what LLVM's
 `LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V.
 `g_brcond` forwards a variable number of operands to its successors, which a Puddle pattern cannot
@@ -697,7 +723,10 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
     (fun trunc => trunc)
 
 /-- The pattern that lowers `opcode`, if it can be lowered. -/
-def lower? : GMIR → Option (Pattern OpCode)
+def lower? : GMIR → Option (LocalRewritePattern OpCode)
+  | .g_store => lowerStore
+  | opcode => Option.map Puddle.Pattern.interpret <|
+  match opcode with
   | .g_sext => lowerSext
   | .g_zext => lowerZext
   | .g_fshl => lowerFunnelShift true

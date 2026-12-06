@@ -32,9 +32,9 @@ namespace Veir
     or `unknown` in upstream's llvm/include/llvm/Target/GenericOpcodes.td.
   - GEP indices are normalized here, but GEP address arithmetic remains in the LLVM dialect
     until instruction selection. The currently supported pointer index width is 64 bits.
-  - Only naturally aligned loads and stores of `i8`/`i16`/`i32`/`i64` and pointers become
+  - Only naturally aligned loads and stores of `i1`/`i8`/`i16`/`i32`/`i64` and pointers become
     `g_load` and `g_store`; the others stay in the LLVM dialect (see `memOperand?`). We do not
-    support misaligned loads and stores.
+    support misaligned loads and stores. As in LLVM, an `i1` access has a 1-bit memory size.
     TODO: Translate odd-sized ones once the legalizer can split them, as LLVM's `lowerLoad` and
     `lowerStore`.
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
@@ -340,21 +340,26 @@ private def lowerStaticAlloca := lowerStaticAlloca_pattern.compile
 
 /--
   The memory operand of a load or store of `type`, if it is a naturally aligned access of an `i8`,
-  `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`). A missing alignment is the ABI one. Byte
+  `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`), or an access of an `i1`. As in LLVM's
+  IRTranslator, the memory size of an `i1` access is 1 bit. The legalizer lowers an `i1` store to a
+  byte store, while an `i1` load stays legal and is selected as `lbu` (see `riscv64LegalizerInfo`).
+  A missing alignment is the ABI one. Byte
   accesses are not translated, since gMIR would lose their per-bit poison (LLVM lowers them to
   `G_LOAD` and `G_STORE` anyway, see LangRef's byte type). They were not selected from our LLVM
   dialect either.
 -/
 def memOperand? (type : TypeAttr) (alignment : IntegerAttr) (syncscope : Option StringAttr)
     (volatile_ nontemporal invariant : Bool) : Option MachineMemOperand := do
-  let width ← memAccessWidth? type
+  let (width, size) ← match type.val with
+    | .integerType ⟨1, _⟩ => some (1, 1)
+    | _ => (memAccessWidth? type).map fun width => (width, 8 * width)
   -- Only atomic accesses have a `syncscope`; we do not model them.
   guard syncscope.isNone
   let alignment ← if alignment.value = 0
     then (DataLayout.riscv64.query type.val).map (·.abiAlignment)
     else some alignment.value.toNat
   guard (width ≤ alignment)
-  return { size := .ofNat 64 (8 * width), alignment := .ofNat 64 alignment, volatile_,
+  return { size := .ofNat 64 size, alignment := .ofNat 64 alignment, volatile_,
            nontemporal, invariant }
 
 /-- The memory operand of the `g_load` for an `llvm.load` of `type` (see `memOperand?`). -/
