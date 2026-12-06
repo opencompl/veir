@@ -75,12 +75,16 @@ def run_veir(cmd: list[str], *, debug: bool = False) -> bytes:
     # Files rather than pipes, as draining pipes would need Popen.communicate, which
     # reaps the command itself and so loses the resource usage that os.wait4 reports.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-        # On SIGTERM, the context waits for the tool before this worker exits.
-        # If the tool ignores SIGTERM, stop_compiles can still escalate to
-        # SIGKILL for the whole group, whose leader remains alive until then.
         with subprocess.Popen(cmd, stdout=stdout, stderr=stderr) as proc:
-            _, status, usage = os.wait4(proc.pid, 0)
-            proc.returncode = os.waitstatus_to_exitcode(status)
+            try:
+                _, status, usage = os.wait4(proc.pid, 0)
+                proc.returncode = os.waitstatus_to_exitcode(status)
+            finally:
+                if proc.returncode is None:
+                    # Cancellation must stop the tool even without a parallel
+                    # coordinator. Leave time for temporary-file cleanup before
+                    # the coordinator's five-second group timeout expires.
+                    stop_processes([proc], timeout=1)
             elapsed = time.perf_counter() - start
             cpu = usage.ru_utime + usage.ru_stime
             # ru_maxrss is in bytes on macOS and in KiB on Linux. On Linux it can't be
@@ -534,13 +538,13 @@ def compile_in_parallel(compiles: list[list[str]]) -> None:
                 # Only a compile before this one could fail first in source
                 # order; those after it are no longer needed.
                 later = [i for i in running if i > done]
-                stop_compiles([running[i][0] for i in later])
+                stop_processes([running[i][0] for i in later], process_groups=True)
                 for i in later:
                     running.pop(i)[1].close()
     except KeyboardInterrupt:
         sys.exit(128 + signal.SIGINT)
     finally:
-        stop_compiles([proc for proc, _ in running.values()])
+        stop_processes([proc for proc, _ in running.values()], process_groups=True)
         for _, out in running.values():
             out.close()
     for i in range(len(compiles)):
@@ -554,23 +558,32 @@ def compile_in_parallel(compiles: list[list[str]]) -> None:
             sys.exit(rc if rc > 0 else 128 - rc)
 
 
-def stop_compiles(procs: list[subprocess.Popen]) -> None:
-    """Terminate each compile's process group, so that the tools it runs stop
-    and it removes its temporary files; kill any group that is still there a
-    few seconds later."""
+def stop_processes(procs: list[subprocess.Popen], *, process_groups: bool = False,
+                   timeout: float = 5) -> None:
+    """Terminate tools or worker groups, then kill and reap any remaining processes.
+
+    Workers run their tools in the same group and reap them before exiting,
+    so waiting for a worker also waits for its tools.
+    """
+    def send_signal(proc: subprocess.Popen, sig: int) -> None:
+        if process_groups:
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.send_signal(sig)
+
     for proc in procs:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    deadline = time.monotonic() + 5
+        send_signal(proc, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
     for proc in procs:
         try:
             proc.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             # Only while the leader is unreaped is its group's id sure not
             # to have been reused.
-            os.killpg(proc.pid, signal.SIGKILL)
+            send_signal(proc, signal.SIGKILL)
             proc.wait()
 
 
