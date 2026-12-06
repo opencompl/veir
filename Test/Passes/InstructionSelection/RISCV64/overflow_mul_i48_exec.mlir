@@ -3,6 +3,8 @@
 // `i48` is widened to `i64`, where the product can overflow as well, so the wide multiplication is
 // overflowing too. The overflow intrinsics have no
 // semantics in the `llvm` dialect yet, so the expected values are written out.
+// TODO: once the interpreter supports the overflow intrinsics, also run `veir-interpret %s`
+// and check that the output is the same before and after the lowering.
 
 "builtin.module"() ({
   "func.func"() <{sym_name = "main", function_type = () -> (i48, i1, i48, i1, i48, i1, i48, i1, i48, i1, i48, i1, i48, i1, i48, i1)}> ({

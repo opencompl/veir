@@ -3,6 +3,8 @@
 // The overflow intrinsics have no semantics in the `llvm` dialect yet, so the expected values
 // are written out: each intrinsic is run on operands whose result just overflows `i8`, and on
 // operands whose result just fits.
+// TODO: once the interpreter supports the overflow intrinsics, also run `veir-interpret %s`
+// and check that the output is the same before and after the lowering.
 
 "builtin.module"() ({
   "func.func"() <{sym_name = "main", function_type = () -> (i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1, i8, i1)}> ({

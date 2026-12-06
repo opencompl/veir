@@ -2,6 +2,8 @@
 
 // `i64` is lowered to a multiplication and a multiply-high. The overflow intrinsics have no
 // semantics in the `llvm` dialect yet, so the expected values are written out.
+// TODO: once the interpreter supports the overflow intrinsics, also run `veir-interpret %s`
+// and check that the output is the same before and after the lowering.
 
 "builtin.module"() ({
   "func.func"() <{sym_name = "main", function_type = () -> (i64, i1, i64, i1, i64, i1, i64, i1, i64, i1, i64, i1, i64, i1, i64, i1)}> ({
