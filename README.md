@@ -76,6 +76,8 @@ Other options show the intermediate stages or swap parts of the pipeline:
   generate the code. This is useful for programs that use constructs VeIR's
   backend can't handle yet, such as `switch` statements and some stack
   allocations.
+- `--parallel` compiles several C sources at once, up to one per CPU, when
+  building an executable from them.
 - `--debug` keeps the temporary files and prints each command it runs.
 
 ## Installing LLVM and MLIR

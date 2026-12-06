@@ -289,7 +289,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         prog="vcc",
         usage="vcc [-h] [--version] [-v] [-o OUTPUT] [-c | -S | -E | --emit-mlir | --emit-llvm] [-O[N]] [--llvm-backend] "
-              "[gcc-style -D/-I/-std=/-W/-f/-M/-l/-L flags] source... [--debug]",
+              "[gcc-style -D/-I/-std=/-W/-f/-M/-l/-L flags] source... [--parallel] [--debug]",
         description="Compile a C file via VeIR.",
     )
     parser.add_argument("sources", type=Path, nargs="+", metavar="source",
@@ -346,6 +346,10 @@ def main() -> None:
     parser.add_argument(
         "--debug", action="store_true",
         help="keep tmp files; print commands to stderr",
+    )
+    parser.add_argument(
+        "--parallel", action="store_true",
+        help="when compiling several C sources, compile up to one per CPU at a time",
     )
 
     parser.epilog = "-O0 disables VeIR optimization; -O and other numeric -O levels run the same optimizer."
@@ -470,12 +474,13 @@ def link_many(args: argparse.Namespace, c_sources: list[Path], link_flags: list[
                 inputs.append(str(obj))
             else:
                 inputs.append(str(s))
-        # Compile one source at a time when the compiles share an output: the
+        # Compile one source at a time unless --parallel asks otherwise, and
+        # always when the compiles share an output: the
         # dependency file -MF names, the --veir-stats file (whose last line
         # without a result must name the command that was killed), or the
         # commands that --debug prints.
         shared_output = args.debug or args.veir_stats is not None or "-MF" in CPP_FLAGS
-        if shared_output or len(compiles) < 2:
+        if not args.parallel or shared_output or len(compiles) < 2:
             for cmd in compiles:
                 rc = subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
                 if rc != 0:

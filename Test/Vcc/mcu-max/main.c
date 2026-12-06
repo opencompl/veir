@@ -1,7 +1,7 @@
 // REQUIRES: rv64-exec, llc
-// RUN: ./Tools/vcc -O %S/main.c %S/mcu-max.c -o %t.exe
+// RUN: ./Tools/vcc -O --parallel %S/main.c %S/mcu-max.c -o %t.exe
 // RUN: %rv64-run %t.exe < %S/input.txt | grep '^bestmove' | diff %S/expected.txt -
-// RUN: ./Tools/vcc -O --llvm-O2 %S/main.c %S/mcu-max.c -o %t.llvm-O2.exe
+// RUN: ./Tools/vcc -O --llvm-O2 --parallel %S/main.c %S/mcu-max.c -o %t.llvm-O2.exe
 // RUN: %rv64-run %t.llvm-O2.exe < %S/input.txt | grep '^bestmove' | diff %S/expected.txt -
 
 // mcu-max, a small chess engine (https://github.com/Gissio/mcu-max), MIT

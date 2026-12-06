@@ -1,7 +1,7 @@
 // REQUIRES: rv64-exec, llc
-// RUN: ./Tools/vcc -O %S/*.c -o %t.exe
+// RUN: ./Tools/vcc -O --parallel %S/*.c -o %t.exe
 // RUN: %rv64-run %t.exe < %S/heatshrink_encoder.c | diff %S/expected.txt -
-// RUN: ./Tools/vcc -O --llvm-O2 %S/*.c -o %t.llvm-O2.exe
+// RUN: ./Tools/vcc -O --llvm-O2 --parallel %S/*.c -o %t.llvm-O2.exe
 // RUN: %rv64-run %t.llvm-O2.exe < %S/heatshrink_encoder.c | diff %S/expected.txt -
 
 // Round-trip test of heatshrink, an LZSS compression library for embedded

@@ -1,6 +1,6 @@
 // REQUIRES: rv64-exec, llc
-// RUN: ./Tools/vcc -O %S/*.c -o %t.exe
-// RUN: ./Tools/vcc -O --llvm-O2 %S/*.c -o %t.llvm-O2.exe
+// RUN: ./Tools/vcc -O --parallel %S/*.c -o %t.exe
+// RUN: ./Tools/vcc -O --llvm-O2 --parallel %S/*.c -o %t.llvm-O2.exe
 // Each run starts in a fresh directory holding only adventure.text, so that
 // the game parses it and writes adventure.data there rather than in %S.
 // RUN: rm -rf %t.dir && mkdir %t.dir && cp %S/adventure.text %t.dir

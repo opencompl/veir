@@ -1,8 +1,8 @@
 // REQUIRES: rv64-exec, llc
 // XFAIL: *
-// RUN: ./Tools/vcc -O %S/*.c -o %t.exe
+// RUN: ./Tools/vcc -O --parallel %S/*.c -o %t.exe
 // RUN: %rv64-run %t.exe | diff %S/expected.txt -
-// RUN: ./Tools/vcc -O --llvm-O2 %S/*.c -o %t.llvm-O2.exe
+// RUN: ./Tools/vcc -O --llvm-O2 --parallel %S/*.c -o %t.llvm-O2.exe
 // RUN: %rv64-run %t.llvm-O2.exe | diff %S/expected.txt -
 
 // Test of Monocypher, a small cryptography library (https://monocypher.org,
