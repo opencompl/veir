@@ -496,34 +496,40 @@ def stackArgAlignSuffix (k : Nat) : String :=
   if stackArgAlign k == 8 then "" else s!", align {stackArgAlign k}"
 
 /-- Emit a `riscv_cf.call` the way LLVM's selector does: bracket the call with
-    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` (no stack arguments, so both are 0),
-    copy arguments into a0.., call with the lp64d callee-saved mask, and copy
-    results out of a0... Direct targets carry the call relocation flag needed
-    by LLVM's object emitter. An indirect target goes through a `gprjalrnonx7`
-    copy -- the register class `PseudoCALLIndirect` requires. -/
+    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` by the size of the outgoing stack
+    arguments, store arguments past the eighth to 8-byte slots at `sp`, copy the
+    others into a0.., call with the lp64d callee-saved mask, and copy results out
+    of a0... Direct targets carry the call relocation flag needed by LLVM's
+    object emitter. An indirect target goes through a `gprjalrnonx7` copy -- the
+    register class `PseudoCALLIndirect` requires. -/
 def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
   let ops := getOperands ctx op
   let callee := callee? ctx op
   -- An indirect call's first operand is the target; the rest are arguments.
   let args := if callee.isSome then ops else ops.extract 1 ops.size
   let nres := op.getNumResults! ctx
-  if args.size > maxRegArgs || nres > maxRegResults then
-    throw (IO.userError
-      s!"riscv_cf.call with {args.size} arguments and {nres} results is not supported")
+  if nres > maxRegResults then
+    throw (IO.userError s!"riscv_cf.call with {nres} results is not supported")
   let target := s!"%t{op.id}"
   if callee.isNone then
     IO.println s!"    {target}:gprjalrnonx7 = COPY {operandOf ctx fr (ops[0]!)}"
-  IO.println "    ADJCALLSTACKDOWN 0, 0, implicit-def dead $x2, implicit $x2"
-  for i in 0...args.size do
+  let nregs := min args.size maxRegArgs
+  let stackSize := 8 * (args.size - nregs)
+  IO.println s!"    ADJCALLSTACKDOWN {stackSize}, 0, implicit-def dead $x2, implicit $x2"
+  for i in nregs...args.size do
+    let offset := 8 * (i - nregs)
+    let into := if offset == 0 then "stack" else s!"stack + {offset}"
+    IO.println s!"    SD {operandOf ctx fr (args[i]!)}, $x2, {offset} :: (store (s64) into {into})"
+  for i in 0...nregs do
     IO.println s!"    $x{10 + i} = COPY {operandOf ctx fr (args[i]!)}"
-  let uses := (List.range args.size).map (fun i => s!", implicit $x{10 + i}")
+  let uses := (List.range nregs).map (fun i => s!", implicit $x{10 + i}")
   let defs := (List.range nres).map (fun i => s!", implicit-def $x{10 + i}")
   let call := match callee with
     | some c => s!"PseudoCALL target-flags(riscv-call) {llvmSymbol c}"
     | none => s!"PseudoCALLIndirect {target}"
   IO.println (s!"    {call}, csr_ilp32d_lp64d, implicit-def dead $x1" ++
     String.join uses ++ ", implicit-def $x2" ++ String.join defs)
-  IO.println "    ADJCALLSTACKUP 0, 0, implicit-def dead $x2, implicit $x2"
+  IO.println s!"    ADJCALLSTACKUP {stackSize}, 0, implicit-def dead $x2, implicit $x2"
   for i in 0...nres do
     IO.println s!"    {defOf ctx fr (.opResult (op.getResult i))} = COPY $x{10 + i}"
 

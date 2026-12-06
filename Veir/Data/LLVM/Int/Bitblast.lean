@@ -958,6 +958,26 @@ theorem getValue_ssubOverflowFlag {w : Nat} (x y : Int w) (h : (ssubOverflowFlag
     (ssubOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.ssubOverflow x.getValue y.getValue) := by
   cases x <;> cases y <;> first | rfl | (rw [isPoison_ssubOverflowFlag] at h; simp [isPoison] at h)
 
+@[veir_bv_normalize, grind =]
+theorem isPoison_umulOverflowFlag {w : Nat} (x y : Int w) :
+    (umulOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_umulOverflowFlag {w : Nat} (x y : Int w) (h : (umulOverflowFlag x y).isPoison = false) :
+    (umulOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.umulOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_umulOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_smulOverflowFlag {w : Nat} (x y : Int w) :
+    (smulOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_smulOverflowFlag {w : Nat} (x y : Int w) (h : (smulOverflowFlag x y).isPoison = false) :
+    (smulOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.smulOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_smulOverflowFlag] at h; simp [isPoison] at h)
+
 @[veir_bv_normalize]
 theorem neg_twoPow_sub_eq_intMin {w : Nat} :
     LLVM.Int.constant w (-2 ^ (w - 1)) = LLVM.Int.constant w ((BitVec.intMin w).toInt) := by

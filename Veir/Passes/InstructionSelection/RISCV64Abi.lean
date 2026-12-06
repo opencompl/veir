@@ -215,9 +215,9 @@ def lowerReturn : LocalRewritePattern OpCode := fun ctx op => do
 
 /--
   Replace the call `op` to `callee` by a `riscv_cf.call` if all of its arguments and
-  results are passed in a single integer register and there are at most eight
-  arguments. An indirect `llvm.call`'s first operand is its target pointer, which
-  `riscv_cf.call` also takes first and does not count toward the argument limit.
+  results are passed in a single integer register. Arguments past the eighth go on
+  the stack, which the MIR printer handles. An indirect `llvm.call`'s first operand
+  is its target pointer, which `riscv_cf.call` also takes first.
   Direct calls must also satisfy the ABI attributes on the callee, even when
   those attributes are not repeated on the call. The callee may be variadic: the
   variadic arguments are checked and passed like the fixed ones.
@@ -233,9 +233,8 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
     if !supportsFunctionAbi ctx.raw target (allowVarArg := true) then return (ctx, none)
     calleeEntries := abiAttrEntries ctx.raw target
   let operands := op.getOperands! ctx.raw
-  -- Stack arguments are not lowered yet; an indirect target is not an argument.
+  -- An indirect target is not an argument.
   let numTargets := if callee.isSome then 0 else 1
-  if operands.size - numTargets > 8 then return (ctx, none)
   let resultTypes := op.getResultTypes! ctx.raw
   if !operands.all (fun v => isRegPassed (v.getType! ctx.raw)) || !resultTypes.all isRegPassed then
     return (ctx, none)
