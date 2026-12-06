@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 
 TRIPLE = "riscv64-unknown-linux-gnu"
@@ -48,6 +49,16 @@ RISCV_VM = "rv64"
 # spec, $2 the timeout in seconds.
 QEMU_RUNNER = ('f=$(mktemp) && cat >"$f" && chmod +x "$f" && '
                'timeout "$2" qemu-riscv64 -cpu "$1" "$f"; rc=$?; rm -f "$f"; exit $rc')
+
+
+def qemu_runner_prefix() -> list[str] | None:
+    """Run commands locally if QEMU is in PATH, else in Lima; None if neither is available."""
+    if shutil.which("qemu-riscv64"):
+        return []
+    limactl = shutil.which("limactl")
+    if limactl:
+        return [limactl, "shell", RISCV_VM]
+    return None
 
 
 def sysroot_found() -> bool:

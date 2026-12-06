@@ -7,14 +7,13 @@ sees the executable only if it is under the home directory. The program's
 arguments, stdin, output and exit status are passed through; files it opens by
 path must also be under the home directory in the Lima case.
 
-With --probe, runs nothing, and exits 0 if and only if a working
-qemu-riscv64 is available.
+With --probe as its only argument, runs nothing, and exits 0 if and only
+if a working qemu-riscv64 is available.
 """
 
 from __future__ import annotations
 
 import argparse
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,35 +24,22 @@ import riscv_target
 TIMEOUT_SECONDS = 60
 
 
-def runner_prefix() -> list[str] | None:
-    """Command prefix that runs a command next to qemu-riscv64, or None."""
-    if shutil.which("qemu-riscv64"):
-        return []
-    limactl = shutil.which("limactl")
-    if limactl:
-        return [limactl, "shell", riscv_target.RISCV_VM]
-    return None
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("executable", type=Path, nargs="?")
+    parser.add_argument("executable", type=Path)
     parser.add_argument("program_args", nargs=argparse.REMAINDER,
                         help="arguments for the program")
-    parser.add_argument("--probe", action="store_true",
-                        help="only check that qemu-riscv64 can be run")
-    args = parser.parse_args()
 
-    prefix = runner_prefix()
-    if args.probe:
+    prefix = riscv_target.qemu_runner_prefix()
+    # Only as the sole argument, so that a program's own --probe reaches it.
+    if sys.argv[1:] == ["--probe"]:
         if prefix is None:
             return 1
         result = subprocess.run([*prefix, "sh", "-c", "command -v qemu-riscv64"],
                                 stdin=subprocess.DEVNULL, capture_output=True)
         return result.returncode
-    if args.executable is None:
-        parser.error("an executable is required")
+    args = parser.parse_args()
     if prefix is None:
         sys.exit("rv64-run: neither qemu-riscv64 nor limactl is in PATH")
     return subprocess.run([*prefix, "timeout", str(TIMEOUT_SECONDS), "qemu-riscv64",
@@ -62,4 +48,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # subprocess reports signal deaths as negative numbers; shells use 128 + signal.
+    rc = main()
+    sys.exit(rc if rc >= 0 else 128 - rc)

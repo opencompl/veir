@@ -197,8 +197,9 @@ Once `qemu-riscv64` works (directly, or in the `rv64` VM) and clang can link
 against a riscv64 sysroot (on macOS, through `RISCV_SYSROOT`), lit runs the
 tests marked `REQUIRES: rv64-exec`, which execute riscv64 programs through
 `%rv64-run` (`Tools/rv64-run`); otherwise it skips them. QEMU runs them on an
-`rv64` CPU with only the extensions VeIR targets added (see
-`Tools/riscv_target.py`), so code that uses any other extension traps.
+`rv64` CPU with the extensions VeIR targets added, plus those the riscv64 C
+library needs (see `QEMU_LIBC_CPU` in `Tools/riscv_target.py`). VeIR's own code
+is assembled for `rv64g` and VeIR's extensions only, so it can't use any others.
 
 To debug a program, start it under QEMU's GDB stub and attach `gdb-multiarch`:
 ```bash
