@@ -264,6 +264,12 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .minScalar (.type 0) 64,
       .lower,
     ]
+    -- As in LLVM, these are widened first, where the overflow is a comparison of the wide
+    -- product, and lowered at `s64` to a multiplication and a multiply-high.
+    | .g_smulo | .g_umulo => [
+      .minScalar (.type 0) 64,
+      .lower,
+    ]
     -- As in LLVM, funnel shifts are lowered to shifts. The amount is widened first, so that the
     -- width of the shifted values fits in it.
     | .g_fshl | .g_fshr => [
