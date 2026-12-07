@@ -1299,12 +1299,23 @@ theorem twoPow_eq_shiftLeft_one_ofInt_natCast {w k : Nat} (hk : k < w) :
     BitVec.twoPow w k = 1#w <<< BitVec.ofInt w k := by
   rw [BitVec.shiftLeft_eq', toNat_ofInt_natCast_of_lt hk, BitVec.twoPow_eq]
 
-
 @[veir_bv_normalize]
 theorem ofInt_two_pow_eq_setWidth_allones {v w : Nat} :
     BitVec.ofInt v (2^w - 1) = (BitVec.allOnes w).setWidth v := by
   apply BitVec.eq_of_toInt_eq
   simp [Int.ofNat_sub (by exact Nat.one_le_two_pow (n := w))]
+
+/-- Powers of two written as `Int` constants are `twoPow`s, which `pbv_decide` can push. -/
+@[veir_bv_normalize]
+theorem ofInt_two_pow (n k : Nat) : BitVec.ofInt n ((2 : Int) ^ k) = BitVec.twoPow n k := by
+  rw [show (2 : Int) ^ k = ((2 ^ k : Nat) : Int) by simp, BitVec.ofInt_natCast]
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_twoPow]
+
+@[veir_bv_normalize]
+theorem ofInt_neg_two_pow (n k : Nat) :
+    BitVec.ofInt n (-(2 : Int) ^ k) = -BitVec.twoPow n k := by
+  rw [BitVec.ofInt_neg, ofInt_two_pow]
 
 /-- Shifting left and back right keeps `a` iff its top `s` bits are zero. -/
 theorem shiftLeft_ushiftRight_eq_iff {w : Nat} (a : BitVec w) (s : Nat) :
