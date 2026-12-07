@@ -24,15 +24,15 @@
 // that tampered messages are rejected. expected.txt is its output when
 // compiled natively by clang.
 //
-// XFAIL until VeIR's RISC-V call lowering (lowerCall in
-// Veir/Passes/InstructionSelection/RISCV64Abi.lean) handles two things:
+// XFAIL until VeIR handles:
 // - A struct passed by value that the ABI passes in two registers.
 //   crypto_argon2 takes a 16-byte crypto_argon2_config by value, which clang
 //   passes as [2 x i64]. Both the calls here and the definition in
 //   monocypher.c fail, under -O and --llvm-O2.
-// - Calls with more than eight integer arguments, whose extra arguments go on
-//   the stack. hash_reduce in monocypher-ed25519.c takes nine. This fails
-//   only under -O: --llvm-O2 inlines hash_reduce.
+// - Scalar llvm.mlir.undef, which has no lowering to gMIR yet: under -O, this
+//   driver builds each config with an `and` of undef. This fails only under -O.
+// - Misaligned i64 loads: under -O, the configs[i] structs are loaded as i64
+//   with align 4. This fails only under -O.
 
 #include <stdint.h>
 #include <stdio.h>
