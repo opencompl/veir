@@ -3,6 +3,7 @@
 import CTree.Order
 import CTree.Rel
 import CTree.Tower
+import CTree.LTS
 import CTree.Effect
 import CTree.Defs
 import CTree.UB
