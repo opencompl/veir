@@ -55,7 +55,7 @@ Run a single benchmark with `lake exe run-benchmarks <name>` (see
 
 ## From C to VeIR
 
-`Tools/vcc` is a C compiler driver built around VeIR. clang translates the C
+`Tools/vcc` is a C compiler driver built around VeIR. Clang translates the C
 to LLVM IR at `-O0`, which is imported into MLIR, optimized by VeIR (with `-O`),
 and lowered to 64-bit RISC-V Linux code by VeIR's own backend. `vcc`, `veir2mir`,
 and `vsmith` use the Linux hard-float ABI (`lp64d`) on `rv64gc` plus the `zba`,
@@ -175,7 +175,7 @@ same path (for example `/Users/<you>`), but the VM's own `~` is a different
 directory.
 
 To compile for riscv64 Linux on the Mac itself, as `Tools/vcc` does, you need
-LLVM (see [Installing LLVM and MLIR](#installing-llvm-and-mlir)). clang also
+LLVM (see [Installing LLVM and MLIR](#installing-llvm-and-mlir)). Clang also
 needs a copy of the VM's riscv64 headers and libraries. Copy them out of the VM
 and point `RISCV_SYSROOT` at the copy (add the `export` to your shell profile):
 ```bash
