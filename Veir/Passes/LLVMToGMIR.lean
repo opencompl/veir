@@ -27,6 +27,7 @@ namespace Veir
   This lowering differs from the upstream implementation in the following ways:
   - Upstream converts all poison values to undef values; we only have poison but no undef, and
     translate `llvm.mlir.poison` to `g_poison`, which LLVM is introducing to replace undef.
+    `llvm.mlir.undef` becomes `g_freeze` of `g_poison`, which refines it.
   - Some information represented as operation properties (e.g. the icmp condition code) is
     represented as special operands in upstream gMIR. This includes all operands with type `immediate`
     or `unknown` in upstream's llvm/include/llvm/Target/GenericOpcodes.td.
@@ -463,6 +464,24 @@ def lowerPoison : Puddle.Pattern OpCode :=
 
 def g_poison := lowerPoison.compile
 
+/--
+  `llvm.mlir.undef` (integer) -> `gmir.g_freeze` of a `gmir.g_poison`. gMIR has no undef: a frozen
+  poison is one arbitrary but fixed value, which refines undef's fresh arbitrary value at every use.
+  LLVM's IRTranslator instead turns undef into `G_IMPLICIT_DEF`, like poison.
+-/
+def lowerUndef : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let type ← Puddle.MatchProg.type (Attr := IntegerType)
+      let _ ← Puddle.MatchProg.root (.llvm .mlir__undef) #[] #[type]
+      return type)
+    (fun type => do
+      let poison ← Puddle.CreateProg.operation (.gmir .g_poison) #[] #[type]
+      Puddle.CreateProg.operation (.gmir .g_freeze) #[poison.res[0]!] #[type])
+    (fun freezeOp => freezeOp)
+
+def g_undef := lowerUndef.compile
+
 /-- `llvm.mlir.addressof` -> `gmir.g_global_value`. -/
 def lowerAddressof : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -789,7 +808,7 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run, g_fshr.run,
     g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
     g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
-    g_constant.run, g_zero.run, g_poison.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
+    g_constant.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
     .fromLocalRewrite normalizeGEPIndices,
     lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
     g_ptrtoint.run, g_inttoptr.run,
