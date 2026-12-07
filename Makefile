@@ -34,3 +34,10 @@ ctree-tests: build ## also interpret the LLVM tests with the CTree interpreter (
 sqlite: build ## test sqlite3 parsing (expected to fail until fully supported)
 	test -f /tmp/sqlite3.c || (curl -sfL https://sqlite.org/2026/sqlite-amalgamation-3530300.zip -o /tmp/sqlite.zip && unzip -oqj /tmp/sqlite.zip '*/sqlite3.c' -d /tmp && rm /tmp/sqlite.zip)
 	Tools/vcc --emit-mlir /tmp/sqlite3.c -o /dev/null
+
+.PHONY: clean
+clean: ## remove intermediate build products
+	rm -rf .lake/build ExArray/.lake/build lean-ctrees/.lake/build QPFTypes/.lake/build
+	find Test -type d -name Output -prune -exec rm -rf {} +
+	find Test -name .lit_test_times.txt -delete
+	find . -path ./.venv -prune -o -path ./.lake -prune -o -type d -name __pycache__ -prune -exec rm -rf {} +

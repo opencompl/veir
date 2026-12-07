@@ -578,12 +578,10 @@ def resolve_mir_tools() -> dict[str, str] | None:
 def resolve_qemu_runner() -> list[str] | None:
     """Command prefix that runs QEMU_RUNNER locally if qemu-riscv64 is in PATH,
     else in the Lima VM RISCV_VM; None if neither qemu-riscv64 nor limactl is."""
-    if shutil.which("qemu-riscv64"):
-        return ["sh", "-c", riscv_target.QEMU_RUNNER, "sh"]
-    limactl = shutil.which("limactl")
-    if limactl:
-        return [limactl, "shell", riscv_target.RISCV_VM, "sh", "-c", riscv_target.QEMU_RUNNER, "sh"]
-    return None
+    prefix = riscv_target.qemu_runner_prefix()
+    if prefix is None:
+        return None
+    return [*prefix, "sh", "-c", riscv_target.QEMU_RUNNER, "sh"]
 
 
 def after_to_expected(after: str) -> tuple[int, int] | None:

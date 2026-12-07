@@ -17,6 +17,7 @@
   %ashr = "gmir.g_ashr"(%a, %b) : (i32, i32) -> i32
   %inttoptr = "gmir.g_inttoptr"(%c) : (i64) -> !llvm.ptr
   %ptrtoint = "gmir.g_ptrtoint"(%p) : (!llvm.ptr) -> i64
+  %ptr_add = "gmir.g_ptr_add"(%p, %c) : (!llvm.ptr, i64) -> !llvm.ptr
   %bswap = "gmir.g_bswap"(%a) : (i32) -> i32
   %bitreverse = "gmir.g_bitreverse"(%a) : (i32) -> i32
   %saddsat = "gmir.g_saddsat"(%a, %b) : (i32, i32) -> i32
@@ -46,6 +47,8 @@
   %uadde, %uadde_carry = "gmir.g_uadde"(%a, %b, %uaddo_carry) : (i32, i32, i1) -> (i32, i1)
   %usubo, %usubo_borrow = "gmir.g_usubo"(%a, %b) : (i32, i32) -> (i32, i1)
   %usube, %usube_borrow = "gmir.g_usube"(%a, %b, %usubo_borrow) : (i32, i32, i1) -> (i32, i1)
+  %umulo, %umulo_overflow = "gmir.g_umulo"(%a, %b) : (i32, i32) -> (i32, i1)
+  %smulo, %smulo_overflow = "gmir.g_smulo"(%a, %b) : (i32, i32) -> (i32, i1)
   %fshl = "gmir.g_fshl"(%a, %b, %c) : (i32, i32, i64) -> i32
   %rotl = "gmir.g_rotl"(%a, %d) : (i32, i8) -> i32
 }) : () -> ()
@@ -94,5 +97,7 @@
 // CHECK: "gmir.g_uadde"(%{{.*}}, %{{.*}}, %{{.*}}) : (i32, i32, i1) -> (i32, i1)
 // CHECK: "gmir.g_usubo"(%{{.*}}, %{{.*}}) : (i32, i32) -> (i32, i1)
 // CHECK: "gmir.g_usube"(%{{.*}}, %{{.*}}, %{{.*}}) : (i32, i32, i1) -> (i32, i1)
+// CHECK: "gmir.g_umulo"(%{{.*}}, %{{.*}}) : (i32, i32) -> (i32, i1)
+// CHECK: "gmir.g_smulo"(%{{.*}}, %{{.*}}) : (i32, i32) -> (i32, i1)
 // CHECK: "gmir.g_fshl"(%{{.*}}, %{{.*}}, %{{.*}}) : (i32, i32, i64) -> i32
 // CHECK: "gmir.g_rotl"(%{{.*}}, %{{.*}}) : (i32, i8) -> i32

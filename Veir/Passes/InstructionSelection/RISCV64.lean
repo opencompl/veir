@@ -807,8 +807,9 @@ def gmirFreeze : Puddle.CompiledPattern OpCode := gmirFreeze_pattern.compile
 
 /-! # Memory intrinsics -/
 
-/-- A constant-length `memcpy`/`memset` is expanded inline only if it takes at most this
-  many stores, as with LLVM's RISC-V `MaxStoresPerMemcpy`/`MaxStoresPerMemset`. -/
+/-- A constant-length `memcpy`/`memmove`/`memset` is expanded inline only if it takes at
+  most this many stores, as with LLVM's RISC-V `MaxStoresPerMemcpy`/`MaxStoresPerMemmove`/
+  `MaxStoresPerMemset`. -/
 def memMaxStores : Nat := 8
 
 /-- The `llvm.align` attribute of argument `i` of a memory intrinsic, or 1 if absent. -/
@@ -842,19 +843,20 @@ def memIntrinsicAccesses? (ctx : IRContext OpCode) (isMemset : Bool)
   guard (accesses.size ≤ memMaxStores)
   return accesses
 
-/-- Lower a memcpy/memset that cannot be expanded inline to its C library call. -/
-def memIntrinsicCallPattern (isMemset : Bool) : Pattern OpCode :=
+/-- Lower a memory intrinsic that cannot be expanded inline to its C library call. -/
+def memIntrinsicCallPattern (opType : Llvm) : Pattern OpCode :=
+  let isMemset := opType = .intr__memset
   Pattern.Builder
     (do
       let dst ← MatchProg.value (← MatchProg.type (Attr := TypeAttr))
       let src ← MatchProg.value (← MatchProg.type (Attr := TypeAttr))
       let len ← MatchProg.value (← MatchProg.type (Attr := TypeAttr))
-      let root ← MatchProg.root
-          (.llvm (if isMemset then .intr__memset else .intr__memcpy)) #[dst, src, len] #[]
+      let root ← MatchProg.root (.llvm opType) #[dst, src, len] #[]
       let () ← MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op => do
-        let props : LLVMMemIntrinsicProperties :=
-          if isMemset then op.getProperties! ctx Llvm.intr__memset
-          else op.getProperties! ctx Llvm.intr__memcpy
+        let props : LLVMMemIntrinsicProperties := match opType with
+          | .intr__memset => op.getProperties! ctx Llvm.intr__memset
+          | .intr__memmove => op.getProperties! ctx Llvm.intr__memmove
+          | _ => op.getProperties! ctx Llvm.intr__memcpy
         guard (memIntrinsicAccesses? ctx isMemset props (op.getOperand! ctx 2)).isNone
       return (dst, src, len))
     (fun (dst, src, len) => do
@@ -867,31 +869,38 @@ def memIntrinsicCallPattern (isMemset : Bool) : Pattern OpCode :=
           pure ext.res[0]!
         else pure srcCast.res[0]!
       let lenCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[len] #[regType]
-      let callee : FlatSymbolRefAttr := ⟨if isMemset then "@memset" else "@memcpy"⟩
+      let callee : FlatSymbolRefAttr := ⟨match opType with
+        | .intr__memset => "@memset"
+        | .intr__memmove => "@memmove"
+        | _ => "@memcpy"⟩
       CreateProg.operation (.riscv_cf .call) #[dstCast.res[0]!, srcReg, lenCast.res[0]!] #[]
         (.inl (RISCVCallProperties.mk (some callee))))
     (fun call => call)
 
 def memIntrinsicCalls : Array (CompiledPattern OpCode) :=
-  #[memIntrinsicCallPattern false, memIntrinsicCallPattern true].map (·.compile)
+  #[.intr__memcpy, .intr__memset, .intr__memmove].map (memIntrinsicCallPattern · |>.compile)
 
-/-- Expand a constant-length memcpy/memset into at most memMaxStores aligned accesses. -/
+/-- Expand a constant-length memcpy/memmove/memset into at most memMaxStores aligned
+  accesses. A memmove does all its loads before any store, so overlap is harmless. -/
 def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
-  let isMemset := op.getOpType! ctx.raw = Llvm.intr__memset
-  if !isMemset && op.getOpType! ctx.raw ≠ Llvm.intr__memcpy then return (ctx, none)
+  let opType := op.getOpType! ctx.raw
+  let isMemset := opType = Llvm.intr__memset
+  let isMemmove := opType = Llvm.intr__memmove
+  if !isMemset && !isMemmove && opType ≠ Llvm.intr__memcpy then return (ctx, none)
   let props : LLVMMemIntrinsicProperties :=
     if isMemset then op.getProperties! ctx.raw Llvm.intr__memset
+    else if isMemmove then op.getProperties! ctx.raw Llvm.intr__memmove
     else op.getProperties! ctx.raw Llvm.intr__memcpy
   let operands := op.getOperands! ctx.raw
-  /- src is the source pointer of a memcpy and the fill byte of a memset. -/
+  /- src is the source pointer of a memcpy/memmove and the fill byte of a memset. -/
   let (dst, src, len) := (operands[0]!, operands[1]!, operands[2]!)
   let some accesses := memIntrinsicAccesses? ctx.raw isMemset props len | return (ctx, none)
   let (ctx, dstCast) ← castToRegLocal ctx dst
   let dstReg := dstCast.getResult 0
   let mut ctx := ctx
   let mut ops := #[dstCast]
-  /- The source register of a `memcpy`; the value to store for a `memset`. Narrower stores
+  /- The source register of a `memcpy`/`memmove`; the value to store for a `memset`. Narrower stores
      take the low bits of the 64-bit splat of the fill byte. -/
   let mut srcReg := dstReg
   if isMemset && !accesses.all (·.2 = 1) then
@@ -909,6 +918,17 @@ def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
   else
     let (ctx', srcCast) ← castToRegLocal ctx src
     ctx := ctx'; ops := ops.push srcCast; srcReg := srcCast.getResult 0
+  if isMemmove then
+    let mut vals := #[]
+    for (offset, width) in accesses do
+      let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
+      let (ctx', ld) ← createLoadLocal ctx width srcReg memProps
+      ctx := ctx'; ops := ops.push ld; vals := vals.push (ld.getResult 0)
+    for (offset, width) in accesses, val in vals do
+      let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
+      let (ctx', st) ← createStoreLocal ctx width val dstReg memProps
+      ctx := ctx'; ops := ops.push st
+    return (ctx, some (ops, #[]))
   for (offset, width) in accesses do
     let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
     let mut val := srcReg
@@ -919,7 +939,8 @@ def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
     ctx := ctx'; ops := ops.push st
   return (ctx, some (ops, #[]))
 
-/-- llvm.intr.memcpy / llvm.intr.memset -> loads and stores, or a libcall. -/
+/-- llvm.intr.memcpy / llvm.intr.memmove / llvm.intr.memset -> loads and stores, or a
+  libcall. -/
 def memIntrinsic : RewritePattern OpCode :=
   .GreedyRewritePattern <| memIntrinsicCalls.map (·.run) ++
     #[.fromLocalRewrite memIntrinsicInline_local]
@@ -1015,7 +1036,7 @@ def matchLegal (opcode : GMIR) (type : Handle OpCode .type)
 /--
   gmir.g_load -> riscv.ld / riscv.lw / riscv.lh / riscv.lbu, for a legal `width`-byte load.
   Its high bits are unspecified, so a sign- or zero-extending load refines it
-  (see `gmir_load_refinement`).
+  (see `gmir_load_refinement`). This includes the legal 1-bit (`i1`) load, which reads one byte.
 -/
 def gmirLoad_pattern (mode : AddrMode) (width : Nat) (riscvOp : Riscv)
     (h : propertiesOf (OpCode.riscv riscvOp) = RISCVMemProperties := by rfl) :
@@ -1023,7 +1044,7 @@ def gmirLoad_pattern (mode : AddrMode) (width : Nat) (riscvOp : Riscv)
   lowerLoadOf (.gmir .g_load) (·.volatile_) (mode := mode) (riscvOp := riscvOp) (h := h)
     fun resType addrType mmo => do
       matchLegal .g_load resType mmo (type₁ := addrType)
-      MatchProg.matchNative mmo fun mmo => mmo.size.toNat = 8 * width
+      MatchProg.matchNative mmo fun mmo => (mmo.size.toNat + 7) / 8 = width
 
 /--
   The `gmirLoad_pattern`s. A widened `g_load` is an any-extending load, which LLVM selects as `lbu`,
@@ -1458,6 +1479,45 @@ def lowerBinaryImm (srcOp : OpCode) (riscvOp : Riscv)
 def gmirAddi_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir .g_add) .addi rfl (-2048) 2047 (guard := matchLegal .g_add)
 
+/--
+  `gmir.g_ptr_add` -> `riscv.add`, as LLVM selects the `G_ADD` that `preISelLower` makes of it.
+  TODO: Prove that `add`, `addi` and `sh{1,2,3}add` refine `g_ptr_add`, and that loads and stores
+  may fold its constant offset.
+-/
+def gmirPtrAdd_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := TypeAttr)
+      let base ← MatchProg.value ptrType
+      let offset ← MatchProg.value offsetType
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, offset] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      return (ptrType, base, offset))
+    (fun (ptrType, base, offset) => createRegOp ptrType #[base, offset] .add (.inl ()))
+    (fun castBackOp => castBackOp)
+
+/-- `gmir.g_ptr_add` with a simm12 constant offset -> `riscv.addi`, as `gmirAddi`. -/
+def gmirPtrAddi_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
+      let base ← MatchProg.value ptrType
+      let constant ← MatchProg.operation (.gmir .g_constant) #[] #[offsetType]
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, constant.res[0]!] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      MatchProg.matchNative constant.properties fun constant =>
+        let imm := constant.bits.toInt
+        imm ≥ -2048 && imm ≤ 2047
+      return (ptrType, base, constant.properties))
+    (fun (ptrType, base, constProps) => do
+      let immProps ← CreateProg.applyNative
+          (Outputs := Handle OpCode (.prop (.riscv .addi))) constProps fun constant =>
+        some (mkRISCVImm constant.bits.toInt)
+      createRegOp ptrType #[base] .addi (.inr immProps))
+    (fun castBackOp => castBackOp)
+
 /-- `gmir.g_and` (`i64`) with a simm12 constant rhs -> `riscv.andi`. -/
 def gmirAndi_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir .g_and) .andi rfl (-2048) 2047 (guard := matchLegal .g_and)
@@ -1525,6 +1585,8 @@ def gmirRiscvSraiw_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir_riscv .g_sraw) .sraiw rfl 0 31
 
 def gmirAddi : Puddle.CompiledPattern OpCode := gmirAddi_pattern.compile
+def gmirPtrAdd : Puddle.CompiledPattern OpCode := gmirPtrAdd_pattern.compile
+def gmirPtrAddi : Puddle.CompiledPattern OpCode := gmirPtrAddi_pattern.compile
 def gmirAndi : Puddle.CompiledPattern OpCode := gmirAndi_pattern.compile
 def gmirZexth : Puddle.CompiledPattern OpCode := gmirZexth_pattern.compile
 def gmirZextw : Puddle.CompiledPattern OpCode := gmirZextw_pattern.compile
@@ -1738,6 +1800,26 @@ def gmirCpopw_pattern (masked : Bool) : Pattern OpCode :=
     (fun (type, x) => createRegOp type #[x] .cpopw (.inl ()))
     (fun castBackOp => castBackOp)
 
+/--
+  `gmir.g_ptr_add b, (g_shl i, k)` -> `riscv.sh{k}add i, b` for `k` ∈ {1, 2, 3}, as LLVM's Zba
+  pattern `(add (shl x, k), y)`.
+-/
+def gmirPtrShAdd_pattern (k : Nat) (riscvOp : Riscv) (props : propertiesOf (OpCode.riscv riscvOp)) :
+    Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType) (·.bitwidth = 64)
+      let base ← MatchProg.value ptrType
+      let index ← MatchProg.value offsetType
+      let amount ← matchConstant64 offsetType (.ofNat 64 k)
+      let shl ← MatchProg.operation (.gmir .g_shl) #[index, amount.res[0]!] #[offsetType]
+      let root ← MatchProg.root (.gmir .g_ptr_add) #[base, shl.res[0]!] #[ptrType]
+      matchLegal .g_ptr_add ptrType root.properties (type₁ := offsetType)
+      return (ptrType, base, index))
+    (fun (ptrType, base, index) => createRegOp ptrType #[index, base] riscvOp (.inl props))
+    (fun castBackOp => castBackOp)
+
 /-- The composed patterns, in the order they are tried. -/
 def gmirComposed : Array (Puddle.CompiledPattern OpCode) :=
   let binopNot := #[false, true].flatMap fun notLhs =>
@@ -1745,8 +1827,10 @@ def gmirComposed : Array (Puddle.CompiledPattern OpCode) :=
       gmirBinopNot_pattern .g_xor .xnor () notLhs]
   let zext32 := #[false, true].flatMap fun masked =>
     #[gmirSlliuw_pattern masked, gmirCpopw_pattern masked]
+  let shAdd := #[gmirPtrShAdd_pattern 1 .sh1add (), gmirPtrShAdd_pattern 2 .sh2add (),
+    gmirPtrShAdd_pattern 3 .sh3add ()]
   (binopNot ++ (List.range 8).toArray.map gmirOrcb_pattern ++ #[gmirBexti_pattern] ++
-    zext32).map (·.compile)
+    zext32 ++ shAdd).map (·.compile)
 
 /-- `gmir.g_mul` (`i64`) -> `riscv.mul`. -/
 def gmirMul_pattern : Pattern OpCode :=
@@ -2126,7 +2210,7 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     fshlConst64.run, fshlConst32.run, fshrConst64.run, fshrConst32.run,
     fshlConst32Trunc.run, fshrConst32Trunc.run,
     gmirAddi.run, gmirAndi.run, gmirOri.run, gmirXori.run, gmirSlli.run, gmirSrli.run, gmirSrai.run,
-    gmirZexth.run, gmirZextw.run,
+    gmirZexth.run, gmirZextw.run, gmirPtrAddi.run,
     gmirRiscvAddiw.run, gmirRiscvSlliw.run, gmirRiscvSrliw.run, gmirRiscvSraiw.run,
     gmirBseti.run, gmirBinvi.run, gmirBclri.run] ++ gmirSlti.map (·.run)
   let ctx ← match RewritePattern.applyToFunctions early ctx op with
@@ -2144,7 +2228,7 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     gmirStore.map (·.run) ++ #[
     fshl64.run, fshl32.run, fshr64.run, fshr32.run, fshlGeneral64.run, fshlGeneral32.run, fshrGeneral64.run, fshrGeneral32.run,
     gmirPoison.run, gmirFreeze.run,
-    gmirAdd.run, gmirSub.run, gmirTrunc.run, gmirAnyextOfReg.run, gmirAnyext.run, gmirPtrToInt.run, gmirIntToPtr.run, gmirShl.run, gmirLshr.run, gmirAshr.run,
+    gmirAdd.run, gmirPtrAdd.run, gmirSub.run, gmirTrunc.run, gmirAnyextOfReg.run, gmirAnyext.run, gmirPtrToInt.run, gmirIntToPtr.run, gmirShl.run, gmirLshr.run, gmirAshr.run,
     gmirAnd.run, gmirOr.run, gmirXor.run,
     gmirMul.run, gmirSmulh.run, gmirUmulh.run, gmirSdiv.run, gmirUdiv.run, gmirSrem.run, gmirUrem.run,
     gmirRiscvAddw.run, gmirRiscvSubw.run, gmirRiscvMulw.run,

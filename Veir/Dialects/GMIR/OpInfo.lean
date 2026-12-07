@@ -47,6 +47,7 @@ inductive GMIR where
 | g_constant
 | g_inttoptr
 | g_ptrtoint
+| g_ptr_add
 | g_bswap
 | g_bitreverse
 | g_brev8
@@ -80,6 +81,8 @@ inductive GMIR where
 | g_usube
 | g_saddo
 | g_ssubo
+| g_umulo
+| g_smulo
 | g_fshl
 | g_fshr
 | g_rotl
@@ -103,12 +106,12 @@ def GMIR.propertiesOf : GMIR → Type
   | .g_brcond => GMIRBrCondProperties
   | .g_select | .g_anyext | .g_sext
   | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
   | .g_smulh | .g_umulh
   | .g_merge_values | .g_unmerge_values | .g_br
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
+  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo | .g_umulo | .g_smulo
   | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop
   | .g_fshl | .g_fshr | .g_rotl | .g_rotr | .g_poison | .g_freeze => Unit
 
@@ -129,12 +132,12 @@ def GMIR.fromAttrDict
   case g_brcond => exact GMIRBrCondProperties.fromAttrDict attrDict
   case g_select | g_anyext | g_sext
      | g_and | g_xor | g_srem | g_urem
-     | g_inttoptr | g_ptrtoint | g_bswap | g_bitreverse | g_brev8
+     | g_inttoptr | g_ptrtoint | g_ptr_add | g_bswap | g_bitreverse | g_brev8
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_sshlsat | g_ushlsat
      | g_smin | g_smax | g_umin | g_umax | g_scmp | g_ucmp | g_abs
      | g_smulh | g_umulh
      | g_merge_values | g_unmerge_values | g_br
-     | g_uaddo | g_uadde | g_usubo | g_usube | g_saddo | g_ssubo
+     | g_uaddo | g_uadde | g_usubo | g_usube | g_saddo | g_ssubo | g_umulo | g_smulo
      | g_ctlz | g_cttz | g_ctlz_zero_poison | g_cttz_zero_poison | g_ctpop
      | g_fshl | g_fshr | g_rotl | g_rotr | g_poison | g_freeze => exact .ok ()
 
@@ -157,11 +160,11 @@ def GMIR.toAttrDict
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
   | .g_select | .g_anyext | .g_sext
   | .g_and | .g_xor | .g_srem | .g_urem
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs | .g_br
   | .g_smulh | .g_umulh
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
+  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo | .g_umulo | .g_smulo
   | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop
   | .g_fshl | .g_fshr | .g_rotl | .g_rotr | .g_poison | .g_freeze
   | .g_merge_values | .g_unmerge_values => {}
@@ -226,7 +229,7 @@ def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_smulh | .g_umulh =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 0, .type 0] }
-  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr =>
+  | .g_shl | .g_lshr | .g_ashr | .g_sshlsat | .g_ushlsat | .g_rotl | .g_rotr | .g_ptr_add =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 0, .type 1] }
   | .g_fshl | .g_fshr =>
@@ -269,7 +272,7 @@ def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_brcond =>
     { outOperandList := #[]
       inOperandList := #[.type 0] }
-  | .g_uaddo | .g_usubo | .g_saddo | .g_ssubo =>
+  | .g_uaddo | .g_usubo | .g_saddo | .g_ssubo | .g_umulo | .g_smulo =>
     { outOperandList := #[.type 0, .type 1]
       inOperandList := #[.type 0, .type 0] }
   | .g_uadde | .g_usube =>
@@ -576,6 +579,9 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let some resType := resultTypes[0]? | none
     let .integerType resBw := resType.val | none
     if resBw.bitwidth = 64 then return (#[.int 64 val.toInt], mem, none) else .fail none
+  | .g_ptr_add => do
+    let [.addr ptr, .int 64 offset] := operands.toList | none
+    return (#[.addr (Data.GMIR.ptrAdd ptr offset)], mem, none)
   | .g_load => do
     let [.addr addr] := operands.toList | none
     let [type] := resultTypes.toList | none
@@ -668,6 +674,18 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let rhs := rhs.cast (by simp at h; exact h)
     return (#[.int bw (Data.LLVM.Int.sub lhs rhs), .int 1 (Data.LLVM.Int.ssubOverflowFlag lhs rhs)],
       mem, none)
+  | .g_umulo => do
+    let [.int bw lhs, .int bw' rhs] := operands.toList | none
+    if h : bw' ≠ bw then none else
+    let rhs := rhs.cast (by simp at h; exact h)
+    return (#[.int bw (Data.LLVM.Int.mul lhs rhs), .int 1 (Data.LLVM.Int.umulOverflowFlag lhs rhs)],
+      mem, none)
+  | .g_smulo => do
+    let [.int bw lhs, .int bw' rhs] := operands.toList | none
+    if h : bw' ≠ bw then none else
+    let rhs := rhs.cast (by simp at h; exact h)
+    return (#[.int bw (Data.LLVM.Int.mul lhs rhs), .int 1 (Data.LLVM.Int.smulOverflowFlag lhs rhs)],
+      mem, none)
   | .g_fshl => do
     let [.int bw x, .int bw' y, .int _ z] := operands.toList | none
     if h : bw' ≠ bw then none else
@@ -711,8 +729,8 @@ private def OperationPtr.verifyGMIRSextInReg {OpInfo : Type} [IsOpCode OpInfo]
 
 /--
 Verifies that the memory operand of a `g_load` or `g_store` of a value of type `type` has a
-power-of-two alignment, and a `size` that is a positive multiple of 8 and at most the width of the
-value, or equal to it for a pointer.
+power-of-two alignment, and a `size` that is a positive multiple of 8 or 1 (the 1 bit of an `i1`
+access, as in LLVM), and at most the width of the value, or equal to it for a pointer.
 -/
 private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
     (instrName : String) : Except String PUnit := do
@@ -721,8 +739,8 @@ private def MachineMemOperand.verify (mmo : MachineMemOperand) (type : TypeAttr)
     throw s!"{instrName}: Expected 'alignment' to be a power of two, but got {alignment}"
   let some width := Attribute.bitwidthOfType type.val | pure ()
   let size := mmo.size.toNat
-  if size = 0 ∨ size % 8 ≠ 0 then
-    throw s!"{instrName}: Expected 'size' to be a positive multiple of 8, but got {size}"
+  if size ≠ 1 ∧ (size = 0 ∨ size % 8 ≠ 0) then
+    throw s!"{instrName}: Expected 'size' to be 1 or a positive multiple of 8, but got {size}"
   if width < size then
     throw s!"{instrName}: Expected 'size' to be at most the value width {width}, but got {size}"
   if type.val matches .llvmPointerType _ then
@@ -832,6 +850,16 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       "gmir.g_ptrtoint: Expected operand 0 to have !llvm.ptr type"
     ((opPtr.getResult 0).getType! ctx.raw).verifyIntegerType
       "gmir.g_ptrtoint: Expected result to have integer type"
+  | .g_ptr_add =>
+    opPtr.checkIsNonNullIntegerType ctx opIn
+    ((opPtr.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+      "gmir.g_ptr_add: Expected operand 0 to have !llvm.ptr type"
+    -- As in LLVM, the offset has the index width of the pointer.
+    let offsetType := (opPtr.getOperand! ctx.raw 1).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 64) then
+      throw s!"gmir.g_ptr_add: Expected operand 1 to have type i64, but got {offsetType}"
+    ((opPtr.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+      "gmir.g_ptr_add: Expected result to have !llvm.ptr type"
   | .g_sext_inreg =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
@@ -880,7 +908,7 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       "gmir.g_brcond: Expected the condition to have integer type"
     let sizes := (opPtr.getProperties! ctx.raw GMIR.g_brcond).operandSegmentSizes
     opPtr.verifyCondBranchOperandSegmentSizes ctx opIn sizes 1
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo =>
+  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo | .g_umulo | .g_smulo =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyGMIRIntegerTypes ctx opIn
     -- The carry-in of `g_uadde`/`g_usube` has the type of the carry out (type group 1).
@@ -893,13 +921,13 @@ def GMIR.propagatesPoison : GMIR → Bool
   | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
   | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
-  | .g_inttoptr | .g_ptrtoint | .g_bswap | .g_bitreverse | .g_brev8
+  | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
   | .g_smin | .g_smax | .g_umin | .g_umax | .g_scmp | .g_ucmp | .g_abs
   | .g_smulh | .g_umulh
   | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison | .g_ctpop | .g_sext_inreg
   | .g_merge_values | .g_unmerge_values
-  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo
+  | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo | .g_umulo | .g_smulo
   | .g_fshl | .g_fshr | .g_rotl | .g_rotr => true
   -- Poison on the arm that `g_select` does not select does not reach its result.
   | .g_select | .g_constant | .g_poison | .g_freeze | .g_global_value | .g_load | .g_store | .g_br
@@ -920,7 +948,7 @@ def GMIR.isCommutative : GMIR → Bool
   | .g_add | .g_mul | .g_and | .g_or | .g_xor
   | .g_smulh | .g_umulh
   | .g_smin | .g_smax | .g_umin | .g_umax
-  | .g_uaddsat | .g_saddsat | .g_uaddo | .g_saddo => true
+  | .g_uaddsat | .g_saddsat | .g_uaddo | .g_saddo | .g_umulo | .g_smulo => true
   | _ => false
 
 def GMIR.isConstantLike : GMIR → Bool

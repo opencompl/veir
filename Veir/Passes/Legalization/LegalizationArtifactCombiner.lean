@@ -22,12 +22,13 @@ open Puddle
 Matches `extOpcode (g_trunc x)` where the type of `x` and the result type satisfy `relation`.
 Returns `x`, the truncated type and the result type.
 -/
-def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType → Bool) :
+def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType → Bool)
+    (truncPred : NswNuwProperties → Bool := fun _ => true) :
     MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) := do
   let srcType ← MatchProg.type (Attr := IntegerType)
   let x ← MatchProg.value srcType
   let narrowType ← MatchProg.type (Attr := IntegerType)
-  let trunc ← MatchProg.operation (.gmir .g_trunc) #[x] #[narrowType]
+  let trunc ← MatchProg.operation (.gmir .g_trunc) #[x] #[narrowType] truncPred
   let type ← MatchProg.type (Attr := IntegerType)
   MatchProg.matchNative (srcType, type) fun (srcType, type) =>
     match srcType.val, type.val with
@@ -39,6 +40,17 @@ def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType �
 /-- Combines `g_anyext (g_trunc x)` to `x` when both have the same type. -/
 def combineAnyExtOfTruncSame : Pattern OpCode :=
   Pattern.Builder (matchExtOfTrunc .g_anyext (· = ·)) pure (fun (x, _, _) => x)
+
+/--
+Combines `g_sext (g_trunc nsw x)` (`g_zext (g_trunc nuw x)` when `signed` is false) to `x`
+when the extension restores its type. The truncation is poison if the corresponding
+extension would not recover `x`, so replacing the round trip by `x` is a refinement.
+-/
+def combineExtOfTruncNoWrap (signed : Bool) : Pattern OpCode :=
+  Pattern.Builder
+    (matchExtOfTrunc (if signed then .g_sext else .g_zext) (· = ·)
+      (fun props => if signed then props.nsw else props.nuw))
+    pure (fun (x, _, _) => x)
 
 /--
 Combines `g_anyext (g_trunc x)` to `castOpcode x` when the type of `x` and the result type satisfy
@@ -207,11 +219,13 @@ def tryCombineInstruction : GMIR → List (Pattern OpCode)
       combineAnyExtOfTruncToCast .g_anyext (·.bitwidth < ·.bitwidth),
       combineAnyExtOfAnyExt]
   | .g_zext => [
+      combineExtOfTruncNoWrap false,
       combineZExtOfTruncOfICmp,
       combineExtOfTruncOfConstant false,
       combineZExtOfTrunc false,
       combineZExtOfTrunc true]
-  | .g_sext => [combineExtOfTruncOfConstant true, combineSExtOfTrunc false, combineSExtOfTrunc true]
+  | .g_sext => [combineExtOfTruncNoWrap true,
+      combineExtOfTruncOfConstant true, combineSExtOfTrunc false, combineSExtOfTrunc true]
   | .g_trunc => [combineTruncOfTrunc]
   | .g_unmerge_values => [combineUnmergeOfMerge]
   | _ => []

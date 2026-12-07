@@ -36,7 +36,7 @@
 // CHECK: "riscv_cf.func"() <{"function_type" = () -> !riscv.reg, "sym_name" = "main"}> ({
 // CHECK: "riscv_cf.return"(%{{.*}}) : (!riscv.reg) -> ()
 // EXEC: Program output: #[0x000000000000002a#64]
-// MIR: define i64 @pair(i64 %a0, i64 %a1)
+// MIR: define internal i64 @pair(i64 %a0, i64 %a1)
 // MIR: define i64 @caller(i64 %a0)
 // MIR: define i64 @void()
 // MIR: define i64 @main()
