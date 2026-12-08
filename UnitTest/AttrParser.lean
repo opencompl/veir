@@ -157,14 +157,36 @@ macro "#assert " e:term : command =>
 
 /-! ## Vector types -/
 
-#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32))
-#assert expectSuccessType "vector<2x4xf64>" (VectorType.mk #[2, 4] FloatType.f64)
-#assert expectSuccessType "vector<2 x 4 x i32>" (VectorType.mk #[2, 4] (IntegerType.signless 32))
-#assert expectSuccessType "vector<i32>" (VectorType.mk #[] (IntegerType.signless 32))
-#assert expectSuccessAttr "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32))
-#assert ToString.toString (VectorType.mk #[2, 4] (IntegerType.signless 32) : VectorType) ==
+#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert expectSuccessType "vector<2x4xf64>" (VectorType.mk #[2, 4] FloatType.f64 #[])
+#assert expectSuccessType "vector<2 x 4 x i32>" (VectorType.mk #[2, 4] (IntegerType.signless 32) #[])
+#assert expectSuccessType "vector<i32>" (VectorType.mk #[] (IntegerType.signless 32) #[])
+#assert expectSuccessAttr "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert ToString.toString (VectorType.mk #[2, 4] (IntegerType.signless 32) #[] : VectorType) ==
   "vector<2x4xi32>"
-#assert ToString.toString (VectorType.mk #[] (IntegerType.signless 32) : VectorType) == "vector<i32>"
+#assert ToString.toString (VectorType.mk #[] (IntegerType.signless 32) #[] : VectorType) == "vector<i32>"
+
+/-! ### Scalable vectors -/
+
+#assert expectSuccessType "vector<[4]xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[true])
+#assert expectSuccessType "vector<[ 4 ] x i32>"
+  (VectorType.mk #[4] (IntegerType.signless 32) #[true])
+#assert expectSuccessType "vector<2x[4]xi8>"
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[false, true])
+#assert expectSuccessType "vector<[2]x[4]xi8>"
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[true, true])
+-- A fixed-size vector has no scalable-dimension flags at all.
+#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert ToString.toString (VectorType.mk #[4] (IntegerType.signless 32) #[true] : VectorType) ==
+  "vector<[4]xi32>"
+#assert ToString.toString
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[false, true] : VectorType) == "vector<2x[4]xi8>"
+#assert (VectorType.mk #[4] (IntegerType.signless 32) #[true] : VectorType) !=
+  VectorType.mk #[4] (IntegerType.signless 32) #[]
+#assert expectErrorType "vector<[4xi32>" "Expected punctuation ']'" (some 9)
+#assert expectErrorType "vector<[]xi32>" "expected a scalable dimension size" (some 8)
+#assert expectErrorType "vector<[0]xi32>" "0 is not a supported dimension" (some 8)
+#assert expectErrorType "tensor<[4]xi32>" "tensor element type expected" (some 7)
 #assert expectErrorType "vector<4x>" "vector element type expected" (some 9)
 #assert expectErrorType "vector<0xi32>" "0 is not a supported dimension" (some 7)
 #assert expectErrorType "vector<0x32xi32>" "0 is not a supported dimension" (some 7)
@@ -640,7 +662,8 @@ macro "#assert " e:term : command =>
 #assert expectSuccessType "!llvm.struct<(foo<1>, i32)>"
   ⟨UnregisteredAttr.mk "!llvm.struct<(foo<1>, i32)>" true none, by grind⟩
 #assert expectSuccessType "!llvm.struct<(vector<[4]xi32>)>"
-  ⟨UnregisteredAttr.mk "!llvm.struct<(vector<[4]xi32>)>" true none, by grind⟩
+  (LLVM.StructType.mk none false
+    #[(VectorType.mk #[4] (IntegerType.signless 32) #[true] : Attribute)])
 #assert expectSuccessType "!llvm.array<2 x struct<\"s\", packed (i8, foo<1>)>>"
   (LLVM.ArrayType.mk 2
     (UnregisteredAttr.mk "!llvm.struct<\"s\", packed (i8, foo<1>)>" true none : Attribute))

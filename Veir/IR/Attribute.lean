@@ -638,11 +638,17 @@ end Seq
 mutual
 
 /--
-  A builtin fixed-size vector type.
+  A builtin vector type, fixed-size or scalable.
 
   The shape contains one entry per dimension, and `elementType` is expected to
   be a valid vector element type. For example, `vector<2x4xi32>` is represented
   by shape `#[2, 4]` and element type `i32`.
+
+  `scalableDims` marks the scalable dimensions, whose size is the shape entry
+  multiplied by the runtime constant `vscale`: `vector<[4]xi32>` has shape
+  `#[4]` and scalable dimensions `#[true]`. To keep the representation unique,
+  `scalableDims` is empty when no dimension is scalable, and has one entry per
+  dimension otherwise.
 
   The element-type invariant is not proof-enforced in VeIR; MLIR enforces it
   through `VectorElementTypeInterface`.
@@ -650,6 +656,7 @@ mutual
 structure VectorType where
   shape : Array Nat
   elementType : Attribute
+  scalableDims : Array Bool := #[]
 
 /--
   A builtin ranked tensor type with a static shape.
@@ -1230,9 +1237,15 @@ instance : ToString Seq.FirMemType where
       | none => ""
     s!"!seq.firmem<{type.depth} x {type.width}{mask}>"
 
-/-- Print a shaped type such as `vector<2x4xi32>` or `tensor<f32>`. -/
-def shapedTypeToString (keyword : String) (shape : Array Nat) (elementType : String) : String :=
-  let shape := String.intercalate "x" (shape.toList.map ToString.toString)
+/--
+  Print a shaped type such as `vector<2x4xi32>` or `tensor<f32>`. The dimensions
+  flagged in `scalableDims` are printed in brackets, as in `vector<[4]xi32>`.
+-/
+def shapedTypeToString (keyword : String) (shape : Array Nat) (elementType : String)
+    (scalableDims : Array Bool := #[]) : String :=
+  let dims := shape.toList.zipIdx.map fun (dim, i) =>
+    if scalableDims.getD i false then s!"[{dim}]" else ToString.toString dim
+  let shape := String.intercalate "x" dims
   let shape := if shape.isEmpty then "" else shape ++ "x"
   s!"{keyword}<{shape}{elementType}>"
 
@@ -1244,7 +1257,7 @@ instance : ToString SMT.SortType where
 mutual
 
 partial def VectorType.toString (type : VectorType) : String :=
-  shapedTypeToString "vector" type.shape (Attribute.toString type.elementType)
+  shapedTypeToString "vector" type.shape (Attribute.toString type.elementType) type.scalableDims
 
 partial def TensorType.toString (type : TensorType) : String :=
   shapedTypeToString "tensor" type.shape (Attribute.toString type.elementType)
@@ -1689,7 +1702,7 @@ private def IsAttr.decEqAgainst [IsAttr Attr]
 
 mutual
 def VectorType.decEq (type1 type2 : VectorType) : Decidable (type1 = type2) :=
-  if hshape : type1.shape = type2.shape then
+  if hshape : type1.shape = type2.shape ∧ type1.scalableDims = type2.scalableDims then
     match Attribute.decEq type1.elementType type2.elementType with
     | isTrue _ => isTrue (by grind [cases VectorType])
     | isFalse _ => isFalse (by grind)
@@ -2057,7 +2070,9 @@ def bitwidthOfType (type : Attribute) : Option Nat :=
   match type with
   | .integerType { bitwidth, .. } | .byteType { bitwidth } => some bitwidth
   | .floatType type => some type.bitwidth
-  | .vectorType { shape, elementType } => do
+  | .vectorType { shape, elementType, scalableDims } => do
+      /- A scalable vector has no size known at compile time. -/
+      if scalableDims.any id then none
       let elementBitwidth ← bitwidthOfType elementType
       some (shape.foldl (· * ·) elementBitwidth)
   | .llvmPointerType _ => some 64
@@ -2162,6 +2177,14 @@ end Attribute
 /-- Whether `type` may be a vector element type. Unlike MLIR, only tensors are rejected. -/
 def VectorType.isValidElementType (type : Attribute) : Bool :=
   !(type matches .tensorType _)
+
+/-- Whether any dimension of the vector is scalable, as in `vector<[4]xi32>`. -/
+def VectorType.isScalable (type : VectorType) : Bool :=
+  type.scalableDims.any id
+
+/-- Whether dimension `i` of the vector is scalable. -/
+def VectorType.isScalableDim (type : VectorType) (i : Nat) : Bool :=
+  type.scalableDims.getD i false
 
 /-- Whether `type` may be a tensor element type. As in MLIR, tensors and functions are not. -/
 def TensorType.isValidElementType (type : Attribute) : Bool :=
