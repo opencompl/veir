@@ -694,6 +694,8 @@ def RuntimeValue.storedType : RuntimeValue → Option Attribute
   | .int bw _ => some (.integerType (IntegerType.signless bw))
   | .byte bw _ => some (.byteType ⟨bw⟩)
   | .addr _ => some (.llvmPointerType .mk)
+  | .vec bw lanes =>
+    some (.vectorType { shape := #[lanes.size], elementType := .integerType (IntegerType.signless bw) })
   | _ => none
 
 /-- Whether `n` is a valid LLVM alignment: a strictly positive power of two. -/
@@ -1571,6 +1573,9 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .integerType bw => return (#[.int bw.bitwidth (LLVM.Int.mlir_poison bw.bitwidth)], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | .byteType bw => return (#[.byte bw.bitwidth LLVM.Byte.allPoison], mem, none)
+    | .vectorType _ =>
+      let some poison := RuntimeValue.getPoisonForType resType | none
+      return (#[poison], mem, none)
     | _ => none
   | .mlir__zero => do
     let some resType := resultTypes[0]? | none
