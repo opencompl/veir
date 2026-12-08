@@ -94,16 +94,31 @@ theorem sim_fail {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type}
   apply Sim.ub
   exact isUB
 
-/-! ## Freeze Effect -/
+/-! ## Choice Effect -/
 
-/-- Choice of a bitvector of a given bitwidth (input type) -/
-structure FreezeCIn : Type u where
-  bw : Nat
+/--
+The nondeterministic choices of the semantics (input type).
 
-/-- Choice of a bitvector of a given bitwidth (output type) -/
+TODO: rename to `ChoiceCIn` / `ChoiceC` now that it covers more than `freeze`; kept as is
+here so this change does not touch every CTree type.
+-/
+inductive FreezeCIn : Type u where
+  /-- Choice of a bitvector of the bitwidth `bw`, for `freeze`. -/
+  | mk (bw : Nat)
+  /-- Choice of where a new object of `size` bytes goes in `mem`, for an allocation. -/
+  | alloc (mem : MemoryState) (size : UInt64)
+
+/--
+The nondeterministic choices of the semantics (output type).
+
+An allocation chooses any placement the memory model allows (`MemoryState.CanPlace`), or
+`none` for out of memory, which it allows only in `MemoryState.MayRunOut`.
+-/
 abbrev FreezeC (c : FreezeCIn.{u}) : Type :=
   match c with
   | .mk bw => BitVec bw
+  | .alloc mem size =>
+    { r : Option { base : UInt64 // mem.CanPlace base size } // r = none → mem.MayRunOut size }
 
 /-! ## Function Call Effect -/
 
