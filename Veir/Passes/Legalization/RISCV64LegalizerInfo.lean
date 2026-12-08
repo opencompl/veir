@@ -264,6 +264,12 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .minScalar (.type 0) 64,
       .lower,
     ]
+    -- As in LLVM, these are widened first, where the overflow is a comparison of the wide
+    -- product, and lowered at `s64` to a multiplication and a multiply-high.
+    | .g_smulo | .g_umulo => [
+      .minScalar (.type 0) 64,
+      .lower,
+    ]
     -- As in LLVM, funnel shifts are lowered to shifts. The amount is widened first, so that the
     -- width of the shifted values fits in it.
     | .g_fshl | .g_fshr => [
@@ -300,7 +306,20 @@ def riscv64LegalizerInfo : LegalizerInfo where
     -- to `s64`. A store only writes the low `size` bits of the value.
     -- We do not support misaligned loads and stores.
     -- TODO: Split odd-sized loads and stores, as LLVM's `lowerIfMemSizeNotByteSizePow2`.
-    | .g_load | .g_store => [
+    --
+    -- A 1-bit (`i1`) load is legal, and selected as `lbu`: a defined `i1` load has zero padding
+    -- in its byte, and the high bits of the widened result are unspecified. Nonzero or poison
+    -- padding makes the source load poison, which the concrete byte load refines.
+    | .g_load => [
+      .legalForTypesWithMemDesc [⟨s64, p0, 1, 8⟩, ⟨s64, p0, 8, 8⟩, ⟨s64, p0, 16, 16⟩,
+        ⟨s64, p0, 32, 32⟩, ⟨s64, p0, 64, 64⟩, ⟨p0, p0, 64, 64⟩],
+      .widenScalarToNextPow2 (.type 0),
+      .minScalar (.type 0) 64,
+    ]
+    -- A store whose size is not a whole number of bytes (an `i1` store) zero-extends the value to
+    -- bytes, as LLVM's `lowerStore`, so that a stored `bool` is 0 or 1 as the psABI requires.
+    | .g_store => [
+      .lowerIf fun query => query.properties.size.toNat % 8 ≠ 0,
       .legalForTypesWithMemDesc [⟨s64, p0, 8, 8⟩, ⟨s64, p0, 16, 16⟩, ⟨s64, p0, 32, 32⟩,
         ⟨s64, p0, 64, 64⟩, ⟨p0, p0, 64, 64⟩],
       .widenScalarToNextPow2 (.type 0),

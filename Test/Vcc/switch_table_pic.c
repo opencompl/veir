@@ -1,3 +1,4 @@
+// REQUIRES: llc
 // RUN: ./Tools/vcc --llvm-O2 -S %s -o - | filecheck %s
 
 // At -O2, LLVM turns this switch into a constant lookup table of string pointers.
