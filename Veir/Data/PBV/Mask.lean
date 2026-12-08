@@ -24,6 +24,16 @@ theorem toNat_maskOfWidth {o w : Nat} (h : w ≤ o) :
   have h2 : 0 < 2 ^ w := Nat.two_pow_pos w
   lia
 
+/-- A mask is non-zero exactly when its width is. -/
+theorem maskOfWidth_ne_zero_iff {o w : Nat} (h : w ≤ o) : maskOfWidth o w ≠ 0#o ↔ 0 < w := by
+  rw [ne_eq, ← BitVec.toNat_inj, toNat_maskOfWidth h, BitVec.toNat_ofNat, Nat.zero_mod]
+  have := Nat.one_le_two_pow (n := w)
+  constructor
+  · intro h0; rcases Nat.eq_zero_or_pos w with rfl | hw
+    · simp at h0
+    · exact hw
+  · intro hw; have := Nat.one_lt_two_pow (n := w) (by omega); omega
+
 /-- The mask constraint: the only fact about `m` surviving abstraction. This
 encodes `m = 2^k - 1` for some `k : Nat` in terms of bitvector operations
 removing the dependency on `k` and allowing it to be bitblasted. -/

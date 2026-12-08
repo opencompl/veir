@@ -154,6 +154,15 @@ example (w : Nat) (x : BitVec (w / 2)) (hw : w ≤ 4) :
     (x.setWidth w).setWidth (w / 2) = x := by
   pbv_decide 4
 
+-- Expected failure: the exponent `w - 1` of `twoPow` is not the width of any bitvector,
+-- so it is abstracted and a true statement fails spuriously
+/--
+error: `pbv_decide` found a potentially spurious counterexample.
+-/
+#guard_msgs(error, substring := true) in
+example {w : Nat} (hw : w ≤ 4) : BitVec.twoPow w (w - 1) = BitVec.intMin w := by
+  pbv_decide 4
+
 -- `w + w` correctly interpreted as a sum of widths
 /--
 `pbv_decide` found a counterexample, consider the following assignment:

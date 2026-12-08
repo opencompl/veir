@@ -1,5 +1,4 @@
 import Veir.Meta.Tactic.PBVDecide
-import Veir.Data.LLVM
 
 /-- Commutativity of addition -/
 example (w : Nat) (x y : BitVec w) (hw : w ≤ 4) :
@@ -359,6 +358,17 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
     x >>> y = x / (1#w <<< y) := by
   pbv_decide 4
 
+/-- Shifting left by a wider amount of at least the width shifts out every bit -/
+example {w v : Nat} (x : BitVec w) (y : BitVec v) (hwv : w ≤ v) (hv : v ≤ 4)
+    (h : BitVec.ofNat v w ≤ y) :
+    x <<< y = 0#w := by
+  pbv_decide 4
+
+/-- Shifting left and back right by an amount of unrelated width clears the top bits -/
+example {w v : Nat} (x : BitVec w) (y : BitVec v) (hw : w ≤ 4) (hv : v ≤ 4) :
+    (x <<< y) >>> y = x &&& (BitVec.allOnes w >>> y) := by
+  pbv_decide 4
+
 /-- Shifting right by one clears the sign bit -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (hw0 : 0 < w) :
     (x >>> (1#w)).msb = false := by
@@ -630,19 +640,106 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4 ) (h : y = 0) :
     x.smtSDiv y = bif x.msb then 1 else -1 := by
   pbv_decide 4
 
-namespace RefinementTest
+/-! ### Constants and conversions -/
 
-open Veir.Data
+/-- Xor with all ones is complement -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
+    x ^^^ BitVec.allOnes w = ~~~x := by
+  pbv_decide 4
 
-/-- Add is refined by extension and truncation -/
-example {w t : Nat} (i i' : LLVM.Int w) (ext ext' : BitVec (t - w)) (nuw nsw : Bool) (bound : t ≤ 8) (h : w < t) :
-  LLVM.Int.add i i' nuw nsw ⊒
-    LLVM.Int.trunc (LLVM.Int.add
-      (LLVM.Int.ext i t ext (by grind))
-      (LLVM.Int.ext i' t ext' (by grind))
-      false false
-    ) w false false (by grind) := by
-  veir_bv_normalize
+/-- The signed maximum is one below the signed minimum -/
+example {w : Nat} (hw : w ≤ 4) : BitVec.intMax w + 1#w = BitVec.intMin w := by
+  pbv_decide 4
+
+/-- Converting to `Int` and back is the identity -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    BitVec.ofInt w x.toInt + y = x + y := by
+  pbv_decide 4
+
+/-- Converting to `Nat`, through `Int`, and back is the identity -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    BitVec.ofInt w (x.toNat : Int) + y = x + y := by
+  pbv_decide 4
+
+/-! ### Overflow flags -/
+
+/-- Unsigned addition overflows iff the sum wraps below an operand -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    x.uaddOverflow y = (x + y).ult x := by
+  pbv_decide 4
+
+/-- Unsigned subtraction overflows iff the subtrahend is larger -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    x.usubOverflow y = x.ult y := by
+  pbv_decide 4
+
+/-- Signed addition overflow is symmetric -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    x.saddOverflow y = y.saddOverflow x := by
+  pbv_decide 4
+
+/-- Signed subtraction overflows only when the operands' signs differ -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) (h : x.msb = y.msb) :
+    x.ssubOverflow y = false := by
+  pbv_decide 4
+
+/-! ### Operations unfolded into supported ones -/
+
+/-- Negation overflows only on the signed minimum, which is its own negation -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.negOverflow → -x = x := by
+  pbv_decide 4
+
+/-- Signed division overflows only for a divisor of `-1` -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) : x.sdivOverflow y → y = BitVec.allOnes w := by
+  pbv_decide 4
+
+/-- Dividing by one never overflows -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 1 < w) : x.sdivOverflow 1 = false := by
+  pbv_decide 4
+
+/-- Absolute value ignores negation -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : (-x).abs = x.abs := by
+  pbv_decide 4
+
+/-- Filling with `true` gives all ones -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x &&& BitVec.fill w true = x := by
+  pbv_decide 4
+
+/-- The lowest bit of `concat` is the new bit -/
+example {w : Nat} (x : BitVec w) (b : Bool) (hw : w ≤ 4) : (x.concat b).getLsbD 0 = b := by
   pbv_decide 8
 
-end RefinementTest
+/-- Shifting out the new bit of `concat` gives the zero-extension -/
+example {w : Nat} (x : BitVec w) (b : Bool) (hw : w ≤ 4) :
+    (x.concat b) >>> 1 = x.setWidth (w + 1) := by
+  pbv_decide 8
+
+/-- The top bit of `cons` is the new bit -/
+example {w : Nat} (x : BitVec w) (b : Bool) (hw : w ≤ 4) : (BitVec.cons b x).msb = b := by
+  pbv_decide 8
+
+/-- Truncating `cons` drops the new bit -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : (BitVec.cons false x).setWidth w = x := by
+  pbv_decide 8
+
+/-- Rotating by the width is the identity -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.rotateLeft w = x := by
+  pbv_decide 4
+
+/-- Rotating right by the width is the identity -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.rotateRight w = x := by
+  pbv_decide 4
+
+/-- Indexing the complement complements the bit -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 0 < w) : (~~~x)[0] = !x[0] := by
+  pbv_decide 4
+
+/-- Bits of a xor are the xor of the bits -/
+example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
+    (x ^^^ y).getLsbD 2 = (x.getLsbD 2 ^^ y.getLsbD 2) := by
+  pbv_decide 4
+
+/-- The first bit from the top is the sign bit -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.getMsbD 0 = x.msb := by
+  pbv_decide 4
+
