@@ -19,6 +19,8 @@
   }) : () -> ()
 
   // A wider `x` is truncated to the type of the extension first, which widening folds again.
+  // Even with matching no-wrap flags, the round trip cannot fold directly to `x`:
+  // its type differs from the result type.
   "func.func"() <{function_type = (i64) -> (i32, i32), sym_name = "wider"}> ({
   ^bb0(%x : i64):
     // CHECK-LABEL: func.func @wider
@@ -28,9 +30,9 @@
     // CHECK-NEXT:  %[[Z:.*]] = "gmir.g_and"(%[[X]], %[[MASK]]) : (i64, i64) -> i64
     // CHECK-NEXT:  %[[TZ:.*]] = "gmir.g_trunc"(%[[Z]]) : (i64) -> i32
     // CHECK-NEXT:  "func.return"(%[[TS]], %[[TZ]])
-    %t16 = "gmir.g_trunc"(%x) : (i64) -> i16
+    %t16 = "gmir.g_trunc"(%x) <{overflowFlags = 1 : i32}> : (i64) -> i16
     %s = "gmir.g_sext"(%t16) : (i16) -> i32
-    %t8 = "gmir.g_trunc"(%x) : (i64) -> i8
+    %t8 = "gmir.g_trunc"(%x) <{overflowFlags = 2 : i32}> : (i64) -> i8
     %z = "gmir.g_zext"(%t8) : (i8) -> i32
     "func.return"(%s, %z) : (i32, i32) -> ()
   }) : () -> ()

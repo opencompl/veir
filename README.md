@@ -1,4 +1,14 @@
-# Verified Intermediate Representation
+# VeIR Mono-Repo
+
+This is the VeIR mono-repo, which besides the Verified Intermediate Representation
+project described below, also contains the following subprojects:
+
+* [lean-ctrees](./lean-ctrees/README.md), a Lean implementation of the Choice Trees data structure, and
+* [QPFTypes](./QPFTypes/README.md), a Lean library for defining coinductive types.
+
+See the relevant subproject's README for more details.
+
+## Verified Intermediate Representation
 
 VeIR is a compiler infrastructure written in Lean that offers both an
 [MLIR](https://mlir.llvm.org/)-style imperative design and
@@ -45,67 +55,40 @@ Run a single benchmark with `lake exe run-benchmarks <name>` (see
 
 ## From C to VeIR
 
-This section gives an example showing how to run code through a VeIR
-pass, starting from C code.
+`Tools/vcc` is a C compiler driver built around VeIR. Clang translates the C
+to LLVM IR at `-O0`, which is imported into MLIR, optimized by VeIR (with `-O`),
+and lowered to 64-bit RISC-V Linux code by VeIR's own backend. `vcc`, `veir2mir`,
+and `vsmith` use the Linux hard-float ABI (`lp64d`) on `rv64gc` plus the `zba`,
+`zbb`, `zbs`, `zbc`, `zbkb`, and `zicond` extensions. VeIR selects instructions,
+and `llc` allocates registers and prints the assembly, which `clang` then
+assembles and links.
 
-Prerequisite: LLVM and MLIR, as described below in
-[Installing LLVM and MLIR](#installing-llvm-and-mlir).
-
-Start with a C function:
-```bash
-cat << _end_ > demorgan.c
-unsigned d1(unsigned p, unsigned q) {
-  return ~(~p & ~q);
-}
-
-unsigned short d2(unsigned short p, unsigned short q) {
-  return ~(~p | ~q);
-}
-_end_
-```
-
-Compile to LLVM IR:
-```bash
-clang -cc1 -O0 -disable-O0-optnone -emit-llvm demorgan.c
-```
-
-Optimize it a little:
-```bash
-opt -passes=sroa demorgan.ll -S -o demorgan-opt.ll
-```
-
-Translate to MLIR:
-```bash
-mlir-translate --import-llvm demorgan-opt.ll | mlir-opt --mlir-print-op-generic --mlir-print-local-scope > demorgan-opt.mlir
-```
-
-Optimize using VeIR's InstCombine and DCE (dead code elimination) passes:
-```bash
-lake exec veir-opt -p=instcombine,dce demorgan-opt.mlir
-```
-
-Alternatively, you can batch up these commands using the provided
-compiler driver and emit the optimized MLIR to stdout:
-```bash
-Tools/vcc demorgan.c --emit-mlir -O -o -
-```
-
-Without an explicit emit mode, `vcc` produces a 64-bit RISC-V Linux
-executable using VeIR's own RISC-V backend. `vcc`, `veir2mir`, and `vsmith`
-use the Linux hard-float ABI (`lp64d`) on `rv64gc` plus the `zba`, `zbb`, `zbs`,
-`zbc`, `zbkb`, and `zicond` extensions. VeIR selects instructions, and
-`llc` allocates registers and prints the assembly, which `clang` then assembles
-and links. Pass `--llvm-backend` to instead translate VeIR's output back to
-LLVM IR and let `clang` generate the code. This is useful for programs that use
-constructs VeIR's backend can't handle yet, such as `switch` statements and
-some stack allocations. Either way, this needs the environment described in
+Prerequisites: LLVM and MLIR, as described below in
+[Installing LLVM and MLIR](#installing-llvm-and-mlir), and the environment
+described in
 [Setting up a RISC-V user-mode environment](#setting-up-a-risc-v-user-mode-environment).
-For example, [`Test/Vcc/primes.c`](Test/Vcc/primes.c) returns the 10th prime
-number, 29, as its exit status:
+
+For example, compile the sudoku solver in [`Test/Vcc/sud/sud.c`](Test/Vcc/sud/sud.c) and
+run it on the puzzle in [`Test/Vcc/sud/sud3.txt`](Test/Vcc/sud/sud3.txt):
 ```bash
-Tools/vcc Test/Vcc/primes.c -o primes
-./primes; echo $?
+Tools/vcc -O Test/Vcc/sud/sud.c -o sud
+Tools/rv64-run sud Test/Vcc/sud/sud3.txt
 ```
+It prints the puzzle, then its solution. `Tools/rv64-run` runs the program under
+`qemu-riscv64`, or on macOS inside the Lima VM, where the program and its input
+file must be under your home directory.
+
+Other options show the intermediate stages or swap parts of the pipeline:
+- `--emit-mlir` writes the MLIR that VeIR produced, `--emit-llvm` that MLIR
+  translated back to LLVM IR, and `-S` the RISC-V assembly.
+- `--llvm-O2` runs LLVM's `opt -O2` (minus vectorization) before VeIR sees the code.
+- `--llvm-backend` translates VeIR's output back to LLVM IR and lets `clang`
+  generate the code. This is useful for programs that use constructs VeIR's
+  backend can't handle yet, such as `switch` statements and some stack
+  allocations.
+- `--parallel` compiles several C sources at once, up to one per CPU, when
+  building an executable from them.
+- `--debug` keeps the temporary files and prints each command it runs.
 
 ## Installing LLVM and MLIR
 
@@ -192,7 +175,7 @@ same path (for example `/Users/<you>`), but the VM's own `~` is a different
 directory.
 
 To compile for riscv64 Linux on the Mac itself, as `Tools/vcc` does, you need
-LLVM (see [Installing LLVM and MLIR](#installing-llvm-and-mlir)). clang also
+LLVM (see [Installing LLVM and MLIR](#installing-llvm-and-mlir)). Clang also
 needs a copy of the VM's riscv64 headers and libraries. Copy them out of the VM
 and point `RISCV_SYSROOT` at the copy (add the `export` to your shell profile):
 ```bash
@@ -219,6 +202,14 @@ riscv64-linux-gnu-gcc -O2 Test/Vcc/primes.c -o primes-rv; ./primes-rv; echo $?
 riscv64-linux-gnu-gcc -O2 -static Test/Vcc/primes.c -o primes-rv-static; ./primes-rv-static; echo $?
 clang --target=riscv64-linux-gnu -O2 Test/Vcc/primes.c -o primes-clang; ./primes-clang; echo $?
 ```
+
+Once `qemu-riscv64` works (directly, or in the `rv64` VM) and clang can link
+against a riscv64 sysroot (on macOS, through `RISCV_SYSROOT`), lit runs the
+tests marked `REQUIRES: rv64-exec`, which execute riscv64 programs through
+`%rv64-run` (`Tools/rv64-run`); otherwise it skips them. QEMU runs them on an
+`rv64` CPU with the extensions VeIR targets added, plus those the riscv64 C
+library needs (see `QEMU_LIBC_CPU` in `Tools/riscv_target.py`). VeIR's own code
+is assembled for `rv64g` and VeIR's extensions only, so it can't use any others.
 
 To debug a program, start it under QEMU's GDB stub and attach `gdb-multiarch`:
 ```bash

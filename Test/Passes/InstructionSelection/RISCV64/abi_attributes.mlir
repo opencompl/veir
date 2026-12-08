@@ -26,8 +26,7 @@
   }) : () -> ()
   // CHECK-LABEL: "function_type" = !llvm.func<!riscv.reg (!riscv.reg)>, "sym_name" = "signext_arg"
   // CHECK-NEXT: ^{{.*}}(%[[SA:.*]] : !riscv.reg):
-  // CHECK-NEXT: %[[SAX:.*]] = "riscv.sextw"(%[[SA]]) : (!riscv.reg) -> !riscv.reg
-  // CHECK-NEXT: "riscv_cf.return"(%[[SAX]]) : (!riscv.reg) -> ()
+  // CHECK-NEXT: "riscv_cf.return"(%[[SA]]) : (!riscv.reg) -> ()
 
   "llvm.func"() <{sym_name = "zeroext_result", function_type = !llvm.func<i32 (i32)>, res_attrs = [{llvm.zeroext}]}> ({
   ^bb0(%n: i32):

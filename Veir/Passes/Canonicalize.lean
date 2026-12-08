@@ -54,7 +54,7 @@ private def commuteGmirConstantPattern (opcode : GMIR) (numResults : Nat := 1) :
       CreateProg.operation (.gmir opcode) #[rhs, lhs] resultTypes (.inr props))
     (fun op => op)
 
-/-- Closed patterns for GMIR's commutative binary operations; g_uaddo has two results. -/
+/-- Closed patterns for GMIR's commutative binary operations; the overflowing ones have two results. -/
 private def commuteGmirConstant : GMIR → Option (Puddle.CompiledPattern OpCode)
   | .g_add => some (commuteGmirConstantPattern .g_add).compile
   | .g_mul => some (commuteGmirConstantPattern .g_mul).compile
@@ -70,6 +70,8 @@ private def commuteGmirConstant : GMIR → Option (Puddle.CompiledPattern OpCode
   | .g_uaddsat => some (commuteGmirConstantPattern .g_uaddsat).compile
   | .g_saddsat => some (commuteGmirConstantPattern .g_saddsat).compile
   | .g_uaddo => some (commuteGmirConstantPattern .g_uaddo 2).compile
+  | .g_umulo => some (commuteGmirConstantPattern .g_umulo 2).compile
+  | .g_smulo => some (commuteGmirConstantPattern .g_smulo 2).compile
   | _ => none
 
 public def commutativeConstantRHS (rewriter : PatternRewriter OpCode) (op : OperationPtr)

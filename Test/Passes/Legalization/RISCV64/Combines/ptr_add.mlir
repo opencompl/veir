@@ -1,6 +1,6 @@
 // RUN: veir-opt %s -p=postlegalizer-combiner-riscv64 | filecheck %s
 
-// LLVM's `ptr_add_immed_chain` on `g_ptr_add`.
+// LLVM's `ptr_add_immed_chain` and `reassoc_ptradd` on `g_ptr_add`.
 
 "builtin.module"() ({
   // `(p + 1) + 2` is `p + 3`.
@@ -64,6 +64,52 @@
     %r = "gmir.g_ptr_add"(%q, %c2) : (!llvm.ptr, i64) -> !llvm.ptr
     %v = "gmir.g_load"(%r) <{alignment = 1 : i64, size = 8 : i64}> : (!llvm.ptr) -> i64
     "test.test"(%v) : (i64) -> ()
+    "func.return"() : () -> ()
+  }) : () -> ()
+
+  // `(p + 1) + i` becomes `(p + i) + 1` when `p + 1` has no other use.
+  "func.func"() <{function_type = (!llvm.ptr, i64) -> (), sym_name = "inner_lhs"}> ({
+  ^bb0(%p: !llvm.ptr, %i: i64):
+    // CHECK-LABEL: func.func @inner_lhs
+    // CHECK-SAME:  (%[[P:.*]]: !llvm.ptr, %[[I:.*]]: i64)
+    // CHECK:       %[[C:.*]] = "gmir.g_constant"() <{"value" = 1 : i64}>
+    // CHECK:       %[[Q:.*]] = "gmir.g_ptr_add"(%[[P]], %[[I]])
+    // CHECK-NEXT:  %[[R:.*]] = "gmir.g_ptr_add"(%[[Q]], %[[C]])
+    // CHECK-NEXT:  "test.test"(%[[R]])
+    %c1 = "gmir.g_constant"() <{value = 1 : i64}> : () -> i64
+    %q = "gmir.g_ptr_add"(%p, %c1) : (!llvm.ptr, i64) -> !llvm.ptr
+    %r = "gmir.g_ptr_add"(%q, %i) : (!llvm.ptr, i64) -> !llvm.ptr
+    "test.test"(%r) : (!llvm.ptr) -> ()
+    "func.return"() : () -> ()
+  }) : () -> ()
+
+  // `(p + 1) + i` stays when `p + 1` has another use.
+  "func.func"() <{function_type = (!llvm.ptr, i64) -> (), sym_name = "inner_lhs_uses"}> ({
+  ^bb0(%p: !llvm.ptr, %i: i64):
+    // CHECK-LABEL: func.func @inner_lhs_uses
+    // CHECK-SAME:  (%[[P:.*]]: !llvm.ptr, %[[I:.*]]: i64)
+    // CHECK:       %[[Q:.*]] = "gmir.g_ptr_add"(%[[P]], %{{.*}})
+    // CHECK-NEXT:  %[[R:.*]] = "gmir.g_ptr_add"(%[[Q]], %[[I]])
+    %c1 = "gmir.g_constant"() <{value = 1 : i64}> : () -> i64
+    %q = "gmir.g_ptr_add"(%p, %c1) : (!llvm.ptr, i64) -> !llvm.ptr
+    %r = "gmir.g_ptr_add"(%q, %i) : (!llvm.ptr, i64) -> !llvm.ptr
+    "test.test"(%q, %r) : (!llvm.ptr, !llvm.ptr) -> ()
+    "func.return"() : () -> ()
+  }) : () -> ()
+
+  // `p + (i + 1)` becomes `(p + i) + 1`.
+  "func.func"() <{function_type = (!llvm.ptr, i64) -> (), sym_name = "inner_rhs"}> ({
+  ^bb0(%p: !llvm.ptr, %i: i64):
+    // CHECK-LABEL: func.func @inner_rhs
+    // CHECK-SAME:  (%[[P:.*]]: !llvm.ptr, %[[I:.*]]: i64)
+    // CHECK:       %[[C:.*]] = "gmir.g_constant"() <{"value" = 1 : i64}>
+    // CHECK:       %[[Q:.*]] = "gmir.g_ptr_add"(%[[P]], %[[I]])
+    // CHECK-NEXT:  %[[R:.*]] = "gmir.g_ptr_add"(%[[Q]], %[[C]])
+    // CHECK-NEXT:  "test.test"(%[[R]])
+    %c1 = "gmir.g_constant"() <{value = 1 : i64}> : () -> i64
+    %a = "gmir.g_add"(%i, %c1) : (i64, i64) -> i64
+    %r = "gmir.g_ptr_add"(%p, %a) : (!llvm.ptr, i64) -> !llvm.ptr
+    "test.test"(%r) : (!llvm.ptr) -> ()
     "func.return"() : () -> ()
   }) : () -> ()
 }) : () -> ()
