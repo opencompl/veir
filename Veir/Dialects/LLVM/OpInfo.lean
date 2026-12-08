@@ -55,6 +55,7 @@ inductive Llvm where
 | intr__fshr
 | intr__assume
 | intr__vector__reduce__or
+| intr__vp__add
 | mul
 | sdiv
 | udiv
@@ -481,6 +482,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   | .intr__scmp, _ | .intr__ucmp, _
   | .intr__abs, _
   | .intr__vector__reduce__or, _
+  | .intr__vp__add, _
   | .intr__sadd__sat, _ | .intr__uadd__sat, _
   | .intr__ssub__sat, _ | .intr__usub__sat, _
   | .intr__sshl__sat, _ | .intr__ushl__sat, _
@@ -565,6 +567,9 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .intr__vastart | .intr__vaend | .va_arg
   | .intr__memset | .intr__memcpy | .intr__memmove
   | .insertelement
+  -- A poison mask or explicit vector length does not make every lane poison in
+  -- the same way, and vector poison cannot be materialized as a constant yet.
+  | .intr__vp__add
   | .getelementptr | .insertvalue | .extractvalue | .call | .call_intrinsic | .return
   | .func
   | .module_flags
@@ -1385,6 +1390,29 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     let resultType := (op.getResult 0).getType! ctx.raw
     if resultType.val ≠ vecType.elementType then
       throw "Expected result type to match vector element type"
+    pure ()
+  | .intr__vp__add => do
+    /- `llvm.vp.add(lhs, rhs, mask, evl)`: a lanewise addition of the lanes that
+       `mask` enables, among the first `evl` ones. -/
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 4 1
+    let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let vecType ← operandType.verifyLLVMVectorType "Expected operand 0 to have vector type"
+    if vecType.shape[0]! = 0 then
+      throw "Expected a nonempty one-dimensional vector"
+    let .integerType _ := vecType.elementType
+      | throw "Expected vector elements to have integer type"
+    if (op.getOperand! ctx.raw 1).getType! ctx.raw ≠ operandType then
+      throw "Expected operand 1 to have the same type as operand 0"
+    let i1 := Attribute.integerType (IntegerType.signless 1)
+    let maskType := Attribute.vectorType { vecType with elementType := i1 }
+    if ((op.getOperand! ctx.raw 2).getType! ctx.raw).val ≠ maskType then
+      throw s!"Expected operand 2 to be the mask, of type {maskType}"
+    if ((op.getOperand! ctx.raw 3).getType! ctx.raw).val ≠
+        Attribute.integerType (IntegerType.signless 32) then
+      throw "Expected operand 3 to be the explicit vector length, of type i32"
+    if (op.getResult 0).getType! ctx.raw ≠ operandType then
+      throw "Expected result type to match the operand type"
     pure ()
   | .getelementptr => do
     op.checkIsNonNullIntegerType ctx opIn
