@@ -1118,12 +1118,29 @@ mutual
   `allowZero` is set, and the element type must satisfy `isValidElementType`.
 -/
 partial def parseShapedTypeBody (kind : String) (allowZero : Bool)
-    (isValidElementType : Attribute → Bool) : AttrParserM (Array Nat × TypeAttr) := do
+    (isValidElementType : Attribute → Bool) (allowScalable := false) :
+    AttrParserM (Array Nat × Array Bool × TypeAttr) := do
   parsePunctuation "<"
   let mut shape := #[]
-  while let some dim ← parseOptionalShapeDimension allowZero do
-    shape := shape.push dim
+  let mut scalableDims := #[]
+  repeat
+    /- Only look for the bracket when scalable dimensions are allowed: a
+       nested `←` in the condition would consume it unconditionally. -/
+    let isScalable ← if allowScalable then parseOptionalPunctuation "[" else pure false
+    if isScalable then
+      let some dim ← parseOptionalShapeDimension allowZero
+        | throwAtCurrentPos "expected a scalable dimension size"
+      parsePunctuation "]"
+      shape := shape.push dim
+      scalableDims := scalableDims.push true
+    else
+      let some dim ← parseOptionalShapeDimension allowZero | break
+      shape := shape.push dim
+      scalableDims := scalableDims.push false
     parseShapeSeparator
+  /- Fixed-size shapes are represented by an empty `scalableDims`. -/
+  if !scalableDims.any id then
+    scalableDims := #[]
   if (← peekToken).kind matches .question | .star then
     throwAtCurrentPos s!"dynamic and unranked {kind} types are not supported"
   let elementTypePos := (← peekToken).slice.start
@@ -1131,18 +1148,20 @@ partial def parseShapedTypeBody (kind : String) (allowZero : Bool)
   if !isValidElementType elementType.val then
     throwAt elementTypePos s!"invalid {kind} element type"
   parsePunctuation ">"
-  return (shape, elementType)
+  return (shape, scalableDims, elementType)
 
 /--
-  Parse a builtin fixed-size vector type, if present.
+  Parse a builtin vector type, if present.
   Its syntax is `vector<dimension-list x element-type>`, e.g. `vector<2x4xi32>`;
-  the dimension list may be empty, as in `vector<i32>`.
+  the dimension list may be empty, as in `vector<i32>`. A dimension in brackets
+  is scalable, as in `vector<[4]xi32>`.
 -/
 partial def parseOptionalVectorType : AttrParserM (Option TypeAttr) := do
   if !(← parseOptionalKeyword "vector".toByteArray) then
     return none
-  let (shape, elementType) ← parseShapedTypeBody "vector" false VectorType.isValidElementType
-  return some (VectorType.mk shape elementType)
+  let (shape, scalableDims, elementType) ←
+    parseShapedTypeBody "vector" false VectorType.isValidElementType (allowScalable := true)
+  return some (VectorType.mk shape elementType scalableDims)
 
 /--
   Parse a ranked tensor type with a static shape, if present.
@@ -1151,7 +1170,7 @@ partial def parseOptionalVectorType : AttrParserM (Option TypeAttr) := do
 partial def parseOptionalTensorType : AttrParserM (Option TypeAttr) := do
   if !(← parseOptionalKeyword "tensor".toByteArray) then
     return none
-  let (shape, elementType) ← parseShapedTypeBody "tensor" true TensorType.isValidElementType
+  let (shape, _, elementType) ← parseShapedTypeBody "tensor" true TensorType.isValidElementType
   return some (TensorType.mk shape elementType)
 
 /--
@@ -1250,7 +1269,7 @@ partial def parseOptionalLLVMStructType (short := false) : AttrParserM (Option T
     /- A nested opaque struct must not be hidden by the fallback below. -/
     if err.msg == opaqueStructError then throw err
     /- Preserve the old opaque parsing for fields VeIR cannot yet model, such
-       as address-space pointers and scalable vectors. -/
+       as address-space pointers. -/
     set bodyState
     let _ ← parseUnregisteredAttrBody
     let endPos := (← peekToken).slice.stop
