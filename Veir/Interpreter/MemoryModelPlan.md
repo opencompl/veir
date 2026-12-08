@@ -47,10 +47,3 @@ Later LLVM memory optimisations could reuse the same provenance and allocation-c
 [^3]: [A Two-Phase Infinite/Finite Low-Level Memory Model](https://doi.org/10.1145/3674652), ICFP 2024, particularly Sections 3.4-3.5.
 [^4]: [CompCert memory-model implementation and laws](https://compcert.org/doc/html/compcert.common.Memory.html), including memory injections.
 [^5]: [An Abstract Stack Based Approach to Verified Compositional Compilation to Machine Code](https://doi.org/10.1145/3290375), POPL 2019.
-
-## Existing VeIR definitions
-
-- [Memory and function-result refinement](https://github.com/opencompl/veir/blob/main/Veir/Interpreter/Refinement/Basic.lean).
-- [Local-rewrite soundness](https://github.com/opencompl/veir/blob/main/Veir/PatternRewriter/Semantics.lean).
-- [Puddle CTree soundness](https://github.com/opencompl/veir/blob/main/Veir/PatternRewriter/Puddle/CTreeValidity.lean).
-- The [LLVM](https://github.com/opencompl/veir/blob/main/Veir/Dialects/LLVM/Interpreter.lean) and [GMIR](https://github.com/opencompl/veir/blob/main/Veir/Dialects/GMIR/Interpreter.lean) CTree interpreters, which share the concrete memory semantics.
