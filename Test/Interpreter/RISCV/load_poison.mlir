@@ -1,5 +1,5 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // Registers cannot carry poison, so a load chooses the bits of the loaded bytes
 // that are poison.
