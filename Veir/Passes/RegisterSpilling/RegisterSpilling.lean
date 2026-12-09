@@ -166,14 +166,19 @@ def spillOp (ctx : WfIRContext OpCode) (state : SpillState)
 
 /--
 Spill around `op` and every operation after it in its block, walking forward.
+
+`fuel` bounds the number of operations visited. It is only there so that the function
+terminates, which the proofs about this pass need: `spillBlock` passes a bound that is never
+reached.
 -/
-partial def spillOps (ctx : WfIRContext OpCode) (state : SpillState)
+def spillOps (ctx : WfIRContext OpCode) (state : SpillState)
     (lastUses : Std.HashMap OperationPtr (Std.HashSet ValuePtr)) (numRegisters : Nat) :
-    Option OperationPtr → Except String (WfIRContext OpCode × SpillState)
-  | none => return (ctx, state)
-  | some op => do
+    Nat → Option OperationPtr → Except String (WfIRContext OpCode × SpillState)
+  | _, none => return (ctx, state)
+  | 0, some _ => throw "register spilling ran out of fuel while walking a block"
+  | fuel + 1, some op => do
     let (ctx, state) ← spillOp ctx state lastUses numRegisters op
-    spillOps ctx state lastUses numRegisters (op.getNextOp! ctx.raw)
+    spillOps ctx state lastUses numRegisters fuel (op.getNextOp! ctx.raw)
 
 /--
 Backwards walk to record last time any value is used
@@ -229,7 +234,10 @@ def spillBlock (ctx : WfIRContext OpCode) (block : BlockPtr)
     if !isPrecoloured ctx argument && argument.hasUses! ctx.raw then
       loadedValues := loadedValues.push argument
 
-  let (ctx, state) ← spillOps ctx { loadedValues } lastUses numRegisters (block.getFirstOp! ctx.raw)
+  -- The walk visits each operation of the block once, so the number of operations in the
+  -- context is enough fuel.
+  let (ctx, state) ← spillOps ctx { loadedValues } lastUses numRegisters
+    ctx.raw.operations.size (block.getFirstOp! ctx.raw)
   return (ctx, state.slots)
 
 end RegisterSpilling
