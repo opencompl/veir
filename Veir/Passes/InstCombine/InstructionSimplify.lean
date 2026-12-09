@@ -24,15 +24,6 @@ open Puddle
 
 public section
 
-/-- Count operand uses, including two uses in the same instruction. -/
-private def requireUses (op : Handle OpCode .op) (count : Nat) : MatchProg.Builder Unit := do
-  let () ← MatchProg.inspectOperation (Outputs := Unit) op fun ctx ptr => do
-    let mut use := (ptr.getResult 0).getFirstUse! ctx
-    for _ in [:count] do
-      let some u := use | none
-      use := u.getNextUse! ctx
-    guard use.isNone
-
 private def orient (swaps index : Nat) (a b : Handle OpCode .value) :
     Array (Handle OpCode .value) :=
   if swaps.testBit index then #[b, a] else #[a, b]
@@ -56,8 +47,10 @@ def xor_pair_common_operand_cancel_pattern (swaps : Nat) : Pattern OpCode :=
       let b6 ← MatchProg.value t0
       let op5 ← MatchProg.operation (.llvm .xor) (orient swaps 1 b6 c4) #[t0]
       let op1 ← MatchProg.root (.llvm .xor) (orient swaps 2 op2.res[0]! op5.res[0]!) #[t0]
-      let () ← requireUses op2.op 1
-      let () ← requireUses op5.op 1
+      let () ← MatchProg.inspectOperation (Outputs := Unit) op2.op fun ctx op =>
+        guard ((op.getResult 0 : ValuePtr).hasOneUse! ctx)
+      let () ← MatchProg.inspectOperation (Outputs := Unit) op5.op fun ctx op =>
+        guard ((op.getResult 0 : ValuePtr).hasOneUse! ctx)
       return (t0, a3, c4, b6))
     (fun (t0, a3, c4, b6) => do
       let new7 ← CreateProg.operation (.llvm .xor) #[a3, b6] #[t0]

@@ -349,7 +349,7 @@ def minMaxSelfToX (rewriter : PatternRewriter OpCode) (op : OperationPtr)
 
 /--
   Run the built-in rewrites, then `rules`, the optional rule families from
-  `Veir.Passes.InstCombine.InstructionSimplify` (empty unless `veir-opt-instcombine` is built).
+  `Veir.Passes.InstCombine.InstructionSimplify`.
 -/
 def InstCombinePass.impl (rules : Array (String × RewritePattern OpCode)) (ctx : WfIRContext OpCode)
     (op : OperationPtr) (_ : op.InBounds ctx.raw) :

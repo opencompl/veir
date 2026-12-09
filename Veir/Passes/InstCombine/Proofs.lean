@@ -94,7 +94,7 @@ macro "normalizeInstructionSimplify" : tactic => `(tactic| (
 
 theorem xor_pair_common_operand_cancel_valid (swaps : Nat) :
     Puddle.CTree.Pattern.Valid (xor_pair_common_operand_cancel_pattern swaps) := by
-  simp only [xor_pair_common_operand_cancel_pattern, orient_eq, requireUses]
+  simp only [xor_pair_common_operand_cancel_pattern, orient_eq]
   normalizeInstructionSimplify
   intros
   veir_bv_normalize
