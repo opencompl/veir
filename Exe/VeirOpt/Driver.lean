@@ -9,6 +9,7 @@ import Veir.Passes.PrintDataFlow
 import Veir.Passes.InstCombine
 import Veir.Passes.ApplyPatterns
 import Veir.Passes.CSE
+import Veir.Passes.Mem2Reg
 import Veir.Passes.InstructionSelection.RISCV64
 import Veir.Passes.InstructionSelection.RISCV64Branches
 import Veir.Passes.InstructionSelection.RISCV64Abi
@@ -45,6 +46,7 @@ def availablePasses (rules : Array (String × RewritePattern OpCode)) :
      instCombinePassWith rules,
      applyPatternsPassWith rules,
      CSEPass,
+     Mem2RegPass,
      IselRISCV64,
      IselBrRISCV64,
      CallLoweringRISCV64,

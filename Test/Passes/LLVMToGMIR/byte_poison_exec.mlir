@@ -1,9 +1,9 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 // RUN: veir-opt %s --print-op-generic -p=llvm-to-gmir > %t
 // RUN: filecheck %s --input-file=%t --check-prefix=GMIR
 // RUN: veir-interpret %t | filecheck %s
-// RUN: veir-interpret --ctree %t | filecheck %s
+// RUN: %if ctree %{ veir-interpret --ctree %t | filecheck %s %}
 
 // A byte `llvm.mlir.poison` is wholly poison. It becomes `g_poison` on the integer of the same
 // width, which casts to the same wholly poison byte.

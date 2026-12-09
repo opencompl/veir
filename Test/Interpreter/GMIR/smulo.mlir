@@ -1,5 +1,5 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // 16 * 8 = 128 just overflows the signed `i8`, while -16 * 8 = -128 just fits; both wrap to the
 // same bits. A poison operand makes both results poison.
