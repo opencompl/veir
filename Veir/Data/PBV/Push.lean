@@ -96,10 +96,10 @@ Operations without a push theorem (`—`) are abstracted as opaque variables by 
 | Bit, from MSB (`Fin` index)     | `BitVec.getMsb`              | —                                        |
 | Bit, from LSB (`Option`)        | `BitVec.getLsb?`             | —                                        |
 | Bit, from MSB (`Option`)        | `BitVec.getMsb?`             | —                                        |
-| Reverse                         | `BitVec.reverse`             | —                                        |
-| Popcount                        | `BitVec.cpop`                | —                                        |
-| Leading zeros                   | `BitVec.clz`                 | —                                        |
-| Trailing zeros                  | `BitVec.ctz`                 | —                                        |
+| Reverse                         | `BitVec.reverse`             | `setWidth_reverse`                       |
+| Popcount                        | `BitVec.cpop`                | `setWidth_cpop`                          |
+| Leading zeros                   | `BitVec.clz`                 | `setWidth_clz`                           |
+| Trailing zeros                  | `BitVec.ctz`                 | `setWidth_ctz`                           |
 | Unsigned add overflow           | `BitVec.uaddOverflow`        | `uaddOverflow_eq_ult_setWidth`           |
 | Signed add overflow             | `BitVec.saddOverflow`        | `BitVec.saddOverflow_eq`                 |
 | Unsigned sub overflow           | `BitVec.usubOverflow`        | `usubOverflow_eq_ult_setWidth`           |
@@ -476,6 +476,48 @@ theorem setWidth_not {o w : Nat} (h : w ≤ o) (a : BitVec w) :
   refine setWidth_eq_and_maskOfWidth h ?_
   simp only [BitVec.toNat_not, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (BitVec.toNat_lt_twoPow_of_le h), Nat.sub_sub]
   rw [Nat.two_pow_sub_mod_of_le h (by grind), Nat.mod_eq_of_lt (by grind)]
+
+/-- Zero-extension does not change the popcount. -/
+@[pbv_push]
+theorem setWidth_cpop {o w : Nat} (h : w ≤ o) (a : BitVec w) :
+    (a.cpop).setWidth o = (a.setWidth o).cpop := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth_of_le h, BitVec.toNat_cpop_setWidth_eq_of_le h]
+
+/-- Zero-extending to `o` adds `o - w` leading zeros, so they are subtracted back off. -/
+@[pbv_push]
+theorem setWidth_clz {o w : Nat} (h : w ≤ o) (a : BitVec w) :
+    (a.clz).setWidth o = (a.setWidth o).clz - ((BitVec.ofNat o o) - (maskOfWidth o w).cpop) := by
+  have hsub := toNat_ofNat_sub_cpop_maskOfWidth h
+  have hclz := BitVec.toNat_clz_setWidth a h
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; omega), BitVec.toNat_setWidth_of_le h]
+  omega
+
+/-- Reversing the zero-extension puts `a`'s bits at the top, so shift them back down by `o - w`. -/
+@[pbv_push]
+theorem setWidth_reverse {o w : Nat} (h : w ≤ o) (a : BitVec w) :
+    a.reverse.setWidth o =
+      (a.setWidth o).reverse >>> ((BitVec.ofNat o o) - (maskOfWidth o w).cpop) := by
+  rw [BitVec.ushiftRight_eq', toNat_ofNat_sub_cpop_maskOfWidth h]
+  ext i hi
+  simp only [BitVec.getElem_setWidth, BitVec.getElem_ushiftRight, BitVec.getLsbD_reverse,
+    BitVec.getMsbD_setWidth]
+  rw [show o - w + i + w - o = i by omega]
+  simp
+
+/-- Zero-extension keeps the trailing zeros, except for `0`, where the count is the width `w`. -/
+@[pbv_push]
+theorem setWidth_ctz {o w : Nat} (h : w ≤ o) (a : BitVec w) :
+    a.ctz.setWidth o =
+      bif a.setWidth o == 0#o then (maskOfWidth o w).cpop else (a.setWidth o).ctz := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth_of_le h]
+  by_cases ha : a = 0#w
+  · subst ha
+    have : w < 2 ^ o := Nat.lt_of_le_of_lt h Nat.lt_two_pow_self
+    simp [cpop_eq_width_of_maskOfWidth h rfl, Nat.mod_eq_of_lt this]
+  · simp [ha, BitVec.setWidth_ne_zero_of_le h ha, BitVec.toNat_ctz, BitVec.toNat_setWidth_of_le h]
 
 /-! ### Other ops in terms of `maskOfWidth` -/
 
