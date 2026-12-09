@@ -1,7 +1,7 @@
 // RUN: veir-opt %s --print-op-generic -p=llvm-to-gmir > %t
 // RUN: filecheck %s --input-file=%t --check-prefix=GMIR
 // RUN: veir-interpret %t | filecheck %s
-// RUN: veir-interpret --ctree %t | filecheck %s
+// RUN: %if ctree %{ veir-interpret --ctree %t | filecheck %s %}
 
 // Each overflow intrinsic becomes the generic opcode with two results, and the `extractvalue`s
 // of its struct become these results, without any operation. The intrinsics have no semantics

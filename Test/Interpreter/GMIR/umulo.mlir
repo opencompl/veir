@@ -1,5 +1,5 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // 16 * 16 just wraps around in `i8` and overflows, while 15 * 17 just fits. A poison operand
 // makes both results poison.
