@@ -112,22 +112,18 @@ def isRegPassed (t : TypeAttr) : Bool :=
 /--
   Whether every argument and result of the function `op` is passed in a single integer
   register, or already is one. Otherwise its boundary would only be partly coerced, so
-  the whole function is left unlowered. A variadic function is left unlowered too: its
-  variadic arguments are not modeled. Calls to one are lowered (`allowVarArg`): an integer
-  or pointer variadic argument in a0-a7 is passed exactly like a fixed one.
+  the whole function is left unlowered. Only the fixed arguments of a variadic function
+  are checked: its variadic arguments are read from memory (see `riscv_stack.vararg_area`).
 -/
-private def hasRegBoundary (ctx : IRContext OpCode) (op : OperationPtr)
-    (allowVarArg : Bool) : Bool := Id.run do
+private def hasRegBoundary (ctx : IRContext OpCode) (op : OperationPtr) : Bool := Id.run do
   let some funcOp := FunctionOp.of? op ctx | return false
-  if !allowVarArg && funcOp.getFunctionType.isVarArg then return false
   let regPassed (t : Attribute) : Bool :=
     (t matches .registerType _) || (if h : t.isType then isRegPassed (t.asType h) else false)
   return funcOp.getArgumentTypes.all regPassed &&
     funcOp.getResultTypes.all fun t => (t matches .llvmVoidType _) || regPassed t
 
-private def supportsFunctionAbi (ctx : IRContext OpCode) (op : OperationPtr)
-    (allowVarArg : Bool := false) : Bool :=
-  !(abiAttrEntries ctx op).any isUnsupportedAbiAttr && hasRegBoundary ctx op allowVarArg
+private def supportsFunctionAbi (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
+  !(abiAttrEntries ctx op).any isUnsupportedAbiAttr && hasRegBoundary ctx op
 
 /--
   Extend `v` to `i64` as `ext` requests, with the gMIR extension of LLVM's
@@ -219,8 +215,8 @@ def lowerReturn : LocalRewritePattern OpCode := fun ctx op => do
   the stack, which the MIR printer handles. An indirect `llvm.call`'s first operand
   is its target pointer, which `riscv_cf.call` also takes first.
   Direct calls must also satisfy the ABI attributes on the callee, even when
-  those attributes are not repeated on the call. The callee may be variadic: the
-  variadic arguments are checked and passed like the fixed ones.
+  those attributes are not repeated on the call. The callee may be variadic: an integer
+  or pointer variadic argument is passed exactly like a fixed one.
 -/
 def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
     LocalRewritePattern OpCode := fun ctx op => do
@@ -230,7 +226,7 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
   if callee.isSome then
     let some callOp := CallOp.of? op ctx.raw | none
     let some target := callOp.resolveCallable? | return (ctx, none)
-    if !supportsFunctionAbi ctx.raw target (allowVarArg := true) then return (ctx, none)
+    if !supportsFunctionAbi ctx.raw target then return (ctx, none)
     calleeEntries := abiAttrEntries ctx.raw target
   let operands := op.getOperands! ctx.raw
   -- An indirect target is not an argument.

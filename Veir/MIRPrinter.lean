@@ -229,6 +229,43 @@ def isFrameBaseOperand (opType : OpCode) (i : Nat) : Bool :=
   | .riscv .sd | .riscv .sw | .riscv .sh | .riscv .sb => i == 1
   | _ => false
 
+/-- The register-passed argument capacity of the standard calling convention:
+    arguments in a0-a7 (x10-x17). -/
+def maxRegArgs : Nat := 8
+
+/-- The alignment of a fixed stack object at `offset` from the 16-byte aligned incoming `sp`. -/
+def fixedStackAlign (offset : Int) : Nat :=
+  if offset % 16 == 0 then 16 else 8
+
+/--
+  The fixed stack objects that hold the variadic arguments of a function, as LLVM's
+  `RISCVCallLowering::saveVarArgRegisters` creates them. If some of a0-a7 hold no fixed
+  argument, the function stores them to a varargs save area just below the incoming `sp`, so
+  that they precede the variadic stack arguments; with an odd number of them, a padding
+  object keeps the area 16-byte aligned. Otherwise, the first variadic argument is the first
+  slot past the fixed stack arguments. Fixed object `%fixed-stack.0`, at the first variadic
+  argument, is listed first, so that the MIR parser gives it frame index -1, the
+  `varArgsFrameIndex`.
+-/
+structure VarArgsArea where
+  /-- The index of the first argument register that holds no fixed argument. -/
+  firstReg : Nat
+  /-- The `(offset, size)` of each fixed object, from the incoming `sp`. -/
+  objects : Array (Int × Nat)
+  /-- The size of the varargs save area, padding included. -/
+  saveSize : Nat
+
+/-- The varargs area of a variadic function with `nargs` fixed register-sized arguments. -/
+def VarArgsArea.of (nargs : Nat) : VarArgsArea :=
+  let firstReg := min nargs maxRegArgs
+  if firstReg == maxRegArgs then
+    { firstReg, objects := #[((8 * (nargs - maxRegArgs) : Nat), 8)], saveSize := 0 }
+  else
+    let size := 8 * (maxRegArgs - firstReg)
+    let padding := if firstReg % 2 == 1 then #[(-(size : Int) - 8, 8)] else #[]
+    { firstReg, objects := #[(-(size : Int), size)] ++ padding,
+      saveSize := size + 8 * padding.size }
+
 /-- The function's stack frame: one MIR `stack` object per `riscv_stack.alloca`.
 
     `llc` owns the layout from here: PrologEpilogInsertion assigns each object an
@@ -254,6 +291,18 @@ structure Frame where
   /-- Whether all integer registers have physical assignments and all stack registers
       have spill-slot assignments (see `isPhysicalAllocated`). -/
   physical : Bool := false
+  /-- The varargs area of a variadic function. -/
+  varArgs : Option VarArgsArea := none
+
+/-- The number of fixed stack objects that precede those of the incoming stack arguments:
+    the varargs area's, which must come first (see `VarArgsArea`). -/
+def Frame.fixedStackBase (fr : Frame) : Nat :=
+  (fr.varArgs.map (·.objects.size)).getD 0
+
+/-- The number of argument registers live into a function with `nargs` arguments: all of
+    them for a variadic function, which saves those that may hold variadic arguments. -/
+def numLiveIns (fr : Frame) (nargs : Nat) : Nat :=
+  if fr.varArgs.isSome then maxRegArgs else min nargs maxRegArgs
 
 /-- Assign frame indices to allocas and spill slots in `blocks`, placing spill
     slots after the alloca objects, and decide which allocas fold into their accesses. -/
@@ -471,9 +520,7 @@ def callee? (ctx : IRContext OpCode) (op : OperationPtr) : Option String :=
 
 /-- Register-passed argument and result capacity of the standard calling
     convention: arguments in a0-a7 (x10-x17), results in a0-a1 (x10-x11).
-    Further arguments go on the stack, which we lower only for incoming
-    arguments, not at call sites. -/
-def maxRegArgs : Nat := 8
+    Further arguments go on the stack. -/
 def maxRegResults : Nat := 2
 
 /-- The MLIR name of `op`'s operation, such as `llvm.call`. -/
@@ -487,7 +534,7 @@ def unhandled (op : OperationPtr) (ctx : IRContext OpCode) : IO.Error :=
 /-- The alignment of the incoming stack argument slot `k`, at offset `8 * k`
     from the 16-byte aligned incoming `sp`. -/
 def stackArgAlign (k : Nat) : Nat :=
-  if k % 2 == 0 then 16 else 8
+  fixedStackAlign (8 * k)
 
 /-- The alignment suffix of the memory operand of a load from stack argument
     slot `k`, which LLVM omits when it equals the access size. -/
@@ -618,6 +665,7 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
   | .riscv_stack .alloca =>
     if fr.folded.contains op.id then pure ()
     else IO.println s!"    {res} = ADDI %stack.{fr.fi[op.id]!}, 0"
+  | .riscv_stack .vararg_area => IO.println s!"    {res} = ADDI %fixed-stack.0, 0"
   | .riscv_cf .call => emitCall ctx fr op
   | _ => throw (unhandled op ctx)
 
@@ -706,33 +754,42 @@ def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
         if !sis.contains si then sis := sis ++ [si]
       let parts := sis.map (fun si => s!"%bb.{si}")
       IO.println s!"    successors: {String.intercalate ", " parts}"
-    -- Non-entry block arguments become PHIs.
     let np := b.getNumArguments! ctx
-    if np != 0 then
-      let plist := preds[bi]!
-      -- A block with no predecessors is the entry block, so its arguments are
-      -- the function arguments: per the standard calling convention, the first
-      -- `maxRegArgs` arrive in the integer argument registers (a0-a7 =
-      -- x10-x17) and the rest in the caller's outgoing argument area, so the
-      -- allocated code is actually callable from ABI-conforming code.
-      if plist.size == 0 then
-        let regs := (List.range (min np maxRegArgs)).map (fun i => s!"$x{10 + i}")
+    -- The entry block's arguments are the function arguments: per the standard
+    -- calling convention, the first `maxRegArgs` arrive in the integer argument
+    -- registers (a0-a7 = x10-x17) and the rest in the caller's outgoing argument
+    -- area, so the allocated code is actually callable from ABI-conforming code.
+    if bi == 0 then
+      let nlive := numLiveIns fr np
+      if nlive != 0 then
+        let regs := (List.range nlive).map (fun i => s!"$x{10 + i}")
         IO.println s!"    liveins: {String.intercalate ", " regs}"
+      -- A variadic function first saves the argument registers that may hold
+      -- variadic arguments, before anything can clobber them.
+      if let some va := fr.varArgs then
+        for i in va.firstReg...maxRegArgs do
+          let offset := 8 * (i - va.firstReg)
+          let into := if offset == 0 then "%fixed-stack.0" else s!"%fixed-stack.0 + {offset}"
+          IO.println s!"    SD $x{10 + i}, %fixed-stack.0, {offset} :: (store (s64) into {into})"
       for ai in 0...np do
         let name := defOf ctx fr (.blockArgument (b.getArgument ai))
-        if plist.size == 0 then
-          if ai < maxRegArgs then
-            -- An allocated argument may already be in its argument register.
-            -- Otherwise, insert COPY.
-            if name != s!"$x{10 + ai}" then
-              IO.println s!"    {name} = COPY $x{10 + ai}"
-          else
-            let k := ai - maxRegArgs
-            IO.println s!"    {name} = LD %fixed-stack.{k}, 0 :: (load (s64) from %fixed-stack.{k}{stackArgAlignSuffix k})"
+        if ai < maxRegArgs then
+          -- An allocated argument may already be in its argument register.
+          -- Otherwise, insert COPY.
+          if name != s!"$x{10 + ai}" then
+            IO.println s!"    {name} = COPY $x{10 + ai}"
         else
-          let parts := plist.toList.map
-            (fun (pbi, vals) => s!"{operandOf ctx fr (vals[ai]!)}, %bb.{pbi}")
-          IO.println s!"    {name} = PHI {String.intercalate ", " parts}"
+          let k := ai - maxRegArgs
+          let obj := s!"%fixed-stack.{fr.fixedStackBase + k}"
+          IO.println s!"    {name} = LD {obj}, 0 :: (load (s64) from {obj}{stackArgAlignSuffix k})"
+    else
+      -- Non-entry block arguments become PHIs.
+      let plist := preds[bi]!
+      for ai in 0...np do
+        let name := defOf ctx fr (.blockArgument (b.getArgument ai))
+        let parts := plist.toList.map
+          (fun (pbi, vals) => s!"{operandOf ctx fr (vals[ai]!)}, %bb.{pbi}")
+        IO.println s!"    {name} = PHI {String.intercalate ", " parts}"
     emitOps ctx fr f lsuccs
 
 /-- Emit a trampoline block: an unconditional jump to its target. -/
@@ -780,6 +837,14 @@ def numArgs (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Nat :=
   | some b => b.getNumArguments! ctx
   | none => 0
 
+/-- Whether the function whose reachable blocks are `blocks` is variadic. -/
+def isVarArg (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Bool := Id.run do
+  let some b := blocks[0]? | return false
+  let some region := b.getParent! ctx | return false
+  let some op := region.getParent! ctx | return false
+  let some funcOp := FunctionOp.of? op ctx | return false
+  return funcOp.getFunctionType.isVarArg
+
 /-- Whether a value of type `t` lives in a RISC-V register, as every lowered value does. -/
 def isRegType (t : Attribute) : Bool :=
   t matches .registerType _
@@ -825,11 +890,13 @@ def isPhysicalAllocated (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Boo
 def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array BlockPtr) :
     IO Unit := do
   let plan := planEdges ctx blocks
-  let frame := { planFrame ctx blocks with physical := isPhysicalAllocated ctx blocks }
+  let nargs := numArgs ctx blocks
+  let frame := { planFrame ctx blocks with
+    physical := isPhysicalAllocated ctx blocks
+    varArgs := if isVarArg ctx blocks then some (VarArgsArea.of nargs) else none }
   -- Entry-block arguments are the function arguments; the first `maxRegArgs`
   -- live in the RISC-V integer argument registers a0-a7 (x10-x17). Declare
   -- them as MIR liveins so the register allocator keeps them there.
-  let nargs := numArgs ctx blocks
   IO.println "---"
   IO.println s!"name:            {yamlName name}"
   -- Without it, the MIR parser gives the function alignment 1, which a function
@@ -837,9 +904,9 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   -- uses without the C extension, which the stub's target features disable.
   IO.println "alignment:       4"
   IO.println "tracksRegLiveness: true"
-  if nargs != 0 then
+  if numLiveIns frame nargs != 0 then
     IO.println "liveins:"
-    for i in 0...min nargs maxRegArgs do
+    for i in 0...numLiveIns frame nargs do
       IO.println s!"  - \{ reg: '$x{10 + i}' }"
   -- A call's `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` must be announced here: the
   -- machine verifier rejects them otherwise, and prologue/epilogue insertion
@@ -851,10 +918,15 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   -- The remaining arguments are passed on the stack: argument `maxRegArgs + k`
   -- is the 8-byte slot at offset `8 * k` from the incoming `sp`, which LLVM
   -- models as the immutable `fixedStack` object `k`.
-  if nargs > maxRegArgs then
+  -- A variadic function's varargs area comes first (see `VarArgsArea`).
+  let varArgObjects := (frame.varArgs.map (·.objects)).getD #[]
+  if nargs > maxRegArgs || !varArgObjects.isEmpty then
     IO.println "fixedStack:"
+    for h : k in 0...varArgObjects.size do
+      let (offset, size) := varArgObjects[k]
+      IO.println s!"  - \{ id: {k}, offset: {offset}, size: {size}, alignment: {fixedStackAlign offset}, isImmutable: true }"
     for k in 0...nargs - maxRegArgs do
-      IO.println s!"  - \{ id: {k}, offset: {8 * k}, size: 8, alignment: {stackArgAlign k}, isImmutable: true }"
+      IO.println s!"  - \{ id: {frame.fixedStackBase + k}, offset: {8 * k}, size: 8, alignment: {stackArgAlign k}, isImmutable: true }"
   -- One `stack` object per alloca, then one 8-byte `spill-slot` per spill slot.
   -- `llc` derives the frame's size and maximum alignment from these.
   if !frame.objects.isEmpty || frame.spillSlots != 0 then
@@ -864,6 +936,11 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
       IO.println s!"  - \{ id: {k}, size: {size}, alignment: {alignment} }"
     for k in 0...frame.spillSlots do
       IO.println s!"  - \{ id: {frame.objects.size + k}, type: spill-slot, size: 8, alignment: 8 }"
+  -- Prologue and epilogue insertion makes room for the varargs save area.
+  if let some va := frame.varArgs then
+    IO.println "machineFunctionInfo:"
+    IO.println "  varArgsFrameIndex: -1"
+    IO.println s!"  varArgsSaveSize: {va.saveSize}"
   IO.println "body:             |"
   for bi in 0...blocks.size do
     if bi != 0 then IO.println ""
@@ -1170,7 +1247,8 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
     printGlobal ctx op symbols
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
-      ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
+      ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}") ++
+        if isVarArg ctx blocks then ["..."] else [])
     let (before, after) := keywords.getD name ("", "")
     IO.println s!"  define {before}i64 {llvmSymbol name}({params}) #0{after} \{"
     IO.println "    ret i64 0"

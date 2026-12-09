@@ -109,13 +109,14 @@ def isExternal (funcOp : FunctionOp ctx op) : Bool :=
 ## Type Attribute Handling
 -/
 
-/-- Sets the function type to the given input/output type lists. -/
+/-- Sets the function type to the given input/output type lists, keeping whether it is variadic. -/
 def setFunctionType (wfCtx : WfIRContext OpCode) (funcOp : FunctionOp wfCtx.raw op)
     (inputs outputs : Array Attribute)
     (opInBounds : op.InBounds wfCtx.raw := by grind) : WfIRContext OpCode :=
   let opType := op.getOpType! wfCtx.raw
   let props := op.getProperties! wfCtx.raw opType
-  let newProps := funcOp.functionInterface.setFunctionType props { inputs, outputs }
+  let newProps := funcOp.functionInterface.setFunctionType props
+    { inputs, outputs, isVarArg := funcOp.getFunctionType.isVarArg }
   WfRewriter.setProperties wfCtx op opType newProps opInBounds
 
 /-- Sets the function type to the given input/output type lists, panicking if the op

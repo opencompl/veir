@@ -42,7 +42,8 @@ namespace Veir
   - Only arrays of integers or pointers are split into their elements, and only in the cases
     clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
-    using the RISC-V 64 data layout; this is the one target-specific lowering here.
+    using the RISC-V 64 data layout, and `va_start` to a store of `riscv_stack.vararg_area`;
+    these are the target-specific lowerings here.
 -/
 
 /-! ## Lowering Patterns -/
@@ -417,6 +418,71 @@ def lowerStore_pattern : Puddle.Pattern OpCode :=
     (fun () => ⟨#[]⟩)
 
 def g_store := lowerStore_pattern.compile
+
+/-! ### Variadic argument handling
+
+  A RISC-V `va_list` is a pointer to the next variadic argument, so `va_start` stores the address
+  of the first one, `va_copy` copies the pointer and `va_end` does nothing (see the psABI's
+  `va_list`). As for static allocas, `va_start` is lowered directly to a RISC-V stack operation,
+  where LLVM's `IRTranslator` emits a `G_VASTART` that its legalizer lowers the same way. The
+  `va_arg` instruction is left alone: clang lowers it to pointer arithmetic for RISC-V.
+-/
+
+/-- The memory operand of a `va_list` load or store. -/
+private def vaListMemOperand : MachineMemOperand :=
+  { size := 64, alignment := 8, volatile_ := false, nontemporal := false, invariant := false }
+
+/-- `llvm.intr.vastart` -> a `g_store` of the address of the first variadic argument. -/
+private def lowerVaStart_pattern : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let ptrType ← Puddle.MatchProg.type (Attr := TypeAttr)
+      let list ← Puddle.MatchProg.value ptrType
+      let _ ← Puddle.MatchProg.root (.llvm .intr__vastart) #[list] #[]
+      return (ptrType, list))
+    (fun (ptrType, list) => do
+      let regType ← Puddle.CreateProg.type (RegisterType.mk .int none)
+      let area ← Puddle.CreateProg.operation (.riscv_stack .vararg_area) #[] #[regType] (.inl ())
+      let addr ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
+          #[area.res[0]!] #[ptrType]
+      let _ ← Puddle.CreateProg.operation (.gmir .g_store) #[addr.res[0]!, list] #[]
+          (.inl vaListMemOperand)
+      return ())
+    (fun () => ⟨#[]⟩)
+
+private def lowerVaStart := lowerVaStart_pattern.compile
+
+/-- `llvm.intr.vacopy` -> a `g_load` of the source `va_list` and a `g_store` to the destination. -/
+private def lowerVaCopy_pattern : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let ptrType ← Puddle.MatchProg.type (Attr := TypeAttr)
+      let dest ← Puddle.MatchProg.value ptrType
+      let src ← Puddle.MatchProg.value ptrType
+      let _ ← Puddle.MatchProg.root (.llvm .intr__vacopy) #[dest, src] #[]
+      return (ptrType, dest, src))
+    (fun (ptrType, dest, src) => do
+      let load ← Puddle.CreateProg.operation (.gmir .g_load) #[src] #[ptrType]
+          (.inl vaListMemOperand)
+      let _ ← Puddle.CreateProg.operation (.gmir .g_store) #[load.res[0]!, dest] #[]
+          (.inl vaListMemOperand)
+      return ())
+    (fun () => ⟨#[]⟩)
+
+private def lowerVaCopy := lowerVaCopy_pattern.compile
+
+/-- Erase `llvm.intr.vaend`. -/
+private def lowerVaEnd_pattern : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let ptrType ← Puddle.MatchProg.type (Attr := TypeAttr)
+      let list ← Puddle.MatchProg.value ptrType
+      let _ ← Puddle.MatchProg.root (.llvm .intr__vaend) #[list] #[]
+      return ())
+    pure
+    (fun () => ⟨#[]⟩)
+
+private def lowerVaEnd := lowerVaEnd_pattern.compile
 
 /-- `llvm.mlir.constant` (integer) -> `gmir.g_constant`. -/
 def lowerIntegerConstant : Puddle.Pattern OpCode :=
@@ -816,6 +882,7 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_constant.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
     .fromLocalRewrite normalizeGEPIndices,
     lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
+    lowerVaStart.run, lowerVaCopy.run, lowerVaEnd.run,
     g_ptrtoint.run, g_inttoptr.run,
     intToByteRoundTrip.run
   ]

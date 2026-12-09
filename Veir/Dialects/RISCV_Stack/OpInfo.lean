@@ -18,18 +18,24 @@ public section
 @[opcodes]
 inductive Riscv_Stack where
 | alloca
+/-- The address of the first variadic argument of the enclosing variadic function: the start
+  of its varargs save area, or of its variadic stack arguments if every argument register
+  holds a fixed argument (see the psABI's `va_start`). The MIR printer lays out the area. -/
+| vararg_area
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 @[expose, implicit_reducible, properties_of]
 def Riscv_Stack.propertiesOf (op : Riscv_Stack) : Type :=
 match op with
 | .alloca => RISCVStackAllocaProperties
+| .vararg_area => Unit
 
 def Riscv_Stack.fromAttrDict
     (op : Riscv_Stack) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (Riscv_Stack.propertiesOf op) := by
   cases op
-  exact RISCVStackAllocaProperties.fromAttrDict attrDict
+  case alloca => exact RISCVStackAllocaProperties.fromAttrDict attrDict
+  case vararg_area => exact expectNoProperties "riscv_stack.vararg_area" attrDict
 
 def Riscv_Stack.toAttrDict
     (op : Riscv_Stack) (props : Riscv_Stack.propertiesOf op) :
@@ -39,11 +45,14 @@ def Riscv_Stack.toAttrDict
     let mut dict := Std.HashMap.emptyWithCapacity 2
     dict := dict.insert "size".toUTF8 (i64Attr props.size)
     dict.insert "alignment".toUTF8 (i64Attr props.alignment)
+  | .vararg_area => {}
 
 @[get_effects]
 def Riscv_Stack.getEffects
-    (_op : Riscv_Stack) (_props : Riscv_Stack.propertiesOf _op) : MemoryEffects :=
-  .allocate
+    (op : Riscv_Stack) (_props : Riscv_Stack.propertiesOf op) : MemoryEffects :=
+  match op with
+  | .alloca => .allocate
+  | .vararg_area => .none
 
 def Riscv_Stack.isConstantLike (_op : Riscv_Stack) : Bool :=
   false
@@ -80,6 +89,9 @@ def Riscv_Stack.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if alignment &&& (alignment - 1) ≠ 0 then
       throw "alignment must be a positive power of two"
     pure ()
+  | .vararg_area => do
+    op.verifyPlainOpCounts ctx opIn 0 1
+    op.verifyRISCVRegisterTypes ctx opIn
 
 def Riscv_Stack.interpretOp' (opType : Veir.Riscv_Stack) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (_operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
@@ -89,6 +101,8 @@ def Riscv_Stack.interpretOp' (opType : Veir.Riscv_Stack) (properties : propertie
   | .alloca => do
     let (mem, addr) ← mem.alloc properties.size.toNat.toUInt64
     return (#[.reg (LLVM.Int.toReg (Data.LLVM.Ptr.toInt (.val addr)))], mem, none)
+  -- The interpreter does not model variadic arguments.
+  | .vararg_area => Interp.fail none
 
 instance : HasOpInfo Riscv_Stack where
   verifyLocalInvariants := Riscv_Stack.verifyLocalInvariants

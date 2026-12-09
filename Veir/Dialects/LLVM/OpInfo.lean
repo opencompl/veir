@@ -44,6 +44,7 @@ inductive Llvm where
 | intr__lifetime__end
 | intr__vastart
 | intr__vaend
+| intr__vacopy
 | va_arg
 | intr__memset
 | intr__memcpy
@@ -562,7 +563,7 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .mlir__addressof
   | .select | .br | .cond_br | .switch | .unreachable | .fence | .alloca | .load | .store
   | .intr__lifetime__start | .intr__lifetime__end | .intr__assume
-  | .intr__vastart | .intr__vaend | .va_arg
+  | .intr__vastart | .intr__vaend | .intr__vacopy | .va_arg
   | .intr__memset | .intr__memcpy | .intr__memmove
   | .insertelement
   | .getelementptr | .insertvalue | .extractvalue | .call | .call_intrinsic | .return
@@ -1122,6 +1123,13 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     let operandType := (op.getOperand! ctx.raw 0).getType! ctx.raw
     let .llvmPointerType _ := operandType.val
       | throw "Expected operand 0 to have !llvm.ptr type"
+    pure ()
+  | .intr__vacopy => do
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 2 0
+    for i in [0, 1] do
+      let .llvmPointerType _ := ((op.getOperand! ctx.raw i).getType! ctx.raw).val
+        | throw s!"Expected operand {i} to have !llvm.ptr type"
     pure ()
   | .intr__assume => do
     op.checkIsNonNullIntegerType ctx opIn
