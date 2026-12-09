@@ -49,7 +49,7 @@ theorem RuntimeValue.isRefinedBy_felt_iff {ft ft' : FeltType} {s t : Nat} :
 theorem RuntimeValue.isRefinedBy_float_iff {ty ty' : FloatType}
     {s : Data.LLVM.Float ty.format} {t : Data.LLVM.Float ty'.format} :
     RuntimeValue.float ty s ⊒ .float ty' t ↔
-      if h : ty = ty' then s ⊒ h ▸ t else False := by
+      ∃ (h : ty = ty'), s ⊒ h ▸ t := by
   rw [RuntimeValue.isRefinedBy.eq_def]
 
 /-! ## Reflexivity  -/
@@ -384,9 +384,6 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
       | trivial
       | (obtain ⟨rfl, -⟩ := hRefined; exact hConforms)
       | (obtain ⟨rfl, rfl⟩ := hRefined; exact hConforms)
-      | (split at hRefined
-         · next h => subst h; exact hConforms
-         · exact hRefined.elim)
 termination_by source
 
 /-- A runtime value `tv` that refines an I/O address runtime value `v` is equal to it. -/
@@ -585,9 +582,8 @@ theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d
     obtain ⟨rfl, rfl⟩ := hc; obtain ⟨rfl, rfl⟩ := hd
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
   case float.float.float =>
-    split at hc <;> split at hd <;> (try exact hc.elim) <;> (try exact hd.elim)
-    subst_vars
-    obtain ⟨m, hm, hme⟩ := LLVM.Float.glb?_greatest hc hd
+    obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
+    obtain ⟨m, hm, hme⟩ := LLVM.Float.glb?_greatest hx hy
     exact ⟨.float _ m, by simp [RuntimeValue.glb?, hm],
       by simpa [RuntimeValue.isRefinedBy] using hme⟩
 termination_by c
@@ -620,9 +616,7 @@ theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) 
   case ioAddr.ioAddr => rw [h₁]
   case felt.felt => obtain ⟨rfl, rfl⟩ := h₁; rfl
   case float.float =>
-    split at h₁ <;> (try exact h₁.elim)
-    subst_vars
-    simp only [dite_true] at h₂
+    obtain ⟨rfl, h₁⟩ := h₁; obtain ⟨_, h₂⟩ := h₂
     rw [LLVM.Float.isRefinedBy_antisymm h₁ h₂]
 termination_by c
 
