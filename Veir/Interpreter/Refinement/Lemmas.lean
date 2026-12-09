@@ -16,8 +16,7 @@ variable {OpInfo : Type} [HasOpInfo OpInfo]
 
 /-! ## Constructor equations for `isRefinedBy`
 
-After `termination_by`, `isRefinedBy` is `@[irreducible]` and `simp` stops at
-`isRefinedBy._unary ⟨…⟩`. These lemmas expose the constructor cases for automation. -/
+Simplification lemmas for `isRefinedBy` for the constructor cases. -/
 
 @[simp, grind =]
 theorem RuntimeValue.isRefinedBy_int_iff {bw bw' : Nat} {s : Data.LLVM.Int bw}
