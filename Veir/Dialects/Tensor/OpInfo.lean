@@ -102,6 +102,12 @@ def Tensor.interpretOp' (opType : Veir.Tensor) (_properties : propertiesOf opTyp
   | .empty => do
     let ⟨.tensorType ty, _⟩ ← resultTypes[0]? | none
     if h : ty.elementType.isType then
+      /-
+      The MLIR `tensor.empty` documentation (https://mlir.llvm.org/docs/Dialects/TensorOps/#tensorempty-tensoremptyop)
+      specifies that "the content of the tensor are unspecified", which can be modeled by a non-deterministic choice
+      of values for each element. However, since `poison` is being refined by any possible value, it is equivalent
+      (by bi-simulation) to set the tensor contents to `poison`.
+      -/
       let elemPoison ← RuntimeValue.getPoisonForType ⟨ty.elementType, h⟩
       return (#[RuntimeValue.emptyTensor ty elemPoison], none)
     else none
