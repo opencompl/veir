@@ -20,8 +20,8 @@ namespace Veir
   - aggregates are arrays of integers or pointers;
   - they are function arguments, or come from `llvm.mlir.poison`, a dense `llvm.mlir.constant`,
     `llvm.insertvalue` or `llvm.load`;
-  - they are used by `llvm.extractvalue`, `llvm.insertvalue` (as the aggregate), or as call
-    arguments.
+  - they are used by `llvm.extractvalue`, `llvm.insertvalue` (as the aggregate), `llvm.store`
+    (as the stored value), or as call arguments.
 
   If the module has any other array of integers or pointers in a function, the step leaves the
   module unchanged, since splitting a function's arguments changes the calls in other functions.
@@ -73,7 +73,7 @@ private def isSplitUse (ctx : IRContext OpCode) (op : OperationPtr) (i : Nat) : 
     match position? ctx op, splitArrayType? (op.getOperand! ctx 0 |>.getType! ctx).val with
     | some p, some (_, count) => i = 0 && p < count
     | _, _ => false
-  | .llvm .insertvalue => i = 0
+  | .llvm .insertvalue | .llvm .store => i = 0
   | .llvm .call =>
     let props := op.getProperties! ctx Llvm.call
     let numTargets := if props.callee.isSome then 0 else 1
@@ -132,6 +132,27 @@ private structure SplitState where
   ctx : WfIRContext OpCode
   elements : Std.HashMap ValuePtr (Array ValuePtr) := {}
 
+/-- The address and alignment of element `i`, of type `type`, of an array that is loaded or stored
+    at `base` with `alignment`, as in LLVM's `translateLoad` and `translateStore`. The address is
+    `materializeObjectPtrOffset`'s: an `inbounds nuw` offset within the accessed object, created
+    at `ip`. -/
+private def elementAccess (ctx : WfIRContext OpCode) (base : ValuePtr) (type : TypeAttr)
+    (alignment : IntegerAttr) (i : Nat) (ip : Option InsertPoint) :
+    Option (WfIRContext OpCode × ValuePtr × IntegerAttr) := do
+  let info ← DataLayout.riscv64.query type.val
+  let align := if alignment.value = 0 then info.abiAlignment else alignment.value.toNat
+  let offset := i * info.allocSize
+  let alignment := { alignment with value := commonAlignment align offset }
+  if offset = 0 then return (ctx, base, alignment)
+  let baseType := base.getType! ctx.raw
+  let gepProps : GetelementptrProperties :=
+    { rawConstantIndices := { elementType := .signless 32, values := #[offset] }
+      elem_type := IntegerType.signless 8
+      noWrapFlags := { value := 7, type := .signless 32 } }
+  let (ctx, gep) ← WfRewriter.createOp! ctx Llvm.getelementptr #[baseType] #[base] #[] #[]
+    gepProps ip
+  return (ctx, gep.getResult 0, alignment)
+
 /-- The scalar operations that compute the elements of the array value `v`, created in front of
     `op`, which produces it: one per element for `llvm.mlir.poison` and `llvm.mlir.constant`, and
     as LLVM's `translateLoad`, a load of each element, at its offset from the address. -/
@@ -157,27 +178,10 @@ private def createElements (ctx : WfIRContext OpCode) (op : OperationPtr) (type 
   | .llvm .load =>
     let props := op.getProperties! ctx.raw Llvm.load
     let base := op.getOperand! ctx.raw 0
-    let baseType := base.getType! ctx.raw
-    let info ← DataLayout.riscv64.query type.val
-    let align := if props.alignment.value = 0 then info.abiAlignment
-      else props.alignment.value.toNat
     for i in [:count] do
-      let offset := i * info.allocSize
-      let mut address := base
-      if offset ≠ 0 then
-        -- `materializeObjectPtrOffset`: an `inbounds nuw` offset within the loaded object.
-        let gepProps : GetelementptrProperties :=
-          { rawConstantIndices := { elementType := .signless 32, values := #[offset] }
-            elem_type := IntegerType.signless 8
-            noWrapFlags := { value := 7, type := .signless 32 } }
-        let (ctx', gep) ← WfRewriter.createOp! ctx Llvm.getelementptr #[baseType] #[base] #[] #[]
-          gepProps ip
-        ctx := ctx'
-        address := gep.getResult 0
-      let loadProps := { props with
-        alignment := { props.alignment with value := commonAlignment align offset } }
-      let (ctx', load) ← WfRewriter.createOp! ctx Llvm.load #[type] #[address] #[] #[]
-        loadProps ip
+      let (ctx', address, alignment) ← elementAccess ctx base type props.alignment i ip
+      let (ctx', load) ← WfRewriter.createOp! ctx' Llvm.load #[type] #[address] #[] #[]
+        { props with alignment } ip
       ctx := ctx'
       elements := elements.push (load.getResult 0)
   | _ => none
@@ -298,6 +302,24 @@ private def splitExtract (fuel : Nat) (s : SplitState) (op : OperationPtr) :
   let ctx := WfRewriter.replaceValue! ctx (op.getResult 0) element
   return { ctx := WfRewriter.eraseOp! ctx op, elements }
 
+/-- Replace the `llvm.store` `op` of an array the step splits by a store of each element, as
+    LLVM's `translateStore`. -/
+private def splitStore (fuel : Nat) (s : SplitState) (op : OperationPtr) : Option SplitState := do
+  let props := op.getProperties! s.ctx.raw Llvm.store
+  let array := op.getOperand! s.ctx.raw 0
+  let base := op.getOperand! s.ctx.raw 1
+  let (type, _) ← splitArrayType? (array.getType! s.ctx.raw).val
+  let (s, values) ← splitValue fuel s array
+  let ip := some (InsertPoint.before op)
+  let { ctx, elements } := s
+  let mut ctx := ctx
+  for (value, i) in values.zipIdx do
+    let (ctx', address, alignment) ← elementAccess ctx base type props.alignment i ip
+    let (ctx', _) ← WfRewriter.createOp! ctx' Llvm.store #[] #[value, address] #[] #[]
+      { props with alignment } ip
+    ctx := ctx'
+  return { ctx := WfRewriter.eraseOp! ctx op, elements }
+
 /-- Split the arrays of integers or pointers in the functions of the module, if `canSplit`
     holds, and leave the module unchanged otherwise. -/
 public def splitAggregates (ctx : WfIRContext OpCode) : Except String (WfIRContext OpCode) := do
@@ -320,6 +342,8 @@ public def splitAggregates (ctx : WfIRContext OpCode) : Except String (WfIRConte
       | .llvm .call => splitCall fuel s op
       | .llvm .extractvalue =>
         if isSplit s.ctx.raw (op.getOperand! s.ctx.raw 0) then splitExtract fuel s op else some s
+      | .llvm .store =>
+        if isSplit s.ctx.raw (op.getOperand! s.ctx.raw 0) then splitStore fuel s op else some s
       | _ => some s
     | throw "llvm-to-gmir: cannot split the uses of an aggregate"
   -- Only insertvalues still use the arrays. Forward their results to their aggregate inputs
