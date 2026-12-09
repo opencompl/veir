@@ -381,9 +381,6 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
       | trivial
       | (obtain ⟨rfl, -⟩ := hRefined; exact hConforms)
       | (obtain ⟨rfl, rfl⟩ := hRefined; exact hConforms)
-      | (split at hRefined
-         · next h => subst h; exact hConforms
-         · exact hRefined.elim)
 termination_by source
 
 /-! ## Interp refinements -/
@@ -565,8 +562,7 @@ theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d
     obtain ⟨rfl, rfl⟩ := hc; obtain ⟨rfl, rfl⟩ := hd
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
   case float.float.float =>
-    split at hc <;> split at hd <;> (try exact hc.elim) <;> (try exact hd.elim)
-    subst_vars
+    obtain ⟨rfl, rfl⟩ := hc; obtain ⟨rfl, rfl⟩ := hd
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
 termination_by c
 
@@ -597,8 +593,7 @@ theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) 
   case reg.reg => rw [h₁]
   case felt.felt => obtain ⟨rfl, rfl⟩ := h₁; rfl
   case float.float =>
-    split at h₁ <;> (try exact h₁.elim)
-    subst_vars; rfl
+    obtain ⟨rfl, rfl⟩ := h₁; rfl
 termination_by c
 
 end GreatestLowerBound
