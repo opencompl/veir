@@ -16,8 +16,8 @@ namespace Veir
 
   `apply-patterns{muli-two-to-addi subi-zero-to-x}`
 
-  Currently, the patterns from `Veir.Passes.InstCombine` are available, plus, in
-  `veir-opt-instcombine`, the rule families from `Veir.Passes.InstCombine.InstructionSimplify`.
+  The available rewrites are supplied through the `patterns` argument to
+  `ApplyPatternsPass.impl`.
 -/
 
 /-- The peephole patterns selectable through `ApplyPatternsPass`. -/

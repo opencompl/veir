@@ -1,5 +1,5 @@
 import Exe.VeirOpt.Driver
 
-/-! `veir-opt` without the optional InstCombine rule table; see `Exe.VeirOptInstCombine`. -/
+/-! `veir-opt` with the built-in rewrite patterns. -/
 
 def main (args : List String) : IO Unit := veirOptMain #[] args

@@ -35,9 +35,9 @@ open Veir.Input
 open Veir
 
 /--
-  A map of all available compilation passes, keyed by their unique names. `rules` are the
-  optional InstCombine rule families (see `Veir.Passes.InstCombine.InstructionSimplify`),
-  which extend the `instcombine` and `apply-patterns` passes.
+  A map of all available compilation passes, keyed by their unique names. The `rules`
+  argument supplies additional rewrite families for the `instcombine` and `apply-patterns`
+  passes.
 -/
 def availablePasses (rules : Array (String × RewritePattern OpCode)) :
     Std.HashMap String (Pass OpCode) :=
@@ -246,8 +246,9 @@ def processInput (args : VeirOptArgs) (sourceName : String) (content : ByteArray
   return succeeded
 
 /--
-  The `veir-opt` entry point, with `rules` as the optional InstCombine rule families.
-  `Exe.VeirOpt` passes none; `Exe.VeirOptInstCombine` passes the imported rule table.
+  The `veir-opt` entry point. The `rules` argument supplies additional rewrite families
+  for the `instcombine` and `apply-patterns` passes; an empty array uses only the built-in
+  rewrites.
 -/
 def veirOptMain (rules : Array (String × RewritePattern OpCode)) (args : List String) :
     IO Unit := do

@@ -348,8 +348,7 @@ def minMaxSelfToX (rewriter : PatternRewriter OpCode) (op : OperationPtr)
   RewritePattern.fromLocalRewrite minMaxSelfToX_local rewriter op opInBounds
 
 /--
-  Run the built-in rewrites, then `rules`, the optional rule families from
-  `Veir.Passes.InstCombine.InstructionSimplify`.
+  Try the built-in rewrites before the rule families supplied through `rules`.
 -/
 def InstCombinePass.impl (rules : Array (String × RewritePattern OpCode)) (ctx : WfIRContext OpCode)
     (op : OperationPtr) (_ : op.InBounds ctx.raw) :

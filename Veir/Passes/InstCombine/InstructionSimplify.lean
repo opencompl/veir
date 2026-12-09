@@ -9,8 +9,7 @@ LLVM-exception), written as Puddle patterns. Rule names follow that file.
 
 Commutative nodes expand into ordered Puddle alternatives, including nested
 nodes. One-use checks are profitability guards, not semantic assumptions.
-Named uncompiled patterns are exposed for `Puddle.CTree.Pattern.Valid` proofs
-in `Veir.Passes.InstCombine.Proofs`.
+Named uncompiled patterns are exposed for `Puddle.CTree.Pattern.Valid` proofs.
 
 This module and its proofs are not part of the default build: they are the
 `VeirInstCombine` library, linked only into `veir-opt-instcombine`, which passes
