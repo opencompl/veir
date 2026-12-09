@@ -128,6 +128,27 @@
 
 // -----
 
+// A function whose only argument is an empty array keeps its body, which now
+// has no arguments at all.
+
+// CHECK-LABEL: "function_type" = !llvm.func<i64 ()>, "sym_name" = "only_empty"
+// CHECK:         ^{{.*}}():
+// CHECK-NEXT:    "llvm.call"() <{{.*}}"operandSegmentSizes" = array<i32: 0, 0>}>
+// CHECK-NEXT:    %[[C:.*]] = "gmir.g_constant"() <{"value" = 7 : i64}>
+// CHECK-NEXT:    "llvm.return"(%[[C]]) : (i64) -> ()
+// CHECK-LABEL: "function_type" = !llvm.func<void ()>, "sym_name" = "take_empty"
+"builtin.module"() ({
+  "llvm.func"() <{sym_name = "only_empty", function_type = !llvm.func<i64 (!llvm.array<0 x i64>)>}> ({
+  ^bb0(%s: !llvm.array<0 x i64>):
+    "llvm.call"(%s) <{callee = @take_empty, operandSegmentSizes = array<i32: 1, 0>, op_bundle_sizes = array<i32>}> : (!llvm.array<0 x i64>) -> ()
+    %c = "llvm.mlir.constant"() <{value = 7 : i64}> : () -> i64
+    "llvm.return"(%c) : (i64) -> ()
+  }) : () -> ()
+  "llvm.func"() <{sym_name = "take_empty", function_type = !llvm.func<void (!llvm.array<0 x i64>)>}> ({}) : () -> ()
+}) : () -> ()
+
+// -----
+
 // Replacing an extract updates the operands of later insertvalues. Resolve
 // their elements from those operands, including through another insert chain.
 
