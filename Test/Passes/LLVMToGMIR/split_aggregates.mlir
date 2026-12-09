@@ -228,10 +228,6 @@
 
 // -----
 
-// An array used in a way that is not split yet, here by a return, leaves the
-// whole module unchanged: the call in @caller is not split either, since it
-// must agree with the signature of @callee.
-
 // CHECK-LABEL: "function_type" = !llvm.func<!llvm.array<2 x i64> (!llvm.ptr, !llvm.array<2 x i64>)>, "sym_name" = "callee"
 // CHECK:         "llvm.return"
 // CHECK-LABEL: "sym_name" = "caller"
