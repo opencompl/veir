@@ -49,7 +49,7 @@ theorem RuntimeValue.isRefinedBy_felt_iff {ft ft' : FeltType} {s t : Nat} :
 theorem RuntimeValue.isRefinedBy_float_iff {ty ty' : FloatType}
     {s : Data.Float.FloatValue ty.format} {t : Data.Float.FloatValue ty'.format} :
     RuntimeValue.float ty s ⊒ .float ty' t ↔
-      if h : ty = ty' then s = h ▸ t else False := by
+      ∃ (h : ty = ty'), s = h ▸ t := by
   rw [RuntimeValue.isRefinedBy.eq_def]
 
 /-! ## Reflexivity  -/
