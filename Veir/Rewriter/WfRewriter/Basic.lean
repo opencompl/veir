@@ -310,6 +310,13 @@ def WfRewriter.createBlock! (wfCtx : WfIRContext OpInfo)
     else
       panic! "WfRewriter.createBlock! failed: insertion point is out of bounds"
 
+/-- Append an unused argument, preserving the existing block arguments and their uses. -/
+@[inline]
+def WfRewriter.pushBlockArgument (wfCtx : WfIRContext OpInfo) (block : BlockPtr)
+    (type : TypeAttr) (inBounds : block.InBounds wfCtx.raw := by grind) : WfIRContext OpInfo :=
+  ⟨Rewriter.pushBlockArgument wfCtx.raw block type inBounds,
+    by grind [IRContext.wellFormed_Rewriter_pushBlockArgument]⟩
+
 /--
 Set the block arguments of a block.
 This replaces all existing block arguments with new ones of the given types, so the existing block

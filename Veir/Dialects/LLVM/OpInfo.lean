@@ -658,6 +658,9 @@ def Llvm.branchOpInterface? (op : Llvm) : Option (BranchOpInterface (Llvm.proper
       getSuccessorOperandsImpl? := fun _ operands successorIndex => do
         guard (successorIndex = 0)
         some { forwardedOperands := operands }
+      setSuccessorOperandsImpl? := fun props _ successorIndex forwarded => do
+        guard (successorIndex = 0)
+        some (props, forwarded)
       getSuccessorIndexForOperandsImpl? := fun _ _ => some 0
     }
   | .cond_br =>
@@ -665,6 +668,11 @@ def Llvm.branchOpInterface? (op : Llvm) : Option (BranchOpInterface (Llvm.proper
       getSuccessorOperandsImpl? := fun props operands successorIndex =>
         BranchOpInterface.getSegmentedSuccessorOperands?
           1 props.operandSegmentSizes.values operands successorIndex
+      setSuccessorOperandsImpl? := fun props operands successorIndex forwarded => do
+        guard (successorIndex < 2)
+        let (sizes, operands) ← BranchOpInterface.setSegmentedSuccessorOperands?
+          1 props.operandSegmentSizes.values operands successorIndex forwarded
+        some ({ props with operandSegmentSizes := { props.operandSegmentSizes with values := sizes } }, operands)
       getSuccessorIndexForOperandsImpl? := fun _ operands => do
         let some (.int _ (.val condition)) ← operands[0]? | none
         some (BranchOpInterface.getConditionalSuccessorIndex (condition ≠ 0))
