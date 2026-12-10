@@ -177,7 +177,7 @@ def compile_to_mlir(src: Path, veir_optimize: bool, llvm_o2: bool, debug: bool =
         pre.write_bytes(mlir)
         opt_cmd = [str(BIN_DIR / "veir-opt"), "--allow-unregistered-dialect"]
         if veir_optimize:
-            opt_cmd.append("-p=instcombine,dce,cse,dce")
+            opt_cmd.append("-p=mem2reg,instcombine,dce,cse,dce")
         opt_cmd.append(str(pre))
         return run_veir(opt_cmd, debug=debug)
 
