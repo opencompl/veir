@@ -90,11 +90,9 @@ def GEPIndex.decode [Inhabited α] (rawConstantIndices : Array Int) (dynamic : A
 structure DataLayout where
   query : Attribute → Option DataLayoutTypeInfo
   /--
-    The value of `vscale` on the target: the factor by which the length of a
-    scalable vector such as `vector<[4]xi32>` is multiplied. LLVM defines it as
-    a positive power of two that is constant throughout the execution of a
-    program, and unknown when compiling it. A transformation must therefore
-    not depend on the value recorded here: it is the one a program runs with.
+    The factor by which the length of a scalable vector such as `vector<[4]xi32>` is multiplied.
+    In LLVM defines it is a power of two, constant throughout the execution of a program,
+    and unknown at compile-time.
   -/
   vscale : Nat
 
