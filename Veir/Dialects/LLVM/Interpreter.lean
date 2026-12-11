@@ -21,6 +21,13 @@ open Veir.Data
 namespace Veir
 
 /--
+The result of `llvm.vscale` as an integer of `w` bits, on a target whose `vscale` is `vscale`:
+poison if the value does not fit in the result type, as in LLVM.
+-/
+def Llvm.vscaleValue (vscale w : Nat) : LLVM.Int w :=
+  if vscale < 2 ^ w then .val (BitVec.ofNat w vscale) else .poison
+
+/--
 Interprets an LLVM operation using CTrees.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
@@ -47,6 +54,15 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
         return (#[.addr (.val ⟨UInt64.ofBitVec address⟩)], mem, none)
     | .addr (.val p) => return (#[.addr (.val p)], mem, none)
     | _ => fail
+  /- `vscale` is only known when a program runs. It is interpreted here and not in
+     `Llvm.interpretOp'`, which the constant folder evaluates operations with: folding
+     `llvm.vscale` would bake the `vscale` of one target into the program. -/
+  | .intr__vscale =>
+    match resultTypes.toList, operands.toList with
+    | [⟨.integerType intType, _⟩], [] =>
+      if layout.vscale = 0 then fail else
+      return (#[.int intType.bitwidth (Llvm.vscaleValue layout.vscale intType.bitwidth)], mem, none)
+    | _, _ => fail
   | .call => interpretCall Llvm.callInterface properties operands mem
   | other =>
     monadLift (Llvm.interpretOp' other properties resultTypes operands blockOperands mem layout)

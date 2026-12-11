@@ -631,6 +631,7 @@ SIMPLE_INTRINSICS = {
     "llvm.intr.ctpop": ("ctpop", 1),
     "llvm.intr.bswap": ("bswap", 1),
     "llvm.intr.bitreverse": ("bitreverse", 1),
+    "llvm.intr.vscale": ("vscale", 0),
     # Saturating arithmetic intrinsics.  The LLVM base name keeps its own dot
     # (e.g. `@llvm.sadd.sat.i32`); the `*shl.sat` shift amount is an ordinary
     # operand, so all six are just two-operand same-type intrinsics.
