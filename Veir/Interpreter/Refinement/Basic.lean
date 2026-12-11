@@ -44,7 +44,7 @@ def RuntimeValue.isRefinedBy (source target : RuntimeValue) : Prop :=
   | .felt fieldType s, .felt fieldType' t => fieldType = fieldType' ∧ s = t
   | .float ty s, .float ty' t =>
       if h : ty = ty' then
-        s = h ▸ t
+        s ⊒ h ▸ t
       else
         False
   | .vec bw s, .vec bw' t =>

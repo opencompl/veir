@@ -547,14 +547,11 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .intr__vector__reduce__or
   | .intr__sadd__sat | .intr__uadd__sat | .intr__ssub__sat | .intr__usub__sat
   | .intr__sshl__sat | .intr__ushl__sat
-  | .intr__smulh | .intr__umulh => true
-  -- The floating-point arithmetic operations propagate poison too, but no
-  -- `RuntimeValue` represents a poisoned float yet, so listing them here would
-  -- claim a fold that cannot be materialized.
+  | .intr__smulh | .intr__umulh
   | .fadd | .fsub | .fmul | .fdiv | .frem
   | .fneg | .fcmp | .sitofp | .uitofp | .fptosi | .fptoui | .fpext
-  | .intr__fmuladd | .intr__fabs
-  -- Aggregate poison cannot yet be represented by `RuntimeValue` either.
+  | .intr__fmuladd | .intr__fabs => true
+  -- Aggregate poison cannot yet be represented by `RuntimeValue`.
   | .intr__sadd__with__overflow | .intr__uadd__with__overflow
   | .intr__ssub__with__overflow | .intr__usub__with__overflow
   | .intr__smul__with__overflow | .intr__umul__with__overflow
@@ -1497,12 +1494,14 @@ def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
     if pointer = Pointer.null then some (.of Llvm.mlir__zero ()) else none
   | .addr .poison, .llvmPointerType _ =>
     some (.of Llvm.mlir__poison ())
-  | .float type value, .floatType floatType =>
+  | .float type (.val value), .floatType floatType =>
     -- Materialize the constant as long as the runtime float type matches the result type.
     if type = floatType then
       some (.of Llvm.mlir__constant
         (LLVMConstantProperties.mk (.float (FloatAttr.mk type value))))
     else none
+  | .float type .poison, .floatType floatType =>
+    if type = floatType then some (.of Llvm.mlir__poison ()) else none
   | _, _ => none
 
 /-- `llvm.bitcast` of `val` to `type`, which reinterprets its bits. -/
@@ -1562,7 +1561,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .float floatAttr =>
       let .floatType bw := resType.val
         | none
-      return (#[.float floatAttr.type floatAttr.value], mem, none)
+      return (#[.float floatAttr.type (.val floatAttr.value)], mem, none)
     | .dense denseAttr =>
       none
     | .string _ =>
@@ -1573,9 +1572,13 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .integerType bw => return (#[.int bw.bitwidth (LLVM.Int.mlir_poison bw.bitwidth)], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | .byteType bw => return (#[.byte bw.bitwidth LLVM.Byte.allPoison], mem, none)
+<<<<<<< HEAD
     | .vectorType _ =>
       let some poison := RuntimeValue.getPoisonForType resType | none
       return (#[poison], mem, none)
+=======
+    | .floatType ty => return (#[.float ty .poison], mem, none)
+>>>>>>> origin
     | _ => none
   | .mlir__zero => do
     let some resType := resultTypes[0]? | none
