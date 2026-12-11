@@ -2,6 +2,7 @@ module
 
 import Veir.ForLean
 public import Veir.Data.Float
+public import Veir.IR.AffineMap
 public import Lean.Elab.Command
 public import Std.Data.Iterators.Producers.Array
 
@@ -365,6 +366,18 @@ deriving Inhabited, Repr, DecidableEq, Hashable
 -/
 structure LocationAttr where
   value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
+  An affine map attribute, e.g. `affine_map<(d0, d1) -> (d0, d1)>`.
+
+  The map is stored as a structured `AffineMap` (see `Veir/IR/AffineMap.lean`), with
+  positional binders, so maps that differ only in binder names are equal. It is used
+  by operations such as `vector.contract` (`indexing_maps`) and
+  `vector.transfer_read`/`vector.transfer_write` (`permutation_map`).
+-/
+structure AffineMapAttr where
+  map : AffineMap
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
@@ -833,6 +846,8 @@ inductive Attribute
 | unitAttr (attr : UnitAttr)
 /-- Location attribute -/
 | locationAttr (attr : LocationAttr)
+/-- Affine map attribute -/
+| affineMapAttr (attr : AffineMapAttr)
 /-- Array attribute -/
 | arrayAttr (attr : ArrayAttr)
 /-- Dense array attribute -/
@@ -1131,6 +1146,9 @@ instance : ToString UnitAttr where
 instance : ToString LocationAttr where
   toString attr := s!"loc(" ++ attr.value ++ ")"
 
+instance : ToString AffineMapAttr where
+  toString attr := s!"affine_map<{attr.map}>"
+
 instance : ToString DenseArrayAttr where
   toString attr :=
     let values := if attr.values.isEmpty then ""
@@ -1372,6 +1390,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .stringAttr attr => ToString.toString attr
   | .unitAttr attr => ToString.toString attr
   | .locationAttr attr => ToString.toString attr
+  | .affineMapAttr attr => ToString.toString attr
   | .arrayAttr attr => attr.toString
   | .denseElementsAttr attr => ToString.toString attr
   | .denseArrayAttr attr => ToString.toString attr
@@ -1900,6 +1919,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case locationAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case affineMapAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case arrayAttr x =>
     exact IsAttr.decEqAgainst x attr2 (ArrayAttr.decEq x)
   case denseArrayAttr x =>
@@ -2026,6 +2047,7 @@ def isType (attr : Attribute) : Bool :=
   | .stringAttr _ => false
   | .unitAttr _ => false
   | .locationAttr _ => false
+  | .affineMapAttr _ => false
   | .arrayAttr _ => false
   | .denseArrayAttr _ => false
   | .denseElementsAttr _ => false
@@ -2435,6 +2457,33 @@ instance : IsTypeAttr TypeAttr where
 
 @[simp, grind norm]
 theorem TypeAttr.of_typeAttr (type : TypeAttr) : TypeAttr.of TypeAttr type = type := by rfl
+
+/-!
+## Affine map accessors
+
+Helpers for operation definitions that carry affine maps, such as `indexing_maps`
+(an array of affine maps) or `permutation_map`.
+-/
+
+instance : Coe AffineMap AffineMapAttr := ⟨AffineMapAttr.mk⟩
+
+instance : Coe AffineMap Attribute := ⟨fun map => .affineMapAttr ⟨map⟩⟩
+
+/-- The affine map held by the attribute, if it is an affine map attribute. -/
+def Attribute.getAffineMap? (attr : Attribute) : Option AffineMap :=
+  match attr with
+  | .affineMapAttr attr => some attr.map
+  | _ => none
+
+/-- The affine maps held by the array, if every element is an affine map attribute. -/
+def ArrayAttr.getAffineMaps? (attr : ArrayAttr) : Option (Array AffineMap) :=
+  attr.value.mapM Attribute.getAffineMap?
+
+/-- The affine maps held by the attribute, if it is an array of affine map attributes. -/
+def Attribute.getAffineMaps? (attr : Attribute) : Option (Array AffineMap) :=
+  match attr with
+  | .arrayAttr attr => attr.getAffineMaps?
+  | _ => none
 
 end
 end Veir
