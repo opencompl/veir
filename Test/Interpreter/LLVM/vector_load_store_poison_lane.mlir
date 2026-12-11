@@ -1,5 +1,7 @@
 // RUN: veir-interpret %s | filecheck %s
 // RUN: CTREE
+// RUN: LLUBI
+// RUN: ALIVE_EXEC
 
 // Poison is per lane: only the low half of the source is initialized, so lane 1
 // of the loaded vector is poison while lane 0 is defined. Storing the vector
