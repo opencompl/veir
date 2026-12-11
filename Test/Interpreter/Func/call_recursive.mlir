@@ -1,4 +1,4 @@
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // `sum(n) = n + sum(n - 1)` with `sum(0) = 0`.
 // This only holds if the outer call keeps its own `%n` across the recursive call.

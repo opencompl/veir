@@ -30,6 +30,7 @@ import UnitTest.Puddle
 import UnitTest.CTreePuddle
 import UnitTest.BoundedBitblasting.BoundedBitblasting
 import UnitTest.BoundedBitblasting.Elab
+import UnitTest.BoundedBitblasting.Refinement
 import UnitTest.BoundedBitblasting.CounterExamples
 import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.MemoryLayout

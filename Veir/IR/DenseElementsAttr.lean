@@ -50,4 +50,41 @@ public def DenseElementsAttr.parseRawIntegers? (body : String) (count width : Na
   guard (bytes.size == stride * count)
   return (Array.range count).map element
 
+/-- Dimensions and leaf width of an LLVM integer array (possibly nested). -/
+private partial def integerArrayShape? : Attribute → Option (List Nat × Nat)
+  | .integerType t => do
+    guard (t.bitwidth > 0)
+    return ([], t.bitwidth)
+  | .llvmArrayType t => do
+    let (dims, width) ← integerArrayShape? t.type
+    return (t.size :: dims, width)
+  | _ => none
+
+/-- Read integer lists, splats, or raw data for an LLVM array, checking its shape and width.
+    The returned integers retain their signed or unsigned spelling; callers that materialize
+    integer attributes should normalize them with `IntegerAttr.ofInt`. -/
+public def DenseElementsAttr.parseIntegerArray? (attr : DenseElementsAttr) (type : Attribute) :
+    Option (Array Int) := do
+  let (dims, width) ← integerArrayShape? type
+  guard (!dims.isEmpty)
+  let shape := String.intercalate "x" (dims.map toString ++ [s!"i{width}"])
+  let attrType := String.ofList (attr.type.toList.filter (!·.isWhitespace))
+  guard (attrType == s!"tensor<{shape}>" || attrType == s!"vector<{shape}>")
+  let count := dims.foldl (· * ·) 1
+  let text := attr.value.trimAscii.toString
+  if text.isEmpty then
+    guard (count == 0)
+    return #[]
+  if text.startsWith "\"" then
+    return (← DenseElementsAttr.parseRawIntegers? text count width).map Int.ofNat
+  let values ← if text.startsWith "[" then do
+      let flat := String.ofList (text.toList.filter fun c => c != '[' && c != ']')
+      if flat.trimAscii.isEmpty then pure #[]
+      else (flat.splitOn ",").toArray.mapM (DenseElementsAttr.parseInteger? · width)
+    else do
+      let value ← DenseElementsAttr.parseInteger? text width
+      pure (Array.replicate count value)
+  guard (values.size == count)
+  return values
+
 end Veir

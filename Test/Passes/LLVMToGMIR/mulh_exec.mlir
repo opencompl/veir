@@ -1,9 +1,9 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 // RUN: veir-opt %s --print-op-generic -p=llvm-to-gmir > %t
 // RUN: filecheck %s --input-file=%t --check-prefix=GMIR
 // RUN: veir-interpret %t | filecheck %s
-// RUN: veir-interpret --ctree %t | filecheck %s
+// RUN: %if ctree %{ veir-interpret --ctree %t | filecheck %s %}
 
 // `llvm.intr.smulh` and `llvm.intr.umulh` become the generic opcodes, and the
 // program computes the same values before and after. The second column tells

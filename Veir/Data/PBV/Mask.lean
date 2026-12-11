@@ -24,6 +24,16 @@ theorem toNat_maskOfWidth {o w : Nat} (h : w ≤ o) :
   have h2 : 0 < 2 ^ w := Nat.two_pow_pos w
   lia
 
+/-- A mask is non-zero exactly when its width is. -/
+theorem maskOfWidth_ne_zero_iff {o w : Nat} (h : w ≤ o) : maskOfWidth o w ≠ 0#o ↔ 0 < w := by
+  rw [ne_eq, ← BitVec.toNat_inj, toNat_maskOfWidth h, BitVec.toNat_ofNat, Nat.zero_mod]
+  have := Nat.one_le_two_pow (n := w)
+  constructor
+  · intro h0; rcases Nat.eq_zero_or_pos w with rfl | hw
+    · simp at h0
+    · exact hw
+  · intro hw; have := Nat.one_lt_two_pow (n := w) (by omega); omega
+
 /-- The mask constraint: the only fact about `m` surviving abstraction. This
 encodes `m = 2^k - 1` for some `k : Nat` in terms of bitvector operations
 removing the dependency on `k` and allowing it to be bitblasted. -/
@@ -82,6 +92,16 @@ theorem cpop_eq_width_of_maskOfWidth {o w : Nat} {m : BitVec o} (h : w ≤ o) (h
   apply BitVec.eq_of_toNat_eq
   simp only [hm, toNat_cpop_maskOfWidth_eq_width h, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (by grind [Nat.lt_pow_self])]
+
+/-- `o - w`, written with definitions the bitblaster can see. -/
+theorem toNat_ofNat_sub_cpop_maskOfWidth {o w : Nat} (h : w ≤ o) :
+    (BitVec.ofNat o o - (maskOfWidth o w).cpop).toNat = o - w := by
+  have ho : o < 2 ^ o := Nat.lt_two_pow_self
+  rw [cpop_eq_width_of_maskOfWidth h rfl, BitVec.toNat_sub_of_le, BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt ho, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ho,
+    Nat.mod_eq_of_lt (by omega)]
+  exact h
 
 /-- Every mask of blast width `0` is the empty bitvector. -/
 @[simp] theorem maskOfWidth_zero_eq_zero {w : Nat} : maskOfWidth 0 w = 0#0 := by

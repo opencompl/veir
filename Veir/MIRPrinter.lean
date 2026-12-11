@@ -886,41 +886,6 @@ partial def llvmType? : Attribute → Option String
     return if t.packed then "<" ++ body ++ ">" else body
   | _ => none
 
-/-- Dimensions and leaf width of an LLVM integer array (possibly nested). -/
-private partial def integerArrayShape? : Attribute → Option (List Nat × Nat)
-  | .integerType t => do
-    guard (t.bitwidth > 0)
-    return ([], t.bitwidth)
-  | .llvmArrayType t => do
-    let (dims, width) ← integerArrayShape? t.type
-    return (t.size :: dims, width)
-  | _ => none
-
-/-- Dense elements are stored as text in VeIR. Check the shape and width before
-    reading integer lists, splats, or raw data. -/
-private def denseIntegers? (attr : DenseElementsAttr) (type : Attribute) : Option (Array Int) := do
-  let (dims, width) ← integerArrayShape? type
-  guard (!dims.isEmpty)
-  let shape := String.intercalate "x" (dims.map toString ++ [s!"i{width}"])
-  let attrType := String.ofList (attr.type.toList.filter (!·.isWhitespace))
-  guard (attrType == s!"tensor<{shape}>" || attrType == s!"vector<{shape}>")
-  let count := dims.foldl (· * ·) 1
-  let text := attr.value.trimAscii.toString
-  if text.isEmpty then
-    guard (count == 0)
-    return #[]
-  if text.startsWith "\"" then
-    return (← DenseElementsAttr.parseRawIntegers? text count width).map Int.ofNat
-  let values ← if text.startsWith "[" then do
-      let flat := String.ofList (text.toList.filter fun c => c != '[' && c != ']')
-      if flat.trimAscii.isEmpty then pure #[]
-      else (flat.splitOn ",").toArray.mapM (DenseElementsAttr.parseInteger? · width)
-    else do
-      let value ← DenseElementsAttr.parseInteger? text width
-      pure (Array.replicate count value)
-  guard (values.size == count)
-  return values
-
 /-- Aggregate updates stay structured until emission. A persistent map shares unchanged
     fields between SSA values; the base supplies untouched zero/undef/poison elements. -/
 private inductive InitializerValue where
@@ -995,7 +960,7 @@ private def attributeInitializer? (value type : Attribute) : Option InitializerV
     guard (str.value.size == size)
     return .bytes str.value
   | .denseElementsAttr attr, type =>
-    let values ← denseIntegers? attr type
+    let values ← attr.parseIntegerArray? type
     if values.all (· == 0) then return .atom "zeroinitializer"
     let (init, _) ← integerArrayInitializer? type values
     return init
