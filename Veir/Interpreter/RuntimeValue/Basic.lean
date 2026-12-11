@@ -24,8 +24,7 @@ inductive RuntimeValue where
 | felt (fieldType : FeltType) (value : Nat)
 /--
   A vector of integers of width `bitwidth`, one per lane, each of which is
-  poison independently of the others. A mask is a vector of `i1`. The number of
-  lanes of a scalable vector is its length multiplied by `vscale`.
+  poison independently of the others.
 -/
 | vec (bitwidth : Nat) (lanes : Array (Data.LLVM.Int bitwidth))
 deriving Inhabited, BEq, DecidableEq
@@ -53,9 +52,10 @@ def RuntimeValue.isPoison : RuntimeValue → Bool
   | _ => false
 
 /--
-  The number of lanes of a vector of the given type, for the vectors that a
-  `RuntimeValue.vec` can represent: one-dimensional vectors of integers. A
-  scalable vector has `vscale` times its length.
+  The number of lanes of a vector.
+  Currently, this is only defined for one-dimensional vectors of integers:
+  for scalable vectors it corresponds to `vscale` multiplied by the vector's length,
+  otherwise it corresponds to the length itself.
 -/
 def RuntimeValue.vectorLanes? (type : VectorType) (vscale : Nat) : Option (Nat × Nat) :=
   match type.elementType, type.shape with

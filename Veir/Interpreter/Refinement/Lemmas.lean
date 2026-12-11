@@ -348,9 +348,9 @@ section GreatestLowerBound
 open Veir.Data.LLVM
 
 /--
-  The lanewise greatest lower bound of two vectors: the vector whose lanes are
-  the least values the lanes of both refine to, if both have the same number of
-  lanes and every pair of lanes has one.
+  The lanewise greatest lower bound of two vectors is the vector whose lanes are
+  the least values the lanes of both refine to (if both have the same number of
+  lanes and every pair of lanes has one).
 -/
 @[expose] def RuntimeValue.vecGlb? {w : Nat} (x y : Array (LLVM.Int w)) :
     Option (Array (LLVM.Int w)) :=
@@ -358,7 +358,9 @@ open Veir.Data.LLVM
     some ((Array.zipWith LLVM.Int.glb? x y).map (·.getD .poison))
   else none
 
-/-- `vecGlb?` is a lower bound: each lane of what it returns refines the lanes of both vectors. -/
+/--
+  `vecGlb?` yields the lower bound.
+-/
 theorem RuntimeValue.vecGlb?_isRefinedBy {w : Nat} {x y m : Array (LLVM.Int w)}
     (h : RuntimeValue.vecGlb? x y = some m) :
     x.size = m.size ∧ y.size = m.size ∧
@@ -379,8 +381,7 @@ theorem RuntimeValue.vecGlb?_isRefinedBy {w : Nat} {x y m : Array (LLVM.Int w)}
   · cases h
 
 /--
-`vecGlb?` is the greatest lower bound: a vector whose lanes refine the lanes of both vectors
-refines what `vecGlb?` returns, lane by lane.
+`vecGlb?` yields the greatest lower bound.
 -/
 theorem RuntimeValue.vecGlb?_greatest {w : Nat} {x y e : Array (LLVM.Int w)}
     (hxs : x.size = e.size) (hys : y.size = e.size)
@@ -418,7 +419,7 @@ theorem RuntimeValue.vecGlb?_greatest {w : Nat} {x y e : Array (LLVM.Int w)}
     if h : w = w' then (RuntimeValue.vecGlb? (x.map (·.cast h)) y).map (.vec w') else none
   | c, d => if c = d then some c else none
 
-/-- `RuntimeValue.glb?` is a lower bound: what it returns refines both values. -/
+/-- `RuntimeValue.glb?` is a lower bound, and returns a value that refines both inputs. -/
 theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = some m) :
     c ⊒ m ∧ d ⊒ m := by
   cases c <;> cases d <;> simp only [RuntimeValue.glb?] at h
