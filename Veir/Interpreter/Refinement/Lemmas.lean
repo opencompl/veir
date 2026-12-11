@@ -458,6 +458,7 @@ theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = som
       obtain ⟨hxs, hys, hlanes⟩ := RuntimeValue.vecGlb?_isRefinedBy hm
       exact ⟨⟨rfl, hxs, fun i hs ht => by simpa using (hlanes i hs (by omega) ht).1⟩,
         ⟨rfl, hys, fun i hs ht => by simpa using (hlanes i (by omega) hs ht).2⟩⟩
+    · cases h
   case float.float ty x ty' y =>
     split at h
     · next hty =>
