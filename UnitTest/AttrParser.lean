@@ -596,6 +596,85 @@ macro "#assert " e:term : command =>
 #assert expectSuccessAttr r#"loc("CSE"("mysource.cc":10:8))"# (LocationAttr.mk r#""CSE"("mysource.cc":10:8)"#)
 #assert expectSuccessAttr "loc(?)" (LocationAttr.mk "?")
 
+/-! ## Affine map attribute -/
+
+-- Maps are parsed into a structured `AffineMap` with positional binders.
+#assert expectSuccessAttr "affine_map<(d0, d1) -> (d0, d1)>"
+  (AffineMapAttr.mk (AffineMap.identity 2))
+-- A permutation map, as used by `vector.transfer_read`/`vector.transfer_write`.
+#assert expectSuccessAttr "affine_map<(d0, d1) -> (d1, d0)>"
+  (AffineMapAttr.mk (AffineMap.permutation #[1, 0]))
+-- A map with no dimensions and no results.
+#assert expectSuccessAttr "affine_map<() -> ()>" (AffineMapAttr.mk (AffineMap.empty 0))
+-- A map with symbols and an affine expression.
+#assert expectSuccessAttr "affine_map<(d0)[s0] -> (d0 + s0)>"
+  (AffineMapAttr.mk { numDims := 1, numSymbols := 1, results := #[.add (.dim 0) (.sym 0)] })
+-- A projection that drops a dimension.
+#assert expectSuccessAttr "affine_map<(d0, d1, d2) -> (d0, d2)>"
+  (AffineMapAttr.mk (AffineMap.ofDimPositions 3 #[0, 2]))
+-- A constant result map.
+#assert expectSuccessAttr "affine_map<() -> (0)>" (AffineMapAttr.mk (AffineMap.constant #[0]))
+-- A map with dimensions but no results.
+#assert expectSuccessAttr "affine_map<(d0, d1) -> ()>" (AffineMapAttr.mk (AffineMap.empty 2))
+-- Redundant parentheses and double negation do not change the map.
+#assert expectSuccessAttr "affine_map<(d0) -> (((d0)), -(-(d0)))>"
+  (AffineMapAttr.mk (AffineMap.ofDimPositions 1 #[0, 0]))
+-- Binder names are not part of the map: these are the same map.
+#assert expectSuccessAttr "affine_map<(m, n, k) -> (m, k)>"
+  (AffineMapAttr.mk (AffineMap.ofDimPositions 3 #[0, 2]))
+-- `affine_map` is only an attribute, never a type.
+#assert expectMissingType "affine_map<(d0) -> (d0)>"
+-- Printing reproduces canonical input exactly.
+#assert expectRoundTripAttr "affine_map<() -> ()>"
+#assert expectRoundTripAttr "affine_map<(d0)[s0] -> (d0 + s0)>"
+#assert expectRoundTripAttr "affine_map<(d0, d1) -> (d0 - d1)>"
+#assert expectRoundTripAttr "affine_map<(d0) -> (-d0)>"
+#assert expectRoundTripAttr "affine_map<(d0) -> (d0 * 2 + 1)>"
+#assert expectRoundTripAttr "affine_map<(d0) -> (d0 - 1)>"
+#assert expectRoundTripAttr "affine_map<(d0) -> (d0 floordiv 4, d0 mod 2, d0 ceildiv 8)>"
+#assert expectRoundTripAttr "affine_map<(d0, d1) -> ((d0 + d1) floordiv 2)>"
+#assert expectRoundTripAttr "affine_map<(d0)[s0, s1] -> (d0 * 3 + s0 - s1)>"
+-- Binders are printed with canonical names, as `mlir-opt` does.
+#assert (testAttr "affine_map<(m, n, k) -> (m, k)>").map Attribute.toString
+  = .ok "affine_map<(d0, d1, d2) -> (d0, d2)>"
+-- The parser simplifies by default, as MLIR does when building the map.
+#assert (testAttr "affine_map<(d0) -> (d0 + 0, d0 * 1, 2 * d0, 3 + 4)>").map Attribute.toString
+  = .ok "affine_map<(d0) -> (d0, d0, d0 * 2, 7)>"
+-- Maps are usable inside arrays, as in `vector.contract`'s `indexing_maps`.
+#assert ((testAttr "[affine_map<(m, n, k) -> (m, k)>, affine_map<(m, n, k) -> (k, n)>]").toOption.bind
+    Attribute.getAffineMaps?)
+  = some #[AffineMap.ofDimPositions 3 #[0, 2], AffineMap.ofDimPositions 3 #[2, 1]]
+-- An unterminated body reports the missing `>`.
+#assert expectErrorAttr "affine_map<(d0) -> (d0)"
+  "expected '>' to close affine map" (some 23)
+-- A missing arrow.
+#assert expectErrorAttr "affine_map<(d0) (d0)>" "expected '->' in affine map" (some 16)
+-- An unbound identifier is reported with its source name.
+#assert expectErrorAttr "affine_map<(d0) -> (d1)>" "use of undeclared identifier 'd1'" (some 20)
+-- A binder cannot be declared twice.
+#assert expectErrorAttr "affine_map<(d0, d0) -> (d0)>" "redefinition of identifier 'd0'" (some 16)
+-- Keywords of the expression syntax cannot be binder names.
+#assert expectErrorAttr "affine_map<(mod) -> (mod)>"
+  "'mod' is a reserved keyword and cannot be used as an affine binder" (some 12)
+-- Binders must be separated by commas.
+#assert expectErrorAttr "affine_map<(d0 d1) -> (d0)>"
+  "expected ',' or closing bracket in affine map binder list" (some 15)
+-- Non-affine products are rejected, with the source binder names.
+#assert expectErrorAttr "affine_map<(i, j) -> (i * j)>"
+  "non-affine expression 'i * j': at least one of the multiply operands has to be either a constant or symbolic"
+  (some 24)
+#assert expectSuccessAttr "affine_map<() -> (9223372036854775807, 9223372036854775808)>"
+  (AffineMapAttr.mk (AffineMap.constant #[2 ^ 63 - 1, -(2 ^ 63)]))
+#assert expectErrorAttr "affine_map<() -> (9223372036854775809)>"
+  "constant too large for index" (some 18)
+#assert (testAttr "affine_map<(d0)[s0, s1] -> (d0 * (s0 + s1), d0 mod (s0 * s1))>").map
+    Attribute.toString
+  = .ok "affine_map<(d0)[s0, s1] -> (d0 * (s0 + s1), d0 mod (s0 * s1))>"
+-- A dimension divisor is still rejected.
+#assert expectErrorAttr "affine_map<(d0, d1) -> (d0 mod d1)>"
+  "non-affine expression 'd0 mod d1': right operand of mod has to be either a constant or symbolic"
+  (some 27)
+
 /-! ## Modarith type -/
 
 #assert expectSuccessType "!mod_arith.int<17 : i64>" (ModArithType.mk (IntegerAttr.mk 17 (IntegerType.signless 64)))
