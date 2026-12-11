@@ -489,6 +489,10 @@ structure FeltType where
   fieldName : Option ByteArray
 deriving Inhabited, Repr, DecidableEq, Hashable
 
+/-- The `!string.type` from LLZK's string dialect. -/
+structure StringType
+deriving Inhabited, Repr, DecidableEq, Hashable
+
 /--
   The `#felt<const N> : !felt.type` attribute from LLZK's felt dialect
   — a structured, typed field-element constant.
@@ -855,6 +859,8 @@ inductive Attribute
 | feltType (type : FeltType)
 /-- LLZK felt-const attribute (`#felt<const N> : !felt.type`) -/
 | feltConstAttr (attr : FeltConstAttr)
+/-- LLZK string type -/
+| stringType (type : StringType)
 /-- MLIR builtin index type -/
 | indexType (type : IndexType)
 /-- ClangIR integer type (`!cir.int<s|u, N>`) -/
@@ -1172,6 +1178,12 @@ instance : ToString CirIntAttr where
 instance : ToString CirBoolAttr where
   toString attr := s!"#cir.bool<{attr.value}> : !cir.bool"
 
+instance : ToString StringType where
+  toString _ := "!string.type"
+
+instance : ToString IndexType where
+  toString _ := "index"
+
 instance : ToString PDL.RangeElement where
   toString element :=
     match element with
@@ -1194,9 +1206,6 @@ instance : ToString PDL.ValueType where
 
 instance : ToString PDL.TypeType where
   toString _ := "!pdl.type"
-
-instance : ToString IndexType where
-  toString _ := "index"
 
 instance : ToString LLVM.VoidType where
   toString _ := "!llvm.void"
@@ -1383,6 +1392,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .modArithType type => ToString.toString type
   | .feltType type => ToString.toString type
   | .feltConstAttr attr => ToString.toString attr
+  | .stringType type => ToString.toString type
   | .indexType type => ToString.toString type
   | .cirIntType type => ToString.toString type
   | .cirBoolType type => ToString.toString type
@@ -1922,6 +1932,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case feltConstAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case stringType x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case indexType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case cirIntType x =>
@@ -2037,6 +2049,7 @@ def isType (attr : Attribute) : Bool :=
   | .modArithType _ => true
   | .feltType _ => true
   | .feltConstAttr _ => false
+  | .stringType _ => true
   | .indexType _ => true
   | .cirIntType _ => true
   | .cirBoolType _ => true
@@ -2125,6 +2138,8 @@ theorem isType_functionType type : (Attribute.of FunctionType type).isType = tru
 theorem isType_modArithType type : (Attribute.of ModArithType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_feltType type : (Attribute.of FeltType type).isType = true := by rfl
+@[simp, grind =]
+theorem isType_stringType type : (Attribute.of StringType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_indexType type : (Attribute.of IndexType type).isType = true := by rfl
 @[simp, grind =]
@@ -2399,6 +2414,7 @@ type_attribute_instance FunctionType => Attribute.functionType
 type_attribute_instance LLVMFunctionType => Attribute.llvmFunctionType
 type_attribute_instance ModArithType => Attribute.modArithType
 type_attribute_instance FeltType => Attribute.feltType
+type_attribute_instance StringType => Attribute.stringType
 type_attribute_instance IndexType => Attribute.indexType
 type_attribute_instance CirIntType => Attribute.cirIntType
 type_attribute_instance CirBoolType => Attribute.cirBoolType
