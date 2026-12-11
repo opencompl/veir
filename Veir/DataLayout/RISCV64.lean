@@ -83,6 +83,9 @@ decreasing_by
   default primitive entries.
 -/
 public def riscv64 : DataLayout :=
-  { query := queryRISCV64 }
+  { query := queryRISCV64
+    /- The V extension requires `VLEN ≥ 128`, and LLVM gives a scalable vector
+       64 bits per unit of `vscale`, so `vscale = VLEN / 64` is at least 2. -/
+    vscale := 2 }
 
 end Veir.DataLayout
