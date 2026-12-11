@@ -1572,13 +1572,10 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .integerType bw => return (#[.int bw.bitwidth (LLVM.Int.mlir_poison bw.bitwidth)], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | .byteType bw => return (#[.byte bw.bitwidth LLVM.Byte.allPoison], mem, none)
-<<<<<<< HEAD
     | .vectorType _ =>
       let some poison := RuntimeValue.getPoisonForType resType | none
       return (#[poison], mem, none)
-=======
     | .floatType ty => return (#[.float ty .poison], mem, none)
->>>>>>> origin
     | _ => none
   | .mlir__zero => do
     let some resType := resultTypes[0]? | none
