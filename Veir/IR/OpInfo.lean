@@ -97,6 +97,12 @@ structure BranchOpInterface (Properties : Type) where
   /-- Return the operands passed to the indexed successor. -/
   getSuccessorOperandsImpl? :
     Properties → Array ValuePtr → Nat → Option SuccessorOperands
+  /-- Replace the forwarded operands of one successor and update its operand segment size.
+  Preserve the other operands and unrelated properties. Return `none` when the operation does not
+  support this update. -/
+  setSuccessorOperandsImpl? :
+    Properties → Array ValuePtr → Nat → Array ValuePtr → Option (Properties × Array ValuePtr) :=
+      fun _ _ _ _ => none
   /-- Return the index of the successor selected by the known constant operands. -/
   getSuccessorIndexForOperandsImpl? :
     Properties → Array (Option RuntimeValue) → Option Nat :=
