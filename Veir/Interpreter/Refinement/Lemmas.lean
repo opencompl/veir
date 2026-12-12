@@ -286,6 +286,12 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
     cases attr <;>
     simp_all only [RuntimeValue.Conforms, Ptr.isRefinedBy, dite_false_right, true_and] <;> grind
 
+/-- A runtime value `tv` that refines an I/O address runtime value `v` is equal to it. -/
+theorem RuntimeValue.ioAddr_of_isRefinedBy {v : Nat} {tv : RuntimeValue}
+    (h : RuntimeValue.ioAddr v ⊒ tv) :
+    tv = RuntimeValue.ioAddr v := by
+  cases tv <;> grind [RuntimeValue.isRefinedBy]
+
 /-! ## Interp refinements -/
 
 /-- `fail` is refined by any value. -/
@@ -423,6 +429,8 @@ theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d
     exact ⟨.addr m, by simp [RuntimeValue.glb?, hm], hme⟩
   case reg.reg.reg =>
     subst hc; subst hd; exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
+  case ioAddr.ioAddr.ioAddr =>
+    subst hc; subst hd; exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
   case felt.felt.felt =>
     obtain ⟨rfl, rfl⟩ := hc; obtain ⟨rfl, rfl⟩ := hd
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
@@ -448,6 +456,7 @@ theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) 
     rw [Byte.isRefinedBy_antisymm h₁ h₂]
   case addr.addr p q => rw [Data.LLVM.Ptr.isRefinedBy_antisymm h₁ h₂]
   case reg.reg => rw [h₁]
+  case ioAddr.ioAddr => rw [h₁]
   case felt.felt => obtain ⟨rfl, rfl⟩ := h₁; rfl
   case float.float =>
     split at h₁ <;> (try exact h₁.elim)
