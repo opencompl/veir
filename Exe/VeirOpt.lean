@@ -18,8 +18,8 @@ import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.FunctionBoundaryCoercion.Coercion
 import Veir.Passes.RISCVCombines.Combine
 import Veir.Passes.RegisterAllocation.RegisterAllocation
-import Veir.Passes.RegisterSpilling.RegisterSpilling
-import Veir.Passes.RegisterAllocation.RegisterPrecolouring
+import Veir.Passes.RegisterAllocation.Spilling
+import Veir.Passes.RegisterAllocation.Precolouring
 import Veir.Passes.ModArithToArith
 import Veir.Passes.ArithToLLVM
 import Veir.Passes.Canonicalize
