@@ -208,3 +208,42 @@ example (p q : Nat) (a : BVPair p) (g : Nat → BitVec q)
 conjunctions are split before reverting the hypotheses mentioning `BitVec`s. -/
 example (p : Nat) (x y : BitVec p) (h : p ≤ 4 ∧ x = y) : x = y := by
   pbv_decide 16
+
+/-! ## Tracing
+
+The code producing the traces only runs when tracing is enabled. Run it on a proof, a
+genuine counterexample and a spurious one, dropping the traces themselves, which depend
+on the names of the generated variables.
+-/
+
+-- A proof with a difference of widths, a precondition and a reverted hypothesis
+#guard_msgs(drop trace) in
+set_option trace.pbv_decide true in
+set_option trace.pbv_decide.goal true in
+example {v w : Nat} (x : BitVec (w - v)) (y : BitVec w) (hw : w ≤ 4) (hv : v ≤ w)
+    (h : y.msb = false) :
+    x + 0 = x := by
+  pbv_decide 4
+
+-- A genuine counterexample
+/--
+error: `pbv_decide` found a counterexample
+-/
+#guard_msgs(drop trace, error, substring := true) in
+set_option trace.pbv_decide true in
+set_option trace.pbv_decide.goal true in
+example (w : Nat) (x y : BitVec w) (hw : w ≤ 4) :
+    x + y = x := by
+  pbv_decide 4
+
+-- A spurious counterexample, as the constant at width `w + 0` is left for `bv_decide`
+-- to abstract
+/--
+error: `pbv_decide` found a spurious counterexample.
+-/
+#guard_msgs(drop trace, error, substring := true) in
+set_option trace.pbv_decide true in
+set_option trace.pbv_decide.goal true in
+example (w : Nat) (x : BitVec w) (hw : w ≤ 4) :
+    x + (1 : BitVec (w + 0)) = 1 + x := by
+  pbv_decide 4

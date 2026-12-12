@@ -39,7 +39,11 @@ meta def introMaskWidth (g : MVarId) (widthTm : WidthTm)
     let (#[mask, maskHyp], g) ← g.introN 2 [maskName, Name.mkSimple s!"h_{maskName}"]
       | throwError m!"Failed to intro {``width_elim}"
     -- Introduce width bound on the variable.
-    let hypWidthLeBound ← getOrCreateFreshMVar g (.widthLe widthTm (.widthLit (← read).blastWidth))
+    let env := (← read).env
+    let blastWidth := (← read).blastWidth
+    trace[pbv_decide] m!"mask {maskName} for {widthTm.toExpr env}, with the side goal \
+      {widthTm.toExpr env} ≤ {blastWidth}"
+    let hypWidthLeBound ← getOrCreateFreshMVar g (.widthLe widthTm (.widthLit blastWidth))
     let (hypWidthLeBoundNote, g) ← g.note (Name.mkSimple s!"h_{maskName}_le_blast") hypWidthLeBound
     -- Assert the BitVec mask constraint.
     let hypExpr ← g.withContext do mkAppM ``and_add_one_eq_zero_of_maskOfWidth #[mkFVar maskHyp]
@@ -69,6 +73,7 @@ meta def introMaskLit (g : MVarId) (widthLit : WidthTm) : TranslateM (MVarId × 
   let maskTy ← mkAppM ``BitVec #[o]
   -- Define the mask
   let maskName := Name.mkSimple s!"m_{← widthLit.toName}"
+  trace[pbv_decide] m!"mask {maskName} for the literal {val}"
   let g ← g.assertExt maskName maskTy lit
   let (mask, g) ← g.intro1P
   let (_maskValue, g) ← g.introN 1 [Name.mkSimple s!"{maskName}_val"]
@@ -95,6 +100,8 @@ created from the masks of its parts, together with a hypothesis relating them.
 meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVarId × WidthInfo) := do
   -- Check if this width term is already in widthInfos
   if let some info := (← get).widthInfos[widthTm]? then
+    let env := (← read).env
+    trace[pbv_decide] m!"reusing the mask of {widthTm.toExpr env}"
     return (g, info)
   -- Otherwise, recurse through the term to create it
   match widthTm with
@@ -107,6 +114,9 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
     -- Intro the mask for this term
     let (g, thisInfo) ← introMaskWidth g widthTm
     -- Rewrite the mask of a subtraction of widths in terms of the underlying masks.
+    let env := (← read).env
+    trace[pbv_decide] m!"the mask of {widthTm.toExpr env} is the mask of {v.toExpr env} \
+      shifted right by the width {w.toExpr env}"
     let (_hyp, g) ← g.withContext do
       g.note (Name.mkSimple s!"bv_{← widthTm.toName}") <| ← mkAppM ``sub_eq_shiftRight_of_maskOfWidth #[
         .fvar vInfo.hypWidthLeBoundNote,
@@ -124,6 +134,9 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
     -- Intro the mask for this term
     let (g, thisInfo) ← introMaskWidth g widthTm
     -- Rewrite the mask of a sum of widths in terms of the underlying masks.
+    let env := (← read).env
+    trace[pbv_decide] m!"the mask of {widthTm.toExpr env} is built from the widths \
+      {v.toExpr env} and {w.toExpr env}"
     let (_hyp, g) ← g.withContext do
       g.note (Name.mkSimple s!"bv_{← widthTm.toName}") <| ← mkAppM ``add_eq_shiftLeft_of_maskOfWidth #[
         .fvar vInfo.hypWidthLeBoundNote,
@@ -173,6 +186,8 @@ meta def getMaskedExprFromProp (g : MVarId) (prop : WidthProp) (proof : Expr)
 /-- State each reified width prop in terms of the masks, adding it to the context. -/
 public meta def translatePropsToMask (g : MVarId) : TranslateM MVarId := do
   (← read).props.foldM (init := g) fun g widthProp proof => do
+    let env := (← read).env
+    trace[pbv_decide] m!"stating the precondition {proof} : {widthProp.toExpr env} on the masks"
     -- Obtain the `Expr` of the prop in terms of the mask.
     let (g, expr) ← getMaskedExprFromProp g widthProp proof
     -- State the prop in terms of the masks.
