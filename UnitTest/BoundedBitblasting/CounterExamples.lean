@@ -115,7 +115,7 @@ example (w : Nat) (y : BitVec 4) (hw : w ≤ 4) :
 
 -- Expected failure: a constant at width `w + 0` is not pushed, as `w + 0` is not syntactically `w`
 /--
-error: `pbv_decide` found a potentially spurious counterexample.
+error: `pbv_decide` found a spurious counterexample.
   The following expressions were abstracted as opaque variables:
     - 1#(w + 0) =
 -/
@@ -126,7 +126,7 @@ example (w : Nat) (x : BitVec w) (hw : w ≤ 4) :
 
 -- Expected failure: the widths `v - 1 - 0 + 1` are translated, but `extractLsb'` is not pushed
 /--
-`pbv_decide` found a potentially spurious counterexample.
+`pbv_decide` found a spurious counterexample.
   The following expressions were abstracted as opaque variables:
 -/
 #guard_msgs(error, substring := true) in
@@ -145,7 +145,7 @@ example (w : Nat) (x : BitVec (w - 1)) (hw : w ≤ 4) :
 
 -- Expected failure: `w / 2` is a width independent of `w`, so a true statement fails spuriously
 /--
-error: `pbv_decide` found a potentially spurious counterexample.
+error: `pbv_decide` found a spurious counterexample.
   The following widths were abstracted as independent variables:
     - w / 2
 -/
@@ -157,7 +157,7 @@ example (w : Nat) (x : BitVec (w / 2)) (hw : w ≤ 4) :
 -- Expected failure: the exponent `w - 1` of `twoPow` is not the width of any bitvector,
 -- so it is abstracted and a true statement fails spuriously
 /--
-error: `pbv_decide` found a potentially spurious counterexample.
+error: `pbv_decide` found a spurious counterexample.
 -/
 #guard_msgs(error, substring := true) in
 example {w : Nat} (hw : w ≤ 4) : BitVec.twoPow w (w - 1) = BitVec.intMin w := by
@@ -195,6 +195,21 @@ error: unsolved goals
 example {w s v : Nat} (x : BitVec w) (hw : w ≤ 4) (hv : v ≤ w) :
     x.extractLsb' s v = (x >>> s).setWidth v := by
   pbv_decide 4
+
+/--
+error: `pbv_decide` found a spurious counterexample.
+  The assignment does not falsify the original goal: it violates the hypothesis h : 4 + 4 ≤ 4.
+Consider the following assignment:
+  u = 4  	(m_u = 0xf#4)
+  u + v = 4  	(m_u_add_v = 0xf#4)
+  v = 4  	(m_v = 0xf#4)
+-/
+#guard_msgs(error, substring := true) in
+example (u v : Nat) (h : u + v ≤ 4) (hu : u = 4) (y z : BitVec v) :
+    y = z := by
+  pbv_decide 2
+
+/-! ## Confirmed counterexamples -/
 
 structure CexBVPair (w : Nat) where
   fst : BitVec w
@@ -245,3 +260,22 @@ error: `pbv_decide` found a counterexample
 example {w : Nat} (x : BitVec w) (hw : w ≤ 8) :
     (x.zeroExtend 8).clz = x.clz.zeroExtend 8 := by
   pbv_decide 8
+
+-- A false statement: the counterexample falsifies the original goal.
+-- The values depend on the SAT model, so only the check is matched.
+/--
+The assignment satisfies the hypotheses and falsifies the original goal.
+-/
+#guard_msgs(error, substring := true) in
+example (w : Nat) (x y : BitVec w) (hw : w ≤ 4) : x + y = x := by
+  pbv_decide 4
+
+-- `1#(w + 0)` is abstracted as an opaque variable, but the decoded assignment
+-- still falsifies the original goal, so the counterexample is genuine.
+/--
+The assignment satisfies the hypotheses and falsifies the original goal.
+-/
+#guard_msgs(error, substring := true) in
+example (w : Nat) (x : BitVec w) (hw : w ≤ 4) (hw1 : 0 < w) :
+    x + (1 : BitVec (w + 0)) = x := by
+  pbv_decide 4
