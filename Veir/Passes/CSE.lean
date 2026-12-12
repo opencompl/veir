@@ -144,15 +144,15 @@ def key? (ctx : IRContext OpCode) (op : OperationPtr) : Option Key := do
     enclosing possibly isolated scope. -/
 def run (ctx : WfIRContext OpCode) (top : OperationPtr) :
     WfIRContext OpCode := Id.run do
-  let dfCtx := Veir.DominanceAnalysis top .empty ctx
-  let ops := top.opsInDominanceOrder dfCtx ctx
+  let domInfo := Veir.DominanceAnalysis top ctx
+  let ops := top.opsInDominanceOrder domInfo ctx
   let mut ctx := ctx
   let mut available : Std.HashMap Key (Array OperationPtr) := Std.HashMap.emptyWithCapacity
   for op in ops do
     if _h : op.InBounds ctx.raw then
       if let some key := key? ctx.raw op then
         let candidates := available.getD key #[]
-        match candidates.find? (·.properlyDominates op dfCtx ctx) with
+        match candidates.find? (·.properlyDominates op domInfo ctx) with
         | some earlier =>
             ctx := WfRewriter.replaceOp! ctx op earlier
         | none =>
