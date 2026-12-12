@@ -733,6 +733,187 @@ partial def parseOptionalLocationAttr : AttrParserM (Option Attribute) := do
   parsePunctuation ")"
   return some (LocationAttr.mk body)
 
+/-! ## Affine maps -/
+
+/--
+  The source names of the binders of an affine map being parsed. The names are only
+  used to resolve identifiers and to report diagnostics in the user's spelling; the
+  parsed `AffineMap` uses positional binders and does not keep them.
+-/
+structure AffineBinderEnv where
+  dims : Array ByteArray := #[]
+  syms : Array ByteArray := #[]
+  simplify : Bool := true
+
+namespace AffineBinderEnv
+
+/-- In raw mode keep the syntax tree, but use its folded form for legality checks. -/
+private def forCheck (env : AffineBinderEnv) (e : AffineExpr) : AffineExpr :=
+  if env.simplify then e else e.simplify
+
+/-- Resolve a binder name to the dimension or symbol it denotes. -/
+def lookup? (env : AffineBinderEnv) (name : ByteArray) : Option AffineExpr :=
+  match env.dims.findIdx? (· == name) with
+  | some i => some (.dim i)
+  | none => (env.syms.findIdx? (· == name)).map AffineExpr.sym
+
+def dimName (env : AffineBinderEnv) (i : Nat) : String :=
+  (env.dims[i]?.bind String.fromUTF8?).getD s!"d{i}"
+
+def symName (env : AffineBinderEnv) (j : Nat) : String :=
+  (env.syms[j]?.bind String.fromUTF8?).getD s!"s{j}"
+
+/-- Print an expression with the source binder names, for diagnostics. -/
+def render (env : AffineBinderEnv) (e : AffineExpr) : String :=
+  e.toStringWith env.dimName env.symName
+
+end AffineBinderEnv
+
+/-- Keywords of the affine expression syntax, which cannot be used as binder names. -/
+def affineKeywords : List ByteArray :=
+  ["floordiv", "ceildiv", "mod"].map String.toByteArray
+
+/--
+  Parse a binder list up to and including its closing bracket (the opening bracket
+  has already been consumed), adding the names to `env` as dimensions if `isDim`,
+  or as symbols otherwise.
+-/
+def parseAffineBinders (parseClose : AttrParserM Bool) (isDim : Bool)
+    (env : AffineBinderEnv) : AttrParserM AffineBinderEnv := do
+  let mut env := env
+  if ← parseClose then return env
+  repeat
+    let pos ← getPos
+    let name ← parseIdentifier "expected bare identifier in affine map binder list"
+    let nameStr := String.fromUTF8! name
+    if affineKeywords.contains name then
+      throwAt pos s!"'{nameStr}' is a reserved keyword and cannot be used as an affine binder"
+    if (env.lookup? name).isSome then
+      throwAt pos s!"redefinition of identifier '{nameStr}'"
+    env := if isDim then { env with dims := env.dims.push name }
+      else { env with syms := env.syms.push name }
+    if ← parseClose then return env
+    parsePunctuation "," "expected ',' or closing bracket in affine map binder list"
+  return env
+
+/--
+  Check that a product is semi-affine, as MLIR's parser does: one operand must be
+  symbolic or constant.
+-/
+def checkAffineMul (env : AffineBinderEnv) (pos : Location) (lhs rhs : AffineExpr) :
+    AttrParserM Unit := do
+  if (env.forCheck lhs).isSymbolicOrConstant || (env.forCheck rhs).isSymbolicOrConstant then return
+  throwAt pos s!"non-affine expression '{env.render (.mul lhs rhs)}': at least one of the multiply operands has to be either a constant or symbolic"
+
+/--
+  Check that the right operand of `floordiv`, `ceildiv`, or `mod` is symbolic or
+  constant, as MLIR's parser does.
+-/
+def checkAffineDivisor (env : AffineBinderEnv) (pos : Location) (op : String)
+    (lhs rhs : AffineExpr) (mk : AffineExpr → AffineExpr → AffineExpr) : AttrParserM Unit := do
+  if (env.forCheck rhs).isSymbolicOrConstant then return
+  throwAt pos s!"non-affine expression '{env.render (mk lhs rhs)}': right operand of {op} has to be either a constant or symbolic"
+
+mutual
+
+/-- Parse a parenthesized expression, a binder name, or an integer literal. -/
+partial def parseAffinePrimary (env : AffineBinderEnv) : AttrParserM AffineExpr := do
+  let pos ← getPos
+  if ← parseOptionalPunctuation "(" then
+    let e ← parseAffineExpr env
+    parsePunctuation ")" "expected ')' in affine expression"
+    return e
+  if let some name ← parseOptionalIdentifier then
+    match env.lookup? name with
+    | some e => return e
+    | none => throwAt pos s!"use of undeclared identifier '{String.fromUTF8! name}'"
+  if let some n ← parseOptionalInteger (allowBoolean := false) (allowNegative := false) then
+    if n > 2 ^ 63 then throwAt pos "constant too large for index"
+    return .const (if n = 2 ^ 63 then -n else n)
+  throwAt pos "expected affine expression"
+
+/-- Parse an operand, with optional unary minus: `-x` is `x * -1`. -/
+partial def parseAffineOperand (env : AffineBinderEnv) : AttrParserM AffineExpr := do
+  if ← parseOptionalPunctuation "-" then
+    match ← parseAffineOperand env with
+    | .const c => return if AffineExpr.fitsInt64 (-c) then .const (-c) else .mul (.const c) (.const (-1))
+    | e => return if env.simplify then e.mkNeg else .mul e (.const (-1))
+  parseAffinePrimary env
+
+/-- Parse a left-associative chain of `*`, `floordiv`, `ceildiv`, and `mod`. -/
+partial def parseAffineTerm (env : AffineBinderEnv) : AttrParserM AffineExpr := do
+  let mut lhs ← parseAffineOperand env
+  repeat
+    let pos ← getPos
+    if ← parseOptionalPunctuation "*" then
+      let rhs ← parseAffineOperand env
+      checkAffineMul env pos lhs rhs
+      lhs := if env.simplify then lhs.mkMul rhs else .mul lhs rhs
+    else if ← parseOptionalKeyword "floordiv".toByteArray then
+      let rhs ← parseAffineOperand env
+      checkAffineDivisor env pos "floordiv" lhs rhs .floorDiv
+      lhs := if env.simplify then lhs.mkFloorDiv rhs else .floorDiv lhs rhs
+    else if ← parseOptionalKeyword "ceildiv".toByteArray then
+      let rhs ← parseAffineOperand env
+      checkAffineDivisor env pos "ceildiv" lhs rhs .ceilDiv
+      lhs := if env.simplify then lhs.mkCeilDiv rhs else .ceilDiv lhs rhs
+    else if ← parseOptionalKeyword "mod".toByteArray then
+      let rhs ← parseAffineOperand env
+      checkAffineDivisor env pos "mod" lhs rhs .mod
+      lhs := if env.simplify then lhs.mkMod rhs else .mod lhs rhs
+    else
+      break
+  return lhs
+
+/-- Parse a left-associative chain of `+` and `-`: `a - b` is `a + b * -1`. -/
+partial def parseAffineExpr (env : AffineBinderEnv) : AttrParserM AffineExpr := do
+  let mut lhs ← parseAffineTerm env
+  repeat
+    if ← parseOptionalPunctuation "+" then
+      let rhs ← parseAffineTerm env
+      lhs := if env.simplify then lhs.mkAdd rhs else .add lhs rhs
+    else if ← parseOptionalPunctuation "-" then
+      let rhs ← parseAffineTerm env
+      lhs := if env.simplify then lhs.mkAdd (rhs.mkMul (.const (-1)))
+        else .add lhs (.mul rhs (.const (-1)))
+    else
+      break
+  return lhs
+
+end
+
+/--
+  Parse an affine map body `(d0, …)[s0, …] -> (e0, …)`.
+  The result is simplified by default, as MLIR does when building the map.
+  Pass `simplify := false` to keep the expressions as written.
+-/
+def parseAffineMapBody (simplify : Bool := true) : AttrParserM AffineMap := do
+  parsePunctuation "(" "expected '(' at start of affine map dimension list"
+  let mut env ← parseAffineBinders (parseOptionalPunctuation ")") true { simplify }
+  if ← parseOptionalPunctuation "[" then
+    env ← parseAffineBinders (parseOptionalPunctuation "]") false env
+  parsePunctuation "->" "expected '->' in affine map"
+  parsePunctuation "(" "expected '(' at start of affine map results"
+  let mut results : Array AffineExpr := #[]
+  if !(← parseOptionalPunctuation ")") then
+    repeat
+      results := results.push (← parseAffineExpr env)
+      if ← parseOptionalPunctuation ")" then break
+      parsePunctuation "," "expected ',' or ')' in affine map results"
+  return { numDims := env.dims.size, numSymbols := env.syms.size, results }
+
+/--
+  Parse an affine map attribute, if present.
+  Its syntax is `affine_map<...>`, e.g. `affine_map<(d0, d1) -> (d0, d1)>`.
+-/
+def parseOptionalAffineMapAttr : AttrParserM (Option AffineMapAttr) := do
+  if !(← parseOptionalKeyword "affine_map".toByteArray) then
+    return none
+  parsePunctuation "<" "expected '<' after 'affine_map'"
+  let map ← parseAffineMapBody
+  parsePunctuation ">" "expected '>' to close affine map"
+  return some (AffineMapAttr.mk map)
+
 /--
   Parse an LLVM void type `!llvm.void`, if present.
 -/
@@ -1594,6 +1775,8 @@ partial def parseOptionalAttribute : AttrParserM (Option Attribute) := do
     return some cirIntAttr
   if let some cirBoolAttr ← parseOptionalCirBoolAttr then
     return some cirBoolAttr
+  if let some affineMapAttr ← parseOptionalAffineMapAttr then
+    return some affineMapAttr
   if let some dialectAttr ← parseOptionalDialectAttr then
     return some (← parseOptionalUnregisteredAttrType dialectAttr)
   else if let some locationAttr ← parseOptionalLocationAttr then
