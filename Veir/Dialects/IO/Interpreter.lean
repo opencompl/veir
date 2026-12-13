@@ -24,9 +24,13 @@ deriving BEq, Inhabited
 
 /-- Input type for an IO effect -/
 inductive IoEIn where
+  /-- The network address of the running program. -/
   | selfAddrE
+  /-- Send `msg`. -/
   | sendE (msg : Message)
+  /-- Receive the next message addressed to the running program, if there is one. -/
   | recvE
+  /-- Draw `len` random bytes. -/
   | randE (len : Nat)
 
 /-- Output type for an IO effect -/
