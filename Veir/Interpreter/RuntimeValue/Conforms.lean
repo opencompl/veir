@@ -33,11 +33,10 @@ def Conforms (val : RuntimeValue) (ty : TypeAttr) : Prop :=
     fieldType = expectedType ∧ FeltSemantics.IsCanonical fieldType value
   | .ioAddr _, ⟨.ioAddressType _, _⟩ => True
   | .tensor shape elements, ⟨.tensorType tensorType, _⟩ =>
-    if h : tensorType.elementType.isType then
+    ∃ h : tensorType.elementType.isType,
       shape = tensorType.shape ∧
       elements.size = tensorType.numElements ∧
         ∀ i : Fin elements.size, Conforms elements[i] ⟨tensorType.elementType, h⟩
-    else False
   | _, _ => False
 termination_by val
 
@@ -131,19 +130,16 @@ theorem Conforms.tensorType {runtimeValue tensorType} :
     simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, reduceCtorEq, false_and,
       exists_false]
   next shape elements =>
-    split
-    · next h =>
-      constructor
-      · intro ⟨hshape, hsize, hall⟩
-        refine ⟨elements, ?_, hsize, h, ?_⟩
-        · simp [hshape]
-        · intro e he
-          obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp he
-          exact hall ⟨i, hi⟩
-      · intro ⟨elems, heq, hsize, _, hall⟩
-        obtain ⟨rfl, rfl⟩ := RuntimeValue.tensor.inj heq
-        exact ⟨rfl, hsize, fun i => hall _ (Array.getElem_mem i.isLt)⟩
-    · next h => simp [h]
+    constructor
+    · intro ⟨h, hshape, hsize, hall⟩
+      refine ⟨elements, ?_, hsize, h, ?_⟩
+      · simp [hshape]
+      · intro e he
+        obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp he
+        exact hall ⟨i, hi⟩
+    · intro ⟨elems, heq, hsize, h, hall⟩
+      obtain ⟨rfl, rfl⟩ := RuntimeValue.tensor.inj heq
+      exact ⟨h, rfl, hsize, fun i => hall _ (Array.getElem_mem i.isLt)⟩
 
 @[simp low, grind =]
 theorem Conforms.tensor {shape elements} {ty : TypeAttr} :
@@ -159,12 +155,11 @@ theorem Conforms.tensor {shape elements} {ty : TypeAttr} :
     split at hc <;> try contradiction
     rename_i t _ heq
     cases heq
-    split at hc
-    · next h => exact ⟨t, rfl, hc.1, hc.2.1, h, hc.2.2⟩
-    · contradiction
+    obtain ⟨h, hshape, hsize, hall⟩ := hc
+    exact ⟨t, rfl, hshape, hsize, h, hall⟩
   · rintro ⟨t, rfl, hshape, hsize, h, hall⟩
-    simp only [Conforms, h, ↓reduceDIte]
-    exact ⟨hshape, hsize, hall⟩
+    simp only [Conforms]
+    exact ⟨h, hshape, hsize, hall⟩
 
 @[expose]
 def ArrayConforms (source : Array RuntimeValue) (target : Array TypeAttr) : Prop :=
