@@ -42,13 +42,17 @@ abbrev IoE (e : IoEIn) :=
   | .randE _ => ByteArray
 
 /-- Emit an IO send effect -/
-def ioSend [IoE -< E] (msg : Message) : CTree E C Unit := CTree.trigger (SubE := IoE) (.sendE msg)
+def Io.sendMessage [IoE -< E] (msg : Message) : CTree E C Unit :=
+  CTree.trigger (SubE := IoE) (.sendE msg)
 /-- Emit an IO receive effect -/
-def ioRecv [IoE -< E] : CTree E C (Option Message) := CTree.trigger (SubE := IoE) (.recvE)
+def Io.receiveMessage [IoE -< E] : CTree E C (Option Message) :=
+  CTree.trigger (SubE := IoE) (.recvE)
 /-- Emit an IO random number generation effect -/
-def ioRand [IoE -< E] (len : Nat) : CTree E C ByteArray := CTree.trigger (SubE := IoE) (.randE len)
+def Io.randomBytes [IoE -< E] (len : Nat) : CTree E C ByteArray :=
+  CTree.trigger (SubE := IoE) (.randE len)
 /-- Emit an effect representing getting this process's network address -/
-def ioSelfAddress [IoE -< E] : CTree E C Nat := CTree.trigger (SubE := IoE) (.selfAddrE)
+def Io.selfAddress [IoE -< E] : CTree E C Nat :=
+  CTree.trigger (SubE := IoE) (.selfAddrE)
 
 def Io.interpretOpCTree [ErrorE -< E] [UBE -< E] [IoE -< E] (opType : Veir.Io)
     (properties : propertiesOf opType)
@@ -57,7 +61,7 @@ def Io.interpretOpCTree [ErrorE -< E] [UBE -< E] [IoE -< E] (opType : Veir.Io)
     : CTree E C ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) :=
   match opType with
   | .self => do
-    let selfAddress ← ioSelfAddress
+    let selfAddress ← Io.selfAddress
     return (#[.ioAddr selfAddress], mem, none)
   | .send => do
     let [.ioAddr dest, .addr ptr, .int _ len] := operands.toList | ub
@@ -68,15 +72,15 @@ def Io.interpretOpCTree [ErrorE -< E] [UBE -< E] [IoE -< E] (opType : Veir.Io)
     let len : UInt64 := UInt64.ofNat lenNat
     if ← monadLift $ mem.hasPoison ptr len then ub
     let buf ← monadLift $ mem.load ptr len
-    let selfAddress ← ioSelfAddress
-    ioSend { src := selfAddress, dest, payload := buf }
+    let selfAddress ← Io.selfAddress
+    Io.sendMessage { src := selfAddress, dest, payload := buf }
     return (#[.int 64 (.val buf.size)], mem, none)
   | .recv => do
     let [.addr ptr, .int _ len] := operands.toList | ub
     let .val len := len | ub
     let .val ptr := ptr | ub
     let len := len.toNat
-    let optResult ← ioRecv
+    let optResult ← Io.receiveMessage
     let (status, src, mem') ← match optResult with
     | none => pure (Io.Error.exhausted, 0, mem)
     | some { src := src, dest := _, payload := payload } =>
@@ -92,6 +96,6 @@ def Io.interpretOpCTree [ErrorE -< E] [UBE -< E] [IoE -< E] (opType : Veir.Io)
     let .val addr := addr | ub
     let lenNat := len.toNat
     if lenNat ≥ UInt64.size then ub
-    let buf ← ioRand lenNat
+    let buf ← Io.randomBytes lenNat
     let mem' ← monadLift $ mem.store addr buf
     return  (#[.int 64 (.val len.toNat)], mem', none)
