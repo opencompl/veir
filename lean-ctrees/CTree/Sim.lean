@@ -41,17 +41,17 @@ theorem pure (r : R) (r' : R') :
   simp only [Pure.pure, ret]
 
 @[simp]
-axiom tau_l (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → CTree E C R) (u : CTree E C' R') :
+axiom tau_l (i : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) i → CTree E C R) (u : CTree E C' R') :
   Sim RR (CTree.tauG i k) u ↔
   ∀ x, Sim RR (k x) u
 
-axiom tau_r (i' : C1In ⊕ C'In) (t : CTree E C R) (k' : (C1 ⊕ₑ C') i' → CTree E C' R') x :
+axiom tau_r (i' : C01In ⊕ C'In) (t : CTree E C R) (k' : (C01 ⊕ₑ C') i' → CTree E C' R') x :
   Sim RR t (k' x) →
   Sim RR t (CTree.tauG i' k')
 
 @[simp]
-axiom pure_tau (r : R) (i' : C1In ⊕ C'In)
-    (k' : (C1 ⊕ₑ C') i' → CTree E C' R') :
+axiom pure_tau (r : R) (i' : C01In ⊕ C'In)
+    (k' : (C01 ⊕ₑ C') i' → CTree E C' R') :
     Sim RR (Pure.pure (f := CTree E C) r) (CTree.tauG i' k') ↔
     ∃ x, Sim RR (Pure.pure (f := CTree E C) r) (k' x)
 
@@ -69,7 +69,7 @@ theorem pure_bind_choose_iff
   · rintro ⟨chosen, h⟩
     grind [Subeffect.map_surj (ε₁ := SubC) (ε₂ := C') choice chosen]
 
-theorem tau (i : C1In ⊕ CIn) (i' : C1In ⊕ C'In) (k : (C1 ⊕ₑ C) i → CTree E C R) (k' : (C1 ⊕ₑ C') i' → CTree E C' R') :
+theorem tau (i : C01In ⊕ CIn) (i' : C01In ⊕ C'In) (k : (C01 ⊕ₑ C) i → CTree E C R) (k' : (C01 ⊕ₑ C') i' → CTree E C' R') :
   (∀ x, ∃ y, Sim RR (k x) (k' y)) →
   Sim RR (CTree.tauG i k) (CTree.tauG i' k') := by
   intro h
@@ -78,7 +78,7 @@ theorem tau (i : C1In ⊕ CIn) (i' : C1In ⊕ C'In) (k : (C1 ⊕ₑ C) i → CTr
   obtain ⟨y, hxy⟩ := h x
   exact tau_r RR i' (k x) k' y hxy
 
-theorem tau_id (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → CTree E C R) (k' : (C1 ⊕ₑ C) i → CTree E C R') :
+theorem tau_id (i : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) i → CTree E C R) (k' : (C01 ⊕ₑ C) i → CTree E C R') :
   (∀ x, Sim RR (k x) (k' x)) →
   Sim RR (CTree.tauG i k) (CTree.tauG i k') := by
   grind [tau]
