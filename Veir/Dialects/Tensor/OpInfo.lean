@@ -2,7 +2,7 @@ module
 
 public import Veir.IR.OpInfo
 public import Veir.Verifier.Basic
-public import Veir.Interpreter.RuntimeValue.Tensor
+public import Veir.Interpreter.RuntimeValue.Basic
 public import Veir.Interpreter.Interp
 meta import Veir.Meta.OpCode
 

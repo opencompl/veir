@@ -95,6 +95,14 @@ def RuntimeValue.getPoisonForType (ty : TypeAttr) : Option RuntimeValue :=
   | _ => none
 
 /--
+  A tensor filled with `elemPoison`, sized for `ty`.
+  This is the runtime meaning of `tensor.empty` when the element type has poison.
+-/
+@[expose]
+def RuntimeValue.emptyTensor (ty : TensorType) (elemPoison : RuntimeValue) : RuntimeValue :=
+  .tensor ty.shape (Array.replicate ty.numElements elemPoison)
+
+/--
   How the control flow should proceed after interpreting a terminator.
   - `return` indicates that the current block should return with the given values.
   - `branch` indicates that the interpreter should jump to another block
