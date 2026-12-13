@@ -52,6 +52,20 @@ theorem RuntimeValue.isRefinedBy_float_iff {ty ty' : FloatType}
       ∃ (h : ty = ty'), s ⊒ h ▸ t := by
   rw [RuntimeValue.isRefinedBy.eq_def]
 
+/--
+  Same-shape tensors refine exactly when their flat elements refine pointwise.
+  Differently shaped tensors never refine.
+-/
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_tensor_iff {sShape tShape : Array Nat}
+    {xs ys : Array RuntimeValue} :
+    RuntimeValue.tensor sShape xs ⊒ .tensor tShape ys ↔
+      sShape = tShape ∧ xs ⊒ ys := by
+  rw [RuntimeValue.isRefinedBy, RuntimeValue.arrayIsRefinedBy]
+  constructor
+  · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i hi => by simpa [getElem!_pos, hi] using h ⟨i, hi⟩⟩
+  · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i => by simpa [getElem!_pos, i.isLt] using h i.val i.isLt⟩
+
 /-! ## Reflexivity  -/
 
 @[simp, grind .]
@@ -66,26 +80,6 @@ termination_by v
 @[simp, grind .]
 theorem RuntimeValue.arrayIsRefinedBy_refl (a : Array RuntimeValue) : a ⊒ a := by
   simp [arrayIsRefinedBy]
-
-/--
-  Same-shape tensors refine exactly when their flat elements refine pointwise.
-  Differently shaped tensors never refine.
--/
-@[simp, grind =]
-theorem RuntimeValue.isRefinedBy_tensor_iff {sShape tShape : Array Nat}
-    {xs ys : Array RuntimeValue} :
-    RuntimeValue.tensor sShape xs ⊒ .tensor tShape ys ↔
-      sShape = tShape ∧ xs ⊒ ys := by
-  rw [RuntimeValue.isRefinedBy, RuntimeValue.arrayIsRefinedBy]
-  constructor
-  · rintro ⟨rfl, hsize, h⟩
-    refine ⟨rfl, hsize, ?_⟩
-    intro i hi
-    simpa [getElem!_pos, hi] using h ⟨i, hi⟩
-  · rintro ⟨rfl, hsize, h⟩
-    refine ⟨rfl, hsize, ?_⟩
-    intro i
-    simpa [getElem!_pos, i.isLt] using h i.val i.isLt
 
 @[simp, grind .]
 theorem RuntimeValue.arrayIsRefinedBy_nil :
