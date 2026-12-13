@@ -66,6 +66,17 @@ theorem RuntimeValue.isRefinedBy_tensor_iff {sShape tShape : Array Nat}
   · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i hi => by simpa [getElem!_pos, hi] using h ⟨i, hi⟩⟩
   · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i => by simpa [getElem!_pos, i.isLt] using h i.val i.isLt⟩
 
+/-- When the source is a tensor, characterize refinement to an arbitrary target value. -/
+@[simp low, grind =]
+theorem RuntimeValue.isRefinedBy_tensor_other_iff {sShape : Array Nat} {xs : Array RuntimeValue}
+    (tv : RuntimeValue) :
+    RuntimeValue.tensor sShape xs ⊒ tv ↔
+      ∃ xt,
+        tv = RuntimeValue.tensor sShape xt ∧
+          xs.size = xt.size ∧
+            ∀ i : Fin xs.size, isRefinedBy xs[i] xt[i.val]! := by
+  cases tv <;> grind [RuntimeValue.isRefinedBy]
+
 /-! ## Reflexivity  -/
 
 @[simp, grind .]
@@ -351,7 +362,7 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
   | tensor sShape xs =>
     cases target with
     | tensor tShape ys =>
-      unfold RuntimeValue.isRefinedBy at hRefined
+      rw [RuntimeValue.isRefinedBy_tensor_iff] at hRefined
       obtain ⟨rfl, hsize, helems⟩ := hRefined
       unfold RuntimeValue.Conforms at hConforms ⊢
       split at hConforms <;> (try exact hConforms.elim) <;> rename_i heq <;> cases heq
@@ -363,7 +374,7 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
           refine ⟨hshape, hsize.symm.trans hnum, fun i => ?_⟩
           have hi : (i : Nat) < xs.size := by omega
           exact RuntimeValue.Conforms.of_isRefinedBy (hxs ⟨i, hi⟩)
-            (by simpa [getElem!_pos, i.isLt] using helems ⟨i, hi⟩)
+            (by simpa [getElem!_pos, hi] using helems i.val hi)
         · next hfalse => exact (hfalse heleTy).elim
       · exact hConforms.elim
     | _ =>
