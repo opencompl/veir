@@ -145,6 +145,27 @@ theorem Conforms.tensorType {runtimeValue tensorType} :
         exact ⟨rfl, hsize, fun i => hall _ (Array.getElem_mem i.isLt)⟩
     · next h => simp [h]
 
+@[simp low, grind =]
+theorem Conforms.tensor {shape elements} {ty : TypeAttr} :
+    Conforms (.tensor shape elements) ty ↔
+    ∃ t : TensorType, ty = .of TensorType t ∧ shape = t.shape ∧
+      elements.size = t.numElements ∧
+      ∃ h : t.elementType.isType,
+        ∀ i : Fin elements.size, Conforms elements[i] ⟨t.elementType, h⟩ := by
+  simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject]
+  constructor
+  · intro hc
+    unfold Conforms at hc
+    split at hc <;> try contradiction
+    rename_i t _ heq
+    cases heq
+    split at hc
+    · next h => exact ⟨t, rfl, hc.1, hc.2.1, h, hc.2.2⟩
+    · contradiction
+  · rintro ⟨t, rfl, hshape, hsize, h, hall⟩
+    simp only [Conforms, h, ↓reduceDIte]
+    exact ⟨hshape, hsize, hall⟩
+
 @[expose]
 def ArrayConforms (source : Array RuntimeValue) (target : Array TypeAttr) : Prop :=
   source.size = target.size ∧ ∀ (i : Nat) (_ : i < source.size), source[i]!.Conforms target[i]!

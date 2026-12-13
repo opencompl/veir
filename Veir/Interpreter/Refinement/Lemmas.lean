@@ -360,26 +360,13 @@ theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
     target.Conforms type := by
   cases source with
   | tensor sShape xs =>
-    cases target with
-    | tensor tShape ys =>
-      rw [RuntimeValue.isRefinedBy_tensor_iff] at hRefined
-      obtain ⟨rfl, hsize, helems⟩ := hRefined
-      unfold RuntimeValue.Conforms at hConforms ⊢
-      split at hConforms <;> (try exact hConforms.elim) <;> rename_i heq <;> cases heq
-      split at hConforms
-      · next heleTy =>
-        split
-        · next heleTy' =>
-          obtain ⟨hshape, hnum, hxs⟩ := hConforms
-          refine ⟨hshape, hsize.symm.trans hnum, fun i => ?_⟩
-          have hi : (i : Nat) < xs.size := by omega
-          exact RuntimeValue.Conforms.of_isRefinedBy (hxs ⟨i, hi⟩)
-            (by simpa [getElem!_pos, hi] using helems i.val hi)
-        · next hfalse => exact (hfalse heleTy).elim
-      · exact hConforms.elim
-    | _ =>
-      unfold RuntimeValue.isRefinedBy at hRefined
-      exact hRefined.elim
+    obtain ⟨ys, rfl, hsize, helems⟩ := (isRefinedBy_tensor_other_iff target).mp hRefined
+    rw [Conforms.tensor] at hConforms ⊢
+    obtain ⟨t, htype, hshape, hnum, h, hxs⟩ := hConforms
+    refine ⟨t, htype, hshape, hsize.symm.trans hnum, h, fun i => ?_⟩
+    have hi : i.val < xs.size := by omega
+    exact RuntimeValue.Conforms.of_isRefinedBy (hxs ⟨i, hi⟩)
+      (by simpa [getElem!_pos, i.isLt] using helems ⟨i, hi⟩)
   | _ =>
     cases target <;> unfold RuntimeValue.isRefinedBy at hRefined <;>
       (try exact hRefined.elim) <;>
