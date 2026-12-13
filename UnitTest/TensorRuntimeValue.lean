@@ -23,8 +23,11 @@ private def i32Poison : RuntimeValue :=
 private def i32 (n : Int) : RuntimeValue :=
   .int 32 (.val (BitVec.ofInt 32 n))
 
+private def f32Poison : RuntimeValue :=
+  .float f32ty .poison
+
 private def f32Zero : RuntimeValue :=
-  .float f32ty (Data.Float.FloatValue.positiveZero f32ty.format)
+  .float f32ty (.val (Data.Float.FloatValue.positiveZero f32ty.format))
 
 private def integerTensorTy (shape : Array Nat) : TypeAttr :=
   TypeAttr.of TensorType { shape := shape, elementType := .integerType i32ty }
@@ -81,11 +84,19 @@ info: "ok"
 #guard_msgs in
 #eval testInterpretEmpty
 
-/-- Float has no poison, so `tensor.empty` of a float tensor fails. -/
+/-- `tensor.empty` of a float tensor fills with element poison. -/
 private def testInterpretEmptyFloat : String := Id.run do
-  let .fail _ :=
+  let .ok (results, none) :=
       Tensor.interpretOp' .empty () #[floatTensorTy #[2]] #[] #[]
-    | return "tensor.empty of f32 succeeded, but f32 has no element poison"
+    | return "tensor.empty of f32 did not succeed"
+  let some result := results[0]? | return "tensor.empty produced no result"
+  let RuntimeValue.tensor shape elems := result | return "tensor.empty did not produce a .tensor"
+  if shape ≠ #[2] then
+    return "tensor.empty did not store the shape"
+  if elems ≠ #[f32Poison, f32Poison] then
+    return "tensor.empty did not fill with two element poisons"
+  if !(RuntimeValue.Conforms result (floatTensorTy #[2])) then
+    return "tensor.empty result does not conform to tensor<2xf32>"
   return "ok"
 
 /--
