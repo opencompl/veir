@@ -4,13 +4,9 @@ public import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 meta import Veir.Meta.Tactic.PBVDecide
 meta import all Lean.Meta.Tactic.BVDecide.Normalize.Enums
 import all Veir.Data.RISCV.Reg.Lemmas
-import all Veir.Data.LLVM.Int.Bitblast
-import all Veir.Data.GMIR.Basic
 import all Veir.Data.Casting
 import all Veir.Passes.InstructionSelection.RISCV64
 import all Veir.Passes.InstructionSelection.Common
-import all Veir.Dialects.LLVM.OpInfo
-import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.RISCV_Cf.OpInfo
 import all Veir.Dialects.Builtin.OpInfo
 import all Veir.GlobalOpInfo
