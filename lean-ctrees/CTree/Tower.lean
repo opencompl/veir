@@ -22,7 +22,7 @@ inductive Tower : α → Prop where
   | inf (P : α → Prop) : (∀ x, P x → Tower x) → Tower (inf P)
 
 /-- An element of a tower -/
-structure Chain where
+structure Chain : Type u where
   elem : α
   hTower : Tower f elem
 

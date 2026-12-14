@@ -3,6 +3,7 @@ module
 public import Veir.Data.PBV.Lemmas
 public import Veir.Data.PBV.Mask
 public meta import Veir.Meta.Tactic.PBVDecide.PBVPushSimp
+public import Veir.ForLean
 
 /-! # Rewriting a parametric expression into a concrete, single-width one.
 
@@ -127,17 +128,23 @@ namespace Veir.Data.PBV
 public section
 
 attribute [pbv_push] signBitOfMask_eq BitVec.setWidth_zero BitVec.ofNat_eq_ofNat
-  BitVec.setWidth_cast BitVec.shiftLeftZeroExtend_eq BitVec.setWidth_and Nat.sub_zero
-  BitVec.extractLsb BitVec.ofInt_natCast BitVec.ofNat_toNat BitVec.umod_eq
-  BitVec.ofInt_toInt
+  BitVec.setWidth_cast BitVec.setWidth_and Nat.sub_zero
+  BitVec.ofInt_natCast BitVec.ofNat_toNat BitVec.umod_eq
+  BitVec.ofInt_toInt BitVec.ofNat_add
+
+attribute [pbv_unfold] BitVec.ofNat_mul BitVec.ofInt_sub'
+  BitVec.ofInt_min_toInt BitVec.ofInt_max_toInt
+  BitVec.ofInt_add BitVec.ofInt_neg BitVec.ofInt_mul BitVec.ofInt_toInt
 
 attribute [pbv_push low] BitVec.setWidth_eq
 
 -- Operations that unfold into supported ones. `x[i]` is rewritten to `x.getLsbD i`, which
 -- `getLsbD_eq_setWidth_ushiftRight` pushes.
-attribute [pbv_push] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def BitVec.rotateRight_def
-  Nat.mod_self
-attribute [pbv_push ←] BitVec.getLsbD_eq_getElem
+-- Restored from the branch (dropped in the merge with main): these are also applied before
+-- reification (`pbv_unfold`), exposing the widths and values of the derived operations.
+attribute [pbv_push, pbv_unfold] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def
+  BitVec.rotateRight_def Nat.mod_self BitVec.extractLsb BitVec.shiftLeftZeroExtend_eq
+attribute [pbv_push ←, pbv_unfold ←] BitVec.getLsbD_eq_getElem
 
 /-- Introducing `setWidth o` at the root.
 `o` must be the first binder, since it should be bound to the concrete width
@@ -583,7 +590,7 @@ The signed overflows are unfolded into `msb`s, which `msb_eq_and_signBitOfMask_n
 Otherwise `bv_decide` would unfold them only after pushing, leaving `msb`s at the parametric width.
 -/
 
-attribute [pbv_push] BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
+attribute [pbv_push, pbv_unfold] BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
 
 /-- Negation overflows iff `x` is `intMin`, for a non-zero width. -/
 @[pbv_push_bound]
@@ -683,3 +690,64 @@ theorem ofNatClamp_eq_cpop_of_maskOfWidth {o w : Nat} {m : BitVec o} (h : w ≤ 
     exact Nat.lt_pow_self (by grind)
   · apply Nat.lt_trans (Nat.lt_pow_self (a := 2) (by decide)) ?_
     exact Nat.pow_lt_pow_right (a := 2) (by decide) (by lia)
+
+@[pbv_push]
+theorem ofNat_nat_sub_of_maskOfWidth {o w n : Nat} {m : BitVec o} (h : w ≤ o) (hm : m = maskOfWidth o w) :
+    BitVec.ofNat o (w - n) = (m >>> n).cpop := by
+  have hshift : m >>> n = maskOfWidth o (w - n) := by
+    subst hm
+    ext i hi
+    simp only [BitVec.getElem_ushiftRight, getLsbD_maskOfWidth, getElem_maskOfWidth]
+    grind
+  rw [hshift]
+  exact (cpop_eq_width_of_maskOfWidth (by omega) rfl).symm
+
+/-- A `Nat` shift by a width variable minus a constant. -/
+@[pbv_push]
+theorem ofNatClamp_nat_sub_of_maskOfWidth {o w n : Nat} {m : BitVec o} (h : w ≤ o)
+    (hm : m = maskOfWidth o w) :
+    BitVec.ofNatClamp o (w - n) = (m >>> n).cpop := by
+  have ho : o < 2 ^ o := Nat.lt_two_pow_self
+  rw [BitVec.ofNatClamp_eq_ofNat (by omega)]
+  exact ofNat_nat_sub_of_maskOfWidth h hm
+
+/-- `ofNatClamp_ofNat_mod_of_maskOfWidth` for any `n`. Not a push lemma: for a variable `n`,
+the width `n + o` is not concrete. -/
+@[pbv_push]
+theorem ofNatClamp_mod_of_maskOfWidth {o w n : Nat} {m : BitVec o} (h : w ≤ o)
+    (hm : m = maskOfWidth o w) :
+    BitVec.ofNatClamp o (n % w) =
+      bif m == 0#o then BitVec.ofNatClamp o n
+      else ((BitVec.ofNat (n + o) n) % (m.cpop.setWidth (n + o))).setWidth o := by
+  rw [cpop_eq_width_of_maskOfWidth h hm]
+  have ho : o < 2 ^ o := Nat.lt_two_pow_self
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp [hm]
+  · have hm0 : (m == 0#o) = false := by
+      rw [hm]; simpa using (maskOfWidth_ne_zero_iff h).mpr hw
+    have hnw : n % w < w := Nat.mod_lt _ hw
+    have hn : n < 2 ^ (n + o) := Nat.lt_of_lt_of_le Nat.lt_two_pow_self (Nat.pow_le_pow_right (by decide) (by omega))
+    have hwo : w < 2 ^ (n + o) := Nat.lt_of_lt_of_le (by omega : w < 2 ^ o) (Nat.pow_le_pow_right (by decide) (by omega))
+    rw [hm0, Bool.cond_false, BitVec.ofNatClamp_eq_ofNat (by omega)]
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_umod, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega : w < 2 ^ o),
+      Nat.mod_eq_of_lt hwo, Nat.mod_eq_of_lt (by omega : n % w < 2 ^ o)]
+
+/-- The complementary rotation amount `w - n % w`. -/
+@[pbv_push high]
+theorem ofNatClamp_sub_mod_of_maskOfWidth {o w n : Nat} {m : BitVec o} (h : w ≤ o)
+    (hm : m = maskOfWidth o w) :
+    BitVec.ofNatClamp o (w - n % w) = bif m == 0#o then 0#o else m.cpop - BitVec.ofNatClamp o (n % w) := by
+  have ho : o < 2 ^ o := Nat.lt_two_pow_self
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp [hm, BitVec.ofNatClamp_eq_ofNat (by omega : 0 < 2 ^ o)]
+  · have hm0 : (m == 0#o) = false := by
+      rw [hm]; simpa using (maskOfWidth_ne_zero_iff h).mpr hw
+    have hnw : n % w < w := Nat.mod_lt _ hw
+    rw [hm0, Bool.cond_false, cpop_eq_width_of_maskOfWidth h hm, BitVec.ofNatClamp_eq_ofNat (by omega),
+      BitVec.ofNatClamp_eq_ofNat (by omega)]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simp [Nat.mod_eq_of_lt (by omega : w < 2 ^ o),
+      Nat.mod_eq_of_lt (by omega : n % w < 2 ^ o)]; omega)]
+    simp [Nat.mod_eq_of_lt (by omega : w < 2 ^ o), Nat.mod_eq_of_lt (by omega : n % w < 2 ^ o),
+      Nat.mod_eq_of_lt (by omega : w - n % w < 2 ^ o)]

@@ -6,6 +6,9 @@ import Veir.Passes.FunctionBoundaryCoercion.Coercion
 import Veir.Passes.InstructionSelection.Common
 import Veir.Passes.Matching
 import Veir.PatternRewriter.Basic
+import Veir.PatternRewriter.Puddle.Builders
+import Veir.PatternRewriter.Puddle.Execution
+import Veir.Passes.InstructionSelection.Simp
 
 namespace Veir
 
@@ -172,9 +175,11 @@ def copyFromReg (ctx : WfIRContext OpCode) (ext : AbiExt) (type : TypeAttr) (reg
   return (ctx, #[cast, trunc], trunc.getResult 0)
 
 /--
-  Copy a narrow argument out of its register, like LLVM's `RISCVCallLowering::lowerFormalArguments`.
-  `op` is the cast of a register argument that the boundary coercion inserts at the entry.
-  Arguments of other blocks are left alone.
+  Copy a narrow argument out of its register, like LLVM's `RISCVCallLowering::lowerFormalArguments`:
+  the cast of a register argument of the entry block of an `llvm.func` that supports the ABI to a
+  narrow integer, which the boundary coercion inserts, becomes the `g_trunc` of its cast to `i64`
+  (see `copyFromReg`). Arguments of other blocks, and full-width arguments, which the cast already
+  copies, are left alone.
 -/
 def lowerFormalArgument : LocalRewritePattern OpCode := fun ctx op => do
   let some reg := matchCastOp op ctx.raw | return (ctx, none)

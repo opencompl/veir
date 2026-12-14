@@ -106,9 +106,14 @@ public meta def runPbvDecide (g : MVarId) (ctx : PbvDecideContext) : TacticM Uni
   let (_, g) ← g.introNP (getIntrosSize (← instantiateMVars (← g.getType)))
   -- Split conjunctions
   let g ← g.casesAnd
-  trace[pbv_decide.goal] m!"the goal seen by the reification:{indentD g}"
   -- Keep the untranslated goal, to check counterexamples against it
   let origGoal := g
+  -- Unfold derived operations, exposing their widths and values to the reification
+  let some g ← unfoldDerivedOps g
+    | trace[pbv_decide] "goal closed by unfolding the derived operations"
+      replaceMainGoal []
+      return
+  trace[pbv_decide.goal] m!"the goal seen by the reification:{indentD g}"
   let (ldeclsToRevert, reifiedState) ←
     withTraceNode `pbv_decide (fun _ => return "reifying the widths") do
       ReifyM.run <| reifyWidths g
