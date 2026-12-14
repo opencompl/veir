@@ -2459,27 +2459,6 @@ theorem TypeAttr.intOfByte?_of (b : LLVM.ByteType) :
     -Attribute.integerType_eq_of]
 
 /--
-  Whether `opType` and `resType` are a byte and an integer type of the same nonzero width. A byte
-  of no bits casts to a poison integer, while `llvm.bitcast` yields its value.
--/
-def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
-  match opType.val, resType.val with
-  | .byteType b, .integerType i | .integerType i, .byteType b =>
-    b.bitwidth = i.bitwidth && 0 < b.bitwidth
-  | _, _ => false
-
-/-- A byte and an integer type of the same nonzero width, in either order. -/
-theorem isByteIntBitcast_iff (a b : TypeAttr) :
-    isByteIntBitcast a b = true ↔
-      (∃ bt, a.val = .byteType bt ∧ ∃ i, b.val = .integerType i ∧ bt.bitwidth = i.bitwidth ∧
-        0 < bt.bitwidth) ∨
-      (∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ bt.bitwidth = i.bitwidth ∧
-        0 < bt.bitwidth) := by
-  simp only [isByteIntBitcast]
-  split <;> simp_all [-Attribute.integerType_eq_of,
-    -Attribute.byteType_eq_of] <;> grind
-
-/--
   Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
   The round trip from a byte freezes its poison bits, so it is not folded.
 -/

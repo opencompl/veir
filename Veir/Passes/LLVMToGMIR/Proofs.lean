@@ -1,6 +1,7 @@
 module
 
 import all Veir.Passes.LLVMToGMIR
+import Veir.Passes.LLVMToGMIR.Simp
 import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.GlobalOpInfo
 import all Veir.Interpreter.CTreeInterpreter
@@ -47,9 +48,13 @@ attribute [local puddle]
 
 attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.getEffects
   Builtin.getEffects CTree.Sim.bind_map_byteToIntCTree_iff CTree.Sim.pure_map_byteToIntCTree_iff
-  TypeAttr.intOfByte?_of isIntToByteRoundTrip_iff isByteIntBitcast_iff
+  TypeAttr.intOfByte?_of isIntToByteRoundTrip_iff
 
+/- The patterns of the pass, tagged here so that the pass itself is unchanged. -/
 attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
+  lowerBinop lowerUnop lowerThreeWayCmp lowerFunnelShift lowerSelect lowerIntegerCast
+  lowerLoad_pattern lowerIntegerConstant lowerZero lowerPoison lowerUndef lowerAddressof
+  lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison
 
 attribute [local llvm_to_gmir]
   Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
@@ -270,7 +275,16 @@ theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
 
 gMIR has no bytes: a byte operation is translated on the integer of the byte's bits, between
 `builtin.unrealized_conversion_cast`s. The cast to the integer chooses the poison bits of the byte
-(`Data.LLVM.Byte.freezeWith`), and is poison only if every bit is. -/
+(`Data.LLVM.Byte.freezeWith`), and is poison only if every bit is.
+
+Two byte translations are not proven, because they are not refinements as the pass states them:
+- `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`) keeps `nsw` and `nuw` on the
+  `g_trunc`, which LLVM ignores on bytes: the `g_trunc` is poison where the byte `trunc` is not.
+- `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) also matches at width 0,
+  where the cast of the byte to an integer is poison and the `bitcast` is not.
+`Data.LLVM.Byte.trunc_isRefinedBy_fromInt_trunc_freezeWith` and
+`Data.LLVM.Byte.toInt_isRefinedBy_freezeWith` are the facts that prove them once the pass drops
+the flags and excludes width 0. -/
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
   simpToGMIRValid
@@ -289,23 +303,6 @@ theorem round_trip_valid :
   simp_all [RuntimeValue.isRefinedBy, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
     -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
   exact ⟨0, by rw [Data.LLVM.Byte.freezeWith_fromInt (hw ▸ hpos)]; exact Data.LLVM.Int.isRefinedBy_refl _⟩
-
-theorem byte_trunc_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnaryByteOp .trunc .g_trunc (fun _ => ⟨false, false⟩)) := by
-  simpToGMIRValid
-  intro a b x _ _ memory
-  by_cases h : a.bitwidth ≤ b.bitwidth <;>
-    simp [h, puddle, llvm_to_gmir, IntegerType.signless, -Attribute.integerType_eq_of,
-      -Attribute.byteType_eq_of]
-  exact fun bits => by simpa [RuntimeValue.isRefinedBy] using Data.LLVM.Byte.trunc_isRefinedBy_fromInt_trunc_freezeWith (by omega) x bits
-
-theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
-  simpToGMIRValid
-  rintro ⟨a, _⟩ ⟨b, _⟩ value hconf _ _ (⟨bt, rfl, i, rfl, hw, hpos⟩ | ⟨i, rfl, bt, rfl, hw, hpos⟩) memory <;>
-    cases value <;> simp [RuntimeValue.Conforms] at hconf <;> subst hconf <;>
-    simp [Llvm.bitcastValue, puddle, llvm_to_gmir, hw, -Attribute.integerType_eq_of,
-      -Attribute.byteType_eq_of]
-  exact fun bits => Data.LLVM.Byte.toInt_isRefinedBy_freezeWith hpos _ _
 
 /-! ## Loads
 
