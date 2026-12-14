@@ -173,6 +173,8 @@ inductive Match : Bool → Slot → Slot → Type 1 where
   | inspect {O : Type} [s : IsMetadataTuple OpCode O] (op : Ref Γ .op)
       (f : IRContext OpCode → OperationPtr → Option s.shape.Values) :
       Match true Γ (Meta.slot s.shape)
+  /-- Run a fragment in precisely the scope selected by the caller. -/
+  | scope (input : Ref Γ δ) (body : Match g δ α) : Match g Γ α
   | ret (value : Ref Γ α) : Match g Γ α
   | bind (first : Match g Γ α) (body : Match g (.pair α Γ) β) : Match g Γ β
 
@@ -224,6 +226,7 @@ def Match.lower (env : Γ.H) (n : Nat) : Match g Γ α → Fragment (MatchDecl O
   | .inspect (s := s) source f =>
     let (x, m) := Meta.alloc s.shape n
     ⟨x, m, [.inspectOperation (source.eval env) f (Meta.handles s.shape x)]⟩
+  | .scope input body => body.lower (input.eval env) n
   | .ret r => ⟨r.eval env, n, []⟩
   | .bind first body =>
     let x := first.lower env n

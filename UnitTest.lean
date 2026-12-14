@@ -29,6 +29,9 @@ import UnitTest.Puddle
 import UnitTest.ScopedPuddle
 import UnitTest.ScopedPuddleIR
 import UnitTest.ScopedPuddleProgram
+import UnitTest.ScopedFrontends
+import UnitTest.ScopedChecks
+import UnitTest.ScopedMatchers
 import UnitTest.CTreePuddle
 import UnitTest.BoundedBitblasting.BoundedBitblasting
 import UnitTest.BoundedBitblasting.Elab

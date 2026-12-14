@@ -63,6 +63,7 @@ def Match.Models (env : Γ.V) : Match g Γ α → (α.V → Prop) → Prop
         k (((), p), vs)
   | .guard (s := s) xs test, k => test (Meta.values s.shape (xs.eval env)) = true → k ()
   | .inspect (s := s) _ _, k => ∀ v, k (Meta.unpack s.shape v)
+  | .scope input body, k => body.Models (input.eval env) k
   | .ret ref, k => k (ref.eval env)
   | .bind first body, k => first.Models env fun x => body.Models (x, env) k
 
@@ -304,6 +305,7 @@ theorem afterProp {c : OpCode} (p : propertiesOf c) (l i : Nat) (hi : n < i) {xs
 
 theorem next_le (q : Match g Γ α) (hs : Γ.H) (n : Nat) : g = false → n ≤ (q.lower hs n).next := by
   induction q generalizing n with
+  | scope input _ ih => exact ih (input.eval hs) n
   | bind _ _ ih₁ ih₂ => exact fun e => Nat.le_trans (ih₁ _ _ e) (ih₂ _ _ e)
   | _ => simp [Match.lower] <;> omega
 
@@ -314,6 +316,7 @@ theorem matches_rule (q : Match g Γ α) (hs : Γ.H) (n : Nat) (a : Assign) (vs 
     (∀ b x, Ext a n b z.next → Bound b z.next α z.out x → (K b ↔ k x)) →
       (CTree.MatchProg.ModelsDecls r z.decls a K ↔ q.Models vs k) := by
   induction q generalizing n a K with
+  | scope input _ ih => exact ih _ n a _ (ha.eval input) K k
   | ret ref => exact fun _ h => h _ _ Ext.refl (ha.eval ref)
   | bind first body ih₁ ih₂ =>
     simp only [Match.lower, Match.Models, models_append]
@@ -365,6 +368,7 @@ theorem matches_rule (q : Match g Γ α) (hs : Γ.H) (n : Nat) (a : Assign) (vs 
 theorem phase (q : Match g Γ α) (hs : Γ.H) (n : Nat) :
     ∀ d ∈ (q.lower hs n).decls, structural d = !g := by
   induction q generalizing n with
+  | scope input _ ih => exact ih (input.eval hs) n
   | bind x y i j =>
     intro d hd
     exact (List.mem_append.mp hd).elim (i hs n d) (j _ _ d)

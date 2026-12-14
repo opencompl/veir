@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Compare production Puddle and scoped proofs, or pass --runtime for native rewrites.
 
+--frontends compares the two authoring APIs with production Puddle. Each
+scoped file includes its own matchLi definition and helper proof. Combine
+--frontends with --runtime for compiled execution on the same four rules.
+
 Use the original proofs from the source files. SameRules.lean uses ordinary
 simpPuddleValid on precisely the same lowered patterns as the scoped proofs.
 #time includes kernel checking and excludes imports. Report helper costs separately.
 """
+from collections import defaultdict
 from pathlib import Path
+from statistics import median
 import argparse
 import re
 import subprocess
@@ -67,14 +73,100 @@ def proofs(tmp, addi_only):
             tmp / "Scoped.lean", tmp / "Program.lean"]
 
 
+def frontend_proofs(tmp):
+    """Time definitions and their proofs independently in three fresh environments."""
+    passes = ROOT / "Veir/Passes/RISCVCombines"
+    defs = (passes / "Combine.lean").read_text()
+    lemmas = (passes / "Proofs.lean").read_text()
+    baseline = lemmas[:lemmas.index("/-! ## Identities")].replace(
+        "namespace Veir.RISCV.CTreeProofs",
+        "set_option Elab.async false\nnamespace Veir.RISCV.FrontendTimings",
+    )
+    rules = [
+        ("right_identity_zero_add", "right_identity_zero_add"),
+        ("add_li_to_addi", "add_li_to_addi"),
+        ("drop_andi_one_srli", "drop_andi_one_srli"),
+        ("drop_redundant_ext", "zextw_zextw"),
+    ]
+    for name, _ in rules:
+        decl = defs[defs.index("def " + name + "_pattern "):].split("\n\n", 1)[0]
+        baseline += f'#eval IO.println "{name}"\n#time @[riscv_pattern]\n{decl}\n'
+    for _, name in rules:
+        decl = lemmas[lemmas.index("theorem " + name + "_valid "):].split("\n\n", 1)[0]
+        baseline += f'#eval IO.println "{name}_valid"\n#time {decl}\n'
+    ordinary = tmp / "Ordinary.lean"
+    ordinary.write_text(baseline)
+    files = [ordinary]
+    source = (ROOT / "UnitTest/ScopedFrontends.lean").read_text()
+    prelude = source[:source.index("namespace Do")].replace(
+        "namespace ScopedFrontends", "set_option Elab.async false\nnamespace ScopedFrontends"
+    )
+    for name in ("Do", "Syntax"):
+        section = source.split(f"namespace {name}\n", 1)[1].split(f"end {name}\n", 1)[0]
+        section, count = re.subn(
+            r"(?m)^((?:@\[puddle, puddle_match\] )?(?:def|theorem) (\w+) )", r'#eval IO.println "\2"\n#time \1', section
+        )
+        assert count == 2 * (len(rules) + 1), "update the frontend benchmark for the new rules"
+        file = tmp / f"{name}.lean"
+        file.write_text(prelude + section)
+        files.append(file)
+    return files
+
+
+def measure(*command):
+    result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+    return result.stdout.splitlines()
+
+
+def runtime_summary(samples):
+    times = defaultdict(lambda: defaultdict(list))
+    for lines in samples:
+        for line in lines:
+            if line.endswith(" ns/op"):
+                label, hits, _, ns, _ = line.split()
+                times[rule, hits][label].append(int(ns))
+            else:
+                rule = line
+    print("Median ns/op by rule and hit count")
+    for (rule, hits), labels in times.items():
+        print(rule, hits, *(f"{name}={median(values):g}" for name, values in labels.items()))
+
+
+def proof_summary(samples):
+    print("Median elapsed ms across the four rules, including helpers")
+    for name, trials in samples.items():
+        defs, proofs = [], []
+        for lines in trials:
+            d = p = 0
+            for label, line in zip(lines, lines[1:]):
+                if match := re.fullmatch(r"time: (\d+)ms", line):
+                    if label.endswith(("_valid", "_models")):
+                        p += int(match[1])
+                    else:
+                        d += int(match[1])
+            if not d or not p:
+                raise ValueError(f"unexpected #time output in {name}")
+            defs.append(d)
+            proofs.append(p)
+        total = median(d + p for d, p in zip(defs, proofs))
+        print(name, f"definitions={median(defs):g} proofs={median(proofs):g} total={total:g}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--runtime", action="store_true")
     mode.add_argument("--addi", action="store_true",
                       help="compare production, original scoped, and staged scoped addi proofs")
+    parser.add_argument("--frontends", action="store_true",
+                        help="compare ordinary Puddle, standard do, and direct syntax")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
+    if args.frontends and args.addi:
+        parser.error("--frontends and --addi select different comparisons")
     if args.runtime:
         with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as lakefile:
             lakefile.write((ROOT / "lakefile.toml").read_text())
@@ -90,21 +182,28 @@ srcDir = "Tools"
 """)
             lakefile.flush()
             run("lake", "-f", lakefile.name, "build", "bench-scoped")
-        for _ in range(args.runs):
-            run(".lake/build/bin/bench-scoped")
+        if args.frontends:
+            runtime_summary(measure(".lake/build/bin/bench-scoped", "--frontends")
+                            for _ in range(args.runs))
+        else:
+            for _ in range(args.runs):
+                run(".lake/build/bin/bench-scoped")
     else:
         run("lake", "build", "Veir.Passes.RISCVCombines.Combine", "UnitTest.ScopedPuddleIR",
             "UnitTest.ScopedPuddleProgram")
         with TemporaryDirectory() as tmp:
-            files = proofs(Path(tmp), args.addi)
-            for i in range(args.runs):
+            files = frontend_proofs(Path(tmp)) if args.frontends else proofs(Path(tmp), args.addi)
+            samples = defaultdict(list)
+            for _ in range(args.runs):
                 for file in files:
                     print(file.name, flush=True)
-                    run("lake", "env", "lean", str(file))
-                if args.addi:
+                    samples[file.stem].append(measure("lake", "env", "lean", str(file)))
+                if args.addi or args.frontends:
                     files = files[1:] + files[:1]
                 else:
                     files.reverse()
+            if args.frontends:
+                proof_summary(samples)
 
 
 if __name__ == "__main__":
