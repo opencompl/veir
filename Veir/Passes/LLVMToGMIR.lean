@@ -5,7 +5,6 @@ import Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.DataLayout.RISCV64
 import all Veir.Interfaces.DataLayoutInterfaces
 import all Veir.Dialects.LLVM.OpInfo
-import all Veir.IR.Attribute
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import all Veir.Passes.InstructionSelection.Common
