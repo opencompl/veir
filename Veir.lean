@@ -32,12 +32,13 @@ import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.RISCV_RegAlloc.InterpreterLemmas
 import Veir.Dominance
 import Veir.Passes.InstructionSelection.Proofs
-import Veir.Passes.InstructionSelection.Proofs.I32
+import Veir.Passes.InstructionSelection.Proofs.RISCV64
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.GMIR.Lemmas
 import Veir.Dialects.RISCV_Cf.Lemmas
 import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.Legalization.Proofs
+import Veir.Passes.Legalization.RISCV64LegalizerInfoLemmas
 
 -- FIXME: These modules are otherwise orphans and would not be compiled.
 import Veir.Analysis.DataFlow.SparseFact

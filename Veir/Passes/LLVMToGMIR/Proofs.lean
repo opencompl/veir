@@ -272,7 +272,7 @@ theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
   cases type
   all_goals simp only [LLT.ofType?, Bool.false_eq_true] at hguard
   · simp [puddle, IntegerAttr.ofInt, IntegerAttr.normalizeValue]
-  · simp [puddle, Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
+  · simp [puddle, Data.LLVM.Ptr.null, Data.Pointer.null,
       IntegerAttr.ofInt, IntegerAttr.normalizeValue]
 
 theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
