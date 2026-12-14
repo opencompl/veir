@@ -13,7 +13,10 @@ import all Veir.Data.Casting
 import all Veir.Interpreter.Memory
 import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Passes.CastsReconciliation.Reconciliation
-import all Veir.Verifier
+import all Veir.DataLayout.RISCV64
+import all Veir.Passes.InstructionSelection.Common
+import all Veir.Interfaces.DataLayoutInterfaces
+import all Veir.Dialects.LLVM.OpInfo
 import all Init.Data.ByteArray.Extra
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
@@ -381,7 +384,7 @@ private theorem byte_toInt_frozen {w : Nat} (hw : 0 < w) (b : Data.LLVM.Byte w) 
       (∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ bt.bitwidth = i.bitwidth ∧
         0 < bt.bitwidth) := by
   simp only [isByteIntBitcast]
-  split <;> simp_all [Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of,
+  split <;> simp_all [-Attribute.integerType_eq_of,
     -Attribute.byteType_eq_of] <;> grind
 
 theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
@@ -487,6 +490,15 @@ private theorem toUInt64LE_eq_foldr (g : Fin 8 → UInt8) :
     UInt64.toBitVec_ofNat]
   bv_decide
 
+/-- `llvm.load` of an `i1` is the `g_load` of 1 bit. -/
+private theorem llvmLoad_i1 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
+    (type : TypeAttr) (h : type.val = .integerType ⟨1, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p 1 >>= fun v => pure (RuntimeValue.int 1 v)) := by
+  simp only [MemoryState.llvmLoad, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp, MemoryState.intLoad]
+  · simp [hp]
+
 /-- `llvm.load` of an `i8` is the `g_load` of 8 bits. -/
 private theorem llvmLoad_i8 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨8, s⟩) :
@@ -496,7 +508,7 @@ private theorem llvmLoad_i8 (mem : MemoryState) (p : Data.Pointer) (s : IntegerT
   · simp [hp]
   have e1 : (8 / 8).toUInt64 = (1 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+    Nat.reduceMod, ne_eq, not_true_eq_false, ↓reduceDIte]
   rcases checkAccess_cases mem p 1 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   rw [getElem!_pos _ _ (by simp only [ByteArray.size, Array.size_ofFn]; decide)]
@@ -517,7 +529,7 @@ private theorem llvmLoad_i16 (mem : MemoryState) (p : Data.Pointer) (s : Integer
   · simp [hp]
   have e1 : (16 / 8).toUInt64 = (2 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+    Nat.reduceMod, ne_eq, not_true_eq_false, ↓reduceDIte]
   rcases checkAccess_cases mem p 2 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt]
@@ -534,7 +546,7 @@ private theorem llvmLoad_i32 (mem : MemoryState) (p : Data.Pointer) (s : Integer
   · simp [hp]
   have e1 : (32 / 8).toUInt64 = (4 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+    Nat.reduceMod, ne_eq, not_true_eq_false, ↓reduceDIte]
   rcases checkAccess_cases mem p 4 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt]
@@ -551,7 +563,7 @@ private theorem llvmLoad_i64 (mem : MemoryState) (p : Data.Pointer) (s : Integer
   · simp [hp]
   have e1 : (64 / 8).toUInt64 = (8 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+    Nat.reduceMod, ne_eq, not_true_eq_false, ↓reduceDIte]
   rcases checkAccess_cases mem p 8 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt, toUInt64LE_eq_foldr]
@@ -601,7 +613,39 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
      (∃ s, type.val = .integerType ⟨32, s⟩ ∧ mmo.size.toNat = 32) ∨
      (∃ s, type.val = .integerType ⟨64, s⟩ ∧ mmo.size.toNat = 64) ∨
      (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
-  sorry
+  obtain ⟨t, ht⟩ := type
+  simp only [loadMemOperand?, memOperand?, memAccessWidth?] at h
+  cases t
+  case integerType it =>
+    obtain ⟨w, sg⟩ := it
+    by_cases h1 : w = 1
+    · subst h1
+      simp [Option.bind_eq_some_iff, DataLayout.riscv64,
+        DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+        Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+        -Attribute.llvmPointerType_eq_of] at h ⊢
+      split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+    · split at h
+      · rename_i heq
+        cases heq
+        exact absurd rfl h1
+      · simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+          DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+          Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+          -Attribute.llvmPointerType_eq_of] at h ⊢
+        obtain ⟨a, b, ⟨hw8, sz, ⟨_, ⟨hw0, rfl⟩, rfl⟩, hsz, rfl, rfl⟩, -, h⟩ := h
+        simp [guard, failure] at hw8 hsz
+        have hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by omega
+        rcases hw with rfl | rfl | rfl | rfl <;>
+          (split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind)
+  case llvmPointerType pt =>
+    simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+      DataLayout.queryRISCV64, DataLayout.scalarInfo, Llvm.accessAlignment,
+      DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+      -Attribute.llvmPointerType_eq_of] at h ⊢
+    obtain ⟨a, b, ⟨-, rfl, rfl⟩, -, h⟩ := h
+    split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+  all_goals (simp at h)
 
 /-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
 simulates the source when the continuation simulates each successful outcome. -/
@@ -638,9 +682,6 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
       by_cases hA : Llvm.accessAlignment DataLayout.riscv64 props.alignment type.val < 2 ^ 64
       · rw [Nat.mod_eq_of_lt hA]
         rcases htype with ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨pt, ht, hs⟩
-        case inl =>
-          /- TODO: an `i1` load, which #2082's proof predates. -/
-          sorry
         case inr.inr.inr.inr.inr =>
           /- A pointer: both sides run `llvmLoad`. -/
           rw [llvmLoad_ptr mem p type pt ht]
@@ -658,6 +699,7 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
         /- An integer: `llvmLoad` is the `intLoad` of the operand's size, which is the width. -/
         all_goals
           first
+            | rw [llvmLoad_i1 mem p s type ht]
             | rw [llvmLoad_i8 mem p s type ht] | rw [llvmLoad_i16 mem p s type ht]
             | rw [llvmLoad_i32 mem p s type ht] | rw [llvmLoad_i64 mem p s type ht]
           generalize mmo.size.toNat = sz at hs ⊢
