@@ -21,7 +21,6 @@ import all Veir.Dialects.GMIR.Properties
 import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Interpreter.MemoryLemmas
 import all Veir.Dialects.RISCV.OpInfo
-import all Veir.ForLean
 import all Veir.Interfaces.DataLayoutInterfaces
 import all Veir.DataLayout.RISCV64
 import all Veir.Passes.Legalization.Lemmas
