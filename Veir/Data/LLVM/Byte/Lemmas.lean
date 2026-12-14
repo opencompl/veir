@@ -287,40 +287,25 @@ theorem eq_of_isRefinedBy_of_poison_eq_zero {w : Nat} {b b' : Byte w} (h : b ⊒
 
 /-- An integer cast to a byte and back is unchanged, at a nonzero width, whatever bits the cast
 back chooses. -/
-theorem freezeWith_fromInt {w : Nat} (h : 0 < w) (x : Int w) (bits : BitVec w) :
+theorem freezeWith_fromInt {w : Nat} {x : Int w} {bits : BitVec w} (h : 0 < w) :
     (Byte.fromInt x).freezeWith bits = x := by
-  cases x <;> simp [freezeWith, fillPoison, Byte.fromInt, Int.isPoison] <;> grind
+  cases x <;> simp [freezeWith, fillPoison, Byte.fromInt, Int.isPoison, show ¬ w = 0 by omega]
 
 /-- `llvm.trunc` of a byte, through the integer of its bits, without the flags that LLVM ignores on
 bytes, whatever bits the cast to the integer chooses. -/
 theorem trunc_isRefinedBy_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w') (b : Byte w) (bits : BitVec w) :
     Byte.isRefinedBy (b.trunc w')
       (Byte.fromInt ((b.freezeWith bits).trunc w' false false h)) := by
-  simp only [Byte.isRefinedBy, Byte.fromInt, freezeWith, fillPoison, BitVec.ofNat_eq_ofNat]
-  veir_bv_normalize
-  split
-  · case _ h =>
-    ext k hk
-    simp [h]
-    omega
-  · case _ h =>
-    ext k hk
-    simp
-    by_cases hp : b.poison.getLsbD k <;> simp [hp]
+  simp only [isRefinedBy, poison_trunc, val_trunc, fromInt, freezeWith, fillPoison,
+    BitVec.ofNat_eq_ofNat]
+  grind
 
 /-- `llvm.bitcast` of a byte to an integer, at a nonzero width: freezing the poison bits, to any
 `bits`, refines the integer, which is poison if any bit is. -/
 theorem toInt_isRefinedBy_freezeWith {w : Nat} (hw : 0 < w) (b : Byte w) (bits : BitVec w) :
     Int.isRefinedBy b.toInt (b.freezeWith bits) := by
   simp only [Byte.toInt, freezeWith, fillPoison]
-  split <;> split
-  · rename_i h h'
-    rw [h] at h'
-    have := congrArg BitVec.toNat h'
-    simp [BitVec.toNat_allOnes] at this
-    have := Nat.one_lt_two_pow (n := w) (by omega)
-    omega
-  all_goals first | exact Int.isRefinedBy_refl _ | exact Int.poison_isRefinedBy _ | simp_all
+  grind
 
 end Veir.Data.LLVM.Byte
 
