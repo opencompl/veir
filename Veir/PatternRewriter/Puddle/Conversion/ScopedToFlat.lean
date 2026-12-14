@@ -121,4 +121,22 @@ def Pattern.lower (r : Pattern Γ Δ) : Puddle.Pattern OpCode :=
 
 end
 
+def structural {I : Type} [HasOpInfo I] : MatchDecl I → Bool
+  | .operation .. | .value .. | .type .. => true
+  | _ => false
+
+def MatchPhase.isStructural : MatchPhase → Bool
+  | .structural => true
+  | .deferred => false
+
+/-- Lowering erases scopes and preserves the phase of every declaration. -/
+theorem MatchProg.lower_phase (q : MatchProg g Γ α) (hs : Γ.H) (n : Nat) :
+    ∀ d ∈ (q.lower hs n).decls, structural d = g.isStructural := by
+  induction q generalizing n with
+  | scope args _ ih => exact ih (args.eval hs) n
+  | bind x y i j =>
+    intro d hd
+    exact (List.mem_append.mp hd).elim (i hs n d) (j _ _ d)
+  | _ => simp [MatchProg.lower, structural, OperationPattern.decl, MatchPhase.isStructural]
+
 end Veir.Puddle.Scoped

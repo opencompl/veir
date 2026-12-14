@@ -21,6 +21,13 @@ end ScopedProgramTest
 
 namespace ScopedExecutionTest
 
+-- Transfer an arbitrary property of the standard rewrite without reducing
+-- the rule, constructing a new proof about captures, or rerunning the compiler.
+example (p : PatternDef) (P : RewritePattern OpCode → Prop)
+    (h : P (RewritePattern.fromLocalRewrite p.lower.interpret)) : P p.compile.run := by
+  rw [p.compile_eq]
+  exact h
+
 open Veir.Puddle.Frontend
 
 def matchLbu := matcher do
