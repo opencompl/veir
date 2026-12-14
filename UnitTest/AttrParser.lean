@@ -43,6 +43,18 @@ def testAttrWithAliases (s : String) (aliases : List (String × TypeAttr))
   let parser ← ParserState.fromInput (s.toByteArray)
   parseAttribute.run' { allowUnregisteredDialect, typeAliases := aliasMap aliases } parser
 
+/-- Build the alias map of an `AttrParserState` from `(name, attribute)` pairs. -/
+def attrAliasMap (aliases : List (String × Attribute)) : Std.HashMap ByteArray Attribute :=
+  aliases.foldl (fun map (name, attr) => map.insert name.toByteArray attr) {}
+
+/--
+  Run parseAttribute on the given input string with the given attribute aliases in scope.
+-/
+def testAttrWithAttrAliases (s : String) (aliases : List (String × Attribute))
+    (allowUnregisteredDialect : Bool := false) : Except ParserError Attribute := do
+  let parser ← ParserState.fromInput (s.toByteArray)
+  parseAttribute.run' { allowUnregisteredDialect, attrAliases := attrAliasMap aliases } parser
+
 /--
   Run parseOptionalAttr on the given input string.
 -/
@@ -157,14 +169,36 @@ macro "#assert " e:term : command =>
 
 /-! ## Vector types -/
 
-#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32))
-#assert expectSuccessType "vector<2x4xf64>" (VectorType.mk #[2, 4] FloatType.f64)
-#assert expectSuccessType "vector<2 x 4 x i32>" (VectorType.mk #[2, 4] (IntegerType.signless 32))
-#assert expectSuccessType "vector<i32>" (VectorType.mk #[] (IntegerType.signless 32))
-#assert expectSuccessAttr "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32))
-#assert ToString.toString (VectorType.mk #[2, 4] (IntegerType.signless 32) : VectorType) ==
+#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert expectSuccessType "vector<2x4xf64>" (VectorType.mk #[2, 4] FloatType.f64 #[])
+#assert expectSuccessType "vector<2 x 4 x i32>" (VectorType.mk #[2, 4] (IntegerType.signless 32) #[])
+#assert expectSuccessType "vector<i32>" (VectorType.mk #[] (IntegerType.signless 32) #[])
+#assert expectSuccessAttr "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert ToString.toString (VectorType.mk #[2, 4] (IntegerType.signless 32) #[] : VectorType) ==
   "vector<2x4xi32>"
-#assert ToString.toString (VectorType.mk #[] (IntegerType.signless 32) : VectorType) == "vector<i32>"
+#assert ToString.toString (VectorType.mk #[] (IntegerType.signless 32) #[] : VectorType) == "vector<i32>"
+
+/-! ### Scalable vectors -/
+
+#assert expectSuccessType "vector<[4]xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[true])
+#assert expectSuccessType "vector<[ 4 ] x i32>"
+  (VectorType.mk #[4] (IntegerType.signless 32) #[true])
+#assert expectSuccessType "vector<2x[4]xi8>"
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[false, true])
+#assert expectSuccessType "vector<[2]x[4]xi8>"
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[true, true])
+-- A fixed-size vector has no scalable-dimension flags at all.
+#assert expectSuccessType "vector<4xi32>" (VectorType.mk #[4] (IntegerType.signless 32) #[])
+#assert ToString.toString (VectorType.mk #[4] (IntegerType.signless 32) #[true] : VectorType) ==
+  "vector<[4]xi32>"
+#assert ToString.toString
+  (VectorType.mk #[2, 4] (IntegerType.signless 8) #[false, true] : VectorType) == "vector<2x[4]xi8>"
+#assert (VectorType.mk #[4] (IntegerType.signless 32) #[true] : VectorType) !=
+  VectorType.mk #[4] (IntegerType.signless 32) #[]
+#assert expectErrorType "vector<[4xi32>" "Expected punctuation ']'" (some 9)
+#assert expectErrorType "vector<[]xi32>" "expected a scalable dimension size" (some 8)
+#assert expectErrorType "vector<[0]xi32>" "0 is not a supported dimension" (some 8)
+#assert expectErrorType "tensor<[4]xi32>" "tensor element type expected" (some 7)
 #assert expectErrorType "vector<4x>" "vector element type expected" (some 9)
 #assert expectErrorType "vector<0xi32>" "0 is not a supported dimension" (some 7)
 #assert expectErrorType "vector<0x32xi32>" "0 is not a supported dimension" (some 7)
@@ -472,6 +506,42 @@ macro "#assert " e:term : command =>
 #assert ((testAttrWithAliases "1 : !p" [("p", LLVM.PointerType.mk)]).mapError errorInfo
   = .error ("integer or float type expected after ':' in numeric attribute", some 4))
 
+/-! ## Attribute aliases -/
+
+-- An alias resolves to its definition and needs no unregistered-dialect flag.
+#assert (testAttrWithAttrAliases "#one" [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))]
+  = .ok (IntegerAttr.mk 1 (IntegerType.signless 32)))
+#assert (testAttrWithAttrAliases "#one" [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))] true
+  = .ok (IntegerAttr.mk 1 (IntegerType.signless 32)))
+-- An alias defines the attribute ahead of time, use the alias inline.
+#assert (testAttrWithAttrAliases "#kind" [("kind", (VectorKindAttr.mk "add" : Attribute))]
+  = .ok (VectorKindAttr.mk "add"))
+-- An alias may stand for any attribute kind.
+#assert (testAttrWithAttrAliases "#s" [("s", (StringAttr.mk "hi".toByteArray : Attribute))]
+  = .ok (StringAttr.mk "hi".toByteArray))
+-- Aliases resolve inside compound attributes (arrays and dictionaries).
+#assert (testAttrWithAttrAliases "[#one, #one]"
+    [("one", (IntegerAttr.mk 1 (IntegerType.signless 32) : Attribute))]
+  = .ok (ArrayAttr.mk #[IntegerAttr.mk 1 (IntegerType.signless 32),
+      IntegerAttr.mk 1 (IntegerType.signless 32)]))
+#assert (testAttrWithAttrAliases "{a = #kind}"
+    [("kind", (VectorKindAttr.mk "mul" : Attribute))]
+  = .ok (DictionaryAttr.mk #[("a".toByteArray, VectorKindAttr.mk "mul")]))
+-- An undefined alias is an error whether or not unregistered dialects are allowed.
+#assert ((testAttrWithAttrAliases "#map" []).mapError errorInfo
+  = .error ("undefined attribute alias id 'map'", some 0))
+#assert ((testAttrWithAttrAliases "#map" [] true).mapError errorInfo
+  = .error ("undefined attribute alias id 'map'", some 0))
+-- A dialect dot or an adjacent body is a dialect attribute, not an alias; rejected as unregistered.
+#assert ((testAttrWithAttrAliases "#foo.bar"
+    [("foo", (UnitAttr.mk : Attribute))]).mapError errorInfo
+  = .error ("attribute '#foo.bar' is not registered. Consider using --allow-unregistered-dialect.", some 0))
+#assert ((testAttrWithAttrAliases "#foo<bar>"
+    [("foo", (UnitAttr.mk : Attribute))]).mapError errorInfo
+  = .error ("attribute '#foo' is not registered. Consider using --allow-unregistered-dialect.", some 0))
+#assert ((testAttrWithAttrAliases "#foo <bar>" [] true).mapError errorInfo
+  = .error ("undefined attribute alias id 'foo'", some 0))
+
 /-! ## Unregistered dialect attribute -/
 
 #assert expectSuccessAttr "#foo<bar>" (UnregisteredAttr.mk "#foo<bar>" false none) true
@@ -640,7 +710,8 @@ macro "#assert " e:term : command =>
 #assert expectSuccessType "!llvm.struct<(foo<1>, i32)>"
   ⟨UnregisteredAttr.mk "!llvm.struct<(foo<1>, i32)>" true none, by grind⟩
 #assert expectSuccessType "!llvm.struct<(vector<[4]xi32>)>"
-  ⟨UnregisteredAttr.mk "!llvm.struct<(vector<[4]xi32>)>" true none, by grind⟩
+  (LLVM.StructType.mk none false
+    #[(VectorType.mk #[4] (IntegerType.signless 32) #[true] : Attribute)])
 #assert expectSuccessType "!llvm.array<2 x struct<\"s\", packed (i8, foo<1>)>>"
   (LLVM.ArrayType.mk 2
     (UnregisteredAttr.mk "!llvm.struct<\"s\", packed (i8, foo<1>)>" true none : Attribute))
@@ -766,6 +837,15 @@ macro "#assert " e:term : command =>
 #assert expectSuccessAttr "#llvm.loop_annotation<peeled = <count = 2 : i32>>"
   (LoopAnnotationAttr.mk "peeled = <count = 2 : i32>")
 
+/-! ## Vector combining kind attribute -/
+#assert expectSuccessAttr "#vector.kind<add>" (VectorKindAttr.mk "add")
+#assert expectSuccessAttr "#vector.kind<mul>" (VectorKindAttr.mk "mul")
+#assert expectSuccessAttr "#vector.kind<maxnumf>" (VectorKindAttr.mk "maxnumf")
+#assert expectSuccessAttr "#vector.kind<minsi>" (VectorKindAttr.mk "minsi")
+#assert expectRoundTripAttr "#vector.kind<add>"
+#assert expectRoundTripAttr "#vector.kind<xor>"
+#assert ToString.toString (VectorKindAttr.mk "add") == "#vector.kind<add>"
+
 /-! ## CUDA Pointer type -/
 #assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))
 #assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (IntegerType.signless 32))
@@ -777,13 +857,28 @@ macro "#assert " e:term : command =>
 #assert expectSuccessType "(!io.address) -> ()"
   (FunctionType.mk #[(Io.AddressType.mk : Attribute)] #[] (isVarArg := false))
 
-/-! ## RISCV Register type -/
+/-! ## RISCV Integer Register type -/
 #assert expectSuccessType "!riscv.reg" (RegisterType.mk)
-#assert expectSuccessType "!riscv.reg<x13>" (RegisterType.mk (some 13))
-#assert expectSuccessType "!riscv.reg<x0>" (RegisterType.mk (some 0))
-#assert expectErrorType "!riscv.reg<j3>" "expected RV64 register of the form xID" (some 11)
-#assert ToString.toString (RegisterType.mk (some (-1))) = "!riscv.reg<j0>"
-#assert ToString.toString (RegisterType.mk (some (-12))) = "!riscv.reg<j11>"
+#assert expectSuccessType "!riscv.reg<x13>" (RegisterType.mk .int (some 13))
+#assert expectSuccessType "!riscv.reg<x0>" (RegisterType.mk .int (some 0))
+#assert expectSuccessType "!riscv.reg<j0>" (RegisterType.mk .int (some (-1)))
+#assert expectSuccessType "!riscv.reg<j3>" (RegisterType.mk .int (some (-4)))
+#assert expectErrorType "!riscv.reg<x32>" "RV64 registers range from x0 to x31" (some 11)
+#assert expectErrorType "!riscv.reg<y3>" "expected RV64 register of the form xID or jID" (some 11)
+#assert ToString.toString (RegisterType.mk .int (some (-1))) = "!riscv.reg<j0>"
+#assert ToString.toString (RegisterType.mk .int (some (-12))) = "!riscv.reg<j11>"
+
+/-! ### RISCV Stack Register type -/
+#assert expectSuccessType "!riscv.stack" (RegisterType.mk .stack none)
+#assert expectSuccessType "!riscv.stack<j0>" (RegisterType.mk .stack (some (-1)))
+#assert expectSuccessType "!riscv.stack<j3>" (RegisterType.mk .stack (some (-4)))
+#assert expectSuccessType "!riscv.stack<j40>" (RegisterType.mk .stack (some (-41)))
+#assert expectErrorType "!riscv.stack<x3>" "expected stack register of the form jID" (some 13)
+#assert expectErrorType "!riscv.stack<y3>" "expected stack register of the form jID" (some 13)
+#assert ToString.toString (RegisterType.mk .stack (some (-1))) = "!riscv.stack<j0>"
+
+/-! ### The register class is part of the type -/
+#assert (RegisterType.mk .int none : TypeAttr) ≠ (RegisterType.mk .stack none : TypeAttr)
 
 /-! ## Flat symbol reference attribute -/
 #assert expectSuccessAttr "@foo" (FlatSymbolRefAttr.mk "@foo")

@@ -1,5 +1,5 @@
 // RUN: veir-interpret %s | filecheck %s
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // A `g_load` with a `size` smaller than its result reads `size` bits and
 // leaves the high bits unspecified, as `g_anyext` does.

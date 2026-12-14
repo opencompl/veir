@@ -59,9 +59,11 @@ def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
   let some funcOp := FunctionOp.of? op ctx.raw | return ctx
   let some entry := funcOp.getEntryBlock? | return ctx
   let returnCode := returnOpCodeFor (op.getOpType! ctx.raw)
-  -- Default the output types to the currently-declared ones, then flip coerced positions.
-  -- This preserves uncoerced results and `llvm.func`'s `void` return.
-  let mut outputs : Array Attribute := funcOp.getResultTypes
+  -- Coerce the declared result types directly, rather than from the return terminators:
+  -- a function that never returns (e.g. `main` ending in `exit` + `unreachable`) has none.
+  -- Uncoerced results and `llvm.func`'s `void` return are left as they are.
+  let outputs : Array Attribute := funcOp.getResultTypes.map fun t =>
+    if h : t.isType then ((coercion.target (t.asType h)).map (·.val)).getD t else t
   -- (1) Coerce entry-block arguments (the function parameters). This mirrors the
   --     block-argument coercion in `isel-br-riscv64`, which skips entry blocks.
   let mut inputs : Array Attribute := #[]
@@ -100,10 +102,7 @@ def coerceFunction (coercion : BoundaryCoercion) (ctx : WfIRContext OpCode)
           Builtin.unrealized_conversion_cast #[newType] #[opVal] #[] #[] default
           (some (InsertPoint.before retOp))
           | throw "cannot create a cast for a return operand"
-        ctx := WfRewriter.replaceOperand! ctx' ⟨retOp, j⟩ (cast.getResult 0)
-        -- The `j`-th operand maps to the `j`-th declared result: the verifier guarantees
-        -- a return's operand count equals the function's declared result count.
-        outputs := outputs.set! j newType.val
+        ctx := WfRewriter.replaceOperand ctx' ⟨retOp, j⟩ (cast.getResult 0) sorry sorry
       | none => pure ()
   -- (3) Rewrite the function_type to reflect the coerced boundary types.
   -- `funcOp` belongs to the context before the rewrites above, so cast it again.

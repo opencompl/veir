@@ -41,6 +41,7 @@ theorem le_def_ternary_rel (R R' : α → β → γ → Prop) :
     R ⊑ R' ↔ forall x y z, R x y z → R' x y z := by
   simp [PartialOrder.rel]
 
+@[simp, grind =]
 theorem inf_iff_binary_rel (P : (α → β → Prop) → Prop) :
     ∀ x y, inf P x y ↔ ∀ R, P R → R x y := by
   intros x y
@@ -60,6 +61,7 @@ theorem inf_iff_binary_rel (P : (α → β → Prop) → Prop) :
     apply hle
     apply h
 
+@[simp, grind =]
 theorem inf_iff_ternary_rel (P : (α → β → γ → Prop) → Prop) :
     ∀ x y z, inf P x y z ↔ ∀ R, P R → R x y z := by
   intros x y z

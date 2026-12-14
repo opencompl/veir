@@ -17,8 +17,9 @@ namespace Veir
 
   This pass runs right after `llvm-to-gmir`, like LLVM's `RISCVCallLowering`. A register
   holds an `i64`, so narrower values are copied into it with a gMIR extension and out of it
-  with a `g_trunc`. These are legalization artifacts: the legalizer folds a `g_trunc` into
-  the `g_anyext` or `g_trunc` that uses it, but not yet into a `g_sext` or `g_zext`.
+  with a `g_trunc`. These are legalization artifacts: the legalizer combines them with
+  their users. Incoming extension attributes become `nsw`/`nuw` flags on the truncation,
+  so extending back to the register width can reuse the original value.
 
   1. LLVM function boundaries are coerced to `!riscv.reg`
      (`coerceFunctionBoundaries .riscvReg`), and the arguments are copied out of
@@ -115,18 +116,21 @@ def isRegPassed (t : TypeAttr) : Bool :=
   Whether every argument and result of the function `op` is passed in a single integer
   register, or already is one. Otherwise its boundary would only be partly coerced, so
   the whole function is left unlowered. A variadic function is left unlowered too: its
-  variadic arguments are not modeled.
+  variadic arguments are not modeled. Calls to one are lowered (`allowVarArg`): an integer
+  or pointer variadic argument in a0-a7 is passed exactly like a fixed one.
 -/
-private def hasRegBoundary (ctx : IRContext OpCode) (op : OperationPtr) : Bool := Id.run do
+private def hasRegBoundary (ctx : IRContext OpCode) (op : OperationPtr)
+    (allowVarArg : Bool) : Bool := Id.run do
   let some funcOp := FunctionOp.of? op ctx | return false
-  if funcOp.getFunctionType.isVarArg then return false
+  if !allowVarArg && funcOp.getFunctionType.isVarArg then return false
   let regPassed (t : Attribute) : Bool :=
     (t matches .registerType _) || (if h : t.isType then isRegPassed (t.asType h) else false)
   return funcOp.getArgumentTypes.all regPassed &&
     funcOp.getResultTypes.all fun t => (t matches .llvmVoidType _) || regPassed t
 
-private def supportsFunctionAbi (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
-  !(abiAttrEntries ctx op).any isUnsupportedAbiAttr && hasRegBoundary ctx op
+private def supportsFunctionAbi (ctx : IRContext OpCode) (op : OperationPtr)
+    (allowVarArg : Bool := false) : Bool :=
+  !(abiAttrEntries ctx op).any isUnsupportedAbiAttr && hasRegBoundary ctx op allowVarArg
 
 /--
   Extend `v` to `i64` as `ext` requests, with the gMIR extension of LLVM's
@@ -154,9 +158,10 @@ def copyToReg (ctx : WfIRContext OpCode) (ext : AbiExt) (v : ValuePtr)
 
 /--
   Copy the register `reg` out to a value of type `type`, like LLVM's `buildCopyFromRegs`.
-  A narrower integer is a `g_trunc` of the register's `i64`.
+  A narrower integer is a `g_trunc` of the register's `i64`. An explicit ABI extension
+  guarantees that truncation loses no signed (`nsw`) or unsigned (`nuw`) value bits.
 -/
-def copyFromReg (ctx : WfIRContext OpCode) (type : TypeAttr) (reg : ValuePtr)
+def copyFromReg (ctx : WfIRContext OpCode) (ext : AbiExt) (type : TypeAttr) (reg : ValuePtr)
     : Option (WfIRContext OpCode × Array OperationPtr × ValuePtr) := do
   let narrow := match type.val with
     | .integerType t => t.bitwidth < 64
@@ -166,7 +171,7 @@ def copyFromReg (ctx : WfIRContext OpCode) (type : TypeAttr) (reg : ValuePtr)
     #[wideType] #[reg] #[] #[] () none
   if !narrow then return (ctx, #[cast], cast.getResult 0)
   let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[type] #[cast.getResult 0] #[] #[]
-    default none
+    ({ nsw := decide (ext = .sext), nuw := decide (ext = .zext) } : NswNuwProperties) none
   return (ctx, #[cast, trunc], trunc.getResult 0)
 
 /--
@@ -176,30 +181,22 @@ def copyFromReg (ctx : WfIRContext OpCode) (type : TypeAttr) (reg : ValuePtr)
   (see `copyFromReg`). Arguments of other blocks, and full-width arguments, which the cast already
   copies, are left alone.
 -/
-@[isel_pattern]
-def lowerFormalArgument_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let regType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let reg ← Puddle.MatchProg.value regType
-      let resType ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth < 64)
-      let root ← Puddle.MatchProg.root (.builtin .unrealized_conversion_cast) #[reg] #[resType]
-      let () ← Puddle.MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op => do
-        let .blockArgument arg := op.getOperand! ctx 0 | none
-        let some region := arg.block.getParent! ctx | none
-        guard (region.getFirstBlock! ctx = some arg.block)
-        let some func := region.getParent! ctx | none
-        guard (func.getOpType! ctx = .llvm .func ∧ supportsFunctionAbi ctx func)
-      return (reg, resType))
-    (fun (reg, resType) => do
-      let wideType ← Puddle.CreateProg.type (IntegerType.signless 64)
-      let cast ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[reg] #[wideType]
-      Puddle.CreateProg.operation (.gmir .g_trunc) #[cast.res[0]!] #[resType])
-    (fun trunc => trunc)
-
-/-- Lower a formal argument cast with `lowerFormalArgument_pattern`. -/
-def lowerFormalArgument : LocalRewritePattern OpCode :=
-  lowerFormalArgument_pattern.interpret
+def lowerFormalArgument : LocalRewritePattern OpCode := fun ctx op => do
+  let some reg := matchCastOp op ctx.raw | return (ctx, none)
+  let .blockArgument arg := reg | return (ctx, none)
+  if !(reg.getType! ctx.raw).isa RegisterType then return (ctx, none)
+  let some region := arg.block.getParent! ctx.raw | return (ctx, none)
+  if region.getFirstBlock! ctx.raw != some arg.block then return (ctx, none)
+  let some func := region.getParent! ctx.raw | return (ctx, none)
+  if func.getOpType! ctx.raw != .llvm .func || !supportsFunctionAbi ctx.raw func then
+    return (ctx, none)
+  let type := (op.getResult 0).getType! ctx.raw
+  -- A full-width argument is already copied by the cast.
+  let .integerType t := type.val | return (ctx, none)
+  if 64 ≤ t.bitwidth then return (ctx, none)
+  let ext := abiExtOf (abiAttrEntries ctx.raw func) "arg_attrs" arg.index
+  let (ctx, ops, value) ← copyFromReg ctx ext type reg
+  return (ctx, some (ops, #[value]))
 
 /--
   Replace `op` by a `riscv_cf.return` if it returns registers from a function. Each
@@ -223,11 +220,12 @@ def lowerReturn : LocalRewritePattern OpCode := fun ctx op => do
 
 /--
   Replace the call `op` to `callee` by a `riscv_cf.call` if all of its arguments and
-  results are passed in a single integer register and there are at most eight
-  arguments. An indirect `llvm.call`'s first operand is its target pointer, which
-  `riscv_cf.call` also takes first and does not count toward the argument limit.
+  results are passed in a single integer register. Arguments past the eighth go on
+  the stack, which the MIR printer handles. An indirect `llvm.call`'s first operand
+  is its target pointer, which `riscv_cf.call` also takes first.
   Direct calls must also satisfy the ABI attributes on the callee, even when
-  those attributes are not repeated on the call.
+  those attributes are not repeated on the call. The callee may be variadic: the
+  variadic arguments are checked and passed like the fixed ones.
 -/
 def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
     LocalRewritePattern OpCode := fun ctx op => do
@@ -237,22 +235,22 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
   if callee.isSome then
     let some callOp := CallOp.of? op ctx.raw | none
     let some target := callOp.resolveCallable? | return (ctx, none)
-    if !supportsFunctionAbi ctx.raw target then return (ctx, none)
+    if !supportsFunctionAbi ctx.raw target (allowVarArg := true) then return (ctx, none)
     calleeEntries := abiAttrEntries ctx.raw target
   let operands := op.getOperands! ctx.raw
-  -- Stack arguments are not lowered yet; an indirect target is not an argument.
+  -- An indirect target is not an argument.
   let numTargets := if callee.isSome then 0 else 1
-  if operands.size - numTargets > 8 then return (ctx, none)
   let resultTypes := op.getResultTypes! ctx.raw
   if !operands.all (fun v => isRegPassed (v.getType! ctx.raw)) || !resultTypes.all isRegPassed then
     return (ctx, none)
-  -- The call site's extension attribute, or else the callee's, like `CallBase::paramHasAttr`.
+  -- The call site's extension attribute, or else the callee's, for arguments and results.
   let callEntries := extra.entries ++ (op.getAttributes! ctx.raw).entries
-  let argExt (i : Nat) : AbiExt :=
-    if i < numTargets then .none else
-    match abiExtOf callEntries "arg_attrs" (i - numTargets) with
-    | .none => abiExtOf calleeEntries "arg_attrs" (i - numTargets)
+  let boundaryExt (key : String) (i : Nat) : AbiExt :=
+    match abiExtOf callEntries key i with
+    | .none => abiExtOf calleeEntries key i
     | ext => ext
+  let argExt (i : Nat) : AbiExt :=
+    if i < numTargets then .none else boundaryExt "arg_attrs" (i - numTargets)
   let (ctx, newOps, regs) ← operands.zipIdx.foldlM (init := (ctx, #[], #[]))
       fun (ctx, newOps, regs) (v, i) => do
     let (ctx, copyOps, reg) ← copyToReg ctx (argExt i) v
@@ -262,7 +260,8 @@ def lowerCall (callee : Option FlatSymbolRefAttr) (extra : DictionaryAttr) :
   let newOps := newOps.push call
   -- LLVM calls have at most one result.
   if resultTypes.isEmpty then return (ctx, some (newOps, #[]))
-  let (ctx, copyOps, value) ← copyFromReg ctx resultTypes[0]! (call.getResult 0)
+  let (ctx, copyOps, value) ← copyFromReg ctx (boundaryExt "res_attrs" 0)
+    resultTypes[0]! (call.getResult 0)
   return (ctx, some (newOps ++ copyOps, #[value]))
 
 /-- Lower `op` if it is an argument cast, or an LLVM return or call. -/

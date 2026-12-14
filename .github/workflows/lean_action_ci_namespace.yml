@@ -22,17 +22,7 @@ jobs:
     runs-on: namespace-profile-veir
 
     steps:
-      - uses: namespacelabs/nscloud-checkout-action@66f2dc6f6c42a8ac6c4e53473c4840006822831e # v9.0.1
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Activate the Nix development environment
-        uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
-        with:
-          arguments: --no-write-lock-file
+      - uses: namespacelabs/nscloud-checkout-action@c79409f8642d7fca9c1169a97f84d7ada5de1f9e # v9.0.2
 
       # The checkout wipes the workspace, so create the build directories
       # before binding the cache volume. Otherwise the action skips them with
@@ -41,19 +31,31 @@ jobs:
         run: mkdir -p .lake ExArray/.lake lean-ctrees/.lake
 
       # Path dependencies keep their build trees outside the root `.lake`.
+      # `cache: nix` mounts the Nix store, so this runs before Nix is installed.
       - name: Set up caches
         uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
+          cache: nix
           path: |
             ~/.elan
             ${{ github.workspace }}/.lake
             ${{ github.workspace }}/ExArray/.lake
             ${{ github.workspace }}/lean-ctrees/.lake
 
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Activate the Nix development environment
+        uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
+        with:
+          arguments: --no-write-lock-file
+
       # One invocation: `lean-action` runs `lake build` and then `lake test`,
       # so a second one only repeated the build as a no-op.
       - name: Build and test the project
-        uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1.7.0
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           build-args: "--iofail"
           test-args: "--iofail"
@@ -61,7 +63,7 @@ jobs:
           use-github-cache: false
 
       # `lit` and `filecheck` come from the image, so there is nothing to
-      # install and no virtualenv to activate.
-      # `-Dctree=1` -- also enable the ctree tests (which take a bit of time)
+      # install and no virtualenv to activate. The CTree interpreter runs in
+      # `lean_action_ci_llvm_latest.yml` instead, since it is slow.
       - name: Run filecheck tests
-        run: lit Test/ -v -Dctree=1
+        run: lit Test/ -v

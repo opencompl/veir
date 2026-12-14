@@ -24,6 +24,7 @@ import Veir.Passes.Canonicalize.Proofs
 import Veir.Passes.RISCVCombines.Proofs
 import Veir.Passes.RISCVCombines.Validity.Pass
 import Veir.Benchmarks
+import Veir.Input
 import Veir.Parser.Lexer
 import Veir.Interpreter
 import Veir.Dialects.CTreeMonotonicity
@@ -33,6 +34,7 @@ import Veir.Interpreter.CTreeRefinement.OpList
 import Veir.Interpreter.CTreeRefinement.Refines
 import Veir.Dialects.ProvedMonotone
 import Veir.Dialects.Builtin.InterpreterLemmas
+import Veir.Dialects.RISCV_RegAlloc.InterpreterLemmas
 import Veir.Dominance
 import Veir.Passes.InstructionSelection.Proofs
 import Veir.Passes.CheckedDriver
@@ -52,6 +54,9 @@ import Veir.Dialects.GMIR.Lemmas
 import Veir.Dialects.RV64.Lemmas
 import Veir.Passes.InstructionSelection.Branches.Pass
 import Veir.Passes.LLVMToGMIR.BranchPass
+import Veir.Passes.InstructionSelection.Proofs.I32
+import Veir.Dialects.LLVM.Lemmas
+import Veir.Dialects.RISCV_Cf.Lemmas
 import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.CastsReconciliation.Validity
 import Veir.Passes.Legalization.Proofs

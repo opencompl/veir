@@ -8,6 +8,7 @@ public import Std.Data.HashMap
 public import Veir.IR.Attribute
 
 import Veir.Dialects.Builtin.Properties
+import Veir.IR.DenseElementsAttr
 
 namespace Veir
 
@@ -34,6 +35,14 @@ def NswNuwProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nuw := (value.toNat &&& 2) ≠ 0
   return { nsw := nsw, nuw := nuw }
 
+def NswNuwProperties.toAttrDict (props : NswNuwProperties) : Std.HashMap ByteArray Attribute :=
+  let value := (if props.nsw then 1 else 0) + (if props.nuw then 2 else 0)
+  if value > 0 then
+    (Std.HashMap.emptyWithCapacity 1).insert "overflowFlags".toUTF8
+      (.integerAttr (IntegerAttr.mk (Int.ofNat value) (IntegerType.signless 32)))
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `exact` flags, such as
   `llvm.udiv`, or `llvm.sdiv`.
@@ -47,6 +56,12 @@ def ExactProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let exact ← getUnitAttr "isExact" attrDict
   return { exact := exact }
 
+def ExactProperties.toAttrDict (props : ExactProperties) : Std.HashMap ByteArray Attribute :=
+  if props.exact then
+    (Std.HashMap.emptyWithCapacity 1).insert "isExact".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
+
 /--
   Properties of operations that can have the `disjoint` flags, such as
   `llvm.or`.
@@ -59,6 +74,12 @@ def DisjointProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute)
     Except String DisjointProperties := do
   let disjoint ← getUnitAttr "isDisjoint" attrDict
   return { disjoint := disjoint }
+
+def DisjointProperties.toAttrDict (props : DisjointProperties) : Std.HashMap ByteArray Attribute :=
+  if props.disjoint then
+    (Std.HashMap.emptyWithCapacity 1).insert "isDisjoint".toUTF8 (.unitAttr UnitAttr.mk)
+  else
+    Std.HashMap.emptyWithCapacity 0
 
 /--
   Properties of operations that can have the `nneg` flag, such as `llvm.zext`.
@@ -412,6 +433,10 @@ def IcmpProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
     Except String IcmpProperties :=
   IcmpProperties.fromAttrDictFor "llvm.icmp" attrDict
 
+def IcmpProperties.toAttrDict (props : IcmpProperties) : Std.HashMap ByteArray Attribute :=
+  let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
+  (Std.HashMap.emptyWithCapacity 1).insert "predicate".toUTF8 (.integerAttr value)
+
 /-- Properties of `llvm.fcmp`. -/
 structure FcmpProperties where
   predicate : Data.LLVM.FloatPred
@@ -462,13 +487,31 @@ def AllocaProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let inallocaAttr ← getUnitAttr "inalloca" attrDict
   return { alignment := alignAttr, elem_type := typeAttr.asType, inalloca := inallocaAttr }
 
+/--
+Reads the `ordering` property of `llvm.load` and `llvm.store`. Unlike for `llvm.fence`, it is
+optional: an access without one is not atomic.
+-/
+def getAtomicOrdering (opName : String) (attrDict : Std.HashMap ByteArray Attribute) :
+    Except String Data.LLVM.AtomicOrdering := do
+  let some attr := attrDict["ordering".toUTF8]?
+    | return .not_atomic
+  let .integerAttr intAttr := attr
+    | throw s!"{opName}: expected 'ordering' to be an integer attribute, but got {attr}"
+  if intAttr.type.bitwidth ≠ 64 then
+    throw s!"{opName}: expected 'ordering' to be an i64 integer attribute, but got {attr}"
+  if intAttr.value < 0 then
+    throw s!"{opName}: invalid ordering {intAttr.value}"
+  let some ordering := Data.LLVM.AtomicOrdering.fromNat intAttr.value.toNat
+    | throw s!"{opName}: invalid ordering {intAttr.value}"
+  return ordering
+
 structure LoadProperties where
   alignment : IntegerAttr
   volatile_ : Bool
   nontemporal : Bool
   invariant : Bool
   invariantGroup : Bool
-  --ordering
+  ordering : Data.LLVM.AtomicOrdering := .not_atomic
   syncscope : Option StringAttr
   --dereferenceable
   access_groups : ArrayAttr
@@ -487,6 +530,7 @@ def LoadProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let nontemporalAttr ← getUnitAttr "nontemporal" attrDict
   let invariantAttr ← getUnitAttr "invariant" attrDict
   let invariantGroupAttr ← getUnitAttr "invariantGroup" attrDict
+  let ordering ← getAtomicOrdering "llvm.load" attrDict
   let syncscopeAttr ← match attrDict["syncscope".toUTF8]? with
     | some (.stringAttr syncscopeAttr) => .ok (some syncscopeAttr)
     | some attr => .error s!"expected 'syncscope' to be an optional string attribute, but got {attr}"
@@ -503,14 +547,14 @@ def LoadProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let tbaaAttr := attrDict["tbaa".toUTF8]?.getD (.arrayAttr .empty)
   let .arrayAttr tbaaAttr := tbaaAttr
     | throw s!"store: expected 'tbaa' to be an array attribute, but got {tbaaAttr}"
-  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariant := invariantAttr, invariantGroup := invariantGroupAttr, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
+  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariant := invariantAttr, invariantGroup := invariantGroupAttr, ordering, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
 
 structure StoreProperties where
   alignment : IntegerAttr
   volatile_ : Bool
   nontemporal : Bool
   invariantGroup : Bool
-  --ordering
+  ordering : Data.LLVM.AtomicOrdering := .not_atomic
   syncscope : Option StringAttr
   access_groups : ArrayAttr
   alias_scopes : ArrayAttr
@@ -527,6 +571,7 @@ def StoreProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let volatileAttr ← getUnitAttr "volatile_" attrDict
   let nontemporalAttr ← getUnitAttr "nontemporal" attrDict
   let invariantGroupAttr ← getUnitAttr "invariantGroup" attrDict
+  let ordering ← getAtomicOrdering "llvm.store" attrDict
   let syncscopeAttr ← match attrDict["syncscope".toUTF8]? with
     | some (.stringAttr syncscopeAttr) => .ok (some syncscopeAttr)
     | some attr => .error s!"expected 'syncscope' to be an optional string attribute, but got {attr}"
@@ -543,7 +588,7 @@ def StoreProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
   let tbaaAttr := attrDict["tbaa".toUTF8]?.getD (.arrayAttr .empty)
   let .arrayAttr tbaaAttr := tbaaAttr
     | throw s!"store: expected 'tbaa' to be an array attribute, but got {tbaaAttr}"
-  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariantGroup := invariantGroupAttr, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
+  return { alignment := alignAttr, volatile_ := volatileAttr, nontemporal := nontemporalAttr, invariantGroup := invariantGroupAttr, ordering, syncscope := syncscopeAttr, access_groups := accessAttr, alias_scopes := aliasAttr, noalias_scopes := noaliasAttr, tbaa := tbaaAttr }
 
 /--
   Properties of the `llvm.getelementptr` operation
@@ -671,19 +716,16 @@ def LLVMCondBrProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribut
            operandSegmentSizes := sizesAttr }
 
 /--
-  The case values of an `llvm.switch`, read once from its `case_values` attribute. `values` are
-  the values as written; `bits` are the same values as unsigned `width`-bit patterns, which is
-  how the verifier, the interpreter, and the folder compare them.
+  The case values of an `llvm.switch`, as unsigned `width`-bit patterns.
 -/
 structure LLVMSwitchCaseValues where
   width : Nat
-  values : Array Int
   bits : Array Nat
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 /--
   The element count and integer width of a `case_values` type, `vector<NxiW>` or
-  `tensor<NxiW>`.
+  `tensor<NxiW>`. As in MLIR, a vector must have at least one element.
 -/
 private def caseValuesShape? (type : String) : Option (Nat × Nat) := do
   let t := String.ofList (type.toList.filter (!·.isWhitespace))
@@ -692,32 +734,45 @@ private def caseValuesShape? (type : String) : Option (Nat × Nat) := do
   let [count, elem] := rest.splitOn "x" | none
   let [elem, ""] := elem.splitOn ">" | none
   let ["", width] := elem.splitOn "i" | none
-  return (← count.toNat?, ← width.toNat?)
+  let count ← count.toNat?
+  guard (kind == "tensor" || count > 0)
+  return (count, ← width.toNat?)
+
+/--
+  Reads a literal dense elements body: empty, a single element, or a flat bracketed list of
+  comma-separated elements. A nested list is rejected, since it would not match a
+  one-dimensional type.
+-/
+private def literalCaseValues? (body : String) (width : Nat) : Option (Array Int) := do
+  match body.trimAscii.toString.toList with
+  | [] => return #[]
+  | '[' :: rest =>
+    guard (rest.getLast? == some ']')
+    let inner := (String.ofList rest.dropLast).trimAscii.toString
+    if inner.isEmpty then return #[]
+    (inner.splitOn ",").toArray.mapM (DenseElementsAttr.parseInteger? · width)
+  | cs => return #[← DenseElementsAttr.parseInteger? (String.ofList cs) width]
 
 /--
   Reads a `case_values` attribute: a one-dimensional tensor or vector of `W`-bit integers, each in
-  MLIR's range for `W`, from the signed minimum to the unsigned maximum. `none` otherwise.
+  MLIR's range for `W`, from the signed minimum to the unsigned maximum. `none` otherwise. Bodies
+  follow MLIR's grammar, so one MLIR's parser rejects is rejected here too.
 
   `case_values` is a dense elements attribute VeIR keeps as text, so its body -- `5` for one
   case, `[13, 35]` for several -- is read back here. MLIR prints `i1` elements as `true` and
-  `false`, which are read as 1 and 0. Other encodings, such as raw hex data, are not read.
+  `false`, which are read as 1 and 0. MLIR prints a body with more than 100 elements as raw hex
+  data by default, `"0x..."`, which `DenseElementsAttr.parseRawIntegers?` reads.
 -/
 def LLVMSwitchCaseValues.parse? (attr : DenseElementsAttr) : Option LLVMSwitchCaseValues := do
   let (count, width) ← caseValuesShape? attr.type
-  let body := String.ofList (attr.value.toList.filter fun c =>
-    !c.isWhitespace && c != '[' && c != ']')
-  let element (s : String) : Option Int :=
-    if width == 1 && s == "true" then some 1
-    else if width == 1 && s == "false" then some 0
-    else s.toInt?
-  let values ← if body.isEmpty then pure #[] else (body.splitOn ",").toArray.mapM element
+  if let some bits := DenseElementsAttr.parseRawIntegers? attr.value.trimAscii.toString count width then
+    return { width, bits }
+  let values ← literalCaseValues? attr.value width
   guard (values.size == count)
   let modulus : Int := 2 ^ width
-  let signedMin : Int := -(2 ^ (width - 1) : Int)
-  guard (values.all fun v => signedMin ≤ v && v < modulus)
   /- `BitVec.ofInt width v`, without recomputing `2 ^ width` per value. -/
   let bits := values.map fun v => (v.emod modulus).toNat
-  return { width, values, bits }
+  return { width, bits }
 
 /--
   Properties of `llvm.switch`. `case_operand_segments` splits the trailing case
@@ -776,9 +831,9 @@ def LLVMSwitchProperties.caseValues? (props : LLVMSwitchProperties) (width : Nat
     Option LLVMSwitchCaseValues :=
   let count := props.case_operand_segments.values.size
   match props.case_values, props.parsedCaseValues with
-  | none, _ => if count = 0 then some { width, values := #[], bits := #[] } else none
+  | none, _ => if count = 0 then some { width, bits := #[] } else none
   | some _, some parsed =>
-    if parsed.width == width && parsed.values.size == count then some parsed else none
+    if parsed.width == width && parsed.bits.size == count then some parsed else none
   | some _, none => none
 
 /--

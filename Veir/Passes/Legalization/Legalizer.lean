@@ -40,6 +40,42 @@ private def hasIllegalSource (info : LegalizerInfo) (ctx : IRContext OpCode) (op
       | none => false
     | _ => false
 
+/--
+Applies the action of the rules to `op`. Does not match legal operations or illegal ones.
+
+An artifact is not legalized while its source is still illegal. LLVM's legalizer legalizes all
+other instructions before it combines artifacts, and only legalizes the artifacts it cannot combine.
+Legalizing the source first may turn it into an artifact that the artifact combiner folds away,
+e.g. widening a `g_icmp` under a `g_zext` leaves `g_zext (g_trunc (g_icmp))`.
+-/
+private def legalizeInstrStep (info : LegalizerInfo) : LocalRewritePattern OpCode :=
+  fun ctx op => do
+    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw) | return (ctx, none)
+    if isArtifact opcode && hasIllegalSource info ctx.raw op then return (ctx, none)
+    let pattern? : Option (LocalRewritePattern OpCode) := match info.getAction ctx.raw op opcode with
+      | .widenScalar typeIdx width => widenScalar? opcode typeIdx width
+      | .narrowScalar typeIdx width =>
+        (narrowScalar? opcode typeIdx width).map Puddle.Pattern.interpret
+      | .lower => lower? opcode
+      | .custom => (info.legalizeCustom opcode).map Puddle.Pattern.interpret
+      | .legal | .unsupported => none
+    let some pattern := pattern? | return (ctx, none)
+    pattern ctx op
+
+/-- Combines the artifact `op` away with the first `tryCombineInstruction` pattern that applies. -/
+private def combineArtifactStep : LocalRewritePattern OpCode :=
+  fun ctx op => do
+    let some opcode := toDialect? GMIR (op.getOpType! ctx.raw) | return (ctx, none)
+    go op (tryCombineInstruction opcode) ctx
+where
+  go (op : OperationPtr) : List (Puddle.Pattern OpCode) → WfIRContext OpCode →
+      Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr))
+    | [], ctx => some (ctx, none)
+    | pattern :: patterns, ctx =>
+      match pattern.interpret ctx op with
+      | some (ctx, none) => go op patterns ctx
+      | result => result
+
 /-- The error message when `action` cannot legalize `name`, whose type groups have `types`. -/
 private def illegalReason (name : String) (types : Array TypeAttr) (action : LegalizeAction) :
     String :=

@@ -1665,6 +1665,20 @@ theorem getPrevBlock!_eq_getPrevBlock {block : BlockPtr} (hin : block.InBounds c
 private theorem getPrevBlock!_def {block : BlockPtr} :
     block.getPrevBlock! ctx = (block.get! ctx).prev := by rfl
 
+/--
+The blocks whose terminators branch to `block`, once per CFG edge, so a
+predecessor with several edges to `block` occurs several times.
+-/
+def getPredecessors! (block : BlockPtr) (ctx : IRContext OpInfo) : Array BlockPtr := Id.run do
+  let mut preds := #[]
+  let mut currentUse := (block.get! ctx).firstUse
+  while let some predUse := currentUse do
+    let use := predUse.get! ctx
+    currentUse := use.nextUse
+    if let some parent := (use.owner.get! ctx).parent then
+      preds := preds.push parent
+  return preds
+
 end BlockPtr
 
 /-!
@@ -1970,6 +1984,25 @@ theorem hasUses!_eq_hasUses {ptr : ValuePtr} (hin : ptr.InBounds ctx) :
 theorem hasUses!_def {value : ValuePtr} :
     value.hasUses! ctx = (value.getFirstUse! ctx).isSome := by
   grind [hasUses!]
+
+/--
+Returns true if the value has exactly one use.
+-/
+def hasOneUse! (value : ValuePtr) (ctx : IRContext OpInfo) : Bool :=
+  match value.getFirstUse! ctx with
+  | some use => (use.getNextUse! ctx).isNone
+  | none => false
+
+/--
+Returns the operations using the value, in use-list order.
+-/
+def users! (value : ValuePtr) (ctx : IRContext OpInfo) : List OperationPtr := Id.run do
+  let mut users := []
+  let mut use? := value.getFirstUse! ctx
+  while let some use := use? do
+    users := use.op :: users
+    use? := use.getNextUse! ctx
+  return users.reverse
 
 end ValuePtr
 

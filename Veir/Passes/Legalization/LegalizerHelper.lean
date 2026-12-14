@@ -5,6 +5,7 @@ public import Veir.PatternRewriter.Basic
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
 import Veir.Interfaces.ControlFlowInterfaces
+import Veir.Passes.GlobalISel.MachineIRBuilder
 
 /-!
 # Legalization Actions
@@ -120,7 +121,6 @@ def widenTypeGroup (opcode : GMIR) (typeIdx : TypeGroup) (extOpcode : GMIR) (wid
     (fun results => results)
 
 /-- Clears the no-wrap flags, which no longer hold once the high bits are unconstrained. -/
--- NOTE: (for reviewers) we could also default construct to clear.
 def clearNswNuwProperties (props : NswNuwProperties) : NswNuwProperties :=
   { props with nsw := false, nuw := false }
 
@@ -255,6 +255,36 @@ Widens the condition of the `g_brcond` `op` to `width` bits with a `g_zext`, whi
 the `g_zext` and a new `g_brcond` on it are created in front of `op`, which is erased. `g_brcond`
 forwards a variable number of operands to its successors, which a Puddle pattern cannot match, so
 this rewrites the context directly. Fails unless the condition is an integer narrower than `width`.
+Lowers a `g_store` whose memory size is `w` bits, not a whole number of bytes (e.g. `i1`),
+by truncating a wider operand to `w` bits and zero-extending to the fewest whole bytes that hold
+it, as LLVM's `LegalizerHelper::lowerStore`. The zero extension preserves the narrow store's
+zero padding for defined values and poison padding for poison values (see `llvmStore_zext_bytes`).
+The legalizer only applies it to a `g_store` that `riscv64LegalizerInfo` marks for lowering, whose
+verified size is 1, so the operand is an integer at least that wide.
+-/
+def lowerStore : LocalRewritePattern OpCode := fun ctx op => do
+  let operands := op.getOperands! ctx.raw
+  let mmo := op.getProperties! ctx.raw GMIR.g_store
+  let bitwidth := (Attribute.bitwidthOfType (operands[0]!.getType! ctx.raw).val).get!
+  let size := mmo.size.toNat
+  let width := 8 * ((size + 7) / 8)
+  let (ctx, ops, val) ← if size < bitwidth then do
+      let (ctx, trunc) ← WfRewriter.createOp! ctx GMIR.g_trunc #[IntegerType.signless size]
+        #[operands[0]!] #[] #[] (NswNuwProperties.mk false false) none
+      pure (ctx, #[trunc], ValuePtr.opResult (trunc.getResult 0))
+    else pure (ctx, #[], operands[0]!)
+  let (ctx, ext) ← WfRewriter.createOp! ctx GMIR.g_zext #[IntegerType.signless width]
+    #[val] #[] #[] (NnegProperties.mk false) none
+  let (ctx, store) ← WfRewriter.createOp! ctx GMIR.g_store #[]
+    #[ValuePtr.opResult (ext.getResult 0), operands[1]!] #[] #[]
+    { mmo with size := .ofNat 64 width } none
+  return (ctx, some (ops ++ #[ext, store], #[]))
+
+/--
+Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is what LLVM's
+`LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V.
+`g_brcond` forwards a variable number of operands to its successors, which a Puddle pattern cannot
+match, so this is a local rewrite.
 -/
 public def widenBrcondCondition (width : Nat) (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode) :=
@@ -474,6 +504,100 @@ def widenScalarAddSubOverflow (opcode : GMIR) (width : Nat) : Pattern OpCode :=
         #[newOp.res[0]!, ext.res[0]!] #[ovType] neProps
       return #[trunc.res[0]!, ov.res[0]!])
     (fun results => results)
+
+/--
+Lowers `g_smulo` (`signed`) or `g_umulo`, as LLVM's `LegalizerHelper::lower`. The product is a
+plain `g_mul`, and it overflows exactly when the high half of the full product, a `g_smulh` or
+`g_umulh`, is not the extension of the low half:
+
+  smulo a b = (a * b, smulh a b != (a * b) >>s (w - 1))
+  umulo a b = (a * b, umulh a b != 0)
+
+As in LLVM, the zero constant is built for both signs. The emitted order differs from LLVM's:
+LLVM turns the instruction itself into the `G_MUL` and inserts the multiply-high and the zero
+constant before it, whereas here the `g_mul` comes first. This is only because the operations are
+created in the order of LLVM's statements, and a pattern cannot rewrite an operation in place.
+-/
+def lowerMulo (signed : Bool) : Pattern OpCode :=
+  Pattern.Builder
+    (matchOverflowing (if signed then .g_smulo else .g_umulo))
+    (fun (type, ovType, lhs, rhs) => do
+      let mul ← CreateProg.operation (.gmir .g_mul) #[lhs, rhs] #[type]
+      let hiPart ← CreateProg.operation (.gmir (if signed then .g_smulh else .g_umulh))
+        #[lhs, rhs] #[type]
+      let zero ← createConstant type 0
+      let neProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
+      let ov ← if signed then do
+          let shiftAmt ← widthConstant type type fun width => width - 1
+          let shifted ← CreateProg.operation (.gmir .g_ashr)
+            #[mul.res[0]!, shiftAmt.res[0]!] #[type]
+          CreateProg.operation (.gmir .g_icmp) #[hiPart.res[0]!, shifted.res[0]!] #[ovType] neProps
+        else
+          CreateProg.operation (.gmir .g_icmp) #[hiPart.res[0]!, zero.res[0]!] #[ovType] neProps
+      return #[mul.res[0]!, ov.res[0]!])
+    (fun results => results)
+
+/--
+Widens the result and operands of `g_smulo` (`signed`) or `g_umulo` to `width` bits, as LLVM's
+`LegalizerHelper::widenScalarMulo`. The operands are extended according to the signedness, and the
+narrow product overflows when the wide product is not the extension of its low bits:
+
+  [su]mulo a b = let r := ext a * ext b; (trunc r, r != ext_inreg r)
+
+When `width` is less than twice the narrow width, the wide product can overflow as well
+(`wideMulCanOverflow`), so it is an overflowing multiplication, whose overflow bit is or-ed in.
+The pattern only matches the types for which `wideMulCanOverflow` holds as given.
+-/
+def widenScalarMuloPattern (signed wideMulCanOverflow : Bool) (width : Nat) : Pattern OpCode :=
+  let opcode : GMIR := if signed then .g_smulo else .g_umulo
+  let extOp : GMIR := if signed then .g_sext else .g_zext
+  Pattern.Builder
+    (do
+      let type ← MatchProg.type (Attr := IntegerType) fun type =>
+        type.bitwidth < width && (decide (width < 2 * type.bitwidth) == wideMulCanOverflow)
+      let ovType ← MatchProg.type (Attr := IntegerType)
+      let lhs ← MatchProg.value type
+      let rhs ← MatchProg.value type
+      let _ ← MatchProg.root (.gmir opcode) #[lhs, rhs] #[type, ovType]
+      return (type, ovType, lhs, rhs))
+    (fun (type, ovType, lhs, rhs) => do
+      let wideType ← CreateProg.type (IntegerType.signless width)
+      let leftOperand ← CreateProg.operation (.gmir extOp) #[lhs] #[wideType]
+      let rightOperand ← CreateProg.operation (.gmir extOp) #[rhs] #[wideType]
+      let mulo ← if wideMulCanOverflow then
+          CreateProg.operation (.gmir opcode)
+            #[leftOperand.res[0]!, rightOperand.res[0]!] #[wideType, ovType]
+        else
+          CreateProg.operation (.gmir .g_mul)
+            #[leftOperand.res[0]!, rightOperand.res[0]!] #[wideType]
+      let mul := mulo.res[0]!
+      let trunc ← CreateProg.operation (.gmir .g_trunc) #[mul] #[type]
+      let extResult ← if signed then
+          createSextInReg mul type wideType
+        else do
+          -- As LLVM's `MachineIRBuilder::buildZExtInReg`: an `and` with the low bits set.
+          let mask ← widthConstant type wideType fun srcWidth => 2 ^ srcWidth - 1
+          CreateProg.operation (.gmir .g_and) #[mul, mask.res[0]!] #[wideType]
+      let neProps ← CreateProg.property (.gmir .g_icmp) { predicate := .ne }
+      let overflow ← CreateProg.operation (.gmir .g_icmp)
+        #[mul, extResult.res[0]!] #[ovType] neProps
+      if wideMulCanOverflow then
+        let ov ← CreateProg.operation (.gmir .g_or) #[mulo.res[1]!, overflow.res[0]!] #[ovType]
+        return #[trunc.res[0]!, ov.res[0]!]
+      else
+        return #[trunc.res[0]!, overflow.res[0]!])
+    (fun results => results)
+
+/--
+Widens `g_smulo` (`signed`) or `g_umulo` to `width` bits, with the pattern for the wide
+multiplication that the narrow type calls for. A pattern that does not match leaves the context
+alone, so the second one is tried on the same context.
+-/
+def widenScalarMulo (signed : Bool) (width : Nat) : LocalRewritePattern OpCode :=
+  fun ctx op =>
+    match (widenScalarMuloPattern signed true width).interpret ctx op with
+    | some (ctx, none) => (widenScalarMuloPattern signed false width).interpret ctx op
+    | result => result
 
 /--
 Lowers `g_uadde` to a `g_add` of the operands, and a `g_add` of the carry-in to that sum, and
@@ -696,7 +820,10 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
     (fun trunc => trunc)
 
 /-- The pattern that lowers `opcode`, if it can be lowered. -/
-def lower? : GMIR → Option (Pattern OpCode)
+def lower? : GMIR → Option (LocalRewritePattern OpCode)
+  | .g_store => lowerStore
+  | opcode => Option.map Puddle.Pattern.interpret <|
+  match opcode with
   | .g_sext => lowerSext
   -- Unproven (`widthDependent`), so not run:
   -- | .g_fshl => lowerFunnelShift true
@@ -714,6 +841,8 @@ def lower? : GMIR → Option (Pattern OpCode)
   | .g_usubo => lowerUAddSubO false
   | .g_saddo => lowerSAddSubO true
   | .g_ssubo => lowerSAddSubO false
+  | .g_smulo => lowerMulo true
+  | .g_umulo => lowerMulo false
   | .g_uadde => lowerAddSubE true
   | .g_usube => lowerAddSubE false
   | .g_smulh => lowerMulh true

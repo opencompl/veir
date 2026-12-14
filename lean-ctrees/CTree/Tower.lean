@@ -14,7 +14,7 @@ namespace Tower
 
 open Lean.Order
 
-variable {α} [L: CompleteLattice α] (f : α → α)
+variable {α : Type u} [L: CompleteLattice α] (f : α → α)
 
 /-- Tower induction -/
 inductive Tower : α → Prop where
@@ -137,8 +137,8 @@ theorem tower_ind : ∀ (P : α → Prop),
     apply h
     exact ih
 
-attribute [simp, grind =] inf_iff_binary_rel
 
+/-- Chains of `f` are `f`-closed -/
 theorem Chain.apply (hf : monotone f) :
   forall (x : Chain f),
     f x.elem ⊑ x.elem := by
@@ -161,7 +161,8 @@ theorem Chain.apply (hf : monotone f) :
     apply ch
 
 @[grind .]
-theorem Chain.apply_binary_rel {α β : Type u} (f : (α → β → Prop) → α → β → Prop)
+theorem Chain.apply_binary_rel {α : Type u1} {β : Type u2}
+  (f : (α → β → Prop) → α → β → Prop)
   (hf : monotone f) (R : Chain f) :
     forall x y, f R.elem x y → R.elem x y := by
   rw [←le_def_binary_rel]
@@ -294,4 +295,3 @@ theorem gfp_eq_gfp' : monotone f → gfp f = gfp' f := by
       apply hmon
       apply ch
       apply hmon
-

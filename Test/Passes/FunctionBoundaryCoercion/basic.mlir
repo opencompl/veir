@@ -74,4 +74,12 @@
       // CHECK-NEXT:   "riscv_cf.return"([[IRET]]) : (!riscv.reg) -> ()
     }) : () -> ()
 
+  // A function that never returns (like a C `main` ending in `exit`) has no return
+  // terminator, but its declared result type is still coerced.
+    "llvm.func"() <{sym_name = "noreturn", function_type = !llvm.func<i32 ()>}> ({
+    ^bb():
+      "llvm.unreachable"() : () -> ()
+      // CHECK:      "llvm.func"() <{"function_type" = !llvm.func<!riscv.reg ()>, "sym_name" = "noreturn"}>
+    }) : () -> ()
+
 }) : () -> ()

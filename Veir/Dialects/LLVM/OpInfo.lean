@@ -273,17 +273,7 @@ def Llvm.toAttrDict
       dict := dict.insert "unnamed_addr".toUTF8 (.integerAttr unnamedAddr)
     dict := dict.insert "visibility_".toUTF8 (.integerAttr props.visibility_)
     dict
-  | .add | .sub | .mul | .shl | .trunc => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 1
-    let mut val := 0
-    if props.nsw then
-      val := val + 1
-    if props.nuw then
-      val := val + 2
-    if val > 0 then
-      let attr := IntegerAttr.mk (Int.ofNat val) (IntegerType.signless 32)
-      dict := dict.insert "overflowFlags".toUTF8 (Attribute.integerAttr attr)
-    dict
+  | .add | .sub | .mul | .shl | .trunc => props.toAttrDict
   | .fadd | .fsub | .fmul | .fdiv | .frem | .fneg | .intr__fmuladd | .intr__fabs =>
     (Std.HashMap.emptyWithCapacity 1).insert
       "fastmathFlags".toUTF8 (Attribute.fastMathFlagsAttr props.attr)
@@ -293,10 +283,7 @@ def Llvm.toAttrDict
     let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
     dict := dict.insert "predicate".toUTF8 (Attribute.integerAttr value)
     dict
-  | .icmp =>
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    (Std.HashMap.emptyWithCapacity 1).insert
-      "predicate".toUTF8 (Attribute.integerAttr value)
+  | .icmp => props.toAttrDict
   | .br => Id.run do
     let mut dict := Std.HashMap.emptyWithCapacity 1
     if let some annotation := props.loop_annotation then
@@ -336,16 +323,8 @@ def Llvm.toAttrDict
     dict := dict.insert "operandSegmentSizes".toUTF8
       (Attribute.denseArrayAttr props.operandSegmentSizes)
     dict
-  | .udiv | .sdiv | .lshr | .ashr => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.exact then
-      dict := dict.insert "isExact".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
-  | .or => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    if props.disjoint then
-      dict := dict.insert "isDisjoint".toUTF8 (Attribute.unitAttr UnitAttr.mk)
-    dict
+  | .udiv | .sdiv | .lshr | .ashr => props.toAttrDict
+  | .or => props.toAttrDict
   | .zext | .uitofp => props.toAttrDict
   | .intr__ctlz | .intr__cttz =>
     let value := if props.is_zero_poison then 1 else 0
@@ -381,6 +360,9 @@ def Llvm.toAttrDict
       dict := dict.insert "invariant".toUTF8 (.unitAttr UnitAttr.mk)
     if props.invariantGroup then
       dict := dict.insert "invariantGroup".toUTF8 (.unitAttr UnitAttr.mk)
+    if props.ordering ≠ .not_atomic then
+      let ordering := IntegerAttr.mk (Int.ofNat props.ordering.toNat) (IntegerType.signless 64)
+      dict := dict.insert "ordering".toUTF8 (Attribute.integerAttr ordering)
     if let some syncscope := props.syncscope then
       dict := dict.insert "syncscope".toUTF8 (.stringAttr syncscope)
     if props.access_groups.value.size ≠ 0 then
@@ -401,6 +383,9 @@ def Llvm.toAttrDict
       dict := dict.insert "nontemporal".toUTF8 (.unitAttr UnitAttr.mk)
     if props.invariantGroup then
       dict := dict.insert "invariantGroup".toUTF8 (.unitAttr UnitAttr.mk)
+    if props.ordering ≠ .not_atomic then
+      let ordering := IntegerAttr.mk (Int.ofNat props.ordering.toNat) (IntegerType.signless 64)
+      dict := dict.insert "ordering".toUTF8 (Attribute.integerAttr ordering)
     if let some syncscope := props.syncscope then
       dict := dict.insert "syncscope".toUTF8 (.stringAttr syncscope)
     if props.access_groups.value.size ≠ 0 then
@@ -471,8 +456,12 @@ def Llvm.toAttrDict
 def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .alloca, _ => .allocate
-  | .load, props => if props.volatile_ then .readWrite else .read
-  | .store, props => if props.volatile_ then .readWrite else .write
+  /- As in MLIR, a volatile access, or an atomic one that is `monotonic` or stronger, also counts
+     as reading and writing other memory, so that it is neither removed nor reordered. -/
+  | .load, props =>
+    if props.volatile_ || props.ordering.isMonotonicOrStronger then .readWrite else .read
+  | .store, props =>
+    if props.volatile_ || props.ordering.isMonotonicOrStronger then .readWrite else .write
   | .mlir__constant, _ | .mlir__poison, _ | .mlir__undef, _ | .mlir__zero, _
   | .mlir__addressof, _
   | .and, _ | .or, _ | .xor, _
@@ -558,14 +547,11 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .intr__vector__reduce__or
   | .intr__sadd__sat | .intr__uadd__sat | .intr__ssub__sat | .intr__usub__sat
   | .intr__sshl__sat | .intr__ushl__sat
-  | .intr__smulh | .intr__umulh => true
-  -- The floating-point arithmetic operations propagate poison too, but no
-  -- `RuntimeValue` represents a poisoned float yet, so listing them here would
-  -- claim a fold that cannot be materialized.
+  | .intr__smulh | .intr__umulh
   | .fadd | .fsub | .fmul | .fdiv | .frem
   | .fneg | .fcmp | .sitofp | .uitofp | .fptosi | .fptoui | .fpext
-  | .intr__fmuladd | .intr__fabs
-  -- Aggregate poison cannot yet be represented by `RuntimeValue` either.
+  | .intr__fmuladd | .intr__fabs => true
+  -- Aggregate poison cannot yet be represented by `RuntimeValue`.
   | .intr__sadd__with__overflow | .intr__uadd__with__overflow
   | .intr__ssub__with__overflow | .intr__usub__with__overflow
   | .intr__smul__with__overflow | .intr__umul__with__overflow
@@ -956,6 +942,32 @@ private def Llvm.verifyGEPIndices (elemType : TypeAttr) (indices : DenseArrayAtt
       throw s!"type {current} cannot be indexed (index #{pos})"
 
 /--
+Checks the atomic part of an `llvm.load` or `llvm.store`, as MLIR does: an atomic access needs an
+alignment, a value of an integer, floating-point or pointer type whose size is a power of two of at
+least 8 bits, and an ordering other than those in `unsupported`; a non-atomic access cannot have a
+`syncscope`. MLIR asks for an `alignment` attribute to be present, while here a missing one reads
+as 0, so an alignment of 0 is rejected.
+-/
+def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrdering)
+    (alignment : IntegerAttr) (syncscope : Option StringAttr) (valueType : TypeAttr)
+    (unsupported : List Data.LLVM.AtomicOrdering) : Except String Unit := do
+  if ordering = .not_atomic then
+    if syncscope.isSome then
+      throw s!"'{opName}' op expected syncscope to be null for non-atomic access"
+    return
+  let size? := match valueType.val with
+    | .integerType _ | .floatType _ | .llvmPointerType _ => Attribute.bitwidthOfType valueType.val
+    | _ => none
+  let some size := size?
+    | throw s!"'{opName}' op unsupported type {valueType} for atomic access"
+  if size < 8 || size &&& (size - 1) ≠ 0 then  -- under 8 bits, or not a power of two
+    throw s!"'{opName}' op unsupported type {valueType} for atomic access"
+  if ordering ∈ unsupported then
+    throw s!"'{opName}' op unsupported ordering '{ordering}'"
+  if alignment.value = 0 then
+    throw s!"'{opName}' op expected alignment for atomic access"
+
+/--
 Verify the local invariants of an `llvm` operation in any operation-info type
 containing the `llvm` dialect.
 -/
@@ -1247,9 +1259,9 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     /- Case values must be distinct at the condition's width, as in LLVM IR. Upstream MLIR
        accepts duplicates, but such a switch cannot be translated to LLVM IR. -/
     let mut seen : Std.HashSet Nat := {}
-    for v in caseValues.values, key in caseValues.bits do
+    for key in caseValues.bits do
       if seen.contains key then
-        throw s!"llvm.switch: duplicate case value {v}"
+        throw s!"llvm.switch: duplicate case value {(BitVec.ofNat caseValues.width key).toInt}"
       seen := seen.insert key
     if let some weights := props.branch_weights then
       if weights.values.size ≠ caseSegments.size + 1 then
@@ -1290,7 +1302,9 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "alignment attribute is not a power of 2"
     if properties.alignment.value > maximumLLVMAlignment then
       throw "alignment attribute exceeds the largest alignment LLVM supports, 2^32"
-    pure ()
+    let valueType := (op.getResult 0).getType! ctx.raw
+    Llvm.verifyAtomicAccess "llvm.load" properties.ordering properties.alignment
+      properties.syncscope valueType [.release, .acq_rel]
   | .store => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyPlainOpCounts ctx opIn 2 0
@@ -1303,7 +1317,9 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "alignment attribute is not a power of 2"
     if properties.alignment.value > maximumLLVMAlignment then
       throw "alignment attribute exceeds the largest alignment LLVM supports, 2^32"
-    pure ()
+    let valueType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    Llvm.verifyAtomicAccess "llvm.store" properties.ordering properties.alignment
+      properties.syncscope valueType [.acquire, .acq_rel]
   | .insertelement => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyPlainOpCounts ctx opIn 3 1
@@ -1476,12 +1492,14 @@ def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
     if pointer = Pointer.null then some (.of Llvm.mlir__zero ()) else none
   | .addr .poison, .llvmPointerType _ =>
     some (.of Llvm.mlir__poison ())
-  | .float type value, .floatType floatType =>
+  | .float type (.val value), .floatType floatType =>
     -- Materialize the constant as long as the runtime float type matches the result type.
     if type = floatType then
       some (.of Llvm.mlir__constant
         (LLVMConstantProperties.mk (.float (FloatAttr.mk type value))))
     else none
+  | .float type .poison, .floatType floatType =>
+    if type = floatType then some (.of Llvm.mlir__poison ()) else none
   | _, _ => none
 
 /-- `llvm.bitcast` of `val` to `type`, which reinterprets its bits. -/
@@ -1541,7 +1559,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .float floatAttr =>
       let .floatType bw := resType.val
         | none
-      return (#[.float floatAttr.type floatAttr.value], mem, none)
+      return (#[.float floatAttr.type (.val floatAttr.value)], mem, none)
     | .dense denseAttr =>
       none
     | .string _ =>
@@ -1552,6 +1570,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .integerType bw => return (#[.int bw.bitwidth (LLVM.Int.mlir_poison bw.bitwidth)], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | .byteType bw => return (#[.byte bw.bitwidth LLVM.Byte.allPoison], mem, none)
+    | .floatType ty => return (#[.float ty .poison], mem, none)
     | _ => none
   | .mlir__zero => do
     let some resType := resultTypes[0]? | none

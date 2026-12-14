@@ -4,6 +4,10 @@ public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.Casting
 public import Veir.Dialects.GMIR.Semantics
 public import Veir.Dialects.GMIR_RISCV.Semantics
+public import Veir.Data.GMIR.Basic
+public import Veir.Data.GMIR_RISCV.Basic
+public import Veir.Interpreter.Memory
+
 meta import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
 meta import Veir.Meta.Tactic.PBVDecide
@@ -37,10 +41,16 @@ import all Veir.Dialects.GMIR.Properties
 import all Init.Data.Nat.Power2.Basic
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.Validity.PBVNormalize
+import all Veir.Data.GMIR.Basic
+import all Veir.Data.GMIR_RISCV.Basic
+import all Veir.Data.Pointer.Basic
+import all Veir.Interpreter.Memory
 
 public section
 
 namespace Veir.Data.LLVM
+
+open Veir.Data.GMIR
 
 /--
 Prove the correctness of `llvm.add` widening with anyext.
@@ -64,6 +74,32 @@ theorem anyext_trunc_same (w n : Nat) (h : n < w) (x : LLVM.Int w) (nsw nuw : Bo
     veir_bv_normalize
     simp [BitVec.eq_of_getElem_eq_iff, BitVec.getElem_append]
     grind⟩
+
+/--
+`lowerStore`: storing an `n`-bit integer is the same as storing its zero extension to the fewest
+whole bytes that hold it. A defined value is stored with zero padding either way, and storing
+poison poisons the whole bytes either way. The `g_trunc` that `lowerStore` emits for a wider
+operand is the truncation the `g_store` semantics already performs, so only the zero extension
+needs this proof.
+-/
+theorem llvmStore_zext_bytes (mem : Veir.MemoryState) (p : Pointer) {n : Nat} (v : LLVM.Int n)
+    (h : n < 8 * ((n + 7) / 8)) :
+    mem.llvmStore p (.int (8 * ((n + 7) / 8)) (v.zext _ false h)) = mem.llvmStore p (.int n v) := by
+  have hm : 8 * ((8 * ((n + 7) / 8) + 7) / 8) = 8 * ((n + 7) / 8) := by omega
+  cases v <;> simp only [Veir.MemoryState.llvmStore, LLVM.Int.zext, Id.run] <;> rw [hm]
+  simp
+
+/-- `combineExtOfTruncNoWrap true`: a sign extension undoes a non-overflowing signed truncation. -/
+theorem sext_trunc_nsw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nuw : Bool) :
+    LLVM.Int.sext (LLVM.Int.trunc x n true nuw h) w h ⊒ x := by
+  veir_bv_normalize
+  grind
+
+/-- `combineExtOfTruncNoWrap false`: a zero extension undoes a non-overflowing unsigned truncation. -/
+theorem zext_trunc_nuw {w n : Nat} (h : n < w) (x : LLVM.Int w) (nsw nneg : Bool) :
+    LLVM.Int.zext (LLVM.Int.trunc x n nsw true h) w nneg h ⊒ x := by
+  veir_bv_normalize
+  grind
 
 /--
 Prove the correctness of combining `g_anyext (g_trunc x)` to a narrower `g_trunc x`, at every
@@ -328,6 +364,327 @@ theorem and_icmp_one (m : Nat) (h : 1 < m) (c : LLVM.Int 1) :
   simp [BitVec.eq_of_getElem_eq_iff, BitVec.getElem_and]
   grind
 
+/--
+A widened `g_icmp` result is poison, zero or one: apply this to `LLVM.Int.icmp x y pred`.
+These are the nonconstant arms matched by `matchBoolArm`; the constant arms are zero or one
+directly.
+-/
+theorem zext_i1_eq_poison_or_zero_or_one {w : Nat} (h : 1 < w) (c : LLVM.Int 1) :
+    LLVM.Int.zext c w false h = .poison ∨
+    LLVM.Int.zext c w false h = .val 0#w ∨
+    LLVM.Int.zext c w false h = .val 1#w := by
+  cases c with
+  | poison => simp [LLVM.Int.zext, Id.run]
+  | val c =>
+    rcases BitVec.eq_zero_or_eq_one c with rfl | rfl <;>
+      simp [LLVM.Int.zext, Id.run,
+        BitVec.setWidth_ofNat_one_eq_ofNat_one_of_lt (by decide : 0 < 1)]
+
+/--
+Prove all four `redundant_and_select_pattern` arm combinations at every width, for any mask with
+its low bit set. The hypotheses admit poison from a comparison, including on an unselected arm;
+`zext_i1_eq_poison_or_zero_or_one` supplies them for widened comparisons.
+-/
+theorem and_select_bool {w wc : Nat} (c : LLVM.Int wc) (t f : LLVM.Int w)
+    (mask : BitVec w) (hmask : mask.toNat % 2 = 1)
+    (ht : t = .poison ∨ t = .val 0#w ∨ t = .val 1#w)
+    (hf : f = .poison ∨ f = .val 0#w ∨ f = .val 1#w) :
+    LLVM.Int.and (GMIR.selectNonzero c t f) (.val mask) = GMIR.selectNonzero c t f := by
+  have hone : 1#w &&& mask = 1#w := by
+    apply BitVec.eq_of_toNat_eq
+    cases w <;> simp_all
+  cases c with
+  | poison => simp [GMIR.selectNonzero, LLVM.Int.and, Id.run]
+  | val c =>
+    rcases ht with rfl | rfl | rfl <;> rcases hf with rfl | rfl | rfl <;>
+      by_cases hc : c = 0#wc <;> simp [GMIR.selectNonzero, LLVM.Int.and, Id.run, hone, hc]
+
+/-! ### Power-of-two division combines
+
+The combines are proved for every width `w`. The divisor is the constant `±2^k`, and the created
+shift amounts are the constants `k`, `w - 1` and `w - k`.
+-/
+
+/-- Prove the correctness of `udiv_by_pow2_pattern`, whatever the `exact` flag. -/
+theorem udiv_by_pow2 {w : Nat} (x : LLVM.Int w) (k : Nat) (hk : k < w) (exact : Bool) :
+    LLVM.Int.udiv x (LLVM.Int.val (BitVec.twoPow w k)) exact ⊒
+      LLVM.Int.lshr x (LLVM.Int.constant w k) := by
+  veir_bv_normalize
+  grind [BitVec.lt_ofInt_natCast_ofNat_of_lt, BitVec.toNat_ofInt_natCast_of_lt,
+    BitVec.udiv_twoPow_eq_of_lt]
+
+/-- Prove the correctness of `sdiv_exact_by_pow2_pattern` for a positive divisor. -/
+theorem sdiv_exact_by_pow2_pos {w : Nat} (x : LLVM.Int w) (k : Nat) (hk : k + 1 < w) :
+    LLVM.Int.sdiv x (LLVM.Int.val (BitVec.twoPow w k)) true ⊒
+      LLVM.Int.ashr x (LLVM.Int.constant w k) := by
+  veir_bv_normalize
+  grind [BitVec.twoPow_eq_shiftLeft_one_ofInt_natCast, BitVec.lt_ofInt_natCast_ofNat_of_lt,
+    BitVec.toNat_ofInt_natCast_of_lt, BitVec.sdiv_one_shl_of_smod_eq_zero]
+
+/-- Prove the correctness of `sdiv_exact_by_pow2_pattern` for a negative divisor, including
+    `-2^(w-1)`. -/
+theorem sdiv_exact_by_pow2_neg {w : Nat} (x : LLVM.Int w) (k : Nat) (hk : k < w) :
+    LLVM.Int.sdiv x (LLVM.Int.val (-BitVec.twoPow w k)) true ⊒
+      LLVM.Int.sub (LLVM.Int.constant w 0) (LLVM.Int.ashr x (LLVM.Int.constant w k)) := by
+  veir_bv_normalize
+  grind [BitVec.twoPow_eq_shiftLeft_one_ofInt_natCast, BitVec.lt_ofInt_natCast_ofNat_of_lt,
+    BitVec.toNat_ofInt_natCast_of_lt, BitVec.sdiv_neg_one_shl_of_smod_eq_zero]
+
+/-- The quotient that `sdiv_by_pow2_pattern` builds for `sdiv x, 2^k`. -/
+def sdivPow2Shift {w : Nat} (x : LLVM.Int w) (k : Nat) : LLVM.Int w :=
+  LLVM.Int.ashr
+    (LLVM.Int.add x
+      (LLVM.Int.lshr (LLVM.Int.ashr x (LLVM.Int.constant w (w - 1 : Nat)))
+        (LLVM.Int.constant w (w - k : Nat))))
+    (LLVM.Int.constant w k)
+
+/-- Prove the correctness of `sdiv_by_pow2_pattern` for a positive divisor. -/
+theorem sdiv_by_pow2_pos {w : Nat} (x : LLVM.Int w) (k : Nat) (hk0 : 0 < k) (hk : k + 1 < w) :
+    LLVM.Int.sdiv x (LLVM.Int.val (BitVec.twoPow w k)) ⊒ sdivPow2Shift x k := by
+  simp only [sdivPow2Shift]
+  veir_bv_normalize
+  grind [BitVec.twoPow_eq_shiftLeft_one_ofInt_natCast, BitVec.lt_ofInt_natCast_ofNat_of_lt,
+    BitVec.toNat_ofInt_natCast_of_lt, BitVec.sdiv_one_shl_eq_biased_sshiftRight]
+
+/-- Prove the correctness of `sdiv_by_pow2_pattern` for a negative divisor, including
+    `-2^(w-1)`. -/
+theorem sdiv_by_pow2_neg {w : Nat} (x : LLVM.Int w) (k : Nat) (hk0 : 0 < k) (hk : k < w) :
+    LLVM.Int.sdiv x (LLVM.Int.val (-BitVec.twoPow w k)) ⊒
+      LLVM.Int.sub (LLVM.Int.constant w 0) (sdivPow2Shift x k) := by
+  simp only [sdivPow2Shift]
+  veir_bv_normalize
+  grind [BitVec.twoPow_eq_shiftLeft_one_ofInt_natCast, BitVec.lt_ofInt_natCast_ofNat_of_lt,
+    BitVec.toNat_ofInt_natCast_of_lt, BitVec.sdiv_neg_one_shl_eq_neg_biased_sshiftRight]
+
+/-! ### `constant_fold_binop`
+
+The folds are proved for every width, whatever the flags of the folded operation.
+-/
+
+theorem constant_fold_add {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
+    LLVM.Int.add (.val a) (.val b) nsw nuw ⊒ .val (a + b) := by
+  veir_bv_normalize
+
+theorem constant_fold_sub {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
+    LLVM.Int.sub (.val a) (.val b) nsw nuw ⊒ .val (a - b) := by
+  veir_bv_normalize
+
+theorem constant_fold_mul {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
+    LLVM.Int.mul (.val a) (.val b) nsw nuw ⊒ .val (a * b) := by
+  veir_bv_normalize
+
+theorem constant_fold_smin {w : Nat} (a b : BitVec w) :
+    LLVM.Int.smin (.val a) (.val b) ⊒ .val (if a.sle b then a else b) := by
+  veir_bv_normalize
+
+theorem constant_fold_smax {w : Nat} (a b : BitVec w) :
+    LLVM.Int.smax (.val a) (.val b) ⊒ .val (if a.sle b then b else a) := by
+  veir_bv_normalize
+
+theorem constant_fold_shl {w : Nat} (a b : BitVec w) (nsw nuw : Bool) :
+    LLVM.Int.shl (.val a) (.val b) nsw nuw ⊒ .val (a <<< b) := by
+  veir_bv_normalize
+
+/-! ### `g_ptr_add` combines
+
+The combines are proved for every pointer and offset, as the address of a `g_ptr_add` wraps around.
+-/
+
+theorem ptr_add_immed_chain (b : LLVM.Ptr) (c₁ c₂ : BitVec 64) :
+    GMIR.ptrAdd (GMIR.ptrAdd b (.val c₁)) (.val c₂) ⊒ GMIR.ptrAdd b (.val (c₁ + c₂)) := by
+  cases b <;> simp [GMIR.ptrAdd, Pointer.addBytes_addBytes]
+
+theorem reassoc_ptradd_inner_lhs (x : LLVM.Ptr) (c : BitVec 64) (y : LLVM.Int 64) :
+    GMIR.ptrAdd (GMIR.ptrAdd x (.val c)) y ⊒ GMIR.ptrAdd (GMIR.ptrAdd x y) (.val c) := by
+  cases x <;> cases y <;> simp [GMIR.ptrAdd, Pointer.addBytes_addBytes, BitVec.add_comm]
+
+theorem reassoc_ptradd_inner_rhs (b : LLVM.Ptr) (x : LLVM.Int 64) (c : BitVec 64)
+    (nsw nuw : Bool) :
+    GMIR.ptrAdd b (LLVM.Int.add x (.val c) nsw nuw) ⊒ GMIR.ptrAdd (GMIR.ptrAdd b x) (.val c) := by
+  cases x with
+  | poison => cases b <;> simp [GMIR.ptrAdd, LLVM.Int.add, Id.run]
+  | val x =>
+    have h := constant_fold_add x c nsw nuw
+    generalize LLVM.Int.add (.val x) (.val c) nsw nuw = sum at h ⊢
+    cases sum <;> cases b <;> simp_all [GMIR.ptrAdd, LLVM.Int.isRefinedBy, Pointer.addBytes_addBytes]
+
+theorem right_identity_zero_ptr_add (x : LLVM.Ptr) :
+    GMIR.ptrAdd x (LLVM.Int.constant 64 0) ⊒ x := by
+  cases x <;> simp [GMIR.ptrAdd, LLVM.Int.constant, Pointer.addBytes]
+
+/-! ### `tryFoldSelectOfConstants`
+
+The combines are proved for every width `w` wider than the `i1` condition.
+-/
+
+/-- A property of `GMIR.selectNonzero` on an `i1` condition follows from its three cases. -/
+private theorem selectNonzero_refines {w : Nat} (c : LLVM.Int 1) (x y : LLVM.Int w)
+    (r : LLVM.Int w)
+    (hp : c = .poison → r = .poison)
+    (h1 : c = .val 1#1 → x ⊒ r) (h0 : c = .val 0#1 → y ⊒ r) :
+    GMIR.selectNonzero c x y ⊒ r := by
+  cases c with
+  | poison => simp [GMIR.selectNonzero, Id.run, hp, LLVM.Int.isRefinedBy]
+  | val c =>
+    rcases BitVec.eq_zero_or_eq_one c with rfl | rfl
+    · simpa [GMIR.selectNonzero, Id.run] using h0 rfl
+    · simpa [GMIR.selectNonzero, Id.run] using h1 rfl
+
+/-- The `i1` negation that `createNot` builds. -/
+def notI1 (c : LLVM.Int 1) : LLVM.Int 1 := LLVM.Int.xor c (LLVM.Int.constant 1 (-1))
+
+/-- Closes one case of a `tryFoldSelectOfConstants` proof, where the condition is known. -/
+local macro "select_const_tac" : tactic =>
+  `(tactic| (simp_all [notI1, Nat.not_le_of_gt, Nat.mod_eq_of_lt,
+      BitVec.setWidth_ofNat_one_eq_ofNat_one_of_lt, BitVec.signExtend, BitVec.ofInt_neg,
+      BitVec.twoPow_eq, BitVec.add_comm, BitVec.sub_eq_add_neg, BitVec.neg_one_eq_allOnes,
+      LLVM.Int.xor, LLVM.Int.zext, LLVM.Int.sext, LLVM.Int.add, LLVM.Int.shl, LLVM.Int.or,
+      LLVM.Int.constant, Id.run, LLVM.Int.isRefinedBy]))
+
+/-- Prove the correctness of combining `c ? 1 : 0` to `zext c`. -/
+theorem select_one_zero {w : Nat} (h : 1 < w) (c : LLVM.Int 1) :
+    GMIR.selectNonzero c (LLVM.Int.constant w 1) (LLVM.Int.constant w 0) ⊒
+      LLVM.Int.zext c w false h := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? -1 : 0` to `sext c`. -/
+theorem select_allOnes_zero {w : Nat} (h : 1 < w) (c : LLVM.Int 1) :
+    GMIR.selectNonzero c (LLVM.Int.constant w (-1)) (LLVM.Int.constant w 0) ⊒
+      LLVM.Int.sext c w h := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? 0 : 1` to `zext (not c)`. -/
+theorem select_zero_one {w : Nat} (h : 1 < w) (c : LLVM.Int 1) :
+    GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.constant w 1) ⊒
+      LLVM.Int.zext (notI1 c) w false h := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? 0 : -1` to `sext (not c)`. -/
+theorem select_zero_allOnes {w : Nat} (h : 1 < w) (c : LLVM.Int 1) :
+    GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.constant w (-1)) ⊒
+      LLVM.Int.sext (notI1 c) w h := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? F + 1 : F` to `add (zext c), F`. -/
+theorem select_succ {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (f : BitVec w) :
+    GMIR.selectNonzero c (LLVM.Int.val (f + 1)) (LLVM.Int.val f) ⊒
+      LLVM.Int.add (LLVM.Int.zext c w false h) (LLVM.Int.val f) := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? F - 1 : F` to `add (sext c), F`. -/
+theorem select_pred {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (f : BitVec w) :
+    GMIR.selectNonzero c (LLVM.Int.val (f - 1)) (LLVM.Int.val f) ⊒
+      LLVM.Int.add (LLVM.Int.sext c w h) (LLVM.Int.val f) := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? 2^k : 0` to `shl (zext c), k`. -/
+theorem select_pow2_zero {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
+    GMIR.selectNonzero c (LLVM.Int.val (BitVec.twoPow w k)) (LLVM.Int.constant w 0) ⊒
+      LLVM.Int.shl (LLVM.Int.zext c w false h) (LLVM.Int.constant w k) := by
+  have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? 0 : 2^k` to `shl (zext (not c)), k`. -/
+theorem select_zero_pow2 {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
+    GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.val (BitVec.twoPow w k)) ⊒
+      LLVM.Int.shl (LLVM.Int.zext (notI1 c) w false h) (LLVM.Int.constant w k) := by
+  have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? -1 : F` to `or (sext c), F`. -/
+theorem select_allOnes_const {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (f : BitVec w) :
+    GMIR.selectNonzero c (LLVM.Int.constant w (-1)) (LLVM.Int.val f) ⊒
+      LLVM.Int.or (LLVM.Int.sext c w h) (LLVM.Int.val f) := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-- Prove the correctness of combining `c ? T : -1` to `or (sext (not c)), T`. -/
+theorem select_const_allOnes {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (t : BitVec w) :
+    GMIR.selectNonzero c (LLVM.Int.val t) (LLVM.Int.constant w (-1)) ⊒
+      LLVM.Int.or (LLVM.Int.sext (notI1 c) w h) (LLVM.Int.val t) := by
+  apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
+
+/-! ### `select_into_binop_pattern`
+
+The combines are proved for every width `w`, whatever the flags of the folded operation: `f` is the
+operation with its flags and `g` the one without them. `g` must be strict in its right operand, must
+refine `f`, and must leave `x` unchanged when the right operand is `0`.
+-/
+
+/-- Prove the correctness of combining `c ? (f x k) : x` to `g x (c ? k : 0)`. -/
+theorem select_into_binop {w : Nat} (f g : LLVM.Int w → LLVM.Int w → LLVM.Int w)
+    (c : LLVM.Int 1) (x k : LLVM.Int w)
+    (hp : g x .poison = .poison) (hf : f x k ⊒ g x k) (h0 : x ⊒ g x (LLVM.Int.constant w 0)) :
+    GMIR.selectNonzero c (f x k) x ⊒ g x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) := by
+  apply selectNonzero_refines <;> rintro rfl <;> simpa [GMIR.selectNonzero, Id.run]
+
+/-- Prove the correctness of combining `c ? x : (f x k)` to `g x (c ? 0 : k)`. -/
+theorem select_into_binop_swapped {w : Nat} (f g : LLVM.Int w → LLVM.Int w → LLVM.Int w)
+    (c : LLVM.Int 1) (x k : LLVM.Int w)
+    (hp : g x .poison = .poison) (hf : f x k ⊒ g x k) (h0 : x ⊒ g x (LLVM.Int.constant w 0)) :
+    GMIR.selectNonzero c x (f x k) ⊒ g x (GMIR.selectNonzero c (LLVM.Int.constant w 0) k) := by
+  apply selectNonzero_refines <;> rintro rfl <;> simpa [GMIR.selectNonzero, Id.run]
+
+/-- A shift by `0` is in range at any positive width. -/
+private theorem zero_shift_in_range {w : Nat} (hw : 0 < w) :
+    ¬ (w : BitVec w) ≤ BitVec.ofInt w 0 :=
+  BitVec.not_le.mpr (BitVec.lt_ofInt_natCast_ofNat_of_lt hw)
+
+/-- Closes a side condition of `select_into_binop`. -/
+local macro "select_binop_tac" : tactic =>
+  `(tactic| (cases ‹LLVM.Int _› <;> try cases ‹LLVM.Int _›) <;>
+    grind [LLVM.Int.shl, LLVM.Int.lshr, LLVM.Int.ashr, LLVM.Int.sub, LLVM.Int.add, LLVM.Int.or,
+      LLVM.Int.xor, LLVM.Int.constant, Id.run, pure, LLVM.Int.isRefinedBy])
+
+/-- Closes a side condition of `select_into_binop` for a shift, given `0 < w`. -/
+local macro "select_shift_tac" hw:term : tactic =>
+  `(tactic| (have hrange := zero_shift_in_range $hw; select_binop_tac))
+
+theorem select_into_shl {w : Nat} (hw : 0 < w) (c : LLVM.Int 1) (x k : LLVM.Int w)
+    (nsw nuw : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.shl x k nsw nuw) x ⊒
+      LLVM.Int.shl x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.shl · · nsw nuw) (LLVM.Int.shl · ·) c x k
+    (by select_shift_tac hw) (by select_shift_tac hw) (by select_shift_tac hw)
+
+theorem select_into_lshr {w : Nat} (hw : 0 < w) (c : LLVM.Int 1) (x k : LLVM.Int w)
+    (exact : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.lshr x k exact) x ⊒
+      LLVM.Int.lshr x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.lshr · · exact) (LLVM.Int.lshr · ·) c x k
+    (by select_shift_tac hw) (by select_shift_tac hw) (by select_shift_tac hw)
+
+theorem select_into_ashr {w : Nat} (hw : 0 < w) (c : LLVM.Int 1) (x k : LLVM.Int w)
+    (exact : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.ashr x k exact) x ⊒
+      LLVM.Int.ashr x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.ashr · · exact) (LLVM.Int.ashr · ·) c x k
+    (by select_shift_tac hw) (by select_shift_tac hw) (by select_shift_tac hw)
+
+theorem select_into_sub {w : Nat} (c : LLVM.Int 1) (x k : LLVM.Int w) (nsw nuw : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.sub x k nsw nuw) x ⊒
+      LLVM.Int.sub x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.sub · · nsw nuw) (LLVM.Int.sub · ·) c x k
+    (by select_binop_tac) (by select_binop_tac) (by select_binop_tac)
+
+theorem select_into_add {w : Nat} (c : LLVM.Int 1) (x k : LLVM.Int w) (nsw nuw : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.add x k nsw nuw) x ⊒
+      LLVM.Int.add x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.add · · nsw nuw) (LLVM.Int.add · ·) c x k
+    (by select_binop_tac) (by select_binop_tac) (by select_binop_tac)
+
+theorem select_into_or {w : Nat} (c : LLVM.Int 1) (x k : LLVM.Int w) (disjoint : Bool) :
+    GMIR.selectNonzero c (LLVM.Int.or x k disjoint) x ⊒
+      LLVM.Int.or x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop (LLVM.Int.or · · disjoint) (LLVM.Int.or · ·) c x k
+    (by select_binop_tac) (by select_binop_tac) (by select_binop_tac)
+
+theorem select_into_xor {w : Nat} (c : LLVM.Int 1) (x k : LLVM.Int w) :
+    GMIR.selectNonzero c (LLVM.Int.xor x k) x ⊒
+      LLVM.Int.xor x (GMIR.selectNonzero c k (LLVM.Int.constant w 0)) :=
+  select_into_binop LLVM.Int.xor LLVM.Int.xor c x k
+    (by select_binop_tac) (by select_binop_tac)
+    (by cases x <;> simp [LLVM.Int.xor, LLVM.Int.constant, Id.run, LLVM.Int.isRefinedBy])
+
 /-! ### Word operations -/
 
 /--
@@ -446,6 +803,39 @@ theorem usubo_lowering {w : Nat} (x y : LLVM.Int w) :
   cases x <;> cases y <;>
     simp [LLVM.Int.usubOverflowFlag, LLVM.Int.icmp, Id.run, IntPred.eval,
       BitVec.usubOverflow_eq, BitVec.ult_eq_decide, BitVec.lt_def]
+
+/--
+Prove the correctness of lowering `g_umulo` to a `g_mul` and a `g_umulh`, at every width.
+
+The product overflows exactly when the high half of the full product is not zero.
+-/
+theorem umulo_lowering {w : Nat} (x y : LLVM.Int w) :
+    (LLVM.Int.mul x y, LLVM.Int.umulOverflowFlag x y) =
+      (LLVM.Int.mul x y,
+        LLVM.Int.icmp (LLVM.Int.umulHigh x y) (LLVM.Int.constant w 0) .ne) := by
+  cases x <;> cases y <;>
+    simp [LLVM.Int.umulOverflowFlag, LLVM.Int.umulHigh, LLVM.Int.icmp, LLVM.Int.constant, Id.run,
+      IntPred.eval, BitVec.umulOverflow_iff_not_extractLsb']
+
+/--
+Prove the correctness of lowering `g_smulo` to a `g_mul` and a `g_smulh`, at every width.
+
+The product overflows exactly when the high half of the full product is not the sign of the low
+half, which the arithmetic shift by `w - 1` copies to every bit.
+-/
+theorem smulo_lowering {w : Nat} (hw : 0 < w) (x y : LLVM.Int w) :
+    (LLVM.Int.mul x y, LLVM.Int.smulOverflowFlag x y) =
+      let product := LLVM.Int.mul x y
+      (product, LLVM.Int.icmp (LLVM.Int.smulHigh x y)
+        (LLVM.Int.ashr product (LLVM.Int.constant w (w - 1 : Nat))) .ne) := by
+  -- The shift amount `w - 1` fits in `w` bits, and is less than `w`.
+  have hmod : (w - 1) % 2 ^ w = w - 1 :=
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) Nat.lt_two_pow_self)
+  have hlt : ¬ w ≤ w - 1 := by omega
+  cases x <;> cases y <;>
+    simp [LLVM.Int.smulOverflowFlag, LLVM.Int.smulHigh, LLVM.Int.icmp, LLVM.Int.constant,
+      LLVM.Int.mul, LLVM.Int.ashr, Id.run, IntPred.eval,
+      BitVec.smulOverflow_iff_not_extractLsb' hw, hmod, hlt]
 
 /--
 Prove the correctness of lowering `g_usube`, at every width wider than `i1`.

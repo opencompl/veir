@@ -9,6 +9,7 @@ import Veir.Passes.PrintDataFlow
 import Veir.Passes.InstCombine
 import Veir.Passes.ApplyPatterns
 import Veir.Passes.CSE
+import Veir.Passes.Mem2Reg
 import Veir.Passes.InstructionSelection.RISCV64
 import Veir.Passes.InstructionSelection.RISCV64Branches
 import Veir.Passes.InstructionSelection.RISCV64Abi
@@ -17,10 +18,11 @@ import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.FunctionBoundaryCoercion.Coercion
 import Veir.Passes.RISCVCombines.Combine
 import Veir.Passes.RegisterAllocation.RegisterAllocation
+import Veir.Passes.RegisterSpilling.RegisterSpilling
+import Veir.Passes.RegisterAllocation.RegisterPrecolouring
 import Veir.Passes.ModArithToArith
 import Veir.Passes.ArithToLLVM
 import Veir.Passes.Canonicalize
-import Veir.Passes.Legalization
 import Veir.Passes.Legalization.RISCV64LegalizerInfo
 import Veir.Passes.GMIRCombines.RISCV64PreLegalizerCombiner
 import Veir.Passes.GMIRCombines.RISCV64PostLegalizerCombiner
@@ -41,6 +43,7 @@ def availablePasses : Std.HashMap String (Pass OpCode) :=
      InstCombinePass,
      ApplyPatternsPass,
      CSEPass,
+     Mem2RegPass,
      IselRISCV64,
      IselBrRISCV64,
      CallLoweringRISCV64,
@@ -50,10 +53,11 @@ def availablePasses : Std.HashMap String (Pass OpCode) :=
      CoerceCirFunctionBoundariesPass,
      RISCV.Combine,
      RegisterAllocationPass,
+     RegisterSpillingPass,
+     RegisterPrecolouringPass,
      ModArithToArithPass,
      ArithToLLVMPass,
      CanonicalizePass,
-     LegalizePass,
      LegalizeRISCV64Pass,
      PreLegalizerCombinerRISCV64Pass,
      PostLegalizerCombinerRISCV64Pass,

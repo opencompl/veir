@@ -5,10 +5,12 @@ public import Veir.PatternRewriter.Puddle.Definitions
 public import Veir.Passes.CheckedDriver
 import Veir.Passes.Legalization.LegalizerHelper
 import Veir.Passes.Legalization.LegalizerInfo
+import Veir.Passes.GlobalISel.MachineIRBuilder
 import Veir.DataLayout.RISCV64
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.LLVMToGMIR.Aggregates
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
 import Veir.Passes.Matching
@@ -31,16 +33,19 @@ namespace Veir
   This lowering differs from the upstream implementation in the following ways:
   - Upstream converts all poison values to undef values; we only have poison but no undef, and
     translate `llvm.mlir.poison` to `g_poison`, which LLVM is introducing to replace undef.
+    `llvm.mlir.undef` becomes `g_freeze` of `g_poison`, which refines it.
   - Some information represented as operation properties (e.g. the icmp condition code) is
     represented as special operands in upstream gMIR. This includes all operands with type `immediate`
     or `unknown` in upstream's llvm/include/llvm/Target/GenericOpcodes.td.
   - GEP indices are normalized here, but GEP address arithmetic remains in the LLVM dialect
     until instruction selection. The currently supported pointer index width is 64 bits.
-  - Only naturally aligned loads and stores of `i8`/`i16`/`i32`/`i64` and pointers become
+  - Only naturally aligned loads and stores of `i1`/`i8`/`i16`/`i32`/`i64` and pointers become
     `g_load` and `g_store`; the others stay in the LLVM dialect (see `memOperand?`). We do not
-    support misaligned loads and stores.
+    support misaligned loads and stores. As in LLVM, an `i1` access has a 1-bit memory size.
     TODO: Translate odd-sized ones once the legalizer can split them, as LLVM's `lowerLoad` and
     `lowerStore`.
+  - Only arrays of integers or pointers are split into their elements, and only in the cases
+    clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
     using the RISC-V 64 data layout; this is the one target-specific lowering here.
 -/
@@ -183,7 +188,8 @@ def lowerFunnelShiftIntrinsic (lOp : Llvm) (gOp : GMIR) : Puddle.Pattern OpCode 
 
 /--
   `llvm.select` -> `g_select`, as in LLVM's `IRTranslator::translateSelect`. The `i1` condition
-  selects as `g_select` does, see `GMIR.selectNonzero_one`. The values are integers or pointers.
+  selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
+  pointers.
 -/
 @[llvm_to_gmir_pattern]
 def lowerSelect : Puddle.Pattern OpCode :=
@@ -306,21 +312,13 @@ public def lowerStaticAllocaOf (cstOp : OpCode)
           fun t => t.val matches .llvmPointerType _
       let root ← Puddle.MatchProg.root (.llvm .alloca) #[countOp.res[0]!] #[resultType]
           fun props => !props.inalloca
-      /- The allocation is static: it is in the entry block of its function. -/
-      let () ← Puddle.MatchProg.inspectOperation (Outputs := Unit) root.op inEntryBlock
-      /- Its size and alignment fit a fixed stack object. -/
-      Puddle.MatchProg.matchNative (countType, countOp.properties, root.properties)
-          fun (countType, count, props) =>
-            ((countOf count).bind (staticAllocaProperties? countType · props)).isSome
-      return (resultType, countType, countOp.properties, root.properties))
-    (fun (resultType, countType, count, props) => do
-      let stackProps ← Puddle.CreateProg.applyNative
-          (Outputs := Puddle.Handle OpCode (.prop (.riscv_stack .alloca))) (countType, count, props)
-          fun (countType, count, props) =>
-            (countOf count).bind (staticAllocaProperties? countType · props)
-      let regType ← Puddle.CreateProg.type (RegisterType.mk none)
-      let stackOp ← Puddle.CreateProg.operation (.riscv_stack .alloca) #[] #[regType]
-          (.inr stackProps)
+      let props ← Puddle.MatchProg.inspectOperation
+          (Outputs := Puddle.Handle OpCode (.prop (.riscv_stack .alloca))) root.op
+          staticAllocaProperties?
+      return (resultType, props))
+    (fun (resultType, props) => do
+      let regType ← Puddle.CreateProg.type (RegisterType.mk .int none)
+      let stackOp ← Puddle.CreateProg.operation (.riscv_stack .alloca) #[] #[regType] (.inr props)
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[stackOp.res[0]!] #[resultType])
     (fun castBackOp => castBackOp)
@@ -353,21 +351,26 @@ public def lowerStaticAllocaZero_pattern : Puddle.Pattern OpCode :=
 
 /--
   The memory operand of a load or store of `type`, if it is a naturally aligned access of an `i8`,
-  `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`). A missing alignment is the ABI one. Byte
+  `i16`, `i32`, `i64` or pointer (see `memAccessWidth?`), or an access of an `i1`. As in LLVM's
+  IRTranslator, the memory size of an `i1` access is 1 bit. The legalizer lowers an `i1` store to a
+  byte store, while an `i1` load stays legal and is selected as `lbu` (see `riscv64LegalizerInfo`).
+  A missing alignment is the ABI one. Byte
   accesses are not translated, since gMIR would lose their per-bit poison (LLVM lowers them to
   `G_LOAD` and `G_STORE` anyway, see LangRef's byte type). They were not selected from our LLVM
   dialect either.
 -/
 def memOperand? (type : TypeAttr) (alignment : IntegerAttr) (syncscope : Option StringAttr)
     (volatile_ nontemporal invariant : Bool) : Option MachineMemOperand := do
-  let width ← memAccessWidth? type
+  let (width, size) ← match type.val with
+    | .integerType ⟨1, _⟩ => some (1, 1)
+    | _ => (memAccessWidth? type).map fun width => (width, 8 * width)
   -- Only atomic accesses have a `syncscope`; we do not model them.
   guard syncscope.isNone
   let alignment ← if alignment.value = 0
     then (DataLayout.riscv64.query type.val).map (·.abiAlignment)
     else some alignment.value.toNat
   guard (width ≤ alignment)
-  return { size := .ofNat 64 (8 * width), alignment := .ofNat 64 alignment, volatile_,
+  return { size := .ofNat 64 size, alignment := .ofNat 64 alignment, volatile_,
            nontemporal, invariant }
 
 /-- The memory operand of the `g_load` for an `llvm.load` of `type` (see `memOperand?`). -/
@@ -469,6 +472,41 @@ def lowerPoison : Puddle.Pattern OpCode :=
       return resultType)
     (fun resultType => Puddle.CreateProg.operation (.gmir .g_poison) #[] #[resultType])
     (fun newOp => newOp)
+
+def g_poison := lowerPoison.compile
+
+/--
+  `llvm.mlir.undef` (integer) -> `gmir.g_freeze` of a `gmir.g_poison`. gMIR has no undef: a frozen
+  poison is one arbitrary but fixed value, which refines undef's fresh arbitrary value at every use.
+  LLVM's IRTranslator instead turns undef into `G_IMPLICIT_DEF`, like poison.
+-/
+def lowerUndef : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let type ← Puddle.MatchProg.type (Attr := IntegerType)
+      let _ ← Puddle.MatchProg.root (.llvm .mlir__undef) #[] #[type]
+      return type)
+    (fun type => do
+      let poison ← Puddle.CreateProg.operation (.gmir .g_poison) #[] #[type]
+      Puddle.CreateProg.operation (.gmir .g_freeze) #[poison.res[0]!] #[type])
+    (fun freezeOp => freezeOp)
+
+def g_undef := lowerUndef.compile
+
+/-- `llvm.mlir.addressof` -> `gmir.g_global_value`. -/
+def lowerAddressof : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr)
+      let root ← Puddle.MatchProg.root (.llvm .mlir__addressof) #[] #[resultType]
+      return (resultType, root))
+    (fun (resultType, root) => do
+      let props ← Puddle.CreateProg.applyNative
+        (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_global_value))) root.properties some
+      Puddle.CreateProg.operation (.gmir .g_global_value) #[] #[resultType] (.inr props))
+    (fun newOp => newOp)
+
+def g_global_value := lowerAddressof.compile
 
 /-- `llvm.freeze` (integer) -> `gmir.g_freeze`. -/
 @[llvm_to_gmir_pattern]
@@ -636,58 +674,163 @@ def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
   | .integerType i, .byteType b => i.bitwidth = b.bitwidth && 0 < i.bitwidth
   | _, _ => false
 
-/-! ## Pass implementation -/
+def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
+
+/-!
+  ## Overflow intrinsics
+
+  The overflow step of the `llvm-to-gmir` pass replaces every
+  `llvm.intr.{s,u}{add,sub,mul}.with.overflow` by the gMIR operation with two
+  results: the value and the `i1` overflow bit (as LLVM's
+  `IRTranslator::translateOverflowIntrinsic`)
+
+  In LLVM IR these intrinsics return a struct `{iN, i1}`, whose fields are read
+  with `extractvalue`, and the IRTranslator unfolds a struct value into one virtual
+  register per field. We do the same, and replace each `llvm.extractvalue`
+  of the struct by the matching result of the gMIR operation.
+  These structs and their unfolding are the only supported case at the moment:
+  an intrinsic whose struct is used in any other way is left unlowered.
+
+  TODO: write this step as a Puddle pattern, once Puddle supports replacing
+    nodes with operations with multiple return values and replacing nodes
+    that are not root.
+-/
+
+/-- The gMIR operation that computes the two fields of an LLVM overflow intrinsic. -/
+def Llvm.overflowOpcode? : Llvm → Option GMIR
+  | .intr__sadd__with__overflow => some .g_saddo
+  | .intr__uadd__with__overflow => some .g_uaddo
+  | .intr__ssub__with__overflow => some .g_ssubo
+  | .intr__usub__with__overflow => some .g_usubo
+  | .intr__smul__with__overflow => some .g_smulo
+  | .intr__umul__with__overflow => some .g_umulo
+  | _ => none
+
+/-- The gMIR operation that replaces `op`, if `op` is an LLVM overflow intrinsic. -/
+def OperationPtr.overflowOpcode? (op : OperationPtr) (ctx : IRContext OpCode) : Option GMIR :=
+  match op.getOpType! ctx with
+  | .llvm opcode => opcode.overflowOpcode?
+  | _ => none
+
+/-- Whether every use of `struct` is an `llvm.extractvalue`. -/
+def hasOnlyExtractvalueUses (ctx : IRContext OpCode) (struct : ValuePtr) : Bool := Id.run do
+  let mut maybeUse := struct.getFirstUse! ctx
+  while let some use := maybeUse do
+    if use.op.getOpType! ctx ≠ .llvm .extractvalue then
+      return false
+    maybeUse := use.getNextUse! ctx
+  return true
 
 /--
-  The Puddle patterns of the pass, in the order it tries them. `g_bswap` and `g_bitreverse`
-  appear twice, as they always have.
+  Replace every use of `struct`, the result of an overflow intrinsic, by the
+  result of `newOp` for the field it reads. Each use must be an
+  `llvm.extractvalue` of field `0` or `1`, which is erased. Every step erases an
+  operation, so `fuel` is bounded by the number of operations.
 -/
-public def llvmToGMIRPatternList : List (Puddle.Pattern OpCode) := [
-  lowerBinop .add .g_add, lowerBinop .sub .g_sub, lowerIcmp, lowerSelect,
-  lowerIntegerCast .sext .g_sext, lowerIntegerCast .zext .g_zext, lowerIntegerCast .trunc .g_trunc,
-  lowerBinop .and .g_and, lowerBinop .or .g_or, lowerBinop .xor .g_xor,
-  lowerBinop .shl .g_shl, lowerBinop .lshr .g_lshr, lowerBinop .ashr .g_ashr,
-  lowerBinop .mul .g_mul, lowerBinop .intr__smulh .g_smulh, lowerBinop .intr__umulh .g_umulh,
-  lowerBinop .sdiv .g_sdiv, lowerBinop .udiv .g_udiv,
-  lowerBinop .srem .g_srem, lowerBinop .urem .g_urem,
-  lowerUnop .intr__bswap .g_bswap id, lowerUnop .intr__bitreverse .g_bitreverse id,
-  lowerBinop .intr__smax .g_smax, lowerBinop .intr__smin .g_smin,
-  lowerBinop .intr__umax .g_umax, lowerBinop .intr__umin .g_umin,
-  lowerUnop .intr__abs .g_abs (fun _ => ()),
-  lowerFunnelShiftIntrinsic .intr__fshl .g_fshl, lowerFunnelShiftIntrinsic .intr__fshr .g_fshr,
-  lowerBinop .intr__sadd__sat .g_saddsat, lowerBinop .intr__uadd__sat .g_uaddsat,
-  lowerBinop .intr__ssub__sat .g_ssubsat, lowerBinop .intr__usub__sat .g_usubsat,
-  lowerBinop .intr__sshl__sat .g_sshlsat, lowerBinop .intr__ushl__sat .g_ushlsat,
-  lowerCount .intr__ctlz .g_ctlz (fun _ => ()) (!·.is_zero_poison),
-  lowerCount .intr__cttz .g_cttz (fun _ => ()) (!·.is_zero_poison),
-  lowerCount .intr__ctlz .g_ctlz_zero_poison (fun _ => ()) (·.is_zero_poison),
-  lowerCount .intr__cttz .g_cttz_zero_poison (fun _ => ()) (·.is_zero_poison),
-  lowerCount .intr__ctpop .g_ctpop id,
-  lowerIntegerConstant, lowerZero, lowerPoison, lowerIntegerFreeze, lowerBytePoison,
-  lowerUnaryByteOp .trunc .g_trunc (fun _ => ⟨false, false⟩),
-  -- Not valid on an all-poison byte (see `Veir.Passes.LLVMToGMIR.Validity`), so not run:
-  -- lowerByteShift .shl .g_shl, lowerByteShift .lshr .g_lshr,
-  lowerByteIntBitcast,
-  lowerStaticAlloca_pattern, lowerStaticAllocaGMIR_pattern, lowerStaticAllocaArith_pattern,
-  lowerStaticAllocaZero_pattern, lowerLoad_pattern, lowerPtrToInt, lowerIntToPtr,
-  reconcilePairingCast isIntToByteRoundTrip]
+def unfoldOverflowStruct (fuel : Nat) (ctx : WfIRContext OpCode) (struct : ValuePtr)
+    (newOp : OperationPtr) : Except String (WfIRContext OpCode) :=
+  match fuel with
+  | 0 => throw "llvm-to-gmir: cannot unfold a with.overflow result"
+  | fuel + 1 =>
+    match struct.getFirstUse! ctx.raw with
+    | none => return ctx
+    | some use => do
+      let user := use.op
+      if user.getOpType! ctx.raw ≠ .llvm .extractvalue then
+        throw "llvm-to-gmir: unsupported use of a with.overflow result"
+      let props : LLVMPositionProperties := user.getProperties! ctx.raw (OpCode.llvm .extractvalue)
+      let field ← match props.position.values with
+        | #[0] => pure 0
+        | #[1] => pure 1
+        | _ => throw "llvm-to-gmir: unsupported position in a with.overflow result"
+      let ctx := WfRewriter.replaceValue! ctx (user.getResult 0) (newOp.getResult field)
+      unfoldOverflowStruct fuel (WfRewriter.eraseOp! ctx user) struct newOp
 
-/-- The pass: the branch step (`LLVMToGMIRBranches.run`, which checks what its refinement proof
-assumes), then the patterns of `llvmToGMIRPatternList`, all proved valid
-(`Veir.Passes.LLVMToGMIR.Validity`), through the module-filtered driver, then the erasure by the
-driver of the dead casts a pattern leaves behind. `normalizeGEPIndices` and `eliminateDeadOp` are
-unproven, so not run. Its soundness is `LLVMToGMIRPass.run_sound`. -/
-public def LLVMToGMIRPass.run : PurePass := fun ctx moduleOp => do
-  let ctx ← LLVMToGMIRBranches.run true ctx moduleOp
-  checkModuleRoot "llvm-to-gmir" ctx moduleOp
-  let ctx ← applyToFunctionsChecked "llvm-to-gmir"
-    (RewritePattern.GreedyRewritePattern
-      (llvmToGMIRPatternList.map fun rule => rule.compile.run).toArray) ctx moduleOp
-  applyInContextChecked "llvm-to-gmir" (RewritePattern.GreedyRewritePattern #[]) ctx moduleOp
+/--
+  Replace `op` by a gMIR overflow operation if it is an LLVM overflow intrinsic
+  on scalar integers, and leave any other operation alone. An intrinsic whose
+  result has a use other than an `llvm.extractvalue` (e.g. the struct is returned
+  as a whole) is left unlowered. The operations that an earlier step erased are
+  skipped.
+-/
+def convertLLVMOverflowIntrinsic (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    Except String (WfIRContext OpCode) := do
+  if ¬ op.InBounds ctx.raw then
+    return ctx
+  let some opcode := op.overflowOpcode? ctx.raw
+    | return ctx
+  -- The verifier ensures that the intrinsic has two operands and one result.
+  let operands := op.getOperands! ctx.raw
+  let type := operands[0]!.getType! ctx.raw
+  let .integerType _ := type.val
+    | throw "llvm-to-gmir: overflow intrinsics are only supported on scalar integers"
+  -- Only the `extractvalue`s of the struct can be unfolded: leave the intrinsic otherwise.
+  if ¬ hasOnlyExtractvalueUses ctx.raw (op.getResult 0) then
+    return ctx
+  let fuel := ctx.raw.operations.size
+  -- The properties of the six gMIR operations are all `Unit`, which the match shows.
+  let created := match opcode with
+    | .g_saddo => WfRewriter.createOp! ctx GMIR.g_saddo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | .g_uaddo => WfRewriter.createOp! ctx GMIR.g_uaddo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | .g_ssubo => WfRewriter.createOp! ctx GMIR.g_ssubo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | .g_usubo => WfRewriter.createOp! ctx GMIR.g_usubo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | .g_smulo => WfRewriter.createOp! ctx GMIR.g_smulo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | .g_umulo => WfRewriter.createOp! ctx GMIR.g_umulo #[type, IntegerType.signless 1]
+        operands #[] #[] () (some (.before op))
+    | _ => none
+  let some (ctx, newOp) := created
+    | throw "llvm-to-gmir: cannot create a gMIR overflow operation"
+  let ctx ← unfoldOverflowStruct fuel ctx (op.getResult 0) newOp
+  return WfRewriter.eraseOp! ctx op
 
-public def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
-    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) :=
-  ExceptT.mk (pure (LLVMToGMIRPass.run ctx op))
+/--
+  Replace every LLVM overflow intrinsic of the module by a gMIR overflow
+  operation. The operations to visit are fixed up front, so the operations the
+  step creates are not visited.
+-/
+def convertLLVMOverflowIntrinsics (ctx : WfIRContext OpCode) :
+    Except String (WfIRContext OpCode) :=
+  ctx.raw.operations.keys.foldlM convertLLVMOverflowIntrinsic ctx
+
+/-! ## Pass implementation -/
+
+def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
+    (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
+  -- Switches become chains of gMIR tests first.
+  let ctx ← ExceptT.mk (pure (convertLLVMSwitches ctx))
+  -- Branches are translated by a separate step, which is proved to refine the module.
+  let ctx ← ExceptT.mk (pure (convertLLVMBranches ctx))
+  -- The overflow intrinsics and the `extractvalue`s of their results are unfolded by a step of
+  -- their own, which is not proved: the LLVM operations have no semantics yet.
+  let ctx ← ExceptT.mk (pure (convertLLVMOverflowIntrinsics ctx))
+  -- Aggregates get one value per element, so that later steps only see scalars.
+  let ctx ← ExceptT.mk (pure (splitAggregates ctx))
+  let pattern := RewritePattern.GreedyRewritePattern #[
+    g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
+    g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
+    g_mul.run, g_smulh.run, g_umulh.run, g_sdiv.run, g_udiv.run, g_srem.run, g_urem.run,
+    g_bswap.run, g_bitreverse.run,
+    g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run, g_fshr.run,
+    g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
+    g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
+    g_constant.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
+    .fromLocalRewrite normalizeGEPIndices,
+    lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
+    g_ptrtoint.run, g_inttoptr.run,
+    intToByteRoundTrip.run
+  ]
+  match RewritePattern.applyToFunctions pattern ctx op with
+  | none => throw "Error while applying llvm-to-gmir translation"
+  | some ctx =>
+    -- A local rewrite may only erase the matched cast, so the folded first cast is left dead.
+    match RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx op with
+    | none => throw "Error while applying DCE after llvm-to-gmir translation"
+    | some ctx => pure ctx
 
 public def LLVMToGMIRPass : Pass OpCode :=
   { name := "llvm-to-gmir"

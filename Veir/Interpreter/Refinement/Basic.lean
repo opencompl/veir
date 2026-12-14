@@ -44,7 +44,7 @@ def RuntimeValue.isRefinedBy (source target : RuntimeValue) : Prop :=
   | .felt fieldType s, .felt fieldType' t => fieldType = fieldType' ∧ s = t
   | .float ty s, .float ty' t =>
       if h : ty = ty' then
-        s = h ▸ t
+        s ⊒ h ▸ t
       else
         False
   | _, _ => False
@@ -184,8 +184,9 @@ interpreter. This does not hold if either operation is not function-like.
 
 For refining arguments and any initial memory, every target behavior must be simulated by a
 source behavior, with returned values refining pointwise. `CTree.Sim` takes the target tree first
-and the source tree second, so its return relation also reverses the arguments. The CTree function
-interpreter returns only the function's values.
+and the source tree second, so its return relation also reverses the arguments. Only the returned
+values are compared, not the final memory. Calls stay `CallE` effects, so both functions must make
+the same calls.
 -/
 @[expose]
 def OperationPtr.isRefinedByAsFunctionCTree (op₁ : OperationPtr) (ctx₁ : WfIRContext OpCode)
@@ -196,9 +197,9 @@ def OperationPtr.isRefinedByAsFunctionCTree (op₁ : OperationPtr) (ctx₁ : WfI
   | some _, some _ =>
     ∀ (valuesSource valuesTarget : Array RuntimeValue) (mem : MemoryState),
       valuesSource ⊒ valuesTarget →
-      CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source target)
-        (CTree.interpretFunction op₂ valuesTarget mem op₂In)
-        (CTree.interpretFunction op₁ valuesSource mem op₁In)
+      CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source.2 target.2)
+        (CTree.interpretFunction @CTree.interpretOp' op₂ valuesTarget mem op₂In)
+        (CTree.interpretFunction @CTree.interpretOp' op₁ valuesSource mem op₁In)
   | _, _ => False
 
 /--

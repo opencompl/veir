@@ -11,16 +11,16 @@ namespace Veir.Data.LLVM.Int
 
 public section
 
-attribute [veir_bv_normalize] Bool.false_eq_true false_and or_self decide_false dite_eq_ite Bool.if_false_right
+attribute [veir_bv_normalize] Bool.false_eq_true false_and or_self decide_false dite_eq_ite Bool.ite_false_right
   Bool.decide_or Bool.decide_eq_true Bool.and_true Bool.or_eq_false_iff implies_true
   BitVec.truncate_eq_setWidth BitVec.setWidth_eq forall_const and_imp true_and
-  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false dite_eq_ite Bool.if_true_left
+  BitVec.natCast_eq_ofNat ge_iff_le Bool.or_false dite_eq_ite Bool.ite_true_left
   Bool.decide_or Bool.decide_eq_true Bool.or_eq_false_iff decide_eq_false_iff_not
-  BitVec.not_le Nat.sub_zero and_imp dite_eq_ite Bool.if_true_left
+  BitVec.not_le Nat.sub_zero and_imp dite_eq_ite Bool.ite_true_left
   Bool.decide_or Bool.decide_eq_true Bool.or_eq_false_iff
   decide_eq_false_iff_not BitVec.not_le and_imp
 
-attribute [veir_bv_normalize_post] dite_eq_ite Bool.if_true_left Bool.decide_or
+attribute [veir_bv_normalize_post] dite_eq_ite Bool.ite_true_left Bool.decide_or
   Bool.decide_eq_true Bool.or_eq_false_iff decide_eq_false_iff_not
   BitVec.not_le and_imp
 
@@ -565,10 +565,8 @@ theorem isPoison_select {w : Nat} (x y : Int w) (c : Int 1) :
 @[veir_bv_normalize, grind =]
 theorem getValue_select {w : Nat} (x y : Int w) (c : Int 1) (h : (select c x y).isPoison = false) :
     (select c x y).getValue h = if _ : c.getValue = 1#1 then x.getValue else y.getValue := by
-  /- TODO: use `grind` after https://github.com/leanprover/lean4/pull/14829 is resolved. -/
-  cases c with
-  | poison => simp [select, Id.run, isPoison] at h
-  | val c' => by_cases hc : c' = 1#1 <;> simp [select, Id.run, hc]
+  simp [select, Id.run]
+  grind
 
 @[veir_bv_normalize, grind =]
 theorem isPoison_smax {w : Nat} (x y : Int w) :
@@ -966,9 +964,78 @@ theorem neg_twoPow_sub_eq_intMin {w : Nat} :
     LLVM.Int.constant w (-2 ^ (w - 1)) = LLVM.Int.constant w ((BitVec.intMin w).toInt) := by
   simp [veir_bv_normalize]
   rfl
+@[veir_bv_normalize, grind =]
+theorem isPoison_uaddOverflowFlag {w : Nat} (x y : Int w) :
+    (uaddOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_uaddOverflowFlag {w : Nat} (x y : Int w) (h : (uaddOverflowFlag x y).isPoison = false) :
+    (uaddOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.uaddOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_uaddOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_saddOverflowFlag {w : Nat} (x y : Int w) :
+    (saddOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_saddOverflowFlag {w : Nat} (x y : Int w) (h : (saddOverflowFlag x y).isPoison = false) :
+    (saddOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.saddOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_saddOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_usubOverflowFlag {w : Nat} (x y : Int w) :
+    (usubOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_usubOverflowFlag {w : Nat} (x y : Int w) (h : (usubOverflowFlag x y).isPoison = false) :
+    (usubOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.usubOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_usubOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_ssubOverflowFlag {w : Nat} (x y : Int w) :
+    (ssubOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_ssubOverflowFlag {w : Nat} (x y : Int w) (h : (ssubOverflowFlag x y).isPoison = false) :
+    (ssubOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.ssubOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_ssubOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_umulOverflowFlag {w : Nat} (x y : Int w) :
+    (umulOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_umulOverflowFlag {w : Nat} (x y : Int w) (h : (umulOverflowFlag x y).isPoison = false) :
+    (umulOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.umulOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_umulOverflowFlag] at h; simp [isPoison] at h)
+
+@[veir_bv_normalize, grind =]
+theorem isPoison_smulOverflowFlag {w : Nat} (x y : Int w) :
+    (smulOverflowFlag x y).isPoison = (x.isPoison || y.isPoison) := by
+  cases x <;> cases y <;> rfl
+
+@[veir_bv_normalize, grind =]
+theorem getValue_smulOverflowFlag {w : Nat} (x y : Int w) (h : (smulOverflowFlag x y).isPoison = false) :
+    (smulOverflowFlag x y).getValue h = BitVec.ofBool (BitVec.smulOverflow x.getValue y.getValue) := by
+  cases x <;> cases y <;> first | rfl | (rw [isPoison_smulOverflowFlag] at h; simp [isPoison] at h)
 
 @[veir_bv_normalize]
-theorem twoPow_sub_one_eq_intMin {w : Nat} :
+theorem neg_twoPow_sub_eq_intMin {w : Nat} :
+    LLVM.Int.constant w (-2 ^ (w - 1)) = LLVM.Int.constant w ((BitVec.intMin w).toInt) := by
+  simp only [eq_iff, isPoison_constant, getValue_constant, BitVec.ofInt_toInt, forall_const, true_and]
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · decide
+  · rw [← BitVec.ofInt_toInt (x := BitVec.intMin w), BitVec.toInt_intMin,
+      Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by lia) (by lia))]
+    norm_cast
+
+@[veir_bv_normalize]
+theorem twoPow_sub_one_eq_intMax {w : Nat} :
     LLVM.Int.constant w (2 ^ (w - 1) - 1) = LLVM.Int.constant w ((BitVec.intMax w).toInt) := by
   simp [veir_bv_normalize]
 
@@ -977,3 +1044,4 @@ theorem ofInt_two_pow_eq_setWidth_allones {v w : Nat} :
     BitVec.ofInt v (2^w - 1) = (BitVec.allOnes w).setWidth v := by
   apply BitVec.eq_of_toInt_eq
   simp [Int.ofNat_sub (by grind : 1 ≤ 2^w)]
+  simp only [BitVec.toInt_intMax]

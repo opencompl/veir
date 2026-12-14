@@ -2,6 +2,7 @@ module
 
 public import Veir.GlobalOpInfo
 public import Veir.Interfaces.FunctionInterfaces
+import Veir.IR.DenseElementsAttr
 import Veir.IR.SymbolRef
 import Std.Data.TreeMap.Raw.Basic
 
@@ -11,19 +12,21 @@ open Veir
 public section
 
 /-!
-  # VeIR RISC-V dialect → LLVM pre-register-allocation MIR
+  # VeIR RISC-V dialect → LLVM MIR
 
   A small, intentionally non-general printer: it takes a module whose function
-  bodies have already been lowered to the `riscv` / `riscv_cf` dialects (the
-  output of the `isel-*` pipeline) and emits textual MIR with virtual
-  registers, suitable for `llc -run-pass=none` / `-start-before=...`.
+  bodies have been lowered to the `riscv`, `riscv_cf`, `rv64`, `riscv_stack`
+  and `riscv_regalloc` dialects, whether directly after instruction selection
+  or after subsequent register allocation in VeIR passes. It emits textual MIR
+  with virtual registers, suitable for `llc -run-pass=none` / `-start-before=...`,
+  or with physical registers once VeIR has allocated them.
 
   The target is riscv64 Linux with the lp64d ABI on rv64g (no C), plus the extensions
   used by instruction selection. Keep it in sync with `Tools/riscv_target.py`.
 
   Anything that is not fully lowered is rejected with an error rather than
   printed (see `checkFunction`): every function body must consist of `riscv`,
-  `riscv_cf`, `rv64` and `riscv_stack` operations on `!riscv.reg` values, inside
+  `riscv_cf`, `rv64`, `riscv_stack` and `riscv_regalloc` operations on register values, inside
   an `llvm.func` or `riscv_cf.func`. Global initializer regions are exempt; they
   are LLVM operations by design. An operation the printer cannot translate is
   likewise an error.
@@ -37,6 +40,8 @@ public section
     results in the standard calling convention's registers (see `emitCall`).
   * `llvm.mlir.global` becomes a global in the stub IR module, where the MIR
     parser resolves the `PseudoLLA @sym` of each `riscv.la` (see `printGlobal`).
+  * `riscv_regalloc.spill` / `reload` become `SD` / `LD` on a `spill-slot`
+    stack object (see `spillObject`).
 -/
 
 namespace Veir.MIRPrinter
@@ -65,6 +70,41 @@ private def llvmQuoted (bytes : ByteArray) : String := Id.run do
 private def llvmSymbol (name : String) : String :=
   if isBareName name then "@" ++ name else "@" ++ llvmQuoted name.toUTF8
 
+/-- The LLVM IR linkage and visibility keywords, each followed by a space, of a
+    symbol with linkage `linkage` and other properties `extra`. A symbol with
+    local linkage gets no visibility: LLVM IR requires default visibility there. -/
+private def symbolKeywords (linkage : String) (extra : DictionaryAttr) : String :=
+  let isLocal := linkage == "internal" || linkage == "private"
+  let visibility := match extra.entries.find? (·.1 == "visibility_".toUTF8) with
+    | some (_, .integerAttr v) =>
+      if isLocal then "" else if v.value == 1 then "hidden " else if v.value == 2 then "protected " else ""
+    | _ => ""
+  let linkage := if linkage == "external" then "" else linkage ++ " "
+  linkage ++ visibility
+
+/-- The LLVM IR `section "name"` of a symbol with properties `extra`, if it has one. -/
+private def sectionName? (extra : DictionaryAttr) : Option String :=
+  match extra.entries.find? (·.1 == "section".toUTF8) with
+  | some (_, .stringAttr s) => some s!"section {llvmQuoted s.value}"
+  | _ => none
+
+/-- The keywords around the stub of `llvm.func` or `riscv_cf.func` `op`: those before its return type
+    (linkage and visibility) and those after its parameters (section and alignment).
+    Any other function op is an external, default-visibility function. -/
+private def functionKeywords (ctx : IRContext OpCode) (op : OperationPtr) : String × String :=
+  let extra := match op.getOpType! ctx with
+    | .llvm .func => (op.getProperties! ctx Llvm.func).extra
+    | .riscv_cf .func => (op.getProperties! ctx Riscv_Cf.func).extra
+    | _ => DictionaryAttr.empty
+  let linkage := match extra.entries.find? (·.1 == "linkage".toUTF8) with
+    | some (_, .linkageAttr l) => l.value
+    | _ => "external"
+  let align := match extra.entries.find? (·.1 == "alignment".toUTF8) with
+    | some (_, .integerAttr a) => if a.value == 0 then none else some s!"align {a.value}"
+    | _ => none
+  let suffix := ((sectionName? extra).toList ++ align.toList).foldl (· ++ " " ++ ·) ""
+  (symbolKeywords linkage extra, suffix)
+
 /-- A YAML scalar for the MIR function name. YAML's escapes differ from LLVM's;
     quote punctuation and escape controls so the name stays on one line. -/
 private def yamlName (name : String) : String := Id.run do
@@ -90,7 +130,12 @@ private def symbolName (ref : FlatSymbolRefAttr) : String :=
 /-- The physical-register MIR name (e.g. `$x0`) named by a register type
     carrying an index, if any. -/
 def physRegName? : Attribute → Option String
-  | .registerType { index := some n } => if n >= 0 then some s!"$x{n}" else none
+  | .registerType { cls := .int, index := some n } => if n >= 0 then some s!"$x{n}" else none
+  | _ => none
+
+/-- The slot `k` named by a stack slot type `!riscv.stack<jk>`, whose index is `-(k + 1)`. -/
+def stackSlot? : Attribute → Option Nat
+  | .registerType { cls := .stack, index := some n } => if n < 0 then some (-n - 1).toNat else none
   | _ => none
 
 /-- Virtual-register name for an op's `i`-th result: `%v<opId>`, with a
@@ -204,13 +249,19 @@ structure Frame where
   objects : Array (Int × Int)
   /-- Op ids of the allocas that fold into their accesses' base operand. -/
   folded : List Nat
+  /-- The number of spill slots. Slot `jk` is `%stack.{objects.size + k}`. -/
+  spillSlots : Nat := 0
+  /-- Whether all integer registers have physical assignments and all stack registers
+      have spill-slot assignments (see `isPhysicalAllocated`). -/
+  physical : Bool := false
 
-/-- Assign a frame index to every alloca in `blocks` and decide which of them
-    fold into their accesses. -/
+/-- Assign frame indices to allocas and spill slots in `blocks`, placing spill
+    slots after the alloca objects, and decide which allocas fold into their accesses. -/
 def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.run do
   let mut fi : Std.HashMap Nat Nat := {}
   let mut objects : Array (Int × Int) := #[]
   let mut escaped : List Nat := []
+  let mut spillSlots := 0
   for b in blocks do
     for op in collectOps ctx (b.getFirstOp! ctx) do
       match allocaShape? ctx op with
@@ -218,6 +269,9 @@ def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.r
         fi := fi.insert op.id objects.size
         objects := objects.push shape
       | none => pure ()
+      if op.getOpType! ctx == .riscv_regalloc .spill then
+        if let some k := stackSlot? ((op.getResultTypes! ctx)[0]!).val then
+          spillSlots := max spillSlots (k + 1)
       let opType := op.getOpType! ctx
       for i in 0...(op.getNumOperands! ctx) do
         match op.getOperand! ctx i with
@@ -229,17 +283,33 @@ def planFrame (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Frame := Id.r
   return {
     fi := fi,
     objects := objects,
-    folded := fi.toList.map (·.1) |>.filter (!escaped.contains ·)
+    folded := fi.toList.map (·.1) |>.filter (!escaped.contains ·),
+    spillSlots := spillSlots
   }
 
+/-- The physical register of a value, in an allocated function. -/
+def physReg? (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : Option String :=
+  if fr.physical then physRegName? (v.getType! ctx).val else none
+
 /-- Operand text for a value: a folded alloca names its frame object directly,
-    anything else names its virtual register. -/
+    anything else names its register. -/
 def operandOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
   match v with
   | .opResult rp =>
     let owner := rp.getOwner! ctx
-    if fr.folded.contains owner.id then s!"%stack.{fr.fi[owner.id]!}" else vreg ctx v
-  | _ => vreg ctx v
+    if fr.folded.contains owner.id then s!"%stack.{fr.fi[owner.id]!}"
+    else (physReg? ctx fr v).getD (vreg ctx v)
+  | _ => (physReg? ctx fr v).getD (vreg ctx v)
+
+/-- Definition text for a value: its physical register, or a `gpr` virtual register. -/
+def defOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
+  (physReg? ctx fr v).getD s!"{vreg ctx v}:gpr"
+
+/-- The frame object of the spill slot `v`. -/
+def spillObject (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : IO String :=
+  match stackSlot? (v.getType! ctx).val with
+  | some k => pure s!"%stack.{fr.objects.size + k}"
+  | none => throw (IO.userError "a spill slot is not allocated")
 
 /-- Index of the block with the given id within `blocks`. -/
 def bbOf (blocks : Array BlockPtr) (id : Nat) : Nat := Id.run do
@@ -425,43 +495,53 @@ def stackArgAlignSuffix (k : Nat) : String :=
   if stackArgAlign k == 8 then "" else s!", align {stackArgAlign k}"
 
 /-- Emit a `riscv_cf.call` the way LLVM's selector does: bracket the call with
-    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` (no stack arguments, so both are 0),
-    copy arguments into a0.., call with the lp64d callee-saved mask, and copy
-    results out of a0... Direct targets carry the call relocation flag needed
-    by LLVM's object emitter. An indirect target goes through a `gprjalrnonx7`
-    copy -- the register class `PseudoCALLIndirect` requires. -/
+    `ADJCALLSTACKDOWN`/`ADJCALLSTACKUP` by the size of the outgoing stack
+    arguments, store arguments past the eighth to 8-byte slots at `sp`, copy the
+    others into a0.., call with the lp64d callee-saved mask, and copy results out
+    of a0... Direct targets carry the call relocation flag needed by LLVM's
+    object emitter. An indirect target goes through a `gprjalrnonx7` copy -- the
+    register class `PseudoCALLIndirect` requires. -/
 def emitCall (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
   let ops := getOperands ctx op
   let callee := callee? ctx op
   -- An indirect call's first operand is the target; the rest are arguments.
   let args := if callee.isSome then ops else ops.extract 1 ops.size
   let nres := op.getNumResults! ctx
-  if args.size > maxRegArgs || nres > maxRegResults then
-    throw (IO.userError
-      s!"riscv_cf.call with {args.size} arguments and {nres} results is not supported")
+  if nres > maxRegResults then
+    throw (IO.userError s!"riscv_cf.call with {nres} results is not supported")
   let target := s!"%t{op.id}"
   if callee.isNone then
     IO.println s!"    {target}:gprjalrnonx7 = COPY {operandOf ctx fr (ops[0]!)}"
-  IO.println "    ADJCALLSTACKDOWN 0, 0, implicit-def dead $x2, implicit $x2"
-  for i in 0...args.size do
+  let nregs := min args.size maxRegArgs
+  let stackSize := 8 * (args.size - nregs)
+  IO.println s!"    ADJCALLSTACKDOWN {stackSize}, 0, implicit-def dead $x2, implicit $x2"
+  for i in nregs...args.size do
+    let offset := 8 * (i - nregs)
+    let into := if offset == 0 then "stack" else s!"stack + {offset}"
+    IO.println s!"    SD {operandOf ctx fr (args[i]!)}, $x2, {offset} :: (store (s64) into {into})"
+  for i in 0...nregs do
     IO.println s!"    $x{10 + i} = COPY {operandOf ctx fr (args[i]!)}"
-  let uses := (List.range args.size).map (fun i => s!", implicit $x{10 + i}")
+  let uses := (List.range nregs).map (fun i => s!", implicit $x{10 + i}")
   let defs := (List.range nres).map (fun i => s!", implicit-def $x{10 + i}")
   let call := match callee with
     | some c => s!"PseudoCALL target-flags(riscv-call) {llvmSymbol c}"
     | none => s!"PseudoCALLIndirect {target}"
   IO.println (s!"    {call}, csr_ilp32d_lp64d, implicit-def dead $x1" ++
     String.join uses ++ ", implicit-def $x2" ++ String.join defs)
-  IO.println "    ADJCALLSTACKUP 0, 0, implicit-def dead $x2, implicit $x2"
+  IO.println s!"    ADJCALLSTACKUP {stackSize}, 0, implicit-def dead $x2, implicit $x2"
   for i in 0...nres do
-    IO.println s!"    {resultVreg op.id i}:gpr = COPY $x{10 + i}"
+    IO.println s!"    {defOf ctx fr (.opResult (op.getResult i))} = COPY $x{10 + i}"
 
 /-- Emit a return: copy the returned values into a0.. and `PseudoRET`. -/
 def emitReturn (ctx : IRContext OpCode) (fr : Frame) (ops : Array ValuePtr) : IO Unit := do
   if ops.size > maxRegResults then
     throw (IO.userError s!"returning {ops.size} values is not supported")
   for i in 0...ops.size do
-    IO.println s!"    $x{10 + i} = COPY {operandOf ctx fr (ops[i]!)}"
+    let src := operandOf ctx fr (ops[i]!)
+    -- An allocated value may already be in its return register.
+    -- Otherwise, insert COPY.
+    if src != s!"$x{10 + i}" then
+      IO.println s!"    $x{10 + i} = COPY {src}"
   let uses := (List.range ops.size).map (fun i => s!" implicit $x{10 + i}")
   IO.println ("    PseudoRET" ++ String.intercalate "," uses)
 
@@ -469,7 +549,7 @@ def emitReturn (ctx : IRContext OpCode) (fr : Frame) (ops : Array ValuePtr) : IO
 def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO Unit := do
   let opType := op.getOpType! ctx
   let ops := getOperands ctx op
-  let res := s!"%v{op.id}:gpr"
+  let res := if op.getNumResults! ctx == 0 then "" else defOf ctx fr (.opResult (op.getResult 0))
   let v := fun (i : Nat) => operandOf ctx fr (ops[i]!)
   let imm := (immValue? ctx op).getD 0
   let volatile_ := isVolatile ctx op
@@ -521,8 +601,17 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
   -- allocator coalesces the copy away, leaving a direct `$x0` use in assembly.
   | .rv64 .get_register =>
     match (op.getResultTypes! ctx)[0]?.bind (physRegName? ·.val) with
-    | some name => IO.println s!"    {res} = COPY {name}"
+    -- In an allocated function, no need to define virtual register to copy `$x0`
+    -- use it directly.
+    | some name => if !fr.physical then IO.println s!"    {res} = COPY {name}"
     | none => throw (unhandled op ctx)
+  -- Spills and reloads access a spill slot, as LLVM's own spiller does.
+  | .riscv_regalloc .spill =>
+    let obj ← spillObject ctx fr (.opResult (op.getResult 0))
+    IO.println s!"    SD {v 0}, {obj}, 0 :: (store (s64) into {obj})"
+  | .riscv_regalloc .reload =>
+    let obj ← spillObject ctx fr (ops[0]!)
+    IO.println s!"    {res} = LD {obj}, 0 :: (load (s64) from {obj})"
   -- A stack object is declared in the `stack` section, not by an instruction.
   -- When it folds, its accesses name it and nothing is emitted here; otherwise
   -- its address has to reach a register.
@@ -630,17 +719,20 @@ def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
         let regs := (List.range (min np maxRegArgs)).map (fun i => s!"$x{10 + i}")
         IO.println s!"    liveins: {String.intercalate ", " regs}"
       for ai in 0...np do
-        let name := s!"%arg{b.id}_{ai}"
+        let name := defOf ctx fr (.blockArgument (b.getArgument ai))
         if plist.size == 0 then
           if ai < maxRegArgs then
-            IO.println s!"    {name}:gpr = COPY $x{10 + ai}"
+            -- An allocated argument may already be in its argument register.
+            -- Otherwise, insert COPY.
+            if name != s!"$x{10 + ai}" then
+              IO.println s!"    {name} = COPY $x{10 + ai}"
           else
             let k := ai - maxRegArgs
-            IO.println s!"    {name}:gpr = LD %fixed-stack.{k}, 0 :: (load (s64) from %fixed-stack.{k}{stackArgAlignSuffix k})"
+            IO.println s!"    {name} = LD %fixed-stack.{k}, 0 :: (load (s64) from %fixed-stack.{k}{stackArgAlignSuffix k})"
         else
           let parts := plist.toList.map
             (fun (pbi, vals) => s!"{operandOf ctx fr (vals[ai]!)}, %bb.{pbi}")
-          IO.println s!"    {name}:gpr = PHI {String.intercalate ", " parts}"
+          IO.println s!"    {name} = PHI {String.intercalate ", " parts}"
     emitOps ctx fr f lsuccs
 
 /-- Emit a trampoline block: an unconditional jump to its target. -/
@@ -695,7 +787,7 @@ def isRegType (t : Attribute) : Bool :=
 /--
   Check that the function `op`, whose reachable blocks are `blocks`, is fully lowered:
   it is an `llvm.func` or `riscv_cf.func`, every argument and result is a register, and
-  every operation is from `riscv`, `riscv_cf`, `rv64` or `riscv_stack`. Block arguments
+  every operation is from `riscv`, `riscv_cf`, `rv64`, `riscv_stack` or `riscv_regalloc`. Block arguments
   then are registers too, since the verifier matches them to those operations' results.
   Only reachable blocks are checked, since only they are printed. A declaration has no
   blocks, so only its kind is checked: its LLVM types merely name an external symbol.
@@ -714,20 +806,36 @@ def checkFunction (ctx : IRContext OpCode) {op : OperationPtr} (funcOp : Functio
   for b in blocks do
     for o in collectOps ctx (b.getFirstOp! ctx) do
       match o.getOpType! ctx with
-      | .riscv _ | .riscv_cf _ | .rv64 _ | .riscv_stack _ => pure ()
+      | .riscv _ | .riscv_cf _ | .rv64 _ | .riscv_stack _ | .riscv_regalloc _ => pure ()
       | _ => throw s!"unlowered operation '{opName ctx o}'"
+
+/-- Check whether every integer register of the function is physically allocated, every stack
+    register is virtually allocated, as after `register-allocation-riscv64{physical}`. -/
+def isPhysicalAllocated (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Bool :=
+  let isPhysical := fun (v : ValuePtr) =>
+    match (v.getType! ctx).val with
+    | .registerType { cls := .int, index } => index.any (· >= 0)
+    | .registerType { cls := .stack, index } => index.any (· < 0)
+    | _ => false
+  blocks.all fun b =>
+    (b.getArguments! ctx).all isPhysical &&
+    (collectOps ctx (b.getFirstOp! ctx)).all (·.getResults! ctx |>.all isPhysical)
 
 /-- Print the MIR document for one function. -/
 def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array BlockPtr) :
     IO Unit := do
   let plan := planEdges ctx blocks
-  let frame := planFrame ctx blocks
+  let frame := { planFrame ctx blocks with physical := isPhysicalAllocated ctx blocks }
   -- Entry-block arguments are the function arguments; the first `maxRegArgs`
   -- live in the RISC-V integer argument registers a0-a7 (x10-x17). Declare
   -- them as MIR liveins so the register allocator keeps them there.
   let nargs := numArgs ctx blocks
   IO.println "---"
   IO.println s!"name:            {yamlName name}"
+  -- Without it, the MIR parser gives the function alignment 1, which a function
+  -- in a section of its own then has in the object file. 4 is what `llc` itself
+  -- uses without the C extension, which the stub's target features disable.
+  IO.println "alignment:       4"
   IO.println "tracksRegLiveness: true"
   if nargs != 0 then
     IO.println "liveins:"
@@ -747,13 +855,15 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
     IO.println "fixedStack:"
     for k in 0...nargs - maxRegArgs do
       IO.println s!"  - \{ id: {k}, offset: {8 * k}, size: 8, alignment: {stackArgAlign k}, isImmutable: true }"
-  -- One `stack` object per alloca.  `llc` derives the frame's size and maximum
-  -- alignment from these.
-  if !frame.objects.isEmpty then
+  -- One `stack` object per alloca, then one 8-byte `spill-slot` per spill slot.
+  -- `llc` derives the frame's size and maximum alignment from these.
+  if !frame.objects.isEmpty || frame.spillSlots != 0 then
     IO.println "stack:"
     for k in 0...frame.objects.size do
       let (size, alignment) := frame.objects[k]!
       IO.println s!"  - \{ id: {k}, size: {size}, alignment: {alignment} }"
+    for k in 0...frame.spillSlots do
+      IO.println s!"  - \{ id: {frame.objects.size + k}, type: spill-slot, size: 8, alignment: 8 }"
   IO.println "body:             |"
   for bi in 0...blocks.size do
     if bi != 0 then IO.println ""
@@ -775,75 +885,6 @@ partial def llvmType? : Attribute → Option String
     let body := "{ " ++ String.intercalate ", " fields.toList ++ " }"
     return if t.packed then "<" ++ body ++ ">" else body
   | _ => none
-
-/-- Dimensions and leaf width of an LLVM integer array (possibly nested). -/
-private partial def integerArrayShape? : Attribute → Option (List Nat × Nat)
-  | .integerType t => do
-    guard (t.bitwidth > 0)
-    return ([], t.bitwidth)
-  | .llvmArrayType t => do
-    let (dims, width) ← integerArrayShape? t.type
-    return (t.size :: dims, width)
-  | _ => none
-
-private def hexDigit? (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
-  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
-  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
-  else none
-
-private def denseInteger? (text : String) : Option Int := do
-  if text == "true" then return 1
-  if text == "false" then return 0
-  if text.startsWith "0x" then
-    let digits := text.toList.drop 2
-    guard (!digits.isEmpty)
-    let n ← digits.foldlM (fun n c => do return n * 16 + (← hexDigit? c)) 0
-    return Int.ofNat n
-  text.toInt?
-
-/-- Decode the byte-aligned integer form of MLIR's little-endian raw dense data.
-    A single element's bytes can encode a splat. Other raw encodings stay unhandled. -/
-private def denseRawIntegers? (text : String) (width count : Nat) : Option (Array Int) := do
-  guard (width > 0 && width % 8 == 0 && text.startsWith "\"0x" && text.endsWith "\"")
-  let chars := (text.toList.drop 3).dropLast.toArray
-  let bytesPerElement := width / 8
-  guard (chars.size == 2 * bytesPerElement * count || chars.size == 2 * bytesPerElement)
-  let mut values := #[]
-  for i in 0...chars.size / (2 * bytesPerElement) do
-    let mut value := 0
-    for j in 0...bytesPerElement do
-      let k := 2 * (i * bytesPerElement + j)
-      let hi ← hexDigit? chars[k]!
-      let lo ← hexDigit? chars[k + 1]!
-      value := value + (hi * 16 + lo) * 2 ^ (8 * j)
-    values := values.push (Int.ofNat value)
-  return if values.size == 1 then Array.replicate count values[0]! else values
-
-/-- Dense elements are stored as text in VeIR. Check the shape and width before
-    reading integer lists, splats, or byte-aligned raw data. -/
-private def denseIntegers? (attr : DenseElementsAttr) (type : Attribute) : Option (Array Int) := do
-  let (dims, width) ← integerArrayShape? type
-  guard (!dims.isEmpty)
-  let shape := String.intercalate "x" (dims.map toString ++ [s!"i{width}"])
-  let attrType := String.ofList (attr.type.toList.filter (!·.isWhitespace))
-  guard (attrType == s!"tensor<{shape}>" || attrType == s!"vector<{shape}>")
-  let count := dims.foldl (· * ·) 1
-  let text := String.ofList (attr.value.toList.filter (!·.isWhitespace))
-  if text.isEmpty then
-    guard (count == 0)
-    return #[]
-  if text.startsWith "\"" then return ← denseRawIntegers? text width count
-  let values ← if text.startsWith "[" then do
-      let flat := String.ofList (text.toList.filter fun c => c != '[' && c != ']')
-      if flat.isEmpty then pure #[]
-      else (flat.splitOn ",").toArray.mapM denseInteger?
-    else do
-      let value ← denseInteger? text
-      pure (Array.replicate count value)
-  guard (values.size == count)
-  guard (values.all fun v => -(2 ^ (width - 1) : Int) ≤ v && v < (2 ^ width : Int))
-  return values
 
 /-- Aggregate updates stay structured until emission. A persistent map shares unchanged
     fields between SSA values; the base supplies untouched zero/undef/poison elements. -/
@@ -919,7 +960,7 @@ private def attributeInitializer? (value type : Attribute) : Option InitializerV
     guard (str.value.size == size)
     return .bytes str.value
   | .denseElementsAttr attr, type =>
-    let values ← denseIntegers? attr type
+    let values ← attr.parseIntegerArray? type
     if values.all (· == 0) then return .atom "zeroinitializer"
     let (init, _) ← integerArrayInitializer? type values
     return init
@@ -1077,12 +1118,14 @@ def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array St
   let align := match props.alignment with
     | some a => s!", align {a.value}"
     | none => ""
+  let sectionSuffix := match sectionName? props.extra with
+    | some s => ", " ++ s
+    | none => ""
   match init? with
   | some init =>
-    let linkage := if props.linkage.value == "external" then ""
-      else props.linkage.value ++ " "
-    IO.println s!"  {name} = {linkage}{kind} {type} {init}{align}"
-  | none => IO.println s!"  {name} = external {kind} {type}{align}"
+    IO.println s!"  {name} = {symbolKeywords props.linkage.value props.extra}{kind} {type} {init}{sectionSuffix}{align}"
+  | none =>
+    IO.println s!"  {name} = external {symbolKeywords "external" props.extra}{kind} {type}{sectionSuffix}{align}"
 
 /-- Print a full MIR module for the given function-like and global ops: a stub
     IR module, then one MIR document per function with a body.  The stub defines
@@ -1102,6 +1145,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
       none
     else
       pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
+  -- Symbol properties reach the object file only through the stub IR module, so
+  -- each stub carries its function's linkage, visibility, section and alignment.
+  let keywords : Std.HashMap String (String × String) := funcOps.foldl (init := {}) fun m op =>
+    match FunctionOp.of? op ctx with
+    | some funcOp => m.insert (String.fromUTF8! funcOp.getSymName.value) (functionKeywords ctx op)
+    | none => m
   let globals := globalOps.map fun op =>
     String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
   let defined := funcs.map (·.1) ++ globals
@@ -1122,11 +1171,12 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   for (name, blocks) in funcs do
     let params := String.intercalate ", "
       ((List.range (numArgs ctx blocks)).map (fun i => s!"i64 %a{i}"))
-    IO.println s!"  define i64 {llvmSymbol name}({params}) #0 \{"
+    let (before, after) := keywords.getD name ("", "")
+    IO.println s!"  define {before}i64 {llvmSymbol name}({params}) #0{after} \{"
     IO.println "    ret i64 0"
     IO.println "  }"
   for name in externs do
-    IO.println s!"  declare void {llvmSymbol name}()"
+    IO.println s!"  declare {(keywords.getD name ("", "")).1}void {llvmSymbol name}()"
   IO.println "  attributes #0 = { \"target-features\"=\"+m,+a,+f,+d,+zicsr,+zifencei,+zba,+zbb,+zbs,+zbc,+zbkb,+zicond,-c\" }"
   IO.println "  !llvm.module.flags = !{!0}"
   IO.println "  !0 = !{i32 1, !\"target-abi\", !\"lp64d\"}"

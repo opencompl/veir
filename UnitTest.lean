@@ -1,5 +1,4 @@
 import UnitTest.Lexer
-import UnitTest.LeanBugs
 import UnitTest.Deriving
 import UnitTest.ParserError
 import UnitTest.Parser
@@ -9,10 +8,10 @@ import UnitTest.IR.Operation
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
-import UnitTest.RegisterAllocation
 import UnitTest.FP
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
+import UnitTest.DataFlowFramework.DominanceFrontier
 import UnitTest.DataFlowFramework.DeadCodeAnalysis
 import UnitTest.DataFlowFramework.EntryState
 import UnitTest.DataFlowFramework.ModArithRangeAnalysis
@@ -31,6 +30,7 @@ import UnitTest.CTreeSimInterp
 import UnitTest.CTreePuddle
 import UnitTest.BoundedBitblasting.BoundedBitblasting
 import UnitTest.BoundedBitblasting.Elab
+import UnitTest.BoundedBitblasting.Refinement
 import UnitTest.BoundedBitblasting.CounterExamples
 import UnitTest.BoundedBitblasting.SpuriousCex
 import UnitTest.BoundedBitblasting.OfNatWidth
@@ -38,6 +38,6 @@ import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.PuddleCheckedExecution
 import UnitTest.MemoryLayout
 import UnitTest.DataLayout
-import UnitTest.RegisterAllocation
+import UnitTest.RegisterStack
 import UnitTest.ResultsConform
 import UnitTest.Monotonicity
