@@ -200,25 +200,30 @@ theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.In
 /-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
 theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
-  cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
-  rename_i a b c
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
-  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
-      Nat.mod_mod]
-    exact Data.LLVM.Int.isRefinedBy_refl _
+  simp only [Int.fshl, Id.run, funnelShiftAmount]
+  by_cases hw0 : 0 < w
+  · rcases a with a | a <;> rcases b with b | b <;> rcases c with c | c
+    · have : c.toNat % w < w := by exact Nat.mod_lt c.toNat hw0
+      have : w < 2 ^ w := by exact Nat.lt_two_pow_self
+      have : c.toNat % w < 2 ^ w := by omega
+      simp [Nat.mod_eq_of_lt (b := 2 ^ w) (by omega),
+        Nat.mod_eq_of_lt (a := c.toNat % w ) (b := w) (by omega)]
+    all_goals grind
+  · grind [show w = 0 by omega]
+
 
 theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
-  cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
-  rename_i a b c
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
-  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
-      Nat.mod_mod]
-    exact Data.LLVM.Int.isRefinedBy_refl _
+  simp only [Int.fshr, Id.run, funnelShiftAmount]
+  by_cases hw0 : 0 < w
+  · rcases a with a | a <;> rcases b with b | b <;> rcases c with c | c
+    · have : c.toNat % w < w := by exact Nat.mod_lt c.toNat hw0
+      have : w < 2 ^ w := by exact Nat.lt_two_pow_self
+      have : c.toNat % w < 2 ^ w := by omega
+      simp [Nat.mod_eq_of_lt (b := 2 ^ w) (by omega),
+        Nat.mod_eq_of_lt (a := c.toNat % w ) (b := w) (by omega)]
+    all_goals grind
+  · grind [show w = 0 by omega]
 
 /-- A count is refined by itself resized to the width it has. -/
 theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
