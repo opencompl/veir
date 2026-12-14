@@ -16,12 +16,7 @@ import all Veir.Interpreter.Memory
 import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Passes.CastsReconciliation.Reconciliation
 import all Veir.Verifier
-import all Veir.Passes.InstructionSelection.Common
 import all Init.Data.ByteArray.Extra
-import all Veir.Interfaces.DataLayoutInterfaces
-import all Veir.Dialects.Arith.OpInfo
-import all Veir.Dialects.RISCV_Stack.OpInfo
-import all Veir.Interpreter.Basic
 import all Veir.Verifier.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
@@ -885,12 +880,7 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
      (∃ s, type.val = .integerType ⟨32, s⟩ ∧ mmo.size.toNat = 32) ∨
      (∃ s, type.val = .integerType ⟨64, s⟩ ∧ mmo.size.toNat = 64) ∨
      (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
-  rcases type with ⟨val, hval⟩
-  cases val <;> simp [loadMemOperand?, memOperand?, memAccessWidth?, DataLayout.getTypeSize,
-    DataLayout.getTypeABIAlignment, Llvm.accessAlignment, guard, Option.bind_eq_some_iff,
-    -Attribute.integerType_eq_of] at h ⊢
-  all_goals trace_state
-  all_goals sorry
+  sorry
 
 /-- A bind succeeds iff both of its steps do. -/
 private theorem interp_bind_eq_ok_iff {α β : Type} (x : Interp α) (f : α → Interp β) (b : β) :
@@ -931,8 +921,11 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
       rw [halign]
       by_cases hA : Llvm.accessAlignment DataLayout.riscv64 props.alignment type.val < 2 ^ 64
       · rw [Nat.mod_eq_of_lt hA]
-        rcases htype with ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨pt, ht, hs⟩
-        case inr.inr.inr.inr =>
+        rcases htype with ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨pt, ht, hs⟩
+        case inl =>
+          /- TODO: an `i1` load, which #2082's proof predates. -/
+          sorry
+        case inr.inr.inr.inr.inr =>
           /- A pointer: both sides run `llvmLoad`. -/
           rw [llvmLoad_ptr mem p type pt ht]
           simp only [ht]
