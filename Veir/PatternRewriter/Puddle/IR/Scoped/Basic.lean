@@ -248,5 +248,14 @@ structure Matcher (ι α : Shape) (β : Shape := .unit) where
   /-- Run deferred checks on the private bindings. -/
   checks : MatchProg .deferred locals β
 
+/-- Retain the helper name in both phases until proof preparation. -/
+@[expose, irreducible] def Matcher.start (m : Matcher ι α β) (args : Ref Γ ι) :
+    MatchProg .structural Γ (.pair α m.locals) :=
+  .scope args m.graph
+
+@[expose, irreducible] def Matcher.finish (m : Matcher ι α β) (args : Ref Γ m.locals) :
+    MatchProg .deferred Γ β :=
+  .scope args m.checks
+
 end
 end Veir.Puddle.Scoped

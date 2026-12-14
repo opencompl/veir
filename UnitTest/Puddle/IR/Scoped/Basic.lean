@@ -44,6 +44,8 @@ def fits (p : RISCVImmediateProperties) : Bool :=
 
 abbrev Li := Handle OpCode (.prop (.riscv .li))
 abbrev Addi := Handle OpCode (.prop (.riscv .addi))
+abbrev Ty := Handle OpCode .type
+abbrev Constant := Shape.pair .value (.prop (.riscv .li))
 
 /-- Match a `riscv.li` whose result has a register type and whose properties satisfy `test`.
 Expose the SSA result during graph matching and the immediate after checks. -/
@@ -63,7 +65,7 @@ abbrev Exports := Shape.pair (.pair .value .type) (.prop (.riscv .li))
 /-- Fold `add x, (li imm)` or its commuted form into `addi x, imm`. -/
 def foldAdd (commuted : Bool) : Scoped.Pattern Inputs Exports where
   graph :=
-    .letIn (.scope .unit (matchLi fits).graph) fun c _ =>
+    .letIn ((matchLi fits).start .unit) fun c _ =>
     .letIn (MatchProg.typeOf RegisterType (fun ty => ty.index.isNone)) fun t lift =>
     let c := lift c
     .letIn (MatchProg.value t) fun x lift =>
@@ -75,7 +77,7 @@ def foldAdd (commuted : Bool) : Scoped.Pattern Inputs Exports where
     resultTypes := [.snd (.fst .input)]
   }
   checks :=
-    .letIn (.scope (.snd (.snd (.snd .input))) (matchLi fits).checks) fun p lift =>
+    .letIn ((matchLi fits).finish (.snd (.snd (.snd .input)))) fun p lift =>
     .ret (.pair (lift (.fst (.snd .input))) p)
   create :=
     .letIn (BuildProg.ret .input) fun args _ =>
