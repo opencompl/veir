@@ -150,12 +150,6 @@ def brev8 {w : Nat} (x : Data.LLVM.Int w) : Data.LLVM.Int w :=
 Where gMIR does not run the `Data.LLVM.Int` operation that LLVM does. The shift lemmas are stated
 with the cast by which LLVM brings the amount to the width of the shifted value. -/
 
-/-- `llvm.select` on an `i1` condition is `g_select`. -/
-theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
-    c.select x y ⊒ Data.GMIR.selectNonzero c x y := by
-  rw [Data.GMIR.selectNonzero_one]
-  exact Data.LLVM.Int.isRefinedBy_refl _
-
 /-- A same-width shift amount: gMIR's `shiftAmount` keeps it in range and makes it all ones out of
 range, which every shift then treats as the out-of-range amount it was. -/
 private theorem shiftAmount_val {w : Nat} (y : BitVec w) :

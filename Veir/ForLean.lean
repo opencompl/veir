@@ -1,6 +1,8 @@
 module
 
 import all Std.Data.ByteSlice
+import all Init.Data.ByteArray.Extra
+import Std.Tactic.BVDecide
 
 public import Std.Data.ExtHashSet
 public import Veir.Meta.Tactic.BVNormalizeSimp
@@ -164,6 +166,55 @@ theorem toBitVecLE_eq_foldr (ba : ByteArray) (w : Nat) :
   rw [foldrM_loop_toByteSlice _ ba ba.size 0 0 (by omega)]
   simp [List.take_of_length_le]
   rfl
+
+/-- The little-endian value of two bytes is zero iff both are. -/
+theorem foldr_eq_zero_iff_2 (g : Fin 2 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 16) => acc <<< 8 ||| b.toBitVec.setWidth 16) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [Fin.succ_zero_eq_one, UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- The little-endian value of four bytes is zero iff all are. -/
+theorem foldr_eq_zero_iff_4 (g : Fin 4 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 32) => acc <<< 8 ||| b.toBitVec.setWidth 32) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- The little-endian value of eight bytes is zero iff all are. -/
+theorem foldr_eq_zero_iff_8 (g : Fin 8 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 64) => acc <<< 8 ||| b.toBitVec.setWidth 64) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- `toUInt64LE!` reads the same little-endian value as `toBitVecLE`. -/
+theorem toUInt64LE_eq_foldr (g : Fin 8 → UInt8) :
+    BitVec.ofNat 64 (ByteArray.mk (Array.ofFn g)).toUInt64LE!.toNat =
+      (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 64) => acc <<< 8 ||| b.toBitVec.setWidth 64)
+        0 := by
+  have hs : (ByteArray.mk (Array.ofFn g)).size = 8 := by simp only [ByteArray.size, Array.size_ofFn]
+  simp only [ByteArray.toUInt64LE!, ByteArray.get!, hs, beq_self_eq_true, ite_true, List.ofFn_succ,
+    List.ofFn_zero, List.foldr_cons, List.foldr_nil]
+  simp only [getElem!_pos, Array.size_ofFn, Array.getElem_ofFn, Nat.reduceLT, Fin.reduceSucc,
+    Fin.isValue, Fin.zero_eta,
+    show (⟨1, by decide⟩ : Fin 8) = 1 from rfl, show (⟨2, by decide⟩ : Fin 8) = 2 from rfl,
+    show (⟨3, by decide⟩ : Fin 8) = 3 from rfl,
+    show (⟨4, by decide⟩ : Fin 8) = 4 from rfl, show (⟨5, by decide⟩ : Fin 8) = 5 from rfl,
+    show (⟨6, by decide⟩ : Fin 8) = 6 from rfl, show (⟨7, by decide⟩ : Fin 8) = 7 from rfl]
+  rw [← UInt64.toNat_toBitVec, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  simp only [UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
+    UInt64.toBitVec_ofNat]
+  bv_decide
 
 end ByteArray
 

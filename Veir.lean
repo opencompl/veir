@@ -21,12 +21,14 @@ import Veir.Interfaces.ControlFlowInterfaces
 import Veir.Passes.ArithToLLVM.Proofs
 import Veir.Passes.Canonicalize.Proofs
 import Veir.Passes.RISCVCombines.Proofs
+import Veir.Passes.LLVMToGMIR.Lemmas
 import Veir.Passes.LLVMToGMIR.Proofs
 import Veir.Benchmarks
 import Veir.Input
 import Veir.Parser.Lexer
 import Veir.Interpreter
 import Veir.Dialects.Builtin.InterpreterLemmas
+import Veir.Interpreter.MemoryLemmas
 import Veir.Dialects.RISCV_RegAlloc.InterpreterLemmas
 import Veir.Dominance
 import Veir.Passes.InstructionSelection.Proofs

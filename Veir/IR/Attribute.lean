@@ -2441,11 +2441,6 @@ theorem TypeAttr.of_integerType_ne_of_llvmPointerType {i : IntegerType} {p : LLV
     (h : TypeAttr.of IntegerType i = TypeAttr.of LLVM.PointerType p) : False := by
   cases congrArg Subtype.val h
 
-/-- Integer types are equal when their type attributes are. -/
-theorem TypeAttr.of_integerType_inj {i j : IntegerType}
-    (h : TypeAttr.of IntegerType i = TypeAttr.of IntegerType j) : i = j :=
-  IsTypeAttr.of_injective h
-
 end
 
 end Veir

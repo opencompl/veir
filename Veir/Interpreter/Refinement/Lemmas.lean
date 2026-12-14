@@ -274,11 +274,6 @@ theorem RuntimeValue.int_isRefinedBy_int {w : Nat} (a b : Data.LLVM.Int w) :
     RuntimeValue.int w a ⊒ RuntimeValue.int w b ↔ a ⊒ b := by
   simp [RuntimeValue.isRefinedBy]
 
-/-- `int_isRefinedBy_int`, for the results of an operation. -/
-theorem RuntimeValue.int_singleton_isRefinedBy {w : Nat} (a b : Data.LLVM.Int w) :
-    (#[RuntimeValue.int w a] : Array RuntimeValue) ⊒ #[RuntimeValue.int w b] ↔ a ⊒ b := by
-  simp [RuntimeValue.isRefinedBy]
-
 /--
 A register runtime value can only be refined by itself, so operand arrays that consist purely of
 registers are refined only by themselves.
