@@ -2639,7 +2639,7 @@ private theorem gepStep_map (f : α → β) (layout : DataLayout) (index : GEPIn
   all_goals rename_i type value
   all_goals cases type
   all_goals simp only [
-    bind, Option.bind]
+    Bind.bind, Option.bind]
   all_goals split <;> simp_all only [Option.map_none, Option.map_some,
     mapStep, mapGepState, Array.map_push]
 
@@ -2708,7 +2708,7 @@ private theorem gepStep_valid (P : α → Prop) (layout : DataLayout) (index : G
   cases ty <;> cases index <;> simp only [gepStep, reduceCtorEq] at h
   all_goals rename_i type value
   all_goals cases type
-  all_goals simp only [bind, pure, Option.bind_eq_some_iff, Option.some.injEq] at h
+  all_goals simp only [Bind.bind, pure, Option.bind_eq_some_iff, Option.some.injEq] at h
   all_goals obtain ⟨_, _, rfl⟩ := h
   all_goals simp_all
   all_goals grind
@@ -2741,9 +2741,9 @@ private theorem gepOffsets_valid (P : α → Prop) (layout : DataLayout) (ty : A
   rw [gepOffsets_forIn, ←Array.forIn_toList] at h
   cases he : forIn xs.toList (0, #[], Attribute.llvmArrayType {size := 0, type := ty})
       (gepStep layout) with
-  | none => simp only [he, bind, Option.bind_none, reduceCtorEq] at h
+  | none => simp only [he, Bind.bind, Option.bind_none, reduceCtorEq] at h
   | some t =>
-    simp only [he, bind, pure, Option.bind_some, Option.some.injEq, Prod.mk.injEq] at h
+    simp only [he, Bind.bind, pure, Option.bind_some, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact gepLoop_valid P layout xs.toList _ t (by
       intro index hmem x heq
@@ -2774,7 +2774,7 @@ theorem selectAddrRegImm_decomposition (gep : GetelementptrProperties)
   | none => simp [hparts] at hselect
   | some parts =>
     rcases parts with ⟨base, dynamic⟩
-    simp only [hparts, Option.map_some, bind, Option.bind] at hselect
+    simp only [hparts, Option.map_some, Bind.bind, Option.bind] at hselect
     simp only [Array.foldl_map] at hselect
     by_cases bounds : -2048 ≤ dynamic.foldl (fun n (b, stride) => n + b.toInt * stride) base ∧
         dynamic.foldl (fun n (b, stride) => n + b.toInt * stride) base ≤ 2047
@@ -3032,6 +3032,8 @@ end LoadCTreeLemmas
 /-! ## LLVM loads -/
 
 section Loads
+
+attribute [local isel] riscvLoadCTree
 
 /- These proofs step through the lifted memory accesses by hand. -/
 attribute [-isel] Sim.bind_monadLift_left_iff
