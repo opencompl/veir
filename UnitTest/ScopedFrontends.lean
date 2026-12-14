@@ -18,15 +18,12 @@ def matchLi (test : PropertyMatcher (OpCode.riscv .li)) : Graph Γ Constant := m
   let li ← operation (.riscv .li) [] [ty] test
   return (li.res 0).pair li.properties
 
-@[puddle, puddle_match] theorem matchLi_models {Γ : Slot} (test : PropertyMatcher (OpCode.riscv .li))
-    (env : Γ.V) (k : Constant.V → Prop) :
-    (matchLi test).Models env k ↔ ∀ reg : RegisterType,
-      let t := TypeAttr.of RegisterType reg
-      ∀ p : propertiesOf (.riscv .li : OpCode), test p = true →
-        IsFromVerifiedOp (.riscv .li) #[] #[t] p →
-        k ((.reg ⟨p.value⟩, t), p) := by
-  prepare_scoped
-  simp [puddle, Data.RISCV.li]
+theorem matchLi_facts {Γ : Slot} {test : PropertyMatcher (OpCode.riscv .li)}
+    {env : Γ.V} {c : Constant.V} (h : (matchLi test).Accepted env c) :
+    test c.2 = true ∧ c.1.1 = .reg ⟨c.2.value⟩ := by
+  prepare_scoped at h
+  simp [puddle, puddle_match, Data.RISCV.li]
+  exact fun _ _ hp _ => hp
 
 attribute [local irreducible] matchLi
 
@@ -80,9 +77,10 @@ theorem addi_valid : Puddle.CTree.Pattern.Valid addi.lower := by
   refine addi.rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro t _ _ ⟨x, rfl⟩ reg p hp _ root _ _ mem
+  rintro t _ _ ⟨x, rfl⟩ c hc root _ _ mem
+  obtain ⟨hp, eq⟩ := matchLi_facts hc
   revert hp
-  simp [puddle, fits, RISCVImmediateProperties.immField]
+  simp [puddle, fits, eq, RISCVImmediateProperties.immField]
   veir_bv_decide
 
 theorem mask_valid : Puddle.CTree.Pattern.Valid mask.lower := by
@@ -111,15 +109,12 @@ def matchLi (test : PropertyMatcher (OpCode.riscv .li)) : Graph Γ Constant := p
   let li ← operation (.riscv .li) [] [ty] test
   return .pair (li.res 0) li.properties
 
-@[puddle, puddle_match] theorem matchLi_models {Γ : Slot} (test : PropertyMatcher (OpCode.riscv .li))
-    (env : Γ.V) (k : Constant.V → Prop) :
-    (matchLi test).Models env k ↔ ∀ reg : RegisterType,
-      let t := TypeAttr.of RegisterType reg
-      ∀ p : propertiesOf (.riscv .li : OpCode), test p = true →
-        IsFromVerifiedOp (.riscv .li) #[] #[t] p →
-        k ((.reg ⟨p.value⟩, t), p) := by
-  prepare_scoped
-  simp [puddle, Data.RISCV.li]
+theorem matchLi_facts {Γ : Slot} {test : PropertyMatcher (OpCode.riscv .li)}
+    {env : Γ.V} {c : Constant.V} (h : (matchLi test).Accepted env c) :
+    test c.2 = true ∧ c.1.1 = .reg ⟨c.2.value⟩ := by
+  prepare_scoped at h
+  simp [puddle, puddle_match, Data.RISCV.li]
+  exact fun _ _ hp _ => hp
 
 attribute [local irreducible] matchLi
 
@@ -173,9 +168,10 @@ theorem addi_valid : Puddle.CTree.Pattern.Valid addi.lower := by
   refine addi.rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro t _ _ ⟨x, rfl⟩ reg p hp _ root _ _ mem
+  rintro t _ _ ⟨x, rfl⟩ c hc root _ _ mem
+  obtain ⟨hp, eq⟩ := matchLi_facts hc
   revert hp
-  simp [puddle, fits, RISCVImmediateProperties.immField]
+  simp [puddle, fits, eq, RISCVImmediateProperties.immField]
   veir_bv_decide
 
 theorem mask_valid : Puddle.CTree.Pattern.Valid mask.lower := by

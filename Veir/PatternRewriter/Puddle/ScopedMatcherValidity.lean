@@ -20,24 +20,12 @@ public section
 @[expose] def Matcher.Models (m : Matcher α) (k : α.V → Prop) : Prop :=
   m.ModelsWith fun a _ => k a
 
-@[puddle_match] theorem Matcher.unit_models (m : Matcher α) (k : α.V → Slot.unit.V → Prop) :
+@[puddle_match ↓] theorem Matcher.unit_models (m : Matcher α) (k : α.V → Slot.unit.V → Prop) :
     m.ModelsWith k ↔ m.Models (fun a => k a ()) := by
   have h : k = fun a (_ : Slot.unit.V) => k a () := by funext a u; cases u; rfl
   exact iff_of_eq (congrArg m.ModelsWith h)
 
 namespace Matcher
-
--- Expose only the sequencing, keeping operations and helper calls intact.
-theorem bind_models {g : Bool} {Γ α β : Slot} (env : Γ.V) (q : Match g Γ α)
-    (r : Match g (.pair α Γ) β) (k : β.V → Prop) :
-    (q.bind r).Models env k ↔ q.Models env fun x => r.Models (x, env) k := by rfl
-
-theorem ret_models {g : Bool} {Γ α : Slot} (env : Γ.V) (r : Ref Γ α) (k : α.V → Prop) :
-    (Match.ret (g := g) r).Models env k ↔ k (r.eval env) := by rfl
-
-theorem scope_models {g : Bool} {Γ α δ : Slot} (env : Γ.V) (r : Ref Γ δ)
-    (q : Match g δ α) (k : α.V → Prop) :
-    (Match.scope r q).Models env k ↔ q.Models (r.eval env) k := by rfl
 
 variable {A B : Type} {Γ : Slot}
 
@@ -106,49 +94,117 @@ private theorem matchModels (q : Match g Γ α) (env : Γ.V) :
     refine ⟨fun x => ∃ v, x = Meta.unpack s.shape v, fun k => ?_⟩
     exact ⟨fun h _ ⟨v, eq⟩ => eq.symm ▸ h v, fun h v => h _ ⟨v, rfl⟩⟩
 
-/-- Mark a deferred check while the proof preparer pairs it with its graph. -/
-@[expose] def Later (m : Matcher α β) (w : m.locals.V) (k : β.V → Prop) :=
-  m.checks.Models w k
+/-- Evidence that a particular output is possible. Exposing the evidence
+lets the proof preparer permute independent binders in one step. -/
+@[expose] def Holds (q : Match g Γ α) (env : Γ.V) (x : α.V) :=
+  ∀ k, q.Models env k → k x
+
+theorem holds_models (env : Γ.V) (q : Match g Γ α) (k : α.V → Prop) :
+    q.Models env k ↔ ∀ x, Holds q env x → k x := by
+  obtain ⟨r, hr⟩ := matchModels q env
+  exact ⟨fun h x hx => hx k h, fun h => (hr k).mpr fun x hx =>
+    h x fun f hf => (hr f).mp hf x hx⟩
+
+@[expose] def Started (m : Matcher α β) (x : (Slot.pair α m.locals).V) :=
+  Holds m.graph () x
+
+@[expose] def Checked (m : Matcher α β) (w : m.locals.V) (y : β.V) :=
+  Holds m.checks w y
+
+theorem start_models (m : Matcher α β) (env : Γ.V) (k : (Slot.pair α m.locals).V → Prop) :
+    m.start.Models env k ↔ ∀ x, m.Started x → k x := by
+  unfold start
+  exact holds_models () m.graph k
 
 theorem finish_models (m : Matcher α β) (env : Γ.V) (r : Ref Γ m.locals) (k : β.V → Prop) :
-    (m.finish r).Models env k ↔ m.Later (r.eval env) k := by
+    (m.finish r).Models env k ↔ ∀ y, m.Checked (r.eval env) y → k y := by
   unfold finish
-  rfl
+  exact holds_models _ m.checks k
 
-private theorem pull (m : Matcher α β) (w : m.locals.V) (p : (A → Prop) → Prop)
-    (hp : Universal p) (k : A → Prop) (f : A → β.V → Prop)
-    (h : ∀ x, k x ↔ m.Later w (f x)) :
-    p k ↔ m.Later w fun y => p fun x => f x y := by
-  obtain ⟨r, hr⟩ := hp
-  obtain ⟨s, hs⟩ := matchModels m.checks w
-  simp only [hr, h, Later, hs]
-  exact ⟨fun H y hy x hx => H x hx y hy, fun H x hx y hy => H y hy x hx⟩
+/-- A structural helper encountered between a matcher and its checks. -/
+@[expose] def Structural (q : Match g Γ α) (env : Γ.V) (k : α.V → Prop) :=
+  ∀ x, Holds q env x → k x
 
-theorem pullMatch (m : Matcher α β) (w : m.locals.V) (q : Match g Γ δ) (env : Γ.V)
-    (k : δ.V → Prop) (f : δ.V → β.V → Prop) (h : ∀ x, k x ↔ m.Later w (f x)) :
-    q.Models env k ↔ m.Later w fun y => q.Models env fun x => f x y :=
-  pull m w _ (matchModels q env) k f h
+@[puddle_match ↓] theorem structural_models (env : Γ.V) (q : Match g Γ α) (k : α.V → Prop) :
+    Structural q env k ↔ q.Models env k :=
+  (holds_models env q k).symm
 
-theorem pullRoot (m : Matcher α β) (w : m.locals.V) (o : Operation Γ) (env : Γ.V)
-    (k : propertiesOf o.code → Prop) (f : propertiesOf o.code → β.V → Prop)
-    (h : ∀ x, k x ↔ m.Later w (f x)) :
-    o.Models env k ↔ m.Later w fun y => o.Models env fun x => f x y :=
-  pull m w _ (rootModels o env) k f h
+/-- The permuted specification, with only public results passed to the caller. -/
+@[expose] def Together (m : Matcher α β) (k : α.V → β.V → Prop) :=
+  ∀ x, m.Started x → ∀ y, m.Checked x.2 y → k x.1 y
 
-theorem regroup (m : Matcher α β) (k : (Slot.pair α m.locals).V → Prop)
-    (f : α.V → β.V → Prop) (h : ∀ x, k x ↔ m.Later x.2 (f x.1)) :
-    m.graph.Models () k ↔ m.ModelsWith f := by
-  unfold ModelsWith
-  rw [funext (fun x => propext (h x))]
-  rfl
+theorem together_models (m : Matcher α β) (k : α.V → β.V → Prop) :
+    m.Together k ↔ m.ModelsWith k := by
+  simp only [Together, Started, Checked, ModelsWith, holds_models]
+
+/-- A possible symbolic result of a matcher. The graph and deferred checks
+must agree on the *same* private bindings. An inspection is modeled by the
+symbolic semantics, which may admit more results than concrete execution. -/
+@[expose] def AcceptedWith (m : Matcher α β) (a : α.V) (b : β.V) : Prop :=
+  ∃ w, m.Started (a, w) ∧ m.Checked w b
+
+/-- A possible public result when the checks produce no metadata. -/
+@[expose] def Accepted (m : Matcher α) (a : α.V) : Prop :=
+  m.AcceptedWith a ()
+
+/-- Use the relation at a call site and the continuation when composing
+programs or proving a fact about all of a matcher's outputs. -/
+@[puddle_match ↓] theorem modelsWith_iff (m : Matcher α β) (k : α.V → β.V → Prop) :
+    m.ModelsWith k ↔ ∀ a b, m.AcceptedWith a b → k a b := by
+  rw [← together_models]
+  exact ⟨fun h a b ⟨w, hw, hb⟩ => h (a, w) hw b hb,
+    fun h x hx y hy => h x.1 y ⟨x.2, hx, hy⟩⟩
+
+@[puddle_match ↓] theorem models_iff (m : Matcher α) (k : α.V → Prop) :
+    m.Models k ↔ ∀ a, m.Accepted a → k a := by
+  rw [Models, modelsWith_iff]
+  exact ⟨fun h a ha => h a () ha, fun h a b hb => by cases b; exact h a hb⟩
+
+-- Rewrite the regrouped goal directly, without constructing intermediate
+-- continuation proofs for each helper invocation.
+@[puddle_match ↓] theorem together_acceptedWith (m : Matcher α β) (k : α.V → β.V → Prop) :
+    m.Together k ↔ ∀ a b, m.AcceptedWith a b → k a b :=
+  (together_models m k).trans (modelsWith_iff m k)
+
+@[puddle_match ↓ high] theorem together_accepted (m : Matcher α) (k : α.V → Slot.unit.V → Prop) :
+    m.Together k ↔ ∀ a, m.Accepted a → k a () :=
+  (together_models m k).trans ((unit_models m k).trans (models_iff m _))
+
+/-- To characterize a relation exactly it suffices to characterize every
+continuation. The proof preparer uses this only for an explicit iff lemma. -/
+theorem accepted_iff_of_models (m : Matcher α) (p : α.V → Prop) (a : α.V)
+    (h : ∀ k, m.Models k ↔ ∀ x, p x → k x) : m.Accepted a ↔ p a := by
+  simp only [models_iff] at h
+  exact ⟨(h p).mpr (fun _ => id) a, (h m.Accepted).mp (fun _ => id) a⟩
+
+theorem acceptedWith_iff_of_models (m : Matcher α β) (p : α.V → β.V → Prop) (a : α.V) (b : β.V)
+    (h : ∀ k, m.ModelsWith k ↔ ∀ x y, p x y → k x y) : m.AcceptedWith a b ↔ p a b := by
+  simp only [modelsWith_iff] at h
+  exact ⟨(h p).mpr (fun _ _ => id) a b, (h m.AcceptedWith).mp (fun _ _ => id) a b⟩
 
 /-- A placeholder only used to abstract a private, unused input from a
-continuation. The type of `regroup` requires definitional independence. -/
+continuation. The kernel checks definitional independence. -/
 @[expose] def placeholder : (s : Slot) → s.V
   | .unit | .op => ()
   | .type | .prop _ | .value => default
   | .pair a b => (placeholder a, placeholder b)
 
 end Matcher
+
+/-- Structural-only helpers read an explicit input environment. For closed
+helpers with deferred checks, use `Matcher.Accepted` or `Matcher.AcceptedWith`. -/
+@[expose] def Match.Accepted (q : Match g Γ α) (env : Γ.V) (x : α.V) :=
+  Matcher.Holds q env x
+
+-- Try the equations for primitive steps and any specialized lemmas first.
+@[puddle_match low] theorem Match.models_iff (q : Match g Γ α) (env : Γ.V) (k : α.V → Prop) :
+    q.Models env k ↔ ∀ x, q.Accepted env x → k x :=
+  Matcher.holds_models env q k
+
+theorem Match.accepted_iff_of_models (q : Match g Γ α) (env : Γ.V) (p : α.V → Prop) (a : α.V)
+    (h : ∀ k, q.Models env k ↔ ∀ x, p x → k x) : q.Accepted env a ↔ p a := by
+  simp only [models_iff] at h
+  exact ⟨(h p).mpr (fun _ => id) a, (h (q.Accepted env)).mp (fun _ => id) a⟩
+
 end
 end Veir.Puddle.Scoped.Program

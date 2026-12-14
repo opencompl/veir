@@ -15,20 +15,17 @@ def inspectLi (reject : Bool) (ctx : IRContext OpCode) (op : OperationPtr) : Opt
   guard (!reject && op.getOpType! ctx == .riscv .li)
 
 open Monadic in
-def matchZero (reject : Bool) : Matcher .value := mixedMatcher do
+def matchZero (reject : Bool) : Matcher .value := matcher do
   let ty ← attr RegisterType
   let li ← operation (.riscv .li) [] [ty]
   inspectOperation (O := Unit) li.op (inspectLi reject)
   matchNative li.properties (fun p => p.value == 0)
   return li.res 0
 
-@[puddle_match] theorem matchZero_models (reject : Bool) (k : Slot.value.V → Prop) :
-    (matchZero reject).Models k ↔ ∀ reg : RegisterType,
-      let t := TypeAttr.of RegisterType reg
-      ∀ p : propertiesOf (.riscv .li : OpCode),
-        IsFromVerifiedOp (.riscv .li) #[] #[t] p →
-        p.value = 0 → k (.reg ⟨p.value⟩, t) := by
-  prepare_scoped
+-- A helper author only proves the consequence the rewrite needs.
+theorem matchZero_value {reject : Bool} {z : Slot.value.V}
+    (hz : (matchZero reject).Accepted z) : z.1 = .reg ⟨0#64⟩ := by
+  prepare_scoped at hz
   simp [puddle, puddle_match, Data.RISCV.li]
 
 attribute [local irreducible] matchZero
@@ -46,27 +43,23 @@ theorem addZero_valid (reject : Bool) : Puddle.CTree.Pattern.Valid (addZero reje
   refine (addZero reject).rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro reg p _ hp t _ _ ⟨x, rfl⟩
-  simp [puddle, List.map, Data.RISCV.add, hp]
+  rintro z hz t _ _ ⟨x, rfl⟩
+  simp [puddle, Data.RISCV.add, matchZero_value hz]
 
 open Monadic in
-def matchImmediate (wrong : Bool) : Matcher .value (.prop (.riscv .addi)) := mixedMatcherWith do
+def matchImmediate (wrong : Bool) : Matcher .value (.prop (.riscv .addi)) := matcher do
   let ty ← attr RegisterType
   let li ← operation (.riscv .li) [] [ty] fits
   let md ← inspectOperation (O := Addi) li (ScopedChecks.readImmediate wrong)
   matchNative (li.properties, md) (fun (p, q) => p.value == q.value)
   return (li.res 0, md)
 
-@[puddle_match] theorem matchImmediate_models (wrong : Bool)
-    (k : Slot.value.V → RISCVImmediateProperties → Prop) :
-    (matchImmediate wrong).ModelsWith k ↔ ∀ reg : RegisterType,
-      let t := TypeAttr.of RegisterType reg
-      ∀ p : propertiesOf (.riscv .li : OpCode), fits p = true →
-        IsFromVerifiedOp (.riscv .li) #[] #[t] p →
-        ∀ md : propertiesOf (OpCode.riscv .addi : OpCode), p.value = md.value →
-          k (.reg ⟨p.value⟩, t) md := by
-  prepare_scoped
-  simp [puddle, puddle_match, Data.RISCV.li]
+theorem matchImmediate_facts {wrong : Bool} {c : Slot.value.V} {md : RISCVImmediateProperties}
+    (h : (matchImmediate wrong).AcceptedWith c md) :
+    fits md = true ∧ c.1 = .reg ⟨md.value⟩ := by
+  prepare_scoped at h
+  simp [puddle, puddle_match, Data.RISCV.li, fits]
+  grind
 
 attribute [local irreducible] matchImmediate
 
@@ -74,7 +67,7 @@ open Monadic in
 def addi (wrong : Bool) := pattern do
   let t ← attr RegisterType
   let x ← value t
-  let (c, md) ← useMatcherWith (matchImmediate wrong)
+  let (c, md) ← useMatcher (matchImmediate wrong)
   let add := root (.riscv .add) [x, c] [t]
   inspectOperation (O := Unit) add.op (ScopedChecks.checkRoot false)
   rewriteRoot add do
@@ -85,9 +78,10 @@ theorem addi_valid (wrong : Bool) : Puddle.CTree.Pattern.Valid (addi wrong).lowe
   refine (addi wrong).rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro t _ _ ⟨x, rfl⟩ reg p hp _ md eq root _ _ mem
+  rintro t _ _ ⟨x, rfl⟩ c md h root _ _ mem
+  obtain ⟨hp, eq⟩ := matchImmediate_facts h
   revert hp
-  simp [puddle, List.map, fits, ← eq, RISCVImmediateProperties.immField]
+  simp [puddle, fits, eq, RISCVImmediateProperties.immField]
   veir_bv_decide
 
 open Monadic in
@@ -102,8 +96,8 @@ theorem twoZeros_valid : Puddle.CTree.Pattern.Valid twoZeros.lower := by
   refine twoZeros.rule.valid ?_
   prepare_scoped
   simp only [puddle_match]
-  rintro t p _ hp t' q _ hq
-  simp [puddle, List.map, Data.RISCV.add, hq]
+  rintro a ha b hb
+  simp [puddle, Data.RISCV.add, matchZero_value ha, matchZero_value hb]
 
 open Direct in
 def directZero (reject : Bool) := puddle% do
@@ -114,14 +108,14 @@ def directZero (reject : Bool) := puddle% do
   rewriteRoot add do
     replace [x]
 
--- The same simp lemma should also work with ordinary transparency.
+-- The same relational fact also works with ordinary transparency.
 attribute [local semireducible] matchImmediate
 
 open Direct in
 def directAddi (wrong : Bool) := puddle% do
   let t ← attr RegisterType
   let x ← value t
-  let (c, md) ← useMatcherWith (matchImmediate wrong)
+  let (c, md) ← useMatcher (matchImmediate wrong)
   let add := root (.riscv .add) [x, c] [t]
   inspectOperation (O := Unit) add.op (ScopedChecks.checkRoot false)
   rewriteRoot add do
@@ -133,17 +127,18 @@ theorem directZero_valid (reject : Bool) :
   refine (directZero reject).rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro reg p _ hp t _ _ ⟨x, rfl⟩
-  simp [puddle, List.map, Data.RISCV.add, hp]
+  rintro z hz t _ _ ⟨x, rfl⟩
+  simp [puddle, Data.RISCV.add, matchZero_value hz]
 
 theorem directAddi_valid (wrong : Bool) :
     Puddle.CTree.Pattern.Valid (directAddi wrong).lower := by
   refine (directAddi wrong).rule.valid ?_
   prepare_scoped
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
-  rintro t _ _ ⟨x, rfl⟩ reg p hp _ md eq root _ _ mem
+  rintro t _ _ ⟨x, rfl⟩ c md h root _ _ mem
+  obtain ⟨hp, eq⟩ := matchImmediate_facts h
   revert hp
-  simp [puddle, List.map, fits, ← eq, RISCVImmediateProperties.immField]
+  simp [puddle, fits, eq, RISCVImmediateProperties.immField]
   veir_bv_decide
 
 def execute : Option Unit := do
@@ -177,14 +172,37 @@ example : (buildMatcher (do
 
 -- A second helper can reuse the first one's lemma without expanding its body.
 open Monadic in
-def nested : Matcher .value := mixedMatcher do
+def nested : Matcher .value := matcher do
   let x ← useMatcher (matchZero false)
   return x
 
-@[puddle_match] theorem nested_models (k : Slot.value.V → Prop) :
-    nested.Models k ↔ (matchZero false).Models k := by
+theorem nested_value {z : Slot.value.V} (h : nested.Accepted z) :
+    z.1 = .reg ⟨0#64⟩ := by
+  prepare_scoped at h
+  simp only [puddle_match]
+  exact fun _ hz => matchZero_value hz
+
+-- Expansion is opt-in, even when the matcher is used inside another.
+theorem nested_accepted_iff (z : Slot.value.V) :
+    nested.Accepted z ↔ (matchZero false).Accepted z := by
   prepare_scoped
   simp only [puddle_match]
+
+-- A nested check can export metadata along with the value it constrains.
+open Monadic in
+def nestedImmediate : Matcher .value (.prop (.riscv .addi)) := matcher do
+  let (x, md) ← useMatcher (matchImmediate false)
+  return (x, md)
+
+theorem nestedImmediate_accepted_iff (c : Slot.value.V) (md : RISCVImmediateProperties) :
+    nestedImmediate.AcceptedWith c md ↔ (matchImmediate false).AcceptedWith c md := by
+  prepare_scoped
+  simp only [puddle_match]
+
+example {c : Slot.value.V} {md : RISCVImmediateProperties}
+    (h : nestedImmediate.AcceptedWith c md) : fits md = true := by
+  rw [nestedImmediate_accepted_iff] at h
+  exact (matchImmediate_facts h).1
 
 -- The next structural helper accepts an arbitrary surrounding scope. Its
 -- caller still reasons about the two helpers exclusively via their lemmas.
@@ -202,7 +220,26 @@ theorem mixedAndGraph_valid : Puddle.CTree.Pattern.Valid mixedAndGraph.lower := 
   refine mixedAndGraph.rule.valid ?_
   prepare_scoped
   simp only [puddle_match]
-  rintro reg p _ hp reg' q _ _
-  simp [puddle, List.map, Data.RISCV.add, hp]
+  rintro z hz c hc
+  simp [puddle, Data.RISCV.add, matchZero_value hz, (ScopedFrontends.Do.matchLi_facts hc).2]
+
+-- Discarding a unit check keeps the same scope. A metadata-producing
+-- check between two such helpers still has to occupy exactly one level.
+open Monadic in
+def interleaved := pattern do
+  let a ← useMatcher (matchZero false)
+  let (b, md) ← useMatcher (matchImmediate false)
+  let c ← useMatcher (matchZero true)
+  matchNative md (fun p => p.value == 0)
+  let user := root (.test .test) [a, b, c] []
+  rewriteRoot user do
+    let copy ← createOp (.test .test) [a, b, c] [] user.properties
+    replace []
+
+theorem interleaved_valid : Puddle.CTree.Pattern.Valid interleaved.lower := by
+  refine interleaved.rule.valid ?_
+  prepare_scoped
+  simp only [puddle_match]
+  simp [puddle]
 
 end ScopedMatchers

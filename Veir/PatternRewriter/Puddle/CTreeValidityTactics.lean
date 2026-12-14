@@ -55,8 +55,10 @@ elab "checkPuddleSimpTactic" : tactic => do
           if let some value := decl.value? then check value
 
 open Lean Elab Tactic in
-/-- Discharge the structural CTree validity obligations, leaving semantic preservation. -/
-elab "simpPuddleValid" : tactic => withMainContext do
+/-- Discharge the structural CTree validity obligations, leaving semantic preservation.
+Optional simp configuration applies to semantic normalization. For example,
+`simpPuddleValid (maxSteps := 1000000)` permits larger matcher proofs. -/
+elab "simpPuddleValid" cfg:Lean.Parser.Tactic.optConfig : tactic => withMainContext do
   unless (← getMainTarget).isAppOf ``Pattern.Valid do
     throwError "expected a CTree pattern validity goal"
   evalTactic (← `(tactic| (
@@ -71,7 +73,7 @@ elab "simpPuddleValid" : tactic => withMainContext do
     · cbv
     · open scoped Veir.Puddle.PuddleCbv in cbv
     /- Normalize semantic plumbing while keeping operation denotations opaque. -/
-    simp only [Pattern.PreservesSemantics, MatchProg.Models,
+    simp $cfg:optConfig only [Pattern.PreservesSemantics, MatchProg.Models,
       Veir.Puddle.MatchProg.bindingDecls, List.partition_eq_filter_filter,
       MatchProg.ModelsDecls, MatchDecl.Models, MatchProg.rootSemantics,
       CreateProg.semantics, CreateProg.semanticsDecls, CreateDecl.semantics,

@@ -98,10 +98,12 @@ def Rule.Preserves (r : Rule Γ Δ) : Prop :=
         (r.create.run y mem fun z m => pure (resultValues r.root.types.length z, m, none))
         (r.root.tree x p mem)
 
--- Keep the creation program and the root interpreter folded until the caller
--- has introduced the matcher's hypotheses. In particular, avoid simplifying
--- a CTree continuation under each of the matcher's nested quantifiers.
-attribute [puddle_match] Rule.Preserves Match.letIn Match.Models Match.attr_models Ref.eval
+-- Resolve both sides to CTree operations before interpreting any opcode.
+-- Expose each binding before traversing its continuation so simp does not
+-- revisit the rest of the rule once per outer helper or operation.
+attribute [puddle_match ↓] Rule.Preserves Match.Models Match.attr_models Operation.Models allResults
+  Build.run Operation.tree readResults resultValues flatten List.map
+attribute [puddle_match] Match.letIn Build.letIn Ref.lift Ref.eval List.length_cons List.length_nil
 
 end
 

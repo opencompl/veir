@@ -24,6 +24,18 @@ private meta partial def expand (checks : Deferred) (building : Bool) (names : N
     List DoElem → MacroM (Term × NameSet)
   | elem :: rest => do
     match elem with
+    | `(doElem| let ($hidden:ident, $x:ident) ← $action:term) =>
+      -- Internal binding introduced by splitMatcher. Both names share one
+      -- scope extension, so no extra Match.ret or reference lift is needed.
+      if building then Macro.throwErrorAt elem "expected a creation or replacement"
+      let scope := (names.insert hidden.getId hidden).insert x.getId x
+      let (body, used) ← expand checks false scope rest
+      let used := (used.erase hidden.getId).erase x.getId
+      let body ← liftNames names used body
+      let t ← `(push frame $action fun frame $hidden previous =>
+        let $x := Ref.fst $hidden
+        $body)
+      return (t, references names used action)
     | `(doElem| let $x:ident ← $action:term) =>
       let (body, used) ← expand checks building (names.insert x.getId x) rest
       let used := used.erase x.getId
@@ -42,9 +54,6 @@ private meta partial def expand (checks : Deferred) (building : Bool) (names : N
         | Macro.throwErrorAt last "expected rewriteRoot followed by the root name and a do block"
       unless rw.getId == `rewriteRoot && r.getId == x.getId do
         Macro.throwErrorAt last "expected a rewrite of the preceding root"
-      if checks.isEmpty then
-        let (body, used) ← expand [] true names (getDoElems seq).toList
-        return (← `(Draft.make frame $op $body), references names used op)
       -- Bind the root handle, then each check output. Lift only the variables
       -- actually used by the remaining checks and creation block.
       let mut scope := names.insert x.getId x
@@ -87,14 +96,13 @@ private meta def checkInput (later : NameMap Ident) (action : Term) : MacroM Uni
     break
 
 /-- Give the graph result a public name and keep the full scope under a
-fresh name until the deferred checks run. The extra return emits no IR. -/
+fresh name until the deferred checks run. -/
 private meta def splitMatcher (x : Ident) (y : Ident) (m : Term) (i : Nat) :
-    MacroM (DoElem × DoElem × (Ident × Term)) := do
+    MacroM (DoElem × (Ident × Term)) := do
   let hidden := mkIdent (← Macro.addMacroScope (Name.mkSimple s!"_scope{i}"))
-  let start ← `(doElem| let $hidden:ident ← Matcher.start $m)
-  let out ← `(doElem| let $x:ident ← Match.ret (Ref.fst $hidden))
+  let start ← `(doElem| let ($hidden:ident, $x:ident) ← Matcher.start $m)
   let finish ← `(Matcher.finish $m (Ref.snd $hidden))
-  return (start, out, y, finish)
+  return (start, y, finish)
 
 /-- Defer checks in their original order. A check output is bound only in
 subsequent checks and creation, so it cannot become a graph operand. -/
@@ -105,17 +113,17 @@ private meta def splitChecks (xs : Array DoElem) : MacroM (List DoElem × Deferr
   for elem in xs.reverse, i in [:xs.size] do
     match elem with
     | `(doElem| let ($x:ident, $y:ident) ← $fn:ident $m:term) =>
-      unless fn.getId == `useMatcherWith do
-        Macro.throwErrorAt fn "expected useMatcherWith for a pair of matcher results"
-      let (start, out, check) ← splitMatcher x y m i
-      graph := start :: out :: graph
+      unless fn.getId == `useMatcher do
+        Macro.throwErrorAt fn "expected useMatcher for a pair of matcher results"
+      let (start, check) ← splitMatcher x y m i
+      graph := start :: graph
       later := later.insert x.getId x
       checks := check :: checks
     | `(doElem| let $x:ident ← $fn:ident $m:term) =>
       if fn.getId == `useMatcher then
         let ignored := mkIdent (← Macro.addMacroScope (Name.mkSimple s!"_ignored{i}"))
-        let (start, out, check) ← splitMatcher x ignored m i
-        graph := start :: out :: graph
+        let (start, check) ← splitMatcher x ignored m i
+        graph := start :: graph
         later := later.insert x.getId x
         checks := check :: checks
       else

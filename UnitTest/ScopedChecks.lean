@@ -51,11 +51,10 @@ theorem checkedAdd_valid (wrong reject : Bool) :
     Puddle.CTree.Pattern.Valid (checkedAdd wrong reject).lower := by
   refine (checkedAdd wrong reject).rule.valid ?_
   prepare_scoped
-  simp only [puddle_match]
   simp only [puddle_match, RuntimeValue.Conforms.registerType]
   rintro t _ p hp _ v hv _ ⟨x, rfl⟩ root _ _ md eq mem
   revert hp v
-  simp [puddle, List.map, fits, Data.RISCV.li, ← eq, RISCVImmediateProperties.immField]
+  simp [puddle, fits, Data.RISCV.li, ← eq, RISCVImmediateProperties.immField]
   veir_bv_decide
 
 theorem directAdd_valid (wrong reject : Bool) :
@@ -129,7 +128,7 @@ theorem rebuild_valid : Puddle.CTree.Pattern.Valid rebuild.lower := by
   prepare_scoped
   simp only [puddle_match]
   rintro t _ p _ _ _ ⟨ty, q⟩ _ eq mem
-  simp [puddle, List.map, Data.RISCV.li]
+  simp [puddle, Data.RISCV.li]
   exact eq.symm
 
 def testRebuild : Option Unit := do

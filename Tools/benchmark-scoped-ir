@@ -104,7 +104,7 @@ def frontend_proofs(tmp):
     for name in ("Do", "Syntax"):
         section = source.split(f"namespace {name}\n", 1)[1].split(f"end {name}\n", 1)[0]
         section, count = re.subn(
-            r"(?m)^((?:@\[puddle, puddle_match\] )?(?:def|theorem) (\w+) )", r'#eval IO.println "\2"\n#time \1', section
+            r"(?m)^((?:@\[puddle, puddle_match(?: ↓)?\] )?(?:def|theorem) (\w+) )", r'#eval IO.println "\2"\n#time \1', section
         )
         assert count == 2 * (len(rules) + 1), "update the frontend benchmark for the new rules"
         file = tmp / f"{name}.lean"
@@ -143,7 +143,7 @@ def proof_summary(samples):
             d = p = 0
             for label, line in zip(lines, lines[1:]):
                 if match := re.fullmatch(r"time: (\d+)ms", line):
-                    if label.endswith(("_valid", "_models")):
+                    if label.endswith(("_valid", "_models", "_facts")):
                         p += int(match[1])
                     else:
                         d += int(match[1])

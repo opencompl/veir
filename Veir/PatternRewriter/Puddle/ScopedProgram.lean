@@ -19,7 +19,7 @@ and keep the concrete type of each symbolic value in the proof environment.
 
 public section
 
-/-- Normalize scoped matcher bindings and helper predicates before interpreting CTrees. -/
+/-- Normalize matcher predicates and creation bindings before interpreting CTrees. -/
 register_simp_attr puddle_match
 
 end
@@ -185,10 +185,19 @@ def Match.attr (A : Type) [IsTypeAttr A] (test : A → Bool := fun _ => true) : 
 abbrev Graph := Match false
 abbrev Checks := Match true
 
+-- Use the same projections as the monadic builder. For example, references
+-- to the second and third bindings share the projection to the first tail.
+@[expose, puddle]
+def Ref.lift : Ref Γ α → Ref (.pair β Γ) α
+  | .input => .snd .input
+  | .fst x => .fst x.lift
+  | .snd x => .snd x.lift
+  | x => .weaken x
+
 @[expose, inline, puddle]
 def Match.letIn (first : Match g Γ α)
     (body : Ref (.pair α Γ) α → (∀ {δ}, Ref Γ δ → Ref (.pair α Γ) δ) → Match g (.pair α Γ) β) :
-    Match g Γ β := .bind first (body .here Ref.weaken)
+    Match g Γ β := .bind first (body (.fst .input) Ref.lift)
 
 inductive Build : Slot → Slot → Type 1 where
   | type (ty : TypeAttr) : Build Γ .type
@@ -204,7 +213,7 @@ inductive Build : Slot → Slot → Type 1 where
 @[expose, inline, puddle]
 def Build.letIn (first : Build Γ α)
     (body : Ref (.pair α Γ) α → (∀ {δ}, Ref Γ δ → Ref (.pair α Γ) δ) → Build (.pair α Γ) β) :
-    Build Γ β := .bind first (body .here Ref.weaken)
+    Build Γ β := .bind first (body (.fst .input) Ref.lift)
 
 structure Fragment (D : Type 1) (α : Slot) where
   out : α.H
