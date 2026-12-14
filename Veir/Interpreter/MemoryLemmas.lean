@@ -4,9 +4,6 @@ public import Veir.Interpreter.Memory
 import all Veir.Interpreter.Memory
 import all Veir.Data.Pointer.Basic
 import all Veir.Data.LLVM.Byte.Basic
-import all Veir.Data.LLVM.Int.Basic
-import all Veir.ForLean
-import Std.Tactic.BVDecide
 
 /-!
 # Memory lemmas

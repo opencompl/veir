@@ -2,10 +2,13 @@ module
 
 public import Veir.Pass
 import Veir.Passes.GlobalISel.MachineIRBuilder
-import Veir.DataLayout.RISCV64
+import all Veir.DataLayout.RISCV64
+import all Veir.Interfaces.DataLayoutInterfaces
+import all Veir.Dialects.LLVM.OpInfo
+import all Veir.IR.Attribute
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
-import Veir.Passes.InstructionSelection.Common
+import all Veir.Passes.InstructionSelection.Common
 import Veir.Passes.LLVMToGMIR.Aggregates
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
@@ -427,6 +430,50 @@ def loadMemOperand? (type : TypeAttr) (props : LoadProperties) : Option MachineM
   memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal
     props.invariant
 
+/-- What `loadMemOperand?` accepts, and the memory operand it builds. -/
+theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
+    (h : loadMemOperand? type props = some mmo) :
+    mmo.alignment.toNat = Llvm.accessAlignment .riscv64 props.alignment type.val % 2 ^ 64 ∧
+    ((∃ s, type.val = .integerType ⟨1, s⟩ ∧ mmo.size.toNat = 1) ∨
+     (∃ s, type.val = .integerType ⟨8, s⟩ ∧ mmo.size.toNat = 8) ∨
+     (∃ s, type.val = .integerType ⟨16, s⟩ ∧ mmo.size.toNat = 16) ∨
+     (∃ s, type.val = .integerType ⟨32, s⟩ ∧ mmo.size.toNat = 32) ∨
+     (∃ s, type.val = .integerType ⟨64, s⟩ ∧ mmo.size.toNat = 64) ∨
+     (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
+  obtain ⟨t, ht⟩ := type
+  simp only [loadMemOperand?, memOperand?, memAccessWidth?] at h
+  cases t
+  case integerType it =>
+    obtain ⟨w, sg⟩ := it
+    by_cases h1 : w = 1
+    · subst h1
+      simp [Option.bind_eq_some_iff, DataLayout.riscv64,
+        DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+        Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+        -Attribute.llvmPointerType_eq_of] at h ⊢
+      split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+    · split at h
+      · rename_i heq
+        cases heq
+        exact absurd rfl h1
+      · simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+          DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+          Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+          -Attribute.llvmPointerType_eq_of] at h ⊢
+        obtain ⟨a, b, ⟨hw8, sz, ⟨_, ⟨hw0, rfl⟩, rfl⟩, hsz, rfl, rfl⟩, -, h⟩ := h
+        simp [guard, failure] at hw8 hsz
+        have hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by omega
+        rcases hw with rfl | rfl | rfl | rfl <;>
+          (split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind)
+  case llvmPointerType pt =>
+    simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+      DataLayout.queryRISCV64, DataLayout.scalarInfo, Llvm.accessAlignment,
+      DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+      -Attribute.llvmPointerType_eq_of] at h ⊢
+    obtain ⟨a, b, ⟨-, rfl, rfl⟩, -, h⟩ := h
+    split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+  all_goals (simp at h)
+
 /-- The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
   `memOperand?`). -/
 def storeMemOperand? (type : TypeAttr) (props : StoreProperties) : Option MachineMemOperand :=
@@ -610,14 +657,6 @@ def lowerIntToPtr : Puddle.Pattern OpCode :=
 def g_inttoptr := lowerIntToPtr.compile
 
 /--
-  The integer type with the same width as the byte type `type`.
-  Returns `none` if `type` is not a byte type.
--/
-def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
-  let type ← type.cast? LLVM.ByteType
-  return IntegerType.signless type.bitwidth
-
-/--
   `lOp` on bytes -> `gOp` on integers of the same widths, between `builtin.unrealized_conversion_cast`s.
   LLVM converts all byte types to integer types of the same width when translating to gMIR
   (see `getLLTForType`); this mirrors that conversion. The properties are converted with `convert`.
@@ -705,16 +744,6 @@ def g_shlByte := (lowerByteShift .shl .g_shl).compile
 def g_lshrByte := (lowerByteShift .lshr .g_lshr).compile
 
 /--
-  Whether `opType` and `resType` are a byte and an integer type of the same nonzero width. A byte
-  of no bits casts to a poison integer, while `llvm.bitcast` yields its value.
--/
-def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
-  match opType.val, resType.val with
-  | .byteType b, .integerType i | .integerType i, .byteType b =>
-    b.bitwidth = i.bitwidth && 0 < b.bitwidth
-  | _, _ => false
-
-/--
   `llvm.bitcast` between a byte and an integer of the same width -> `builtin.unrealized_conversion_cast`.
   LLVM reuses the source register for these (see `translateBitCast`).
 -/
@@ -734,15 +763,6 @@ def lowerByteIntBitcast : Puddle.Pattern OpCode :=
     (fun castOp => castOp)
 
 def byteIntBitcast := lowerByteIntBitcast.compile
-
-/--
-  Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
-  The round trip from a byte freezes its poison bits, so it is not folded.
--/
-def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
-  match inputType.val, interType.val with
-  | .integerType i, .byteType b => i.bitwidth = b.bitwidth && 0 < i.bitwidth
-  | _, _ => false
 
 def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 

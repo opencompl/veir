@@ -9,19 +9,12 @@ import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Data.Pointer.Basic
-import all Veir.Data.Casting
 import all Veir.Interpreter.Memory
 import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Passes.CastsReconciliation.Reconciliation
-import all Veir.DataLayout.RISCV64
-import all Veir.Passes.InstructionSelection.Common
-import all Veir.Interfaces.DataLayoutInterfaces
-import all Veir.Dialects.LLVM.OpInfo
-import all Init.Data.ByteArray.Extra
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.Data.LLVM.Byte.Lemmas
 import Veir.Interpreter.MemoryLemmas
-import all Veir.Passes.LLVMToGMIR.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
 open Veir.Data.GMIR
