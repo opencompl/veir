@@ -1,7 +1,7 @@
 module
 
 public import Veir.Passes.Legalization.LegalizerInfo
-public import Veir.PatternRewriter.Puddle.Execution
+public import Veir.PatternRewriter.Puddle.Execution.Rewrite
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Passes.GlobalISel.MachineIRBuilder
@@ -1012,15 +1012,15 @@ def funnel_shift_or_shift_pattern (fsh shift : GMIR) (left fshFirst : Bool) :
 
 /-- Tries the funnel shift as the first `or` operand, then as the second. -/
 def funnel_shift_or_shift_to_funnel_shift_left : CompiledPattern OpCode :=
-  ⟨RewritePattern.GreedyRewritePattern <| #[
+  CompiledPattern.greedy #[
     (funnel_shift_or_shift_pattern .g_fshl .g_shl true true).compile,
-    (funnel_shift_or_shift_pattern .g_fshl .g_shl true false).compile].map (·.run)⟩
+    (funnel_shift_or_shift_pattern .g_fshl .g_shl true false).compile]
 
 /-- Tries the funnel shift as the first `or` operand, then as the second. -/
 def funnel_shift_or_shift_to_funnel_shift_right : CompiledPattern OpCode :=
-  ⟨RewritePattern.GreedyRewritePattern <| #[
+  CompiledPattern.greedy #[
     (funnel_shift_or_shift_pattern .g_fshr .g_lshr false true).compile,
-    (funnel_shift_or_shift_pattern .g_fshr .g_lshr false false).compile].map (·.run)⟩
+    (funnel_shift_or_shift_pattern .g_fshr .g_lshr false false).compile]
 
 /-! ### Power-of-two strength reductions -/
 

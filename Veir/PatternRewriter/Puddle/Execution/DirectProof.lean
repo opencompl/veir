@@ -2,6 +2,7 @@ module
 public import Veir.PatternRewriter.Puddle.Execution.Direct
 import all Veir.PatternRewriter.Puddle.Execution.Direct
 import all Veir.PatternRewriter.Puddle.Execution.Basic
+import all Veir.PatternRewriter.Puddle.Execution.Projections
 import all Veir.PatternRewriter.Puddle.Conversion.ScopedToFlat
 import all Veir.PatternRewriter.Puddle.Execution
 import all Veir.IR.Basic

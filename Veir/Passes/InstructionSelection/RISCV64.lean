@@ -9,7 +9,7 @@ import Veir.Passes.Matching.LLVM.Basic
 import Veir.Passes.InstructionSelection.Common
 import Veir.Passes.Legalization.RISCV64LegalizerInfo
 import Veir.PatternRewriter.Puddle.Builders
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.Execution.Rewrite
 
 namespace Veir
 

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Compare the experimental VMs and the verified indexes in one native binary."""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import statistics
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+EXE = ROOT / ".lake/build/bin/bench-scoped-bytecode"
+plans = [
+    "production", "dag", "tree", "explicit", "shared", "flat", "registers", "fused", "hybrid",
+    "dispatch", "creation", "commit", "scalar", "optimized", "fused-build",
+]
+many = runpy.run_path(str(ROOT / "Tools/benchmark-scoped-many"))
+
+
+def build():
+    with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as config:
+        config.write((ROOT / "lakefile.toml").read_text())
+        config.write("""
+[[lean_exe]]
+name = "bench-scoped-bytecode"
+root = "BenchScopedBytecode"
+srcDir = "Tools"
+""")
+        config.flush()
+        subprocess.run(["lake", "-f", config.name, "build", EXE.name], check=True)
+
+
+def run(name, overlap, mode, paths=()):
+    return subprocess.check_output([EXE, name, str(overlap), str(mode), *paths])
+
+
+def measure(folder, names, rounds, overlaps):
+    suite = sorted(p for p in Path("Test/Passes/RISCVCombines").glob("*.mlir")
+                   if "p=riscv-combine" in p.read_text())
+    cases = [("suite", 0, suite)]
+    for name, text in [("pack", many["old"]["pack_chain"](256)),
+                       ("hit", many["extensions"](256, True)),
+                       ("miss", many["extensions"](256, False))]:
+        p = folder / (name + ".mlir")
+        p.write_text(text)
+        cases.append((name, 0, [p]))
+    cases.extend((f"overlap{n}", n, [folder / "pack.mlir"]) for n in overlaps)
+    os.environ["LEAN_ABORT_ON_NONLINEAR"] = "1"
+    for n in [0, *overlaps]:
+        print(f"overlap={n}", run("flat", n, "stats").decode(), flush=True)
+    for name in names:
+        times = [int(t) / 1000 for t in run(name, 0, "prepare").splitlines()]
+        print(f"prepare {name} {statistics.median(times):.2f} us", flush=True)
+    for case, n, paths in cases:
+        ref = run("production", n, "dump", paths)
+        if not ref or (case == "pack" or n) and ref.count(b"riscv.packh") != 256:
+            raise RuntimeError(f"unexpected output on {case}")
+        if case in ("hit", "miss") and ref.count(b"riscv.sextw") != (0 if case == "hit" else 256):
+            raise RuntimeError(f"unexpected sextw count on {case}")
+        for name in names:
+            if run(name, n, "dump", paths) != ref:
+                raise RuntimeError(f"different IR from {name} on {case}")
+        times = {name: [] for name in names}
+        order = names.copy()
+        for _ in range(rounds):
+            for name in order + order[::-1]:
+                times[name].extend(int(t) / 1e6 for t in run(name, n, 5, paths).splitlines())
+            order = order[1:] + order[:1]
+        for name, samples in times.items():
+            print(case, name, *(f"{v:.4f}" for v in statistics.quantiles(samples)), flush=True)
+
+
+def main():
+    os.chdir(ROOT)
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--rounds", type=int, default=4)
+    p.add_argument("--plans", choices=plans, nargs="+", default=plans)
+    p.add_argument("--overlap", type=int, nargs="*", default=[8, 32])
+    p.add_argument("--skip-build", action="store_true")
+    args = p.parse_args()
+    if args.rounds < 1 or any(n < 1 for n in args.overlap):
+        p.error("positive rounds and overlap sizes required")
+    if not args.skip_build:
+        build()
+    with tempfile.TemporaryDirectory() as d:
+        measure(Path(d), args.plans, args.rounds, args.overlap)
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@ module
 public import Veir.Pass
 public import Veir.PatternRewriter.Puddle.Builders
 import Veir.Passes.DCE.dce
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.Execution.Rewrite
 
 namespace Veir
 

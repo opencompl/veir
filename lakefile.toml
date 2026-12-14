@@ -37,3 +37,8 @@ root = "Exe.VeirInterpret"
 [[lean_exe]]
 name = "veir2mir"
 root = "Exe.VeirToMIR"
+
+[[lean_exe]]
+name = "bench-scoped-direct"
+root = "BenchScopedDirect"
+srcDir = "Tools"

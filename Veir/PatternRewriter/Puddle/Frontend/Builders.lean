@@ -11,7 +11,9 @@ Open `Veir.Puddle.Frontend` for ordinary `pattern do` blocks.
 In a Lean `module`, add `import all Veir.OpCode` so the kernel can compare
 property types when resolving variables. For proofs import `Tactic.Prepare`.
 For a single full rewrite, import `Execution.Rewrite` and use `p.compile.run`.
-Rewrite with `p.compile_eq` to reason about the lowered pattern.
+Rewrite with `p.compile_eq` to reason about the lowered pattern. To retain
+the root ID for compatible single-operation replacements, use
+`p.compile.runInPlace` and `p.inPlace_correct`.
 
 Guards and contextual inspections are scheduled in source order after the
 graph walk. Inspection results can feed later checks and creation, but cannot

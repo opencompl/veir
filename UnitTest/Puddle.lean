@@ -9,5 +9,8 @@ import UnitTest.Puddle.Frontend.Creation
 import UnitTest.Puddle.Frontend.Matchers
 
 import UnitTest.Puddle.Conversion.ScopedToFlat
+import UnitTest.Puddle.Conversion.ScopedToBytecode
 
 import UnitTest.Puddle.Execution.Direct
+import UnitTest.Puddle.Execution.Many
+import UnitTest.Puddle.Execution.Baseline

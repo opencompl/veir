@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Benchmark the original and scoped RISC-V combines with the same driver.
+
+Run from a checkout containing the pre-migration Git revision. The historical
+module lives only in a temporary source directory during the native build.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import runpy
+import statistics
+import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = "f9902484fd83219d4201612af846ae4f77fb1a10"
+EXE = "bench-puddle-riscv"
+
+
+def original():
+    def read(path):
+        return subprocess.check_output(["git", "show", f"{BASE}:{path}"], text=True)
+
+    # Pattern.compile in this checkout now uses the specialized compiler.
+    # Bring back the old wrapper only inside the benchmark. Check that the
+    # reference interpreter and original builder are still the same.
+    folder = "Veir/PatternRewriter/Puddle"
+    execution = read(f"{folder}/Execution.lean")
+    before, wrapper = execution.split("/--\nCompile a Puddle rule into", 1)
+    if not Path(f"{folder}/Execution.lean").read_text().startswith(before.rstrip()):
+        raise ValueError("Puddle interpreter changed since the baseline")
+    for name in ("Builders", "Definitions"):
+        path = f"{folder}/{name}.lean"
+        if Path(path).read_text() != read(path):
+            raise ValueError(f"{name} changed since the baseline")
+    wrapper = wrapper[wrapper.index("@[expose, specialize rule]"):]
+    wrapper = wrapper.replace("def Pattern.compile ", "def Pattern.compileOriginal ")
+    # The current record has a second entry point with a default. Use named
+    # fields for the historical one-field constructors so both use the old run.
+    wrapper = wrapper.replace("⟨RewritePattern.fromLocalRewrite (Pattern.interpret rule)⟩",
+                              "{run := RewritePattern.fromLocalRewrite (Pattern.interpret rule)}")
+    src = read("Veir/Passes/RISCVCombines/Combine.lean")
+    src = src.replace("⟨RewritePattern.GreedyRewritePattern", "{run := RewritePattern.GreedyRewritePattern")
+    src = src.replace(".map (·.run)⟩", ".map (·.run)}")
+    imports, rules = src.split("namespace Veir.RISCV\n", 1)
+    imports = imports.replace("import Veir.PatternRewriter.Puddle.Execution",
+                              "public import Veir.PatternRewriter.Puddle.Execution")
+    return (imports + "namespace Veir.Puddle\npublic section\n"
+            "variable {OpInfo : Type} [HasOpInfo OpInfo]\n" + wrapper +
+            "\nnamespace Veir.RISCV.Original\n" + rules.replace(".compile", ".compileOriginal"))
+
+
+def build():
+    with TemporaryDirectory(dir=ROOT) as tmp, NamedTemporaryFile(
+        mode="w", dir=ROOT, suffix=".toml"
+    ) as config:
+        (Path(tmp) / "BenchOriginal.lean").write_text(original())
+        config.write((ROOT / "lakefile.toml").read_text())
+        config.write(f"""
+[[lean_lib]]
+name = "BenchOriginal"
+srcDir = "{Path(tmp).name}"
+
+[[lean_exe]]
+name = "{EXE}"
+root = "BenchPuddleRISCV"
+srcDir = "Tools"
+""")
+        config.flush()
+        subprocess.run(["lake", "-f", config.name, "build", EXE, "veir-opt"], check=True)
+    return ROOT / ".lake/build/bin" / EXE
+
+
+def pipeline_inputs(tmp):
+    """Run the repository's riscv pipeline up to the combine pass."""
+    import re
+    pipeline = re.search(r'insert "riscv"\s+"([^"]+),riscv-combine,dce"',
+                         Path("Exe/VeirOpt.lean").read_text())[1]
+    inputs = []
+    for path in sorted(Path("Test").rglob("*.mlir")):
+        if "Output" in path.parts or not re.search(
+                r"(?m)^// RUN: .*veir-opt %s (?:--print-op-generic )?-p=riscv(?:\s|$)", path.read_text()):
+            continue
+        out = tmp / f"{len(inputs)}.mlir"
+        result = subprocess.check_output([".lake/build/bin/veir-opt", path,
+                                          "-p=" + pipeline, "--print-op-generic"])
+        out.write_bytes(result)
+        inputs.append(out)
+    if not inputs:
+        raise ValueError("No RISC-V pipeline tests found")
+    return inputs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rounds", type=int, default=20)
+    parser.add_argument("--samples", type=Path, help="write per-trial timings in ns")
+    parser.add_argument("--cpu", type=int, help="pin measurement processes to this CPU on Linux")
+    args = parser.parse_args()
+    if args.rounds < 4:
+        parser.error("use at least four rounds for quartiles")
+    os.chdir(ROOT)
+    exe = build()
+    rows = []
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        pipeline = pipeline_inputs(folder)
+        combine = sorted(p for p in Path("Test/Passes/RISCVCombines").glob("*.mlir")
+                         if "p=riscv-combine" in p.read_text())
+        chain = folder / "chain.mlir"
+        chain.write_text(runpy.run_path("Tools/benchmark-riscv-combines")["pack_chain"](256))
+        if args.cpu is not None:
+            os.sched_setaffinity(0, {args.cpu})
+        for mode, paths in [("micro", []), ("combine", combine), ("pipeline", pipeline),
+                            ("pack256", [chain])]:
+            print(f"{mode}: {len(paths)} modules" if paths else mode, flush=True)
+            env = os.environ.copy()
+            if paths:
+                env["LEAN_ABORT_ON_NONLINEAR"] = "1"
+            command = [exe, str(args.rounds), mode, *paths]
+            output = subprocess.check_output(command, text=True, env=env)
+            for line in output.splitlines():
+                scope, case, runner, ns, count = line.split()
+                rows.append((scope, case, runner, int(ns), int(count)))
+    if args.samples:
+        import csv
+        with args.samples.open("w") as f:
+            writer = csv.writer(f)
+            writer.writerow(["scope", "case", "runner", "elapsed_ns", "operations"])
+            writer.writerows(rows)
+    timings = {}
+    for scope, case, runner, ns, count in rows:
+        timings.setdefault((scope, case), {}).setdefault(runner, []).append(ns / count)
+    for (scope, case), trials in timings.items():
+        scale, unit = (1e6, "ms/corpus") if scope == "macro" else (1, "ns/root")
+        print(f"{scope} {case}, {unit}: median [p25, p75] vs original")
+        for runner in ["original", "scoped", "dag", "optimized", "tree", "bytecode"]:
+            if runner not in trials:
+                continue
+            values = trials[runner]
+            if len(values) != args.rounds:
+                raise ValueError("missing samples")
+            lo, _, hi = statistics.quantiles(values, n=4)
+            med = statistics.median(values)
+            speedup = statistics.median(trials["original"]) / med
+            print(f"  {runner:10} {med/scale:9.3f} [{lo/scale:.3f}, {hi/scale:.3f}] {speedup:.2f}x")
+
+
+if __name__ == "__main__":
+    main()

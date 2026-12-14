@@ -28,6 +28,19 @@ example (p : PatternDef) (P : RewritePattern OpCode → Prop)
   rw [p.compile_eq]
   exact h
 
+-- Compare rejected matches, fatal failures and successful replacements separately.
+def agree (a b : LocalRewritePattern OpCode) (ctx : WfIRContext OpCode) (op : OperationPtr) : Bool :=
+  match a ctx op, b ctx op with
+  | none, none | some (_, none), some (_, none) => true
+  | some (x, some (ops, vs)), some (y, some (ops', vs')) =>
+    ops == ops' && vs == vs' && ops.all fun p =>
+      let code := p.getOpType! x.raw
+      decide (code = p.getOpType! y.raw) &&
+      decide (p.getProperties! x.raw code = p.getProperties! y.raw code) &&
+      p.getOperands! x.raw == p.getOperands! y.raw &&
+      p.getResultTypes! x.raw == p.getResultTypes! y.raw
+  | _, _ => false
+
 open Veir.Puddle.Frontend
 
 def matchLbu := matcher do
@@ -119,6 +132,11 @@ def checkRules : Option Unit := do
   if h : first.InBounds ctx.raw then
     let rw : PatternRewriter OpCode := ⟨ctx, true, default⟩
     guard (((ScopedProgramTest.rebuild true).compile.run rw first h).isNone)
+    guard (((ScopedProgramTest.rebuild true).compile.runInPlace rw first h).isNone)
+    let reused ← (ScopedProgramTest.rebuild false).compile.runInPlace rw first h
+    guard (reused.hasDoneAction && mod.body! reused.ctx.raw == first)
+    guard (reused.ctx.raw.nextID == ctx.raw.nextID)
+    guard ((first.getProperties! reused.ctx.raw (OpCode.riscv .li)).value == 5000)
     let rebuilt ← (ScopedProgramTest.rebuild false).compile.run rw first h
     let copy := mod.body! rebuilt.ctx.raw
     guard (rebuilt.hasDoneAction && copy != first && copy.getOperands! rebuilt.ctx.raw == #[])

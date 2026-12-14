@@ -9,7 +9,7 @@ import Veir.Interfaces.ControlFlowInterfaces
 import Veir.Passes.Matching
 import Veir.Passes.Canonicalize.UniqueConstants
 import Veir.PatternRewriter.Puddle.Builders
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.Execution.Rewrite
 
 namespace Veir
 

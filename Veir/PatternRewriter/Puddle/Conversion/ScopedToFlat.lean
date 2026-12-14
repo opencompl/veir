@@ -125,6 +125,8 @@ def structural {I : Type} [HasOpInfo I] : MatchDecl I → Bool
   | .operation .. | .value .. | .type .. => true
   | _ => false
 
+def deferred {I : Type} [HasOpInfo I] (d : MatchDecl I) : Bool := !structural d
+
 def MatchPhase.isStructural : MatchPhase → Bool
   | .structural => true
   | .deferred => false

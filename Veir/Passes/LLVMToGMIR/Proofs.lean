@@ -2,8 +2,6 @@ module
 
 import all Veir.Passes.LLVMToGMIR
 import all Veir.IR.Attribute
-import Veir.Passes.LLVMToGMIR.Simp
-import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.GlobalOpInfo
 import all Veir.Interpreter.CTreeInterpreter
 import all Veir.Dialects.GMIR.OpInfo
@@ -13,13 +11,19 @@ import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Data.Pointer.Basic
 import all Veir.Interpreter.Memory
 import all Veir.Dialects.Builtin.Interpreter
-import all Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.Data.LLVM.Byte.Lemmas
 import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.GMIR.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
+import Veir.PatternRewriter.Puddle.Tactic.Prepare
+import all Veir.PatternRewriter.Puddle.Frontend.Builders
+import all Veir.PatternRewriter.Puddle.IR.Scoped.Basic
+import all Veir.PatternRewriter.Puddle.Conversion.ScopedToFlat
+import all Veir.PatternRewriter.Puddle.Validity
+import all Veir.PatternRewriter.Puddle.Definitions
+import all Veir.OpCode
 meta import Veir.Meta.Tactic.SymSimp
 
 open Veir.Data.GMIR
@@ -33,8 +37,8 @@ not proven. The other steps of the pass (switches, branches, overflow intrinsics
 indices) are not Puddle patterns and are not covered here.
 
 Most proofs are one call to a single tactic, `proveToGMIRValid`:
-1. the pattern unfolds by `simp only [llvm_to_gmir_pattern]`,
-2. `simpPuddleValid` discharges the structural obligations,
+1. `Scoped.Pattern.valid` separates the semantic and static obligations of the registered rule,
+2. `prepare_scoped` and `puddle_match` expose its semantic obligation,
 3. `sym => simp toGMIRSym` unfolds the semantics, and turns the matched types and values into
    integers and pointers at symbolic widths,
 4. `finish`, the `grind` of `sym`, splits the width checks of the interpreters and closes the goal
@@ -45,7 +49,7 @@ The semantic step runs on `Sym.simp`, with the lemmas listed in the `toGMIRSym` 
 
 namespace Veir.LLVMToGMIR.CTreeProofs
 
-open Puddle
+open Puddle Puddle.Scoped
 open Puddle.CTree
 open _root_.CTree
 
@@ -68,12 +72,19 @@ theorem forall_isIntegerOrPointer_iff (P : TypeAttr → Prop) :
     · exact hi _
     · exact hp _
 
-/- The patterns of the pass, tagged here so that the pass itself is unchanged. -/
-attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
-  lowerBinop lowerUnop lowerThreeWayCmp lowerFunnelShift lowerSelect lowerIntegerCast
-  lowerLoad_pattern lowerIntegerConstant lowerZero lowerPoison lowerUndef lowerAddressof
-  lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison lowerByteIntBitcast
-  lowerByteTrunc
+/-- State validity on the same closed pattern that the pass indexes. -/
+abbrev Valid (p : PatternDef) := Puddle.CTree.Pattern.Valid p.lower
+
+/-- Run the semantic proof before the kernel check. The latter creates an auxiliary
+lemma synchronously, so doing it first serializes the independent semantic proofs. -/
+macro "proveLowering" " => " seq:tacticSeq : tactic => `(tactic| (
+  unfold Valid PatternDef.lower
+  refine Scoped.Pattern.valid _ ?_ ?_
+  · prepare_scoped
+    simp only [puddle_match, true_implies, decide_eq_true_eq,
+      IntegerType.forall_bitwidth_eq_implies_iff]
+    ($seq:tacticSeq)
+  · decide +kernel))
 
 attribute [local grind →]
   IsFromVerifiedOp.llvm_icmp_resultType
@@ -119,174 +130,167 @@ register_sym_simp toGMIRSym where
 /-- Reduce the validity of a pattern to a goal over the values of the matched operations, and
 continue with `seq` on that goal. -/
 macro "simpToGMIRValid" " => " seq:tacticSeq : tactic => `(tactic| (
-  simp only [llvm_to_gmir_pattern]
-  simpPuddleValid
-  sym =>
-    simp $(Lean.mkIdent `toGMIRSym)
-    tactic => $seq))
+  proveLowering =>
+    sym =>
+      simp $(Lean.mkIdent `toGMIRSym)
+      tactic => $seq))
 
 macro "proveToGMIRValid" : tactic => `(tactic| (
-  simp only [llvm_to_gmir_pattern]
-  simpPuddleValid
-  sym =>
-    simp $(Lean.mkIdent `toGMIRSym)
-    all_goals finish))
+  proveLowering =>
+    sym =>
+      simp $(Lean.mkIdent `toGMIRSym)
+      all_goals finish))
 
 /-! ## Integers and pointers -/
 
-theorem add_valid : Puddle.CTree.Pattern.Valid (lowerBinop .add .g_add) := by
+theorem add_valid : Valid g_add := by
   proveToGMIRValid
 
-theorem sub_valid : Puddle.CTree.Pattern.Valid (lowerBinop .sub .g_sub) := by
+theorem sub_valid : Valid g_sub := by
   proveToGMIRValid
 
-theorem icmp_valid : Puddle.CTree.Pattern.Valid (lowerBinop .icmp .g_icmp) := by
+theorem icmp_valid : Valid g_icmp := by
   proveToGMIRValid
 
-theorem select_valid : Puddle.CTree.Pattern.Valid lowerSelect := by
+theorem select_valid : Valid g_select := by
   proveToGMIRValid
 
-theorem sext_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .sext .g_sext) := by
+theorem sext_valid : Valid g_sext := by
   proveToGMIRValid
 
-theorem zext_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .zext .g_zext) := by
+theorem zext_valid : Valid g_zext := by
   proveToGMIRValid
 
-theorem trunc_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .trunc .g_trunc) := by
+theorem trunc_valid : Valid g_trunc := by
   proveToGMIRValid
 
-theorem and_valid : Puddle.CTree.Pattern.Valid (lowerBinop .and .g_and) := by
+theorem and_valid : Valid g_and := by
   proveToGMIRValid
 
-theorem or_valid : Puddle.CTree.Pattern.Valid (lowerBinop .or .g_or) := by
+theorem or_valid : Valid g_or := by
   proveToGMIRValid
 
-theorem xor_valid : Puddle.CTree.Pattern.Valid (lowerBinop .xor .g_xor) := by
+theorem xor_valid : Valid g_xor := by
   proveToGMIRValid
 
-theorem shl_valid : Puddle.CTree.Pattern.Valid (lowerBinop .shl .g_shl) := by
+theorem shl_valid : Valid g_shl := by
   proveToGMIRValid
 
-theorem lshr_valid : Puddle.CTree.Pattern.Valid (lowerBinop .lshr .g_lshr) := by
+theorem lshr_valid : Valid g_lshr := by
   proveToGMIRValid
 
-theorem ashr_valid : Puddle.CTree.Pattern.Valid (lowerBinop .ashr .g_ashr) := by
+theorem ashr_valid : Valid g_ashr := by
   proveToGMIRValid
 
-theorem mul_valid : Puddle.CTree.Pattern.Valid (lowerBinop .mul .g_mul) := by
+theorem mul_valid : Valid g_mul := by
   proveToGMIRValid
 
-theorem sdiv_valid : Puddle.CTree.Pattern.Valid (lowerBinop .sdiv .g_sdiv) := by
+theorem sdiv_valid : Valid g_sdiv := by
   proveToGMIRValid
 
-theorem udiv_valid : Puddle.CTree.Pattern.Valid (lowerBinop .udiv .g_udiv) := by
+theorem udiv_valid : Valid g_udiv := by
   proveToGMIRValid
 
-theorem srem_valid : Puddle.CTree.Pattern.Valid (lowerBinop .srem .g_srem) := by
+theorem srem_valid : Valid g_srem := by
   proveToGMIRValid
 
-theorem urem_valid : Puddle.CTree.Pattern.Valid (lowerBinop .urem .g_urem) := by
+theorem urem_valid : Valid g_urem := by
   proveToGMIRValid
 
-theorem smulh_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smulh .g_smulh) := by
+theorem smulh_valid : Valid g_smulh := by
   proveToGMIRValid
 
-theorem umulh_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umulh .g_umulh) := by
+theorem umulh_valid : Valid g_umulh := by
   proveToGMIRValid
 
-theorem bswap_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__bswap .g_bswap id) := by
+theorem bswap_valid : Valid g_bswap := by
   proveToGMIRValid
 
-theorem bitreverse_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnop .intr__bitreverse .g_bitreverse id) := by
+theorem bitreverse_valid : Valid g_bitreverse := by
   proveToGMIRValid
 
-theorem smax_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smax .g_smax) := by
+theorem smax_valid : Valid g_smax := by
   proveToGMIRValid
 
-theorem smin_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smin .g_smin) := by
+theorem smin_valid : Valid g_smin := by
   proveToGMIRValid
 
-theorem umax_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umax .g_umax) := by
+theorem umax_valid : Valid g_umax := by
   proveToGMIRValid
 
-theorem umin_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umin .g_umin) := by
+theorem umin_valid : Valid g_umin := by
   proveToGMIRValid
 
-theorem scmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__scmp .g_scmp) := by
+theorem scmp_valid : Valid g_scmp := by
   proveToGMIRValid
 
-theorem ucmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__ucmp .g_ucmp) := by
+theorem ucmp_valid : Valid g_ucmp := by
   proveToGMIRValid
 
-theorem abs_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__abs .g_abs fun _ => ()) := by
+theorem abs_valid : Valid g_abs := by
   proveToGMIRValid
 
-theorem fshl_valid : Puddle.CTree.Pattern.Valid (lowerFunnelShift .intr__fshl .g_fshl) := by
+theorem fshl_valid : Valid g_fshl := by
   proveToGMIRValid
 
-theorem fshr_valid : Puddle.CTree.Pattern.Valid (lowerFunnelShift .intr__fshr .g_fshr) := by
+theorem fshr_valid : Valid g_fshr := by
   proveToGMIRValid
 
-theorem saddsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__sadd__sat .g_saddsat) := by
+theorem saddsat_valid : Valid g_saddsat := by
   proveToGMIRValid
 
-theorem uaddsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__uadd__sat .g_uaddsat) := by
+theorem uaddsat_valid : Valid g_uaddsat := by
   proveToGMIRValid
 
-theorem ssubsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__ssub__sat .g_ssubsat) := by
+theorem ssubsat_valid : Valid g_ssubsat := by
   proveToGMIRValid
 
-theorem usubsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__usub__sat .g_usubsat) := by
+theorem usubsat_valid : Valid g_usubsat := by
   proveToGMIRValid
 
-theorem sshlsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__sshl__sat .g_sshlsat) := by
+theorem sshlsat_valid : Valid g_sshlsat := by
   proveToGMIRValid
 
-theorem ushlsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__ushl__sat .g_ushlsat) := by
+theorem ushlsat_valid : Valid g_ushlsat := by
   proveToGMIRValid
 
-theorem ctlz_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctlz .g_ctlz (fun _ => ()) (!·.is_zero_poison)) := by
+theorem ctlz_valid : Valid g_ctlz := by
   proveToGMIRValid
 
-theorem cttz_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnop .intr__cttz .g_cttz (fun _ => ()) (!·.is_zero_poison)) := by
+theorem cttz_valid : Valid g_cttz := by
   proveToGMIRValid
 
-theorem ctlz_zero_poison_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctlz .g_ctlz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
+theorem ctlz_zero_poison_valid : Valid g_ctlz_zero_poison := by
   proveToGMIRValid
 
-theorem cttz_zero_poison_valid :
-    Puddle.CTree.Pattern.Valid (lowerUnop .intr__cttz .g_cttz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
+theorem cttz_zero_poison_valid : Valid g_cttz_zero_poison := by
   proveToGMIRValid
 
-theorem ctpop_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctpop .g_ctpop id) := by
+theorem ctpop_valid : Valid g_ctpop := by
   proveToGMIRValid
 
-theorem poison_valid : Puddle.CTree.Pattern.Valid lowerPoison := by
+theorem poison_valid : Valid g_poison := by
   proveToGMIRValid
 
 /-- Valid vacuously: `llvm.mlir.undef` has no semantics in the interpreter. -/
-theorem undef_valid : Puddle.CTree.Pattern.Valid lowerUndef := by
+theorem undef_valid : Valid g_undef := by
   proveToGMIRValid
 
-theorem ptrtoint_valid : Puddle.CTree.Pattern.Valid lowerPtrToInt := by
+theorem ptrtoint_valid : Valid g_ptrtoint := by
   proveToGMIRValid
 
-theorem inttoptr_valid : Puddle.CTree.Pattern.Valid lowerIntToPtr := by
+theorem inttoptr_valid : Valid g_inttoptr := by
   proveToGMIRValid
 
-theorem addressof_valid : Puddle.CTree.Pattern.Valid lowerAddressof := by
+theorem addressof_valid : Valid g_global_value := by
   proveToGMIRValid
 
-theorem constant_valid : Puddle.CTree.Pattern.Valid lowerIntegerConstant := by
+theorem constant_valid : Valid g_constant := by
   simpToGMIRValid =>
     intro a property _ _ memory
     cases h : property.value <;> simp_all [puddle]
 
-theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
+theorem zero_valid : Valid g_zero := by
   simpToGMIRValid =>
     rintro ⟨type, _⟩ hguard property _ memory
     cases type
@@ -295,7 +299,7 @@ theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
     · simp [puddle, Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
         IntegerAttr.ofInt, IntegerAttr.normalizeValue]
 
-theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
+theorem freeze_valid : Valid g_freeze := by
   simpToGMIRValid =>
     intro a value _ _ memory
     cases value
@@ -325,13 +329,13 @@ cast of the byte to an integer is poison and the `bitcast` is not.
 
 The shifts of a byte (`lowerByteShift`) are not proven. -/
 
-theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
+theorem byte_poison_valid : Valid g_bytePoison := by
   simpToGMIRValid =>
     intros
     simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
       ControlFlowAction.optionIsRefinedBy]
 
-theorem byte_trunc_valid : Puddle.CTree.Pattern.Valid lowerByteTrunc := by
+theorem byte_trunc_valid : Valid g_truncByte := by
   simpToGMIRValid =>
     intro a a' value _ _ memory
     split
@@ -351,7 +355,7 @@ theorem byte_trunc_valid : Puddle.CTree.Pattern.Valid lowerByteTrunc := by
         exact Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith hlt value bits
     all_goals trivial
 
-theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
+theorem byte_int_bitcast_valid : Valid byteIntBitcast := by
   simpToGMIRValid =>
     rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ hcast memory
     simp only [isByteIntBitcast] at hcast
@@ -371,8 +375,7 @@ theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast 
         -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
     · simp at hcast
 
-theorem round_trip_valid :
-    Puddle.CTree.Pattern.Valid (reconcilePairingCast isIntToByteRoundTrip) := by
+theorem round_trip_valid : Valid intToByteRoundTrip := by
   simpToGMIRValid =>
     rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ value' x x' hcast _ _ i hi b hb hw hpos memory
     dsimp only at hi hb
@@ -409,22 +412,21 @@ theorem g_load_eq_ok_of_load_eq_ok {type : TypeAttr} {props : LoadProperties}
       rwa [hal] at hok
     · simp [hal] at hok
 
-theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
-  simp only [llvm_to_gmir_pattern]
-  simpPuddleValid
-  intro _ type value _ props _ hsome mem
-  simp only [TypeAttr.of_typeAttr] at hsome ⊢
-  obtain ⟨mmo, hmmo⟩ := Option.isSome_iff_exists.mp hsome
-  cases value
-  case addr a =>
-    simp only [hmmo, CTree.interpretOp', Llvm.interpretOpCTree, Sim.monadLift_right_iff,
-      GMIR.interpretOpCTree_g_load_of_size_eq _ _ _ _ _ (loadMemOperand?_size hmmo)]
-    split
-    next r hok =>
-      rw [g_load_eq_ok_of_load_eq_ok hmmo _ _ _ mem hok]
-      obtain ⟨_, _, _, _, _, rfl⟩ := Llvm.interpretOp'_load_eq_ok_iff.mp hok
-      simp [puddle]
-    all_goals simp
-  all_goals simp [puddle, hmmo]
+theorem load_valid : Valid g_load := by
+  proveLowering =>
+    intro _ type value _ props _ hsome mem
+    simp only [TypeAttr.of_typeAttr] at hsome ⊢
+    obtain ⟨mmo, hmmo⟩ := Option.isSome_iff_exists.mp hsome
+    cases value
+    case addr a =>
+      simp only [hmmo, CTree.interpretOp', Llvm.interpretOpCTree, Sim.monadLift_right_iff,
+        GMIR.interpretOpCTree_g_load_of_size_eq _ _ _ _ _ (loadMemOperand?_size hmmo)]
+      split
+      next r hok =>
+        rw [g_load_eq_ok_of_load_eq_ok hmmo _ _ _ mem hok]
+        obtain ⟨_, _, _, _, _, rfl⟩ := Llvm.interpretOp'_load_eq_ok_iff.mp hok
+        simp [puddle]
+      all_goals simp
+    all_goals simp [puddle, hmmo]
 
 end Veir.LLVMToGMIR.CTreeProofs

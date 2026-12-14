@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Measure complete validity proofs for ordinary Puddle and scoped rules.
+
+Each group binds a matched li zero, a type and a value. A variadic test.test
+root uses every binding and the replacement rebuilds it with the same inputs.
+This stresses live references as well as regrouping. With --chain each group
+adds the matched zero to the previous result, and the root only reads the
+last result. The optional structural control uses the same graph with a property
+filter and no inspections.
+
+Lean #time with asynchronous elaboration disabled includes kernel checking.
+Use --frontend Ordinary for Pattern.Builder and simpPuddleValid. By default its
+helper unfolds, while Monadic uses the default matcher relations.
+--inline writes out the li matcher. --block-size N groups N independent matches
+behind one exact relation. The copy proof never has to open that relation.
+With --dag, one opaque helper returns just the last value of a shared DAG.
+Each size counts diamonds of add, xor and or after one li. Combine with --inline
+to expand the same DAG instead. Helper definition times are separate.
+Imported helpers are excluded. A block needs no custom lemma and its definition is timed separately.
+The generated files raise recursion, heartbeat and simp step limits for large trials.
+"""
+
+import argparse
+from pathlib import Path
+import re
+from statistics import median
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parent.parent
+PRELUDE = """import UnitTest.Puddle.Frontend.Matchers
+
+open Veir Veir.Puddle Veir.Puddle.Scoped
+open ScopedMatchers
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 8000
+attribute [local irreducible] matchZero ScopedFrontends.Do.matchLi
+attribute [local puddle] OperationResult.isRefinedBy Veir.interpretOp' Veir.CTree.interpretOp'
+  Puddle.CTree.CanInterpretTo Riscv.interpretOp' Riscv.interpretOpCTree RuntimeValue.isRefinedBy
+"""
+
+
+def bundle(items):
+    """A balanced pair of results and the projection path for each leaf."""
+    if len(items) == 1:
+        return items[0], ".value", [""]
+    n = len(items) // 2
+    a, ta, xs = bundle(items[:n])
+    b, tb, ys = bundle(items[n:])
+    return (f"({a}.pair {b})", f"(.pair {ta} {tb})",
+            [".fst" + x for x in xs] + [".snd" + y for y in ys])
+
+
+def block_helper(n):
+    leaves = [v for i in range(n) for v in (f"z{i}", f"x{i}")]
+    expr, shape, paths = bundle(leaves)
+    groups = "\n".join(f"""  let z{i} ← useMatcher (matchZero false)
+  let t{i} ← typeOf RegisterType
+  let x{i} ← value t{i}""" for i in range(n))
+    return f"""
+#eval IO.println "block={n}"
+#time open Veir.Puddle.Frontend in
+def block{n} : Matcher .unit {shape} := matcher do
+{groups}
+  return {expr}
+
+attribute [local irreducible] block{n}
+""", paths
+
+
+def grouped(count, width, paths):
+    groups = [f"  let b{i} ← useMatcher block{width}" for i in range(count // width)]
+    inputs = ", ".join(f"b{i}{path}" for i in range(len(groups)) for path in paths)
+    return scoped_rule(count, groups, inputs, False)
+
+
+def dag_trial(n, inline):
+    """The same single-export diamond graph as BenchScoped.Dag."""
+    body = ["  let leaf ← operation (.riscv .li) [] [← typeOf RegisterType] (fun p => p.value == 42)",
+            "  let v0 := leaf.res 0"]
+    for i in range(n):
+        body.extend([
+            f"  let a{i} ← operation (.riscv .add) [v{i}, v0] [← typeOf RegisterType]",
+            f"  let b{i} ← operation (.riscv .xor) [v{i}, v0] [← typeOf RegisterType]",
+            f"  let y{i} ← operation (.riscv .or) [a{i}.res 0, b{i}.res 0] [← typeOf RegisterType]",
+            f"  let v{i+1} := y{i}.res 0"])
+    if inline:
+        return scoped_rule(n, body, f"v{n}", True)
+    bindings = "\n".join(body)
+    helper = f"""
+#eval IO.println "helper={n}"
+#time open Veir.Puddle.Frontend in
+def dag{n} : Matcher .unit .value := matcher do
+{bindings}
+  return v{n}
+
+attribute [local irreducible] dag{n}
+"""
+    return helper + scoped_rule(n, [f"  let v ← useMatcher dag{n}"], "v", True)
+
+
+def trial(count, structural, chain=False, inline=False):
+    action = "useMatcher (matchZero false)"
+    result = ""
+    if structural and not inline:
+        action = "ScopedFrontends.Do.matchLi (fun p => p.value == 0)"
+        action = f"useGraph ({action})"
+        result = ".fst"
+    groups = []
+    if chain:
+        groups.extend(["  let t ← typeOf RegisterType", "  let initial ← value t"])
+        previous = "initial"
+    for i in range(count):
+        if inline:
+            test = " (fun p => p.value == 0)" if structural else ""
+            groups.extend([f"  let ty{i} ← typeOf RegisterType",
+                           f"  let li{i} ← operation (.riscv .li) [] [ty{i}]{test}"])
+            if not structural:
+                groups.extend([f"  inspectOperation (O := Unit) li{i}.op (inspectLi false)",
+                               f"  matchNative li{i}.properties (fun p => p.value == 0)"])
+            groups.append(f"  let z{i} := li{i}.res 0")
+        else:
+            groups.append(f"  let z{i} ← {action}")
+        groups.append(f"  let t{i} ← typeOf RegisterType")
+        if chain:
+            groups.append(f"  let sum{i} ← operation (.riscv .add) [{previous}, z{i}{result}] [t{i}]")
+            previous = f"sum{i}.res 0"
+        else:
+            groups.append(f"  let x{i} ← value t{i}")
+    inputs = previous if chain else ", ".join(f"z{i}{result}, x{i}" for i in range(count))
+    return scoped_rule(count, groups, inputs, chain)
+
+
+def scoped_rule(count, groups, inputs, chain):
+    finish = "intros\n  simp [puddle]" if chain else "simp [puddle]"
+    bindings = "\n".join(groups)
+    return f"""
+#eval IO.println "groups={count}"
+#time open Veir.Puddle.Frontend in
+def rule{count} := pattern do
+{bindings}
+  let user := root (.test .test) [{inputs}] []
+  rewriteRoot user do
+    let copy ← createOp (.test .test) [{inputs}] [] user.properties
+    replace []
+
+#time theorem rule{count}_valid : Puddle.CTree.Pattern.Valid rule{count}.lower := by
+  refine rule{count}.rule.valid ?_
+  prepare_scoped
+  simp (config := {{ maxSteps := 1000000 }}) only [puddle_match]
+  {finish}
+"""
+
+
+def ordinary_li(structural, i):
+    test = " (fun p => p.value == 0)" if structural else ""
+    lines = [f"let ty{i} ← MatchProg.type RegisterType",
+             f"let li{i} ← MatchProg.operation (.riscv .li) #[] #[ty{i}]{test}"]
+    if not structural:
+        lines.extend([f"MatchProg.inspectOperation (Outputs := Unit) li{i}.op (inspectLi false)",
+                      f"MatchProg.matchNative li{i}.properties (fun p => p.value == 0)"])
+    return lines
+
+
+def ordinary_helper(structural):
+    bindings = "\n  ".join(ordinary_li(structural, ""))
+    return f"""
+def ordinaryZero : MatchProg.Builder (Handle OpCode .value) := do
+  {bindings}
+  return li.res[0]!
+"""
+
+
+def ordinary(count, structural, chain, inline):
+    groups = []
+    previous = "initial"
+    if chain:
+        groups.extend(["let t ← MatchProg.type RegisterType", "let initial ← MatchProg.value t"])
+    for i in range(count):
+        if inline:
+            groups.extend(ordinary_li(structural, i))
+            groups.append(f"let z{i} := li{i}.res[0]!")
+        else:
+            groups.append(f"let z{i} ← ordinaryZero")
+        groups.append(f"let t{i} ← MatchProg.type RegisterType")
+        if chain:
+            groups.append(f"let sum{i} ← MatchProg.operation (.riscv .add) #[{previous}, z{i}] #[t{i}]")
+            previous = f"sum{i}.res[0]!"
+        else:
+            groups.append(f"let x{i} ← MatchProg.value t{i}")
+    inputs = previous if chain else ", ".join(f"z{i}, x{i}" for i in range(count))
+    bindings = "\n      ".join(groups)
+    helper = "" if inline else " ordinaryZero"
+    return f"""
+#eval IO.println "groups={count}"
+#time def rule{count} : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      {bindings}
+      let xs := #[{inputs}]
+      let user ← MatchProg.root (.test .test) xs #[]
+      return (xs, user.properties))
+    (fun (xs, prop) => CreateProg.operation (.test .test) xs #[] (.inr prop))
+    (fun result => result)
+
+#time theorem rule{count}_valid : Puddle.CTree.Pattern.Valid rule{count} := by
+  unfold rule{count}{helper}
+  simpPuddleValid (maxSteps := 8000000)
+  all_goals simp [puddle]
+"""
+
+
+
+def proof_size(count):
+    # Count shared Lean expressions in each final proof after all timed commands.
+    return f"""
+run_meta do
+  let info ← Lean.getConstInfo ``rule{count}_valid
+  let some proof := info.value? (allowOpaque := true) | throwError "missing theorem proof"
+  Lean.logInfo m!"nodes={count} {{← proof.numObjs}}"
+"""
+
+
+def measure(path, sizes, with_size):
+    result = subprocess.run(["lake", "env", "lean", "-s", "400000", str(path)],
+                            cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    times = re.findall(r"groups=(\d+)\ntime: (\d+)ms\ntime: (\d+)ms", result.stdout)
+    if result.returncode or [int(n) for n, _, _ in times] != sizes:
+        print(result.stdout)
+        result.check_returncode()
+        raise ValueError("unexpected Lean timing output")
+    nodes = dict(re.findall(r"nodes=(\d+) (\d+)", result.stdout))
+    setup = re.search(r"block=\d+\ntime: (\d+)ms", result.stdout)
+    helpers = dict(re.findall(r"helper=(\d+)\ntime: (\d+)ms", result.stdout))
+    if "helper=" in result.stdout and len(helpers) != len(sizes):
+        raise ValueError("missing DAG helper definition time")
+    rows = [(int(d), int(p), int(nodes[n]) if with_size else 0, int(helpers.get(n, 0)))
+            for n, d, p in times]
+    return rows, int(setup[1]) if setup else None
+
+
+def generate(frontend, args):
+    if args.dag:
+        return "", [dag_trial(n, args.inline) for n in args.sizes]
+    if frontend == "Ordinary":
+        helper = "" if args.inline else ordinary_helper(args.structural)
+        return helper, [ordinary(n, args.structural, args.chain, args.inline) for n in args.sizes]
+    if args.block_size:
+        helper, paths = block_helper(args.block_size)
+        return helper, [grouped(n, args.block_size, paths) for n in args.sizes]
+    return "", [trial(n, args.structural, args.chain, args.inline) for n in args.sizes]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--sizes", type=int, nargs="+", default=[1, 2, 4, 8, 16])
+    parser.add_argument("--structural", action="store_true", help="use structural helpers as a control")
+    parser.add_argument("--dag", action="store_true",
+                        help="one shared DAG returning one value, sizes count diamonds")
+    parser.add_argument("--chain", action="store_true", help="only feed the latest result to the next group")
+    parser.add_argument("--frontend", choices=("Monadic", "Ordinary"), default="Monadic", help="measure one frontend")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inline", action="store_true", help="write out the li matcher in every group")
+    mode.add_argument("--block-size", type=int, help="summarize several groups in one opaque Monadic matcher")
+    parser.add_argument("--proof-size", action="store_true",
+                        help="count allocated Expr objects in each checked proof, respecting sharing")
+    args = parser.parse_args()
+    if min(args.runs, *args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes):
+        parser.error("use positive counts and distinct sizes")
+    if args.dag:
+        if args.frontend != "Monadic" or args.chain or args.structural or args.block_size:
+            parser.error("--dag uses the structural Monadic benchmark with one helper or --inline")
+    if args.block_size is not None:
+        if args.structural or args.chain or args.frontend != "Monadic":
+            parser.error("--block-size requires the wide Monadic mixed benchmark")
+        if args.block_size < 1 or any(n % args.block_size for n in args.sizes):
+            parser.error("use a positive block size dividing every trial size")
+    subprocess.run(["lake", "build", "UnitTest.Puddle.Frontend.Matchers"], cwd=ROOT, check=True)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{args.frontend}.lean"
+        helper, trials = generate(args.frontend, args)
+        code = PRELUDE + helper + "".join(trials)
+        if args.proof_size:
+            code = "import Lean.Util.NumObjs\n" + code + "".join(map(proof_size, args.sizes))
+        path.write_text(code)
+        runs, setup = [], []
+        for i in range(args.runs):
+            print(f"Run {i+1}/{args.runs} {path.stem}", flush=True)
+            rows, cost = measure(path, args.sizes, args.proof_size)
+            runs.append(rows)
+            if cost is not None:
+                setup.append(cost)
+    if args.dag:
+        print("Single-result DAG, each group adds three ops to one initial li")
+    else:
+        print("Structural helpers" if args.structural else "Mixed helpers")
+        print("Chain" if args.chain else "All inputs live")
+    if args.block_size:
+        if len(setup) != args.runs:
+            raise ValueError("unexpected block timing output")
+        print(f"Block of {args.block_size}, one-time definition {median(setup):g} ms")
+    elif args.inline:
+        print("Inline matchers")
+    extra = "    helper def" if args.dag and not args.inline else ""
+    print("Median ms     groups    definition    proof" + extra + ("    proof nodes" if args.proof_size else ""))
+    for n, row in zip(args.sizes, zip(*runs)):
+        defs, proofs, nodes, helpers = zip(*row)
+        cost = f"{median(helpers):14g}" if extra else ""
+        size = f"{median(nodes):15,.0f}" if args.proof_size else ""
+        print(f"{args.frontend:12} {n:7} {median(defs):13g} {median(proofs):8g}{cost}{size}")
+
+
+if __name__ == "__main__":
+    main()

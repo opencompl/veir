@@ -60,12 +60,16 @@ Discharge the structural CTree validity obligations, leaving semantic preservati
 `simpPuddleValid (split := [x, y])` runs `cases` on the listed variables when
 checking structural well-formedness. Semantic preservation keeps the choices
 symbolic. By default no variables are split.
+
+Optional simp configuration applies to semantic normalization. For example,
+`simpPuddleValid (maxSteps := 1000000)` permits larger matcher proofs.
 -/
-syntax "simpPuddleValid" (" (" &"split" " := " "[" ident,* "]" ")")? : tactic
+syntax "simpPuddleValid" (atomic(" (" &"split") " := " "[" ident,* "]" ")")?
+  Lean.Parser.Tactic.optConfig : tactic
 
 open Lean Elab Tactic in
 elab_rules : tactic
-| `(tactic| simpPuddleValid $[(split := [$choices:ident,*])]?) => withMainContext do
+| `(tactic| simpPuddleValid $[(split := [$choices:ident,*])]? $cfg:optConfig) => withMainContext do
   unless (← getMainTarget).isAppOf ``Pattern.Valid do
     throwError "expected a CTree pattern validity goal"
   /- Create the tactic to split the listed variables. -/
@@ -88,7 +92,7 @@ elab_rules : tactic
          split the listed variables and prove each case. -/
       $splitChoices <;> open scoped Veir.Puddle.PuddleCbv in cbv
     /- Normalize semantic plumbing while keeping operation denotations opaque. -/
-    simp only [Pattern.PreservesSemantics, MatchProg.Models,
+    simp $cfg:optConfig only [Pattern.PreservesSemantics, MatchProg.Models,
       Veir.Puddle.MatchProg.bindingDecls, List.partition_eq_filter_filter,
       MatchProg.ModelsDecls, MatchDecl.Models, MatchProg.rootSemantics,
       CreateProg.semantics, CreateProg.semanticsDecls, CreateDecl.semantics,

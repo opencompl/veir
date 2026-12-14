@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Measure specialized compilation and full rewrite time, excluding input parsing.
+Use benchmark-scoped-matchers to measure Lean definition and proof time.
+"""
+
+import argparse
+import subprocess
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dag", action="store_true", help="compare inline and helper diamond graphs")
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as lakefile:
+        lakefile.write((ROOT / "lakefile.toml").read_text())
+        lakefile.write("""
+[[lean_exe]]
+name = "bench-scoped"
+root = "BenchScoped"
+srcDir = "Tools"
+""")
+        lakefile.flush()
+        subprocess.run(["lake", "-f", lakefile.name, "build", "bench-scoped"], cwd=ROOT, check=True)
+    for _ in range(args.runs):
+        flags = ["--dag"] if args.dag else []
+        subprocess.run([".lake/build/bin/bench-scoped", *flags], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,8 @@ public import Veir.PatternRewriter.Puddle.Execution
 
 import all Veir.PatternRewriter.Puddle.Conversion.ScopedToFlat
 import all Veir.PatternRewriter.Puddle.Execution
+import all Veir.PatternRewriter.Puddle.Execution.Build
+import all Veir.PatternRewriter.Puddle.Execution.Projections
 import all Veir.PatternRewriter.Basic
 import all Veir.IR.Basic
 import all Veir.IR.OpCode
@@ -18,49 +20,6 @@ is then a constant-time indexed read, even across a large helper.
 The proof relates each location directly to the corresponding binding in
 the reference assignment. No assignment array is built at run time.
 -/
-
-namespace Veir.Puddle.Assignment
-
-variable {I : Type} [HasOpInfo I] {k : HandleType I}
-
-def lookup (a : Assignment I) (i : Nat) := a.bindings[i]?.join
-
-theorem bind_spec (a : Assignment I) (h : Handle I k) (b : Binding I) :
-    match lookup a h.id with
-    | some old => a.bind h b = if old = b then some a else none
-    | none => ∃ a', a.bind h b = some a' ∧
-        ∀ i, lookup a' i = if i = h.id then some b else lookup a i := by
-  unfold lookup Assignment.bind
-  by_cases hi : h.id < a.bindings.size
-  · rw [dite_eq_left hi]
-    rw [Array.getElem?_eq_getElem hi]
-    cases a.bindings[h.id] <;> simp
-    intro i
-    by_cases e : i = h.id
-    · subst i; simp [hi]
-    · simp [e, Ne.symm e]
-  · rw [dite_eq_right hi, Array.getElem?_eq_none (Nat.le_of_not_lt hi)]
-    simp only [Option.join_none, Option.some.injEq, exists_eq_left']
-    intro i
-    simp only [Array.getElem?_push, Array.getElem?_append, Array.getElem?_replicate,
-      Array.size_append, Array.size_replicate]
-    by_cases lt : i < a.bindings.size
-    · rw [ite_eq_right (by omega), ite_eq_left lt, ite_eq_right (by omega)]
-    · rw [Array.getElem?_eq_none (Nat.le_of_not_lt lt), ite_eq_right lt]
-      split <;> split <;> first | rfl | omega | (split <;> first | rfl | omega)
-
-theorem badLength (a : Assignment I) (hs : List (Handle I .value)) (vs : List ValuePtr)
-    (h : vs.length ≠ hs.length) : a.bindValues hs vs = none := by
-  induction hs generalizing a vs with
-  | nil => cases vs <;> simp_all [Assignment.bindValues]
-  | cons b bs ih =>
-    cases vs with
-    | nil => rfl
-    | cons v vs =>
-      simp only [Assignment.bindValues]
-      cases a.bindValue b v <;> simp [ih _ vs (by simpa using h)]
-
-end Veir.Puddle.Assignment
 
 namespace Veir.Puddle.Scoped
 
@@ -767,6 +726,8 @@ theorem root_ok (ctx : Context) (o : OperationPtr) (n : Nat)
 
 end Execution
 
+public section
+
 /-- A compiled matcher and the creation program consuming its private captures. -/
 structure Executable where
   code : OpCode
@@ -787,6 +748,8 @@ def Executable.interpret (e : Executable) : LocalRewritePattern OpCode := fun ct
   let some env := e.matchRoot ctx.raw op | return (ctx, none)
   let (ctx, ops, vs) ← e.rewrite ctx env
   return (ctx, some (ops, vs))
+
+end
 
 /-- The cyclic SSA guard is a range check on a producer's result number.
 Preserve it even on unreachable code. -/
@@ -894,8 +857,7 @@ theorem Executable.run_eq (e : Executable) :
 
 namespace Execution
 
-/-- Proof view of the reference pattern. Keep the graph separate so that
-`root_ok` can be applied before reasoning about checks and creation. -/
+/-- Lowered declarations for raw Puddle patterns and shared matching. -/
 structure Recipe where
   code : OpCode
   inputs : Array (Handle OpCode .value)
@@ -907,6 +869,7 @@ structure Recipe where
   arity : results.size = types.size
   graph : List (MatchDecl OpCode)
   checks : List (MatchDecl OpCode)
+  checks_ok : checks.all deferred = true
   handles : Nat
   creation : CreateProg OpCode Unit
   replacement : Replacement OpCode
@@ -922,7 +885,10 @@ def recipe (r : Pattern Γ Δ) : Recipe :=
     r.root.propPred, ⟨x.next+1⟩, ⟨x.next⟩,
     (flatten r.root.resultTypes.length (fresh (x.next+2) r.root.resultTypes.length)).toArray,
     by simp only [List.size_toArray, List.length_map]; exact fresh_length _ _,
-    x.decls.reverse, y.decls,
+    x.decls.reverse, y.decls, by
+      apply List.all_eq_true.mpr
+      intro d hd
+      exact congrArg Bool.not (r.checks.lower_phase _ _ d hd),
     y.next, ⟨z.decls, z.next, ()⟩,
     ⟨(flatten r.root.resultTypes.length z.out).toArray⟩⟩
 
@@ -931,6 +897,26 @@ def Recipe.pattern (r : Recipe) : Puddle.Pattern OpCode :=
     (r.graph ++ r.checks), r.handles, ()⟩, Unit, r.creation, r.replacement⟩
 
 def Recipe.prefix (r : Recipe) := plan r.code r.inputs r.types r.prop r.root r.results r.graph
+
+def Entry.project : Entry → Projections.Entry OpCode Captures
+  | .op i => .op (.base fun x => x.2[i]!.1)
+  | .property c i => .property c (.base fun x => x.2[i]!.1.getProperties! x.1 c)
+  | .value s => .value (.base fun x => s.read x.2)
+  | .type s => .type (.base fun x => s.read x.1 x.2)
+
+def Plan.table (p : Plan) : Projections.Table OpCode Captures :=
+  fun i => p.origins[i]?.map Entry.project
+
+theorem Plan.Agrees.table {p : Plan} {x : Captures} {a : Env} (ok : p.Agrees x a) :
+    Projections.Agrees p.table x a := by
+  intro i
+  rw [← ok i]
+  unfold Plan.table
+  cases p.origins[i]? with
+  | none => rfl
+  | some e => cases e <;> rfl
+
+@[inline] def Recipe.post (r : Recipe) := Projections.walk r.prefix.table .fst r.checks
 
 -- Borrow the entire spine so the inlined interpreter can read each step
 -- without retaining and releasing its fields. Only the captures are mutable.
@@ -948,6 +934,54 @@ theorem runSteps_eq (steps : List Step) (ctx : Context) (seed : Matches) :
   | nil => rfl
   | cons s ss ih => simp only [walkSteps, List.foldlM_cons, ih]
 
+/-- The raw compiler uses the array specification in its proofs. -/
+def compileSteps (steps : List Step) : Context → Matches → Option Matches :=
+  visit steps.toArray
+
+@[local csimp] theorem compileSteps_eq : compileSteps = runSteps := by
+  funext steps ctx seed
+  exact (runSteps_eq steps ctx seed).symm
+
+/-- Keep the optimized instructions available for multi-rule discrimination
+without lowering the same graph twice. -/
+@[inline] def Recipe.compileWithSteps (r : Recipe)
+    (prepare : ∀ {σ : Type}, Projections.Table OpCode σ → Replacement OpCode →
+      List (CreateDecl OpCode) → Projections.Build OpCode σ := @prepareBuild) : Executable × List Step :=
+  let plan := r.prefix
+  let instructions := optimize plan.steps.toList 1
+  let run := compileSteps instructions
+  let count := plan.count
+  let post := r.post
+  let build := prepare post.table r.replacement r.creation.decls
+  let test := r.test
+  let n := r.types.size
+  let m := r.inputs.size
+  (⟨r.code, post.Output, (fun ctx o data h => do
+    guard (data.results.size == n && data.operands.size == m && test (h ▸ data.properties))
+    let ops ← run ctx (start o data count)
+    post.run (ctx, ops)), build.apply⟩, instructions)
+
+-- Only switch the single-rule compiler. The multi-rule benchmarks use
+-- compileWithSteps directly and select their creation strategy separately.
+@[local csimp] private theorem prepareBuild_precompiled :
+    @prepareBuild = @Optimized.Creation.prepareBuild :=
+  Optimized.Creation.prepareBuild_eq_reference.symm
+
+def Recipe.compile (r : Recipe) : Executable := (r.compileWithSteps @prepareBuild).1
+
+theorem Correct.post (ok : Correct p ctx seed res) (checks : List (MatchDecl OpCode))
+    (hd : checks.all deferred = true) :
+    let w := Projections.walk p.table .fst checks
+    Projections.Related w.table ((visit p.steps ctx seed).bind fun ops => w.run (ctx, ops))
+      (res.bind (MatchProg.runDecls checks ctx)) := by
+  obtain ⟨ops, hw⟩ := ok
+  cases res with
+  | none => simp only [Works] at hw; simp only [hw, Option.bind_none]; exact .miss
+  | some a =>
+    obtain ⟨run, _, stable⟩ := hw
+    simp only [run, Option.bind_some]
+    exact stable.now.table.walk .fst checks hd
+
 theorem visit_optimize (ctx : Context) (o : OperationPtr) (data : Veir.Operation OpCode) (count : Nat)
     (steps : Array Step) :
     visit (optimize steps.toList 1).toArray ctx (start o data count) =
@@ -956,10 +990,58 @@ theorem visit_optimize (ctx : Context) (o : OperationPtr) (data : Veir.Operation
   simpa only [start, Array.size_push, Array.emptyWithCapacity_eq, Array.size_empty] using
     optimize_eq ctx (start o data count) steps.toList
 
+theorem Recipe.match_ok (r : Recipe) (hg : r.graph.all structural = true)
+    (ctx : Context) (o : OperationPtr) :
+    Projections.Related r.post.table (r.compile.matchRoot ctx o) (r.pattern.matcher.run ctx o) := by
+  have h := root_ok ctx o r.handles r.code r.inputs r.types r.test r.prop r.root r.results
+    r.arity r.graph hg
+  simp only [Executable.matchRoot, compile, compileWithSteps, compileSteps, pattern, MatchProg.run, OperationPtr.getOpType!]
+  by_cases code : (o.get! ctx).opType = r.code
+  · simp only [code, ↓reduceDIte, guard, ↓reduceIte, Option.pure_def, Option.bind_eq_bind, Option.bind_some]
+    simp only [accepts, code, ↓reduceDIte] at h
+    split at h
+    next pass =>
+      have ok := h.post r.checks r.checks_ok
+      simpa only [pass, ↓reduceIte, Option.bind_some, Option.pure_def, post, Recipe.prefix,
+        visit_optimize, MatchProg.runDecls, run_append, Option.bind_eq_bind, Option.bind_assoc] using ok
+    next fail =>
+      simp only [fail, failure]
+      rw [← List.cons_append]
+      simp only [run_append, ← Option.bind_assoc, h, Option.bind_none]
+      exact .miss
+  · simp [guard, code, failure]
+    exact .miss
+
+theorem Recipe.interpret_eq (r : Recipe) (hg : r.graph.all structural = true) :
+    r.compile.interpret = r.pattern.interpret := by
+  funext ctx o
+  have h := r.match_ok hg ctx.raw o
+  simp only [Executable.interpret, Puddle.Pattern.interpret]
+  generalize r.compile.matchRoot ctx.raw o = m, r.pattern.matcher.run ctx.raw o = n at h ⊢
+  cases h with
+  | miss => rfl
+  | hit x a ok =>
+    simp only [Recipe.compile, Recipe.compileWithSteps, Projections.Build.apply, Recipe.pattern, CreateProg.run]
+    erw [prepareBuild_eq ok ctx r.replacement r.creation.decls]
+    cases CreateProg.runDecls r.creation.decls ctx a with
+    | none => rfl
+    | some v =>
+      obtain ⟨ctx', ops, b⟩ := v
+      simp only [Option.bind_some, Projections.replace, Option.bind_eq_bind]
+      cases b.getValues r.replacement.values <;> rfl
+
 private theorem graph_structural (r : Pattern Γ Δ) :
     (recipe r).graph.all structural = true := by
   simp only [recipe, List.all_reverse]
   exact List.all_eq_true.mpr (r.graph.lower_phase () 0)
+
+theorem interpret_eq_lower (r : Pattern Γ Δ) :
+    (recipe r).compile.interpret = r.lower.interpret :=
+  (recipe r).interpret_eq (graph_structural r)
+
+theorem interpret_pattern_eq (p : PatternDef) :
+    (recipe p.rule).compile.interpret = p.lower.interpret :=
+  interpret_eq_lower p.rule
 
 end Execution
 end Veir.Puddle.Scoped

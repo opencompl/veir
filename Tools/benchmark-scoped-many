@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Recompile the combine module in isolation and compare native matcher variants."""
+import argparse
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+BENCH = "bench-riscv-combines"
+BUILD = ROOT / ".lake/build"
+MODULE = Path("Veir/Passes/RISCVCombines/Combine")
+SOURCE = MODULE.with_suffix(".lean")
+IR = BUILD / "ir" / MODULE
+# Strategy, maximum split depth, minimum remaining rows
+CONFIGS = {
+    "root": ("dag", 0, 2), "one": ("dag", 1, 2), "dag": ("dag", 8, 2), "deep": ("dag", 16, 1),
+    "min3": ("dag", 8, 3), "min5": ("dag", 8, 5), "min8": ("dag", 8, 8),
+    "tree": ("tree", 8, 5), "tree2": ("tree", 8, 2), "tree1": ("tree", 8, 1),
+    "explicit": ("explicit", 8, 2), "shared": ("shared", 8, 2),
+    "explicit5": ("explicit", 8, 5), "shared5": ("shared", 8, 5),
+    "shallow": ("tree", 1, 2),
+}
+POLICIES = ["default", "inline", "noinline"]
+old = runpy.run_path(str(ROOT / "Tools/benchmark-riscv-combines"))
+
+
+def variant(plan, policy):
+    s = SOURCE.read_text()
+    if plan != "default":
+        strategy, depth, threshold = CONFIGS[plan]
+        cfg = f"{{ budget := {depth}, minRows := {threshold}, strategy := .{strategy} }}"
+        target = "def combineConfig : Many.Config := "
+        s, count = re.subn(rf"(?m)^{target}.*$", target + cfg, s)
+        assert count == 1
+    if policy != "default":
+        # Force the registration wrappers and parameterized pattern builders,
+        # leaving the shared compiler and the proof definitions untouched.
+        def annotate(m):
+            name = m[1]
+            if name in {"IsSignExtendingOpW", "ReadsLowWord", "sextwResults"}:
+                return m[0]
+            return f"@[{policy}] def {name} "
+        s = re.sub(r"(?m)^(?:@\[noinline\] )?def (\w+) (?=\()", annotate, s)
+    return s
+
+
+def timed(cmd, cwd):
+    start = time.perf_counter()
+    subprocess.run(cmd, cwd=cwd, check=True)
+    return time.perf_counter() - start
+
+
+def build(folder, plan, policy, levels):
+    d = folder / f"{plan}-{policy}"
+    (d / MODULE.parent).mkdir(parents=True, exist_ok=True)
+    shutil.copy2("lean-toolchain", d)
+    (d / SOURCE).write_text(variant(plan, policy))
+    lean = timed(["lean", "-j1", "--tstack=400000", SOURCE, "--setup", IR.with_suffix(".setup.json"),
+                  "-o", "Combine.olean", "-i", "Combine.ilean", "-c", "Combine.c"], d)
+    clang = Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip()) / "bin/clang"
+    for level in levels:
+        out = d / level
+        out.mkdir(exist_ok=True)
+        obj = out / "Combine.o"
+        native = timed(["leanc", f"-{level}", "-DNDEBUG", "-DLEAN_EXPORTING", "-c", "Combine.c",
+                        "-o", obj], d)
+        print(f"build {d.name}-{level} {lean:.3f} {native:.3f} {obj.stat().st_size}", flush=True)
+        for exe in [BENCH, "veir-opt"]:
+            response = (BUILD / "bin" / (exe + ".rsp")).read_text()
+            target = str(IR.with_suffix(".c.o.export"))
+            assert response.count(target) == 1
+            rsp = out / (exe + ".rsp")
+            rsp.write_text(response.replace(target, str(obj)))
+            subprocess.run([clang, "-o", out / exe, "@" + str(rsp)], check=True)
+        yield out
+
+
+def extensions(count, hit):
+    lines = ['"builtin.module"() ({',
+             '  "func.func"() <{function_type = (!riscv.reg) -> !riscv.reg, sym_name = "extensions"}> ({',
+             '  ^bb0(%x0: !riscv.reg):']
+    for i in range(count):
+        if hit:
+            lines.append(f'    %v{i} = "riscv.sextb"(%x{i}) : (!riscv.reg) -> !riscv.reg')
+        else:
+            lines.append(f'    %v{i} = "riscv.add"(%x{i}, %x{i}) : (!riscv.reg, !riscv.reg) -> !riscv.reg')
+        lines.append(f'    %x{i+1} = "riscv.sextw"(%v{i}) : (!riscv.reg) -> !riscv.reg')
+    lines.extend([f'    "func.return"(%x{count}) : (!riscv.reg) -> ()', '  }) : () -> ()', '}) : () -> ()'])
+    return "\n".join(lines) + "\n"
+
+
+def measure(folder, binaries, rounds):
+    os.environ["LEAN_ABORT_ON_NONLINEAR"] = "1"
+    cases = {"suite": sorted(p for p in Path("Test/Passes/RISCVCombines").glob("*.mlir")
+                             if "p=riscv-combine" in p.read_text())}
+    for name, text in [("pack", old["pack_chain"](256)), ("hit", extensions(256, True)),
+                       ("miss", extensions(256, False))]:
+        path = folder / f"{name}.mlir"
+        path.write_text(text)
+        cases[name] = [path]
+    for case, inputs in cases.items():
+        for path in inputs:
+            ref = None
+            for name, binary in binaries.items():
+                ir = subprocess.check_output([binary / "veir-opt", path, "-p=riscv-combine"])
+                if ref is not None and ir != ref:
+                    raise RuntimeError(f"different IR from {name} on {path}")
+                ref = ir
+            if case == "pack":
+                assert ref.count(b"riscv.packh") == 256
+            if case in {"hit", "miss"}:
+                assert ref.count(b"riscv.sextw") == (0 if case == "hit" else 256)
+        samples = {name: [] for name in binaries}
+        order = list(binaries)
+        for _ in range(rounds):
+            for name in order + order[::-1]:
+                output = subprocess.check_output([binaries[name] / BENCH, "5", *inputs], text=True)
+                samples[name].extend(int(ns) / 1e6 for ns in output.splitlines())
+            order = order[1:] + order[:1]
+        for name, times in samples.items():
+            print("runtime", case, name, *(f"{x:.4f}" for x in statistics.quantiles(times)), flush=True)
+
+
+def main():
+    os.chdir(ROOT)
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--plans", nargs="+", choices=["default", *CONFIGS], default=["root", "one", "dag"])
+    p.add_argument("--policies", nargs="+", choices=POLICIES, default=["default"])
+    p.add_argument("--levels", nargs="+", choices=["O0", "O1", "O2", "O3"], default=["O3"])
+    p.add_argument("--baseline", type=Path)
+    p.add_argument("--rounds", type=int, default=3)
+    args = p.parse_args()
+    if args.rounds < 1:
+        p.error("rounds must be positive")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        old["runtime"](argparse.Namespace(save=None, baseline=None, pack_chain=None, rounds=1), folder)
+        binaries = {"reference": args.baseline} if args.baseline else {}
+        binaries["production"] = BUILD / "bin"
+        for plan in args.plans:
+            for policy in args.policies:
+                for binary in build(folder, plan, policy, args.levels):
+                    binaries[f"{plan}-{policy}-{binary.name}"] = binary
+        measure(folder, binaries, args.rounds)
+
+
+if __name__ == "__main__":
+    main()

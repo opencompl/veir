@@ -1,5 +1,6 @@
+import UnitTest.Helpers
 import Veir.PatternRewriter.Puddle.Builders
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.Execution.Rewrite
 import Veir.PatternRewriter.Puddle.Validity
 import Veir.Input
 import Veir.Printer
@@ -265,12 +266,47 @@ private def mulTwoProgram := r#""builtin.module"() ({
   "test.test"(%root) : (i32) -> ()
 }) : () -> ()"#
 
-/-- Parse a program, apply a compiled Puddle pattern, and print the resulting module. -/
+-- Raw declarations can be edited after elaboration. Exercise both a root-first
+-- pattern and a pattern with a check before the root, plus failure after a hit.
+private def checkCompiledOutcomes : Option Unit := do
+  let program ← parseBinaryProgram addZeroProgram
+  let ctx := program.ctx
+  let root := ((program.moduleOp.body! ctx.raw).next! ctx.raw).next! ctx.raw
+  let m := addZero.matcher
+  let sparse := { addZero with matcher := { m with numHandles := 0 } }
+  let prefixed := { addZero with matcher := { m with
+    decls := .applyNative () (fun _ => true) :: m.decls } }
+  -- Insert a guard between the root and its producer. The remaining graph
+  -- must still be matched, even though the two phases are interleaved.
+  let rootDecl :: graph := m.decls | failure
+  let interleaved := { addZero with matcher := { m with
+    decls := rootDecl :: .applyNative () (fun _ => true) :: graph } }
+  let unrelated := { addZero with matcher := { m with rootHandle := ⟨m.numHandles⟩ } }
+  let missing := { addZero with replacement := ⟨#[⟨m.numHandles⟩]⟩ }
+  let failed := { addZero with creation := { addZero.creation with
+    decls := [.applyNative () (fun _ => none) ()] } }
+  if h : root.InBounds ctx.raw then
+    let rw : PatternRewriter OpCode := ⟨ctx, false, default⟩
+    for p in [sparse, prefixed, interleaved] do
+      let after ← p.compile.run rw root h
+      guard after.hasDoneAction
+    let miss ← unrelated.compile.run rw root h
+    guard (!miss.hasDoneAction)
+    for p in [missing, failed] do
+      guard ((p.compile.run rw root h).isNone)
+  else failure
+
+#guard checkCompiledOutcomes.isSome
+
+/-- Check the printed module after applying the compiled rewrite. -/
 private def rewriteAndPrint (source : String) (rule : Pattern OpCode) : IO Unit := do
   let some program := parseBinaryProgram source | IO.println "parse failed"
-  let pattern := Pattern.compile rule
-  let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp | IO.println "rewrite failed"
-  Printer.printModule ctx.raw program.moduleOp
+  let render := fun (pattern : CompiledPattern OpCode) => IO.FS.withIsolatedStreams do
+    let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp
+      | throw (IO.userError "rewrite failed")
+    Printer.printModule ctx.raw program.moduleOp
+  let (actual, _) ← render rule.compile
+  IO.print actual
 
 /--
 info: "builtin.module"() ({

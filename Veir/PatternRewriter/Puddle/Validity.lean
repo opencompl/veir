@@ -123,14 +123,80 @@ namespace HandleContext
 @[expose]
 def empty : HandleContext := ⟨[], []⟩
 
+/-- The kernel caches reductions of `index` on shared list tails. Each new
+binding adds only the path for the bits of its ID to the previous index. -/
+inductive Index where
+  | empty
+  | node (kind : Option (HandleType OpCode)) (even odd : Index)
+
+@[expose] def Index.get : Index → Nat → Option (HandleType OpCode)
+  | .empty, _ => none
+  | .node k l r, i =>
+    if i = 0 then k else if i % 2 = 0 then l.get (i / 2) else r.get (i / 2)
+
+@[expose] def Index.split : Index → Option (HandleType OpCode) × Index × Index
+  | .empty => (none, .empty, .empty)
+  | .node k l r => (k, l, r)
+
+-- The initial ID bounds the number of divisions by two. Stop at zero
+-- even when there is remaining fuel, including for very sparse IDs.
+@[expose] def Index.add (k : HandleType OpCode) : Nat → Index → Nat → Index
+  | 0, t, _ => .node (some k) t.split.2.1 t.split.2.2
+  | n+1, t, i =>
+    let (v, l, r) := t.split
+    if i = 0 then .node (some k) l r
+    else if i % 2 = 0 then .node v (add k n l (i / 2)) r
+    else .node v l (add k n r (i / 2))
+
+@[expose] def index : List (Nat × HandleType OpCode) → Index
+  | [] => .empty
+  | (i, k) :: xs => (index xs).add k i i
+
 /-- Look up the kind occupying an identifier. -/
 @[expose]
 def lookup (handles : HandleContext) (id : Nat) : Option (HandleType OpCode) :=
-  let rec lookupBindings : List (Nat × HandleType OpCode) → Option (HandleType OpCode)
-    | [] => none
-    | (definedId, kind) :: rest =>
-        if definedId = id then some kind else lookupBindings rest
-  lookupBindings handles.bindings
+  (index handles.bindings).get id
+
+private theorem Index.get_eq (t : Index) (j : Nat) :
+    t.get j = if j = 0 then t.split.1 else if j % 2 = 0 then t.split.2.1.get (j / 2)
+      else t.split.2.2.get (j / 2) := by
+  cases t <;> simp [get, split]
+
+private theorem Index.get_add (t : Index) (k : HandleType OpCode) (n i j : Nat) (h : i ≤ n) :
+    (t.add k n i).get j = if i = j then some k else t.get j := by
+  induction n generalizing t i j with
+  | zero =>
+    have : i = 0 := by omega
+    rw [get_eq t j, add, get]
+    (repeat' split) <;> first | rfl | omega
+  | succ n ih =>
+    rw [get_eq t j, add]
+    simp only
+    split
+    · rw [get]
+      (repeat' split) <;> first | rfl | omega
+    · split <;> rw [get, ih _ _ _ (by omega)] <;> (repeat' split) <;> first | rfl | omega
+
+/-- Indexing preserves first-match lookup, including for sparse or repeated IDs. -/
+theorem lookup_eq (ctx : HandleContext) (id : Nat) :
+    ctx.lookup id = (ctx.bindings.find? (fun b => b.1 == id)).map Prod.snd := by
+  unfold lookup
+  induction ctx.bindings with
+  | nil => rfl
+  | cons b xs ih =>
+    rcases b with ⟨i, k⟩
+    rw [index, Index.get_add _ _ _ _ _ (Nat.le_refl i), ih]
+    by_cases h : i = id
+    · simp [List.find?, h]
+    · simp [List.find?, h, beq_eq_false_iff_ne.mpr h]
+
+-- Compiled callers do not share the kernel's reduction cache. Scan the
+-- list directly there so they never reconstruct an index per lookup.
+def lookupList (ctx : HandleContext) (id : Nat) :=
+  (ctx.bindings.find? (fun b => b.1 == id)).map Prod.snd
+
+@[csimp] theorem lookup_eq_lookupList : lookup = lookupList :=
+  funext fun ctx => funext (lookup_eq ctx)
 
 /-- Succeed exactly when a typed handle has already been defined with precisely that kind. -/
 @[expose]

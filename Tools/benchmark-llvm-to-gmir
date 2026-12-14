@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Measure LLVM-to-GMIR on the pass tests and two integer chains.
+
+Use --save DIR on the baseline, then --baseline DIR on the candidate.
+Use --compile on each revision to measure fresh Lean builds with cached imports.
+"""
+import argparse
+import os
+import re
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+BENCH = "bench-llvm-to-gmir"
+MODULE = Path("Veir/Passes/LLVMToGMIR")
+
+
+def compile_modules(tmp, rounds, jobs):
+    subprocess.run(["lake", "build", "+Veir.Passes.LLVMToGMIR.Proofs:deps"], check=True)
+    # Only time the two files. Proofs imports the matching pass built above.
+    env = os.environ.copy()
+    env["LEAN_PATH"] = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"],
+                                               text=True).strip()
+    for src in [MODULE.with_suffix(".lean"), MODULE / "Proofs.lean"]:
+        samples = []
+        for _ in range(rounds):
+            start = time.perf_counter()
+            subprocess.run(["lean", f"-j{jobs}", "--tstack=400000", src,
+                            "-o", tmp / src.with_suffix(".olean").name,
+                            "-i", tmp / src.with_suffix(".ilean").name,
+                            "-c", tmp / src.with_suffix(".c").name], env=env, check=True)
+            samples.append(time.perf_counter() - start)
+            print(f"{src} -j{jobs} trial {len(samples)} {samples[-1]:.3f} s", flush=True)
+        print(f"{src} median {statistics.median(samples):.3f} s", flush=True)
+
+
+def chain(n, alternatives=False):
+    lines = ['"builtin.module"() ({',
+             '  "llvm.func"() <{sym_name = "chain", function_type = !llvm.func<i64 (i64)>}> ({',
+             '  ^bb0(%x0: i64):']
+    for i in range(n):
+        if alternatives:
+            # Both opcodes have two rules. Exercise both priorities for each.
+            op = ["ctlz", "cttz"][i % 2]
+            poison = "true" if i % 4 >= 2 else "false"
+            lines.append(f'    %x{i+1} = "llvm.intr.{op}"(%x{i}) '
+                         f'<{{is_zero_poison = {poison}}}> : (i64) -> i64')
+        else:
+            op = ["add", "xor", "mul", "sub"][i % 4]
+            lines.append(f'    %x{i+1} = "llvm.{op}"(%x{i}, %x0) : (i64, i64) -> i64')
+    lines.extend([f'    "llvm.return"(%x{n}) : (i64) -> ()', '  }) : () -> ()', '}) : () -> ()'])
+    return "\n".join(lines) + "\n"
+
+
+def canonical_ssa(ir):
+    """Rename numeric SSA IDs consistently, preserving result indices and quoted data."""
+    names = {}
+
+    def rename(match):
+        token = match.group()
+        if token.startswith(b'"'):
+            return token
+        return names.setdefault(token, b"%" + str(len(names)).encode())
+
+    return re.sub(rb'"(?:[^"\\]|\\.)*"|%[0-9]+', rename, ir)
+
+
+def runtime(args, tmp):
+    with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as config:
+        config.write((ROOT / "lakefile.toml").read_text())
+        config.write(f"""
+[[lean_exe]]
+name = "{BENCH}"
+root = "BenchLLVMToGMIR"
+srcDir = "Tools"
+""")
+        config.flush()
+        subprocess.run(["lake", "-f", config.name, "build", BENCH, "veir-opt"], check=True)
+    current = ROOT / ".lake/build/bin"
+    if args.save:
+        args.save.mkdir(parents=True, exist_ok=False)
+        for exe in [BENCH, "veir-opt"]:
+            shutil.copy2(current / exe, args.save / exe)
+
+    inputs = []
+    for path in sorted(Path("Test/Passes/LLVMToGMIR").glob("*.mlir")):
+        for i, module in enumerate(path.read_text().split("// -----")):
+            part = tmp / f"{path.stem}-{i}.mlir"
+            part.write_text(module)
+            inputs.append(part)
+    synthetic = tmp / "chain.mlir"
+    synthetic.write_text(chain(2000))
+    alternatives = tmp / "alternatives.mlir"
+    alternatives.write_text(chain(2000, alternatives=True))
+    os.environ["LEAN_ABORT_ON_NONLINEAR"] = "1"
+
+    def rewrite(folder, path):
+        return subprocess.check_output([folder / "veir-opt", path, "-p=llvm-to-gmir",
+                                        "--print-op-generic"])
+
+    for path in inputs + [synthetic, alternatives]:
+        result = rewrite(current, path)
+        if path in (synthetic, alternatives) and result.count(b'"gmir.g_') != 2000:
+            raise SystemExit("Unexpected number of lowered operations")
+        if path == alternatives:
+            for op in ["ctlz", "cttz", "ctlz_zero_poison", "cttz_zero_poison"]:
+                if result.count(f'"gmir.g_{op}"'.encode()) != 500:
+                    raise SystemExit(f"Unexpected number of g_{op} operations")
+        if args.baseline and canonical_ssa(rewrite(args.baseline, path)) != canonical_ssa(result):
+            raise SystemExit(f"Different output on {path}")
+    if args.baseline:
+        print(f"Identical IR up to numeric SSA names on {len(inputs) + 2} inputs")
+    for name, paths in [("tests", inputs), ("chain", [synthetic]),
+                        ("alternatives", [alternatives])]:
+        order = [current, current]
+        if args.baseline:
+            order = [args.baseline, current, current, args.baseline]
+        samples = {folder: [] for folder in order}
+        for folder in order * args.rounds:
+            output = subprocess.check_output([folder / BENCH, "5", *paths], text=True)
+            samples[folder].extend(int(ns) / 1e6 for ns in output.splitlines())
+        for folder, times in samples.items():
+            q1, median, q3 = statistics.quantiles(times, n=4)
+            version = "current" if folder == current else "baseline"
+            print(f"{name} ({len(paths)} modules) {version} {len(times)} trials, "
+                  f"median {median:.3f} ms, IQR {q1:.3f}–{q3:.3f} ms")
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compile", action="store_true")
+    mode.add_argument("--save", type=Path)
+    mode.add_argument("--baseline", type=Path)
+    parser.add_argument("--rounds", type=int, default=3,
+                        help="fresh builds or ten runtime trials per binary per round")
+    parser.add_argument("--jobs", type=int, default=1, help="Lean threads for --compile")
+    args = parser.parse_args()
+    if args.rounds < 1 or args.jobs < 1:
+        parser.error("--rounds and --jobs must be positive")
+    with TemporaryDirectory() as tmp:
+        if args.compile:
+            compile_modules(Path(tmp), args.rounds, args.jobs)
+        else:
+            runtime(args, Path(tmp))

@@ -505,15 +505,13 @@ for every operation visited by a rewrite driver.
 structure CompiledPattern (OpInfo : Type) [HasOpInfo OpInfo] where
   /-- The reusable pattern-rewriter entry point. -/
   run : RewritePattern OpInfo
+  /-- Reuse a compatible root when the compiler can certify the replacement. -/
+  runInPlace : RewritePattern OpInfo := run
 
-/--
-Compile a Puddle rule into a reusable rewrite-pattern value.
-This function is more efficient than `Pattern.interpret` because it allows the Lean compiler to
-initialize things only once, rather than reinitializing them for each application of the pattern.
--/
-@[expose, specialize rule]
-def Pattern.compile (rule : Pattern OpInfo) : CompiledPattern OpInfo :=
-  ⟨RewritePattern.fromLocalRewrite (Pattern.interpret rule)⟩
+/-- Preserve both execution modes when grouping compiled single patterns. -/
+def CompiledPattern.greedy (ps : Array (CompiledPattern OpInfo)) : CompiledPattern OpInfo :=
+  {run := RewritePattern.GreedyRewritePattern (ps.map (·.run))
+   runInPlace := RewritePattern.GreedyRewritePattern (ps.map (·.runInPlace))}
 
 end
 
