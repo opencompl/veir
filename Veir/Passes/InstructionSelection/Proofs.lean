@@ -24,8 +24,6 @@ import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Interfaces.DataLayoutInterfaces
 import all Veir.DataLayout.RISCV64
 import all Veir.Passes.Legalization.Lemmas
-import all Veir.Interpreter.Refinement.Basic
-import all Veir.Data.LLVM.Ptr
 import Veir.Passes.InstructionSelection.Simp
 
 /-!
