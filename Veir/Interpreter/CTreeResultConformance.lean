@@ -62,6 +62,7 @@ theorem Llvm.interpretOpCTree_result_shape
       refine ⟨size, ?_⟩
       cases hty : ts[0]! with
       | mk val verified => cases val <;> simp only [RuntimeValue.Conforms, hty, TypeAttr.of_def, Attribute.of_def, IsAttr.inject] at conf ⊢ <;> exact conf
+  · exact absurd h (interpretCall_not_canInterpretTo_ok _ _ _ _ _)
   · exact ⟨results, (liftedInterp_ok_iff _ _).mp h, fun _ ht => ht⟩
 
 set_option maxHeartbeats 1000000 in
@@ -269,6 +270,14 @@ theorem CTree.interpretOp'_result_shape
   | gmir code => exact GMIR.interpretOpCTree_result_shape _ _ _ _ _ _ _ _ _ h
   | builtin code => exact Builtin.interpretOpCTree_result_shape _ _ _ _ _ _ _ _ _ h
   | riscv code => exact Riscv.interpretOpCTree_result_shape _ _ _ _ _ _ _ _ _ h
+  | func code | riscv_cf code =>
+    -- A call has no pure outcome; the other opcodes run their `Interp` semantics.
+    cases code <;> first
+      | exact absurd h (interpretCall_not_canInterpretTo_ok Func.callInterface properties operands
+          before _)
+      | exact absurd h (interpretCall_not_canInterpretTo_ok Riscv_Cf.callInterface properties
+          operands before _)
+      | exact ⟨results, (liftedInterp_ok_iff _ _).mp h, fun _ ht => ht⟩
   | _ => exact ⟨results, (liftedInterp_ok_iff _ _).mp h, fun _ ht => ht⟩
 
 /-- Verified CTree opcode returns conform, using the existing deterministic conformance theorem

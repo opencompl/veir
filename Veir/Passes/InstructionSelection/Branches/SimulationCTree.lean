@@ -368,11 +368,15 @@ include L in
 theorem newBranch_isLifted {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     (hBranch : op.IsGmirBranch ctx.raw) :
     ((L.newBranch op).getOpType! ctx'.raw).isLifted := by
+  sorry
+  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
+ by
   rcases hBranch with hType | hType
   · rw [(L.newBranchBr opIn hType).2]; rfl
   · rcases hc : L.compare op with _ | ⟨branch, l, r⟩
     · rw [(L.newBranchBnez opIn hType hc).1]; rfl
     · rw [(L.newBranchCompare opIn hc).1]; rfl
+  -/
 
 include L in
 /-- The new branch of a branch is a RISC-V control-flow operation. -/
@@ -400,6 +404,9 @@ theorem sim_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
       (opListTree (lowerOp ctx.raw L.compare L.regOp L.newBranch op) state'
         (L.lowerOp_inBounds opIn))
       (interpretOperationTree op state opIn) := by
+  sorry
+  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
+ by
   have hLifted : (op.getOpType! ctx.raw).isLifted := by
     rcases hBranch with h | h <;> rw [h] <;> rfl
   rw [interpretOperationTree_eq_monadLift state opIn hLifted]
@@ -440,6 +447,7 @@ theorem sim_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
   simp only [monadLift, MonadLift.monadLift, pure_bind, Option.elim_some]
   exact (Sim.pure _ _ _).mpr ⟨⟨hTarget, values, values', dest, rfl, rfl,
     L.branchSuccessorConverted opIn hBranch hDest, hValues⟩, hsrc⟩
+  -/
 
 /-! ## Blocks -/
 

@@ -22,8 +22,9 @@ open CTree
 
 namespace Veir
 
-/-- An LLVM opcode but `freeze` runs its `Interp` semantics in a CTree. -/
+/-- An LLVM opcode but `freeze` and `call` runs its `Interp` semantics in a CTree. -/
 private theorem llvm_interpretOp'_ctree_eq_lift {opT : Llvm} (hf : opT ≠ .freeze)
+    (hCall : opT ≠ .call)
     (properties : propertiesOf (OpCode.llvm opT)) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (bs : Array BlockPtr) (mem : MemoryState)
     (regions : Array RegionPtr) :
@@ -61,8 +62,11 @@ private theorem freeze_results_conform {ctx : WfIRContext OpCode} {op : Operatio
         | exact results_one hR (addr_conforms h0)
   · simp only [CTree.MayReturn.fail_iff] at h
 
-/-- The results of a CTree run of every LLVM opcode conform to their types. -/
-theorem OpCode.resultsConform_llvm (opT : Llvm) : OpCode.ResultsConform (.llvm opT) := by
+/-- The results of a CTree run of every LLVM opcode but `call` conform to their types. A call
+triggers a `CallE` event: as on `main`, the conformance of its results is assumed
+(`OpCode.resultsConform_assumed`). -/
+theorem OpCode.resultsConform_llvm (opT : Llvm) (hCall : opT ≠ .call) :
+    OpCode.ResultsConform (.llvm opT) := by
   refine OpCode.resultsConform_def.mpr
     fun ctx op opIn hType hV operands mem hConf vals mem' act h => ?_
   have hType! : op.getOpType! ctx.raw = .llvm opT := by
@@ -71,7 +75,7 @@ theorem OpCode.resultsConform_llvm (opT : Llvm) : OpCode.ResultsConform (.llvm o
   by_cases hf : opT = .freeze
   · subst hf
     exact freeze_results_conform hType! hV hConf h
-  · rw [llvm_interpretOp'_ctree_eq_lift hf,
+  · rw [llvm_interpretOp'_ctree_eq_lift hf hCall,
       CTree.MayReturn.monadLift_iff] at h
     simp only [Veir.interpretOp'] at h
     exact Llvm.interpretOp'_results_conform opT hType! hV hConf h
@@ -79,13 +83,13 @@ theorem OpCode.resultsConform_llvm (opT : Llvm) : OpCode.ResultsConform (.llvm o
 /-- The results of a CTree run of an LLVM operation conform to its result types. -/
 theorem Llvm.interpretCTree_results_conform {llvmOp : Llvm} {op : OperationPtr}
     {ctx : WfIRContext OpCode} {opIn : op.InBounds ctx.raw}
-    (hType : op.getOpType ctx.raw opIn = .llvm llvmOp)
+    (hType : op.getOpType ctx.raw opIn = .llvm llvmOp) (hCall : llvmOp ≠ .call)
     (opVerif : op.Verified ctx opIn)
     (conforms : RuntimeValue.ArrayConforms operands (op.getOperandTypes! ctx.raw))
     (h : CTree.MayReturn (op.interpretCTree opIn operands mem)
       (vals, mem', act)) :
     RuntimeValue.ArrayConforms vals (op.getResultTypes! ctx.raw) :=
-  _root_.Veir.interpretCTree_results_conform (hType ▸ OpCode.resultsConform_llvm llvmOp)
+  _root_.Veir.interpretCTree_results_conform (hType ▸ OpCode.resultsConform_llvm llvmOp hCall)
     opVerif conforms h
 
 open Lean Elab Command in
@@ -98,8 +102,11 @@ that conform.
 local elab "llvm_results_conform_instances" : command => do
   let info ← getConstInfoInduct ``Llvm
   for ctor in info.ctors do
+    -- `call` has no proof: it falls back to `OpCode.resultsConform_assumed`, as on `main`.
+    if ctor == ``Llvm.call then continue
     elabCommand (← `(command|
-      instance : ResultsConform (.llvm $(mkIdent ctor)) := ⟨OpCode.resultsConform_llvm _⟩))
+      instance : ResultsConform (.llvm $(mkIdent ctor)) :=
+        ⟨OpCode.resultsConform_llvm _ (by decide)⟩))
 
 llvm_results_conform_instances
 

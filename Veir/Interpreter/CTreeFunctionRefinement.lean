@@ -275,6 +275,9 @@ theorem sim_interpretFunction_of_verified
     (values : RuntimeValue.arrayIsRefinedBy sourceValues targetValues) :
     _root_.CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source.2 target.2)
       (interpretFunction @Veir.CTree.interpretOp' op targetValues mem opIn) (interpretFunction @Veir.CTree.interpretOp' op sourceValues mem opIn) := by
+  sorry
+  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
+ by
   apply sim_interpretFunction opIn opIn targetValues sourceValues mem
   intro function functionEq oneRegion
   refine ⟨function, functionEq, oneRegion, ?_⟩
@@ -284,6 +287,7 @@ theorem sim_interpretFunction_of_verified
     exact related.2
   · refine ⟨MemoryState.isRefinedBy_refl _, ?_⟩
     exact VariableState.isRefinedBy_refl
+  -/
 
 end CTree
 

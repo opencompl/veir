@@ -7,6 +7,7 @@ public import Veir.Dialects.RISCV.CTreeMonotonicity
 public import Veir.Interpreter.CTreeRefinement.Embedding
 public import Veir.Dialects.GMIR.Lemmas
 import all Veir.Interpreter.CTreeInterpreter
+import all Veir.Interpreter.CTree
 import all Veir.Interpreter.Basic
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Dialects.GMIR.Interpreter
@@ -32,6 +33,7 @@ namespace Veir
 @[expose]
 def OpCode.isLifted : OpCode → Bool
   | .llvm .freeze => false
+  | .llvm .call | .func .call | .riscv_cf .call => false
   | .gmir .g_anyext => false
   | .gmir .g_freeze => false
   | .gmir .g_load => false
@@ -149,13 +151,15 @@ theorem interpretOp'_eq_monadLift {opType : OpCode} (hLifted : opType.isLifted)
       monadLift (Veir.interpretOp' opType properties resultTypes operands blockOperands mem) := by
   cases opType with
   | llvm op =>
-    exact interpretOp'_llvm_of_ne_freeze (by rintro rfl; simp [OpCode.isLifted] at hLifted) ..
+    exact interpretOp'_llvm_of_ne_freeze (by rintro rfl; simp [OpCode.isLifted] at hLifted)
+      (by rintro rfl; simp [OpCode.isLifted] at hLifted) ..
   | gmir op =>
     exact interpretOp'_gmir_of_lift (by rintro rfl; simp [OpCode.isLifted] at hLifted)
       (by rintro rfl; simp [OpCode.isLifted] at hLifted)
       (by rintro rfl; simp [OpCode.isLifted] at hLifted) ..
   | riscv op => exact interpretOp'_riscv (by simpa [OpCode.isLifted] using hLifted) ..
   | builtin op => simp [OpCode.isLifted] at hLifted
+  | func op | riscv_cf op => cases op <;> first | rfl | simp [OpCode.isLifted] at hLifted
   | _ => rfl
 
 /-- The CTree semantics of an operation, with the getters that `interpretOp` uses. -/
@@ -201,6 +205,16 @@ abbrev dropAction (r : Array RuntimeValue × MemoryState × Option ControlFlowAc
     FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
   pure (r.1, r.2.1, none)
 
+/-- A call does not branch or return. -/
+theorem interpretCall_bind_dropAction {P : Type} (callOpInterface : CallOpInterface P)
+    (properties : P) (operands : Array RuntimeValue) (mem : MemoryState) :
+    (interpretCall callOpInterface properties operands mem :
+        FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) >>= dropAction =
+      interpretCall callOpInterface properties operands mem := by
+  simp only [interpretCall, dropAction]
+  repeat' split
+  all_goals simp [dropAction, -bind_pure_comp]
+
 /-- An opcode with CTree semantics of its own does not branch or return. -/
 theorem interpretOp'_bind_dropAction {opType : OpCode} (hLifted : opType.isLifted = false)
     (properties : propertiesOf opType) (resultTypes : Array TypeAttr)
@@ -210,9 +224,10 @@ theorem interpretOp'_bind_dropAction {opType : OpCode} (hLifted : opType.isLifte
   cases opType with
   | llvm op =>
     cases op <;> simp [OpCode.isLifted] at hLifted
-    simp only [interpretOp', Llvm.interpretOpCTree]
-    repeat' split
-    all_goals simp [dropAction, -bind_pure_comp]
+    · exact interpretCall_bind_dropAction Llvm.callInterface properties operands mem
+    · simp only [interpretOp', Llvm.interpretOpCTree]
+      repeat' split
+      all_goals simp [dropAction, -bind_pure_comp]
   | gmir op =>
     cases op <;> simp [OpCode.isLifted] at hLifted
     · simp only [interpretOp', GMIR.interpretOpCTree]
@@ -243,6 +258,12 @@ theorem interpretOp'_bind_dropAction {opType : OpCode} (hLifted : opType.isLifte
       Builtin.interpretUnrealizedConversionCastCTree]
     repeat' split
     all_goals simp [dropAction, -bind_pure_comp, Builtin.byteToIntCTree]
+  | func op =>
+    cases op <;> simp [OpCode.isLifted] at hLifted
+    exact interpretCall_bind_dropAction Func.callInterface properties operands mem
+  | riscv_cf op =>
+    cases op <;> simp [OpCode.isLifted] at hLifted
+    exact interpretCall_bind_dropAction Riscv_Cf.callInterface properties operands mem
   | _ => simp [OpCode.isLifted] at hLifted
 
 end CTree

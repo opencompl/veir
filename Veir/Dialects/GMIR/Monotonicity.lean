@@ -204,6 +204,34 @@ instance gmir_monotone_g_uaddo : InterpretOp'Monotone (.gmir .g_uaddo) where
   monotone _ _ _ _ _ _ _ _ hMem := by
     op_mono [GMIR.interpretOp'] [LLVM.Int.add, LLVM.Int.uaddOverflowFlag, LLVM.Int.cast]
 
+instance gmir_monotone_g_umulo : InterpretOp'Monotone (.gmir .g_umulo) where
+  monotone _ _ _ _ _ _ _ _ hMem := by
+    op_mono [GMIR.interpretOp'] [LLVM.Int.mul, LLVM.Int.umulOverflowFlag, LLVM.Int.cast]
+
+instance gmir_monotone_g_smulo : InterpretOp'Monotone (.gmir .g_smulo) where
+  monotone _ _ _ _ _ _ _ _ hMem := by
+    op_mono [GMIR.interpretOp'] [LLVM.Int.mul, LLVM.Int.smulOverflowFlag, LLVM.Int.cast]
+
+/-- `ptrAdd` is strict in poison, in the pointer and in the offset. -/
+instance gmir_monotone_g_ptr_add : InterpretOp'Monotone (.gmir .g_ptr_add) where
+  monotone properties resultTypes operands operands' blockOperands mem mem' h hMem := by
+    simp only [interpretOp', GMIR.interpretOp']
+    split
+    · next p o heq =>
+      obtain ⟨p', o', hT, hp, ho⟩ := RuntimeValue.toList_pair_of_isRefinedBy h heq
+      obtain ⟨p'', rfl, rfl | ⟨_, rfl, rfl⟩⟩ := RuntimeValue.addr_isRefinedBy_iff.mp hp <;>
+        obtain ⟨o'', rfl, rfl | ⟨_, rfl, rfl⟩⟩ := RuntimeValue.int_isRefinedBy_iff.mp ho <;>
+        simp only [hT] <;> op_mono_finish [GMIR.ptrAdd]
+    · simp
+
+/-- Refined memory has the same globals. -/
+instance gmir_monotone_g_global_value : InterpretOp'Monotone (.gmir .g_global_value) where
+  monotone _ _ _ _ _ _ _ _ hMem := by
+    simp only [interpretOp', GMIR.interpretOp',
+      MemoryState.pointerToGlobal_eq_of_isRefinedBy hMem]
+    (repeat' split) <;> simp_all [Interp.isRefinedBy, OperationResult.isRefinedBy,
+      ControlFlowAction.optionIsRefinedBy]
+
 instance gmir_monotone_g_uadde : InterpretOp'Monotone (.gmir .g_uadde) where
   monotone _ _ _ _ _ _ _ _ hMem := by op_mono [GMIR.interpretOp'] [uaddWithCarry, LLVM.Int.cast]
 

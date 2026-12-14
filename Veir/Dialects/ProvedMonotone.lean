@@ -38,7 +38,11 @@ theorem OpCode.interpretCTree_monotone_of_treeMonotoneProved {opType : OpCode}
     (h : opType.treeMonotoneProved) : opType.interpretCTree_monotone := by
   match opType, h with
   | .gmir op, _ => exact @OpCode.interpretCTree_monotone_gmir op ⟨OpCode.resultsConform_gmir op⟩
-  | .llvm op, _ => exact @OpCode.interpretCTree_monotone_llvm op ⟨OpCode.resultsConform_llvm op⟩
+  | .llvm op, _ =>
+    -- A call triggers a `CallE` event: as on `main`, its monotonicity is assumed.
+    by_cases hCall : op = .call
+    · exact OpCode.interpretCTree_monotone_assumed _
+    · exact @OpCode.interpretCTree_monotone_llvm op ⟨OpCode.resultsConform_llvm op hCall⟩
   | .riscv op, _ => exact @OpCode.interpretCTree_monotone_riscv op ⟨OpCode.resultsConform_riscv op⟩
   | .builtin op, _ =>
     exact @OpCode.interpretCTree_monotone_builtin op ⟨OpCode.resultsConform_builtin op⟩

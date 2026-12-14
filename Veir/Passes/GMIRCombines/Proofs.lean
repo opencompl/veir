@@ -40,7 +40,7 @@ import all Init.Data.Nat.Power2.Basic
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.Validity.PBVNormalize
 import Veir.Passes.GMIRCombines.Simp
-import Veir.Passes.Legalization.Proofs
+import all Veir.Passes.Legalization.Proofs
 
 open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
@@ -1089,12 +1089,8 @@ open Veir.Data Veir.Data.LLVM in
 private theorem select_pow2_zero {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
     Data.GMIR.selectNonzero c (LLVM.Int.val (BitVec.twoPow w k)) (LLVM.Int.constant w 0) ⊒
       LLVM.Int.shl (LLVM.Int.zext c w false h) (LLVM.Int.constant w k) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
   apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
-  -/
 
 private theorem constant_eq {w : Nat} (v : Int) :
     Data.LLVM.Int.constant w v = .val (BitVec.ofInt w v) := rfl
@@ -1126,21 +1122,13 @@ open Veir.Data Veir.Data.LLVM in
 private theorem select_zero_pow2 {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
     Data.GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.val (BitVec.twoPow w k)) ⊒
       LLVM.Int.shl (LLVM.Int.zext (notI1 c) w false h) (LLVM.Int.constant w k) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
   apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
-  -/
 
 private theorem ofInt_one_neg_one : BitVec.ofInt 1 (-1) = 1#1 := by decide
 
 private theorem notI1_eq (c : Data.LLVM.Int 1) : Data.LLVM.notI1 c = c.xor (.val 1#1) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   simp [Data.LLVM.notI1, constant_eq, ofInt_one_neg_one]
-  -/
 
 private theorem soc_zero_pow2 {w : Nat} (h : 1 < w) (_hw : w ≤ 64) (c : Data.LLVM.Int 1)
     (t f : BitVec w) (hf : (exactLog2? f.toNat).isSome = true) (ht : t = 0) :

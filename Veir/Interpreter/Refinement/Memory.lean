@@ -538,6 +538,25 @@ private theorem MemoryState.anyIntLoad_isRefinedBy {mem mem' : MemoryState}
       ⟨_, rfl, RuntimeValue.int_isRefinedBy_iff.mpr ⟨_, rfl, .inl rfl⟩⟩)
 
 /--
+An integer load from refined memory gives a refined integer: the source is poison if any loaded
+bit is, and otherwise loads the bits of the target. A width that is not a whole number of bytes
+loads the bytes that hold it and truncates them, which keeps poison.
+-/
+theorem MemoryState.intLoad_isRefinedBy_of_mem {mem mem' : MemoryState} (h : mem ⊒ mem')
+    (p : Pointer) (w : Nat) :
+    Interp.isRefinedBy (fun (x x' : LLVM.Int w) => LLVM.Int.isRefinedBy x x')
+      (mem.intLoad p w) (mem'.intLoad p w) := by
+  unfold MemoryState.intLoad
+  split
+  · simp
+  split
+  · exact Interp.isRefinedBy_bind (MemoryState.loadByte_isRefinedBy h p w) fun _ _ hb =>
+      Interp.isRefinedBy_ok_target_iff.mpr ⟨_, rfl, LLVM.Byte.toInt_isRefinedBy hb⟩
+  · refine Interp.isRefinedBy_bind (MemoryState.loadByte_isRefinedBy h p _) fun b b' hb =>
+      Interp.isRefinedBy_ok_target_iff.mpr ⟨_, rfl, ?_⟩
+    exact LLVM.Int.trunc_mono _ _ _ (LLVM.Byte.toInt_isRefinedBy hb)
+
+/--
   A load from refined memory gives a refined value. An integer or pointer load is poison as soon
   as one bit of the source is, and otherwise reads the same bytes in the refinement.
 -/
@@ -545,16 +564,16 @@ theorem MemoryState.llvmLoad_isRefinedBy {mem mem' : MemoryState}
     (h : mem ⊒ mem') (p : Pointer) (type : TypeAttr) :
     Interp.isRefinedBy (fun (v v' : RuntimeValue) => v ⊒ v')
       (mem.llvmLoad p type) (mem'.llvmLoad p type) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   unfold MemoryState.llvmLoad
   by_cases hnull : p = .null
   · simp [hnull]
   simp only [hnull, ite_false]
   split
   case h_1 | h_2 | h_3 | h_4 => exact intLoad_isRefinedBy h p _ _ _
-  case h_5 => exact anyIntLoad_isRefinedBy h p _
+  case h_5 =>
+    refine Interp.isRefinedBy_bind (intLoad_isRefinedBy_of_mem h p _) fun x x' hx => ?_
+    exact Interp.isRefinedBy_ok_target_iff.mpr
+      ⟨_, rfl, by simpa [RuntimeValue.isRefinedBy] using hx⟩
   case h_6 | h_7 =>
     refine Interp.isRefinedBy_bind (loadByte_isRefinedBy h p _) fun b b' hb => ?_
     exact Interp.isRefinedBy_ok_target_iff.mpr ⟨_, rfl, ⟨rfl, by simpa using hb⟩⟩
@@ -566,7 +585,6 @@ theorem MemoryState.llvmLoad_isRefinedBy {mem mem' : MemoryState}
       exact RuntimeValue.isRefinedBy_refl _
     · simp [MemoryState.ptrOfByte, hp, RuntimeValue.isRefinedBy]
   case h_9 => simp [liftM]
-  -/
 
 /-! ## Refined pointers -/
 
@@ -593,16 +611,8 @@ theorem MemoryState.intLoad_isRefinedBy_of_refines {mem mem' : MemoryState} (h :
     {p p' : Pointer} (hp : p ⊒ p') (w : Nat) :
     Interp.isRefinedBy (fun (x x' : LLVM.Int w) => LLVM.Int.isRefinedBy x x')
       (mem.intLoad p w) (mem'.intLoad p' w) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   rw [Pointer.isRefinedBy_iff.mp hp]
-  unfold MemoryState.intLoad
-  split
-  · simp
-  · exact Interp.isRefinedBy_bind (MemoryState.loadByte_isRefinedBy h p w) fun _ _ hb =>
-      Interp.isRefinedBy_ok_target_iff.mpr ⟨_, rfl, LLVM.Byte.toInt_isRefinedBy hb⟩
-  -/
+  exact MemoryState.intLoad_isRefinedBy_of_mem h p w
 
 end Veir
 

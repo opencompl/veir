@@ -21,8 +21,8 @@ open CTree
 
 namespace Veir.CTree
 
-/-- An LLVM opcode but `freeze` runs its `Interp` semantics. -/
-theorem interpretOp'_llvm_of_ne_freeze {op : Llvm} (h : op ≠ .freeze)
+/-- An LLVM opcode but `freeze` and `call` runs its `Interp` semantics. -/
+theorem interpretOp'_llvm_of_ne_freeze {op : Llvm} (h : op ≠ .freeze) (hCall : op ≠ .call)
     (properties : propertiesOf (OpCode.llvm op)) (resultTypes : Array TypeAttr)
     (operands : Array RuntimeValue) (blockOperands : Array BlockPtr) (mem : MemoryState)
     (regions : Array RegionPtr) :
@@ -114,15 +114,18 @@ Every LLVM opcode whose results conform meets its CTree monotonicity obligation,
 own semantics.
 -/
 theorem OpCode.interpretCTree_monotone_llvm (op : Llvm) [Veir.ResultsConform (.llvm op)] :
-    OpCode.interpretCTree_monotone (.llvm op) :=
-  .of_sim fun properties resultTypes operands operands' blockOperands mem mem' regions h hMem
+    OpCode.interpretCTree_monotone (.llvm op) := by
+  -- A call triggers a `CallE` event: as on `main`, its monotonicity is assumed.
+  by_cases hCall : op = .call
+  · exact OpCode.interpretCTree_monotone_assumed _
+  exact .of_sim fun properties resultTypes operands operands' blockOperands mem mem' regions h hMem
       hT => by
     by_cases hFreeze : op = .freeze
     · subst hFreeze
       exact CTree.llvm_freeze_sim properties resultTypes blockOperands regions h hMem hT
     · have := llvm_interpretOp'Monotone hFreeze
       exact CTree.sim_of_lift
-        (fun _ _ => CTree.interpretOp'_llvm_of_ne_freeze hFreeze _ _ _ _ _ _) h hMem hT
+        (fun _ _ => CTree.interpretOp'_llvm_of_ne_freeze hFreeze hCall _ _ _ _ _ _) h hMem hT
 
 instance (op : Llvm) [ResultsConform (.llvm op)] : InterpretCTreeMonotone (.llvm op) :=
   ⟨OpCode.interpretCTree_monotone_llvm op⟩

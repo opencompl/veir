@@ -258,15 +258,12 @@ private theorem toUInt64LE_eq_foldr (g : Fin 8 → UInt8) :
 private theorem llvmLoad_i8 (mem : MemoryState) (p : Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨8, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 8 >>= fun v => pure (RuntimeValue.int 8 v)) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
   by_cases hp : p = Pointer.null
   · simp [hp]
   have e1 : (8 / 8).toUInt64 = (1 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false]
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
   rcases checkAccess_cases mem p 1 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   rw [getElem!_pos _ _ (by simp only [ByteArray.size, Array.size_ofFn]; decide)]
@@ -277,70 +274,57 @@ private theorem llvmLoad_i8 (mem : MemoryState) (p : Pointer) (s : IntegerType.S
     bv_decide
   · have hz' : (mem.byte p.address).poison.toBitVec ≠ 0#8 := fun e => hz (UInt8.toBitVec_inj.mp e)
     simp [hz, hz']
-  -/
 
 /-- `llvm.load` of an `i16` is the `g_load` of 16 bits. -/
 private theorem llvmLoad_i16 (mem : MemoryState) (p : Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨16, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 16 >>= fun v => pure (RuntimeValue.int 16 v)) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
   by_cases hp : p = Pointer.null
   · simp [hp]
   have e1 : (16 / 8).toUInt64 = (2 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false]
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
   rcases checkAccess_cases mem p 2 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, LLVM.Byte.toInt]
   have key := foldr_eq_zero_iff_2 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   split <;> rename_i hany <;> simp_all
   all_goals bv_decide
-  -/
 
 /-- `llvm.load` of an `i32` is the `g_load` of 32 bits. -/
 private theorem llvmLoad_i32 (mem : MemoryState) (p : Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨32, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 32 >>= fun v => pure (RuntimeValue.int 32 v)) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
   by_cases hp : p = Pointer.null
   · simp [hp]
   have e1 : (32 / 8).toUInt64 = (4 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false]
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
   rcases checkAccess_cases mem p 4 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, LLVM.Byte.toInt]
   have key := foldr_eq_zero_iff_4 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   split <;> rename_i hany <;> simp_all
   all_goals bv_decide
-  -/
 
 /-- `llvm.load` of an `i64` is the `g_load` of 64 bits. -/
 private theorem llvmLoad_i64 (mem : MemoryState) (p : Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨64, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 64 >>= fun v => pure (RuntimeValue.int 64 v)) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
   by_cases hp : p = Pointer.null
   · simp [hp]
   have e1 : (64 / 8).toUInt64 = (8 : UInt64) := rfl
   simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
-    Nat.reduceMod, ne_eq, not_true_eq_false]
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
   rcases checkAccess_cases mem p 8 with hacc | hacc <;>
     simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
   simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, LLVM.Byte.toInt, toUInt64LE_eq_foldr]
   have key := foldr_eq_zero_iff_8 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   split <;> rename_i hany <;> simp_all
   all_goals bv_decide
-  -/
 
 /-- `llvm.load` of a pointer, which `g_load` reads the same way. -/
 private theorem llvmLoad_ptr (mem : MemoryState) (p : Pointer) (type : TypeAttr)

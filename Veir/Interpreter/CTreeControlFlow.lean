@@ -13,6 +13,7 @@ import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.RISCV_Cf.OpInfo
 import all Veir.Dialects.RISCV_Stack.OpInfo
+import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Dialects.RV64.OpInfo
 import all Veir.Dialects.Cf.OpInfo
 import all Veir.Dialects.Arith.OpInfo
@@ -76,7 +77,7 @@ theorem interpretOp'_no_action_of_nonterm
       all_goals simp only [Veir.interpretOp', Arith.interpretOp', Riscv.interpretOp',
         Riscv_Cf.interpretOp', Riscv_Stack.interpretOp', Rv64.interpretOp', Cf.interpretOp',
         ModArith.interpretOp', HW.interpretOp', Comb.interpretOp', GMIR.interpretOp',
-        GMIR_RISCV.interpretOp', Felt.interpretOp'] at h
+        GMIR_RISCV.interpretOp', Felt.interpretOp', Riscv_RegAlloc.interpretOp'] at h
       all_goals
         repeat first
           | cases h; rfl

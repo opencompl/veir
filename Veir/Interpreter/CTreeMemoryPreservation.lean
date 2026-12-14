@@ -14,6 +14,7 @@ import all Veir.Dialects.LLVM.OpInfo
 import all Veir.GlobalOpInfo
 import all Veir.IR.OpInfo
 import all Veir.Dialects.RISCV_Stack.OpInfo
+import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Data.GMIR.Basic
@@ -238,27 +239,6 @@ private theorem liftedInterp_ok_iff (value : Interp α) (result : α) :
   cases value <;> simp [liftM, monadLift, MonadLift.monadLift, Veir.fail, Veir.ub,
     _root_.CTree.CTree.trigger_def, Bind.bind, eq_comm]
 
-/-- A call cannot return through `PureOrErr.CanInterpretTo`: its `CallE` effect is neither a
-failure nor UB, so a statement about the successful outcomes of an opcode holds for calls. -/
-theorem interpretCall_not_canInterpretTo_ok {P : Type} (callOpInterface : CallOpInterface P)
-    (properties : P) (operands : Array RuntimeValue) (mem : MemoryState)
-    (result : Array RuntimeValue × MemoryState × Option ControlFlowAction) :
-    ¬ PureOrErr.CanInterpretTo
-      (interpretCall (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (C := FreezeC) callOpInterface properties
-        operands mem) (.ok result) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
-  intro h
-  unfold interpretCall at h
-  repeat' first
-    | split at h
-    | simp only [Bind.bind, Pure.pure, CTree.bind_ret, CTree.ret_pure] at h
-  all_goals
-    simp [Bind.bind, Veir.fail, Veir.ub, CTree.trigger_def, PureOrErr.CanInterpretTo.bind_iff,
-      PureOrErr.CanInterpretTo.vis_iff, Subeffect.mapEff] at h
-  -/
-
 set_option maxHeartbeats 1000000 in
  theorem Llvm.interpretOpCTree_memory_of_noEffects
     (code : Llvm) (properties : propertiesOf code) (types : Array TypeAttr)
@@ -268,9 +248,6 @@ set_option maxHeartbeats 1000000 in
     (h : PureOrErr.CanInterpretTo
       (Llvm.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) : after = before := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   unfold Llvm.interpretOpCTree at h
   split at h
   · repeat first
@@ -280,9 +257,9 @@ set_option maxHeartbeats 1000000 in
       | rcases h with ⟨_, h⟩
     all_goals try simp [Veir.fail, CTree.trigger_def] at h
     all_goals grind
+  · exact absurd h (interpretCall_not_canInterpretTo_ok _ _ _ _ _)
   · exact Llvm.interpretOp'_memory_of_noEffects code properties types operands successors
       before after results action .riscv64 effects nonterm ((liftedInterp_ok_iff _ _).mp h)
-  -/
 
 set_option maxHeartbeats 1000000 in
 theorem GMIR.interpretOpCTree_memory_of_noEffects
@@ -343,9 +320,6 @@ theorem CTree.interpretOp'_memory_of_noEffects
     (h : PureOrErr.CanInterpretTo
       (CTree.interpretOp' code properties types operands successors before regions)
       (.ok (results, after, action))) : after = before := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   cases code with
   | llvm code =>
       exact Llvm.interpretOpCTree_memory_of_noEffects code properties types operands successors
@@ -367,10 +341,18 @@ theorem CTree.interpretOp'_memory_of_noEffects
             before after results action effects ((liftedInterp_ok_iff _ _).mp h)
         | simp_all [OpCode.getEffects, Riscv.getEffects, MemoryEffects.read, MemoryEffects.none]
       all_goals split at effects <;> simp_all [MemoryEffects.readWrite]
+  | func code | riscv_cf code =>
+      -- A call has no pure outcome; the other opcodes run their `Interp` semantics.
+      cases code <;> first
+        | exact absurd h (interpretCall_not_canInterpretTo_ok Func.callInterface properties operands
+            before _)
+        | exact absurd h (interpretCall_not_canInterpretTo_ok Riscv_Cf.callInterface properties
+            operands before _)
+        | exact Veir.interpretOp'_memory_of_noEffects _ properties types operands successors
+            before after results action effects nonterm ((liftedInterp_ok_iff _ _).mp h)
   | _ =>
       exact Veir.interpretOp'_memory_of_noEffects _ properties types operands successors
         before after results action effects nonterm ((liftedInterp_ok_iff _ _).mp h)
-  -/
 
 set_option maxHeartbeats 2000000 in
 /-- Nonterminator semantics ignore the successor list. -/
@@ -381,14 +363,10 @@ theorem CTree.interpretOp'_successors_irrelevant
     (nonterm : code.isTerminator = false) :
     CTree.interpretOp' code properties types operands left memory regions =
       CTree.interpretOp' code properties types operands right memory regions := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   cases code <;> rename_i op <;> cases op
   all_goals first
     | rfl
     | change true = false at nonterm; contradiction
-  -/
 
 end
 

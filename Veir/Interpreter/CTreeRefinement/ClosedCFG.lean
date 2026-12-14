@@ -42,15 +42,13 @@ private theorem inflate_tau (choice : C1In ⊕ FreezeCIn)
 
 private theorem inflate_vis (event : CallEIn ⊕ (ErrorEIn ⊕ UBEIn))
     (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event → FunctionTree α) :
-    inflate (.vis event next) = .vis event next := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
+    inflate (.vis event next) = .vis event (fun x => .tau1 (inflate (next x))) := by
   unfold inflate CTree.interp
   rw [CTree.iter]
-  rcases event with _ | _ | _ <;> simp [CTree.trigger_def, Bind.bind] <;>
+  rcases event with _ | _ | _
+  · simp [CTree.trigger_def, Bind.bind]
+  all_goals simp [CTree.trigger_def, Bind.bind] <;>
     congr 1 <;> funext impossible <;> exact nomatch impossible
-  -/
 
 open Tower in
 /-- Inflation preserves the tree up to silent steps, including on infinite branches. -/
@@ -73,7 +71,21 @@ theorem inflate_sim_eq (t : FunctionTree α) : Sim Eq (inflate t) t ∧ Sim Eq t
         exact ⟨MuSimF.refl Eq (Chain.next F R) _, MuSimF.refl Eq (Chain.next F R) _⟩
       | vis e k =>
         rw [inflate_vis]
-        exact ⟨MuSimF.refl Eq (Chain.next F R) _, MuSimF.refl Eq (Chain.next F R) _⟩
+        rcases e with call | error | ub
+        · -- A call returns, and its continuation is inflated behind a silent step.
+          haveI : Inhabited ((CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inl call)) :=
+            inferInstanceAs (Inhabited (MemoryState × Array RuntimeValue))
+          constructor
+          · apply MuSimF.vis Eq R
+            intro x
+            exact MuSimF.tau1_l Eq R (ih (k x)).1
+          · apply MuSimF.vis Eq R
+            intro x
+            exact MuSimF.tau_r Eq R _ _ _ PUnit.unit (ih (k x)).2
+        all_goals
+          rw [show (fun x => CTree.tau1 (inflate (k x))) = k from
+            funext fun impossible => nomatch impossible]
+          exact ⟨MuSimF.refl Eq (Chain.next F R) _, MuSimF.refl Eq (Chain.next F R) _⟩
       | tau c k =>
         rw [inflate_tau]
         constructor

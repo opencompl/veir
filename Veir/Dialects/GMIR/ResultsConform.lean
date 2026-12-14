@@ -199,7 +199,20 @@ private theorem gmir_verify_specific {opT : GMIR} (hb : opT ≠ .g_br ∧ opT �
           "gmir.g_inttoptr: Expected operand 0 to have integer type"
         ((op.getResult 0).getType! ctx.raw).verifyLlvmPointerType
           "gmir.g_inttoptr: Expected result to have !llvm.ptr type"
-      | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo => do
+      | .g_global_value => do
+        op.checkIsNonNullIntegerType ctx opIn
+        ((op.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+          "gmir.g_global_value: Expected result to have !llvm.ptr type"
+      | .g_ptr_add => do
+        op.checkIsNonNullIntegerType ctx opIn
+        ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyLlvmPointerType
+          "gmir.g_ptr_add: Expected operand 0 to have !llvm.ptr type"
+        let offsetType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+        if offsetType.val ≠ .integerType (.signless 64) then
+          throw s!"gmir.g_ptr_add: Expected operand 1 to have type i64, but got {offsetType}"
+        ((op.getResult 0).getType! ctx.raw).verifyLlvmPointerType
+          "gmir.g_ptr_add: Expected result to have !llvm.ptr type"
+      | .g_uaddo | .g_uadde | .g_usubo | .g_usube | .g_saddo | .g_ssubo | .g_umulo | .g_smulo => do
         op.checkIsNonNullIntegerType ctx opIn
         op.verifyGMIRIntegerTypes ctx opIn
         let carryType := (op.getResult 1).getType! ctx.raw
@@ -360,9 +373,6 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
     (h : GMIR.interpretOp' opT (op.getProperties! ctx.raw (OpCode.gmir opT))
       (op.getResultTypes! ctx.raw) operands bs mem = .ok (vals, mem', act)) :
     RuntimeValue.ArrayConforms vals (op.getResultTypes! ctx.raw) := by
-  sorry
-  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
- by
   cases opT
   case g_add | g_sub | g_mul | g_and | g_or | g_xor | g_sdiv | g_udiv | g_srem | g_urem
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_smin | g_smax | g_umin | g_umax
@@ -371,7 +381,7 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
      | g_smulh | g_umulh | g_freeze =>
     rc_same 1 0
   case g_select => rc_same 1 1
-  case g_uaddo | g_uadde | g_usubo | g_usube | g_saddo | g_ssubo => rc_carry
+  case g_uaddo | g_uadde | g_usubo | g_usube | g_saddo | g_ssubo | g_umulo | g_smulo => rc_carry
   case g_anyext | g_sext | g_zext | g_trunc | g_ptrtoint
      | g_ctlz | g_cttz | g_ctlz_zero_poison | g_cttz_zero_poison | g_ctpop => rc_restype
   /- `g_constant` builds an integer, or an address where its result type is a pointer. -/
@@ -415,6 +425,26 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
     have hS := gmir_verify_specific (by decide) hVL
     simp only at hS
     have hP := verifyLlvmPointerType_ok (Except.ok_of_bind_ok (Except.ok_of_bind_ok hS))
+    rw [resultType_eq (by omega)] at hP
+    rc_peel
+    all_goals (obtain rfl := vals_of_ok h; exact results_one hR (addr_conforms_of_val hP))
+  case g_global_value =>
+    rc_common 1
+    have hS := gmir_verify_specific (by decide) hVL
+    simp only at hS
+    have hP := verifyLlvmPointerType_ok (Except.ok_of_bind_ok hS)
+    rw [resultType_eq (by omega)] at hP
+    rc_peel
+    all_goals (obtain rfl := vals_of_ok h; exact results_one hR (addr_conforms_of_val hP))
+  case g_ptr_add =>
+    rc_common 1
+    have hS := gmir_verify_specific (by decide) hVL
+    simp only at hS
+    have hP : ∃ p, ((op.getResult 0).getType! ctx.raw).val = .llvmPointerType p := by
+      have hI := Except.ok_of_bind_ok (Except.ok_of_bind_ok hS)
+      split at hI
+      · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hI
+      · exact verifyLlvmPointerType_ok hI
     rw [resultType_eq (by omega)] at hP
     rc_peel
     all_goals (obtain rfl := vals_of_ok h; exact results_one hR (addr_conforms_of_val hP))
@@ -504,7 +534,6 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
            exact results_two rfl (by simpa using int_conforms_of_val hit (by omega))
              (by simpa using int_conforms_of_val hit1 (by omega)))
     · simp at h
-  -/
 
 /--
 Conformance of a single integer result does not depend on its value, only on its width.

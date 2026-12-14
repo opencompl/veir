@@ -127,23 +127,23 @@ theorem returns_cast_toReg {value : RuntimeValue} {reg : RISCV.Reg}
   | int w x =>
     cases x with
     | val x =>
-      rw [CTree.interpretOp'_cast_int_val (registerType := ⟨none⟩) rfl (by simp)]
+      rw [CTree.interpretOp'_cast_int_val (registerType := ⟨.int, none⟩) rfl (by simp)]
       exact CTree.returns_pure.mpr ⟨_, rfl, rfl⟩
     | poison =>
-      rw [CTree.interpretOp'_cast_int_poison (registerType := ⟨none⟩) rfl (by simp)]
+      rw [CTree.interpretOp'_cast_int_poison (registerType := ⟨.int, none⟩) rfl (by simp)]
       exact CTree.returns_choose_bind _ fun _ => CTree.returns_pure.mpr ⟨_, trivial, rfl⟩
   | byte w b =>
-    rw [CTree.interpretOp'_cast_byte (registerType := ⟨none⟩) rfl (by simp)]
+    rw [CTree.interpretOp'_cast_byte (registerType := ⟨.int, none⟩) rfl (by simp)]
     split
     · next h => exact CTree.returns_pure.mpr ⟨_, ⟨0, by simp [LLVM.Byte.toReg_eq, h]⟩, rfl⟩
     · exact CTree.returns_choose_bind _ fun bits => CTree.returns_pure.mpr ⟨_, ⟨bits, rfl⟩, rfl⟩
   | addr p =>
     cases p with
     | val p =>
-      rw [CTree.interpretOp'_cast_addr_val (registerType := ⟨none⟩) rfl (by simp)]
+      rw [CTree.interpretOp'_cast_addr_val (registerType := ⟨.int, none⟩) rfl (by simp)]
       exact CTree.returns_pure.mpr ⟨_, rfl, rfl⟩
     | poison =>
-      rw [CTree.interpretOp'_cast_addr_poison (registerType := ⟨none⟩) rfl (by simp)]
+      rw [CTree.interpretOp'_cast_addr_poison (registerType := ⟨.int, none⟩) rfl (by simp)]
       exact CTree.returns_choose_bind _ fun _ => CTree.returns_pure.mpr ⟨_, trivial, rfl⟩
   | _ => simp [RuntimeValue.toReg?] at hReg
 

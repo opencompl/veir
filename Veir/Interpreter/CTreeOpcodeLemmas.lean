@@ -157,4 +157,30 @@ theorem CTree.interpretOp'_pureOrErr (code : OpCode) (properties : propertiesOf 
     | exact Riscv.interpretOpCTree_pureOrErr _ _ _ _ _ _
     | exact PureOrErr.liftedInterp _
 
+/-- A call cannot return through `PureOrErr.CanInterpretTo`: its `CallE` effect is neither a
+failure nor UB, so a statement about the successful outcomes of an opcode holds for calls. -/
+theorem interpretCall_not_canInterpretTo_ok {P : Type} (callOpInterface : CallOpInterface P)
+    (properties : P) (operands : Array RuntimeValue) (mem : MemoryState)
+    (result : Array RuntimeValue × MemoryState × Option ControlFlowAction) :
+    ¬ PureOrErr.CanInterpretTo
+      (interpretCall (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (C := FreezeC) callOpInterface properties
+        operands mem) (.ok result) := by
+  intro h
+  have trigger : ∀ (event : CallEIn)
+      (k : CallE event → FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)),
+      ¬ PureOrErr.CanInterpretTo
+        (CTree.bind (CTree.trigger (SubE := CallE) (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (C := FreezeC)
+          event) k) (.ok result) := by
+    intro event k h
+    simp [PureOrErr.CanInterpretTo.vis_iff, CTree.trigger_def] at h
+  unfold interpretCall at h
+  dsimp only at h
+  repeat' split at h
+  all_goals
+    simp only [Bind.bind] at h
+    rw [PureOrErr.CanInterpretTo.bind_iff] at h
+    simp only [reduceCtorEq, and_false, or_false] at h
+    obtain ⟨callee, -, h⟩ := h
+    exact trigger _ _ h
+
 end Veir
