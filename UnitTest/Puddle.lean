@@ -8,3 +8,5 @@ import UnitTest.Puddle.Frontend.Creation
 import UnitTest.Puddle.Frontend.Matchers
 
 import UnitTest.Puddle.Conversion.ScopedToFlat
+
+import UnitTest.Puddle.Execution.Direct

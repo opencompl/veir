@@ -1,6 +1,5 @@
 import Veir.PatternRewriter.Puddle.Frontend.Builders
-import Veir.PatternRewriter.Puddle.Conversion.ScopedToFlat
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.Execution.Rewrite
 import UnitTest.Puddle.Inputs
 import UnitTest.Puddle.IR.Scoped.Basic
 
@@ -46,6 +45,7 @@ def testAdd : Option Unit := do
   let x := mod.body! ctx.raw
   let a := (((x.next! ctx.raw).next! ctx.raw).next! ctx.raw).next! ctx.raw
   let c := (a.next! ctx.raw).next! ctx.raw
+  let user := c.next! ctx.raw
   guard ((addZero.lower.matcher.run ctx.raw a).isNone)
   guard ((addZero.lower.matcher.run ctx.raw c).isSome)
   guard (((checkedAdd true false).lower.matcher.run ctx.raw a).isNone)
@@ -54,6 +54,9 @@ def testAdd : Option Unit := do
   guard (ops.size = 1 && vs == #[(ops[0]!.getResult 0 : ValuePtr)])
   guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .addi)).value = -2048#64)
   guard (ops[0]!.getOperands! after.raw = #[(x.getResult 0 : ValuePtr)])
+  let after ← RewritePattern.applyInContext (checkedAdd false false).compile.run ctx mod
+  let newAdd ← (user.getOperand! after.raw 0).definingOp?
+  guard (newAdd.getOpType! after.raw = .riscv .addi)
 
 #guard testAdd.isSome
 

@@ -67,6 +67,9 @@ def execute : Option Unit := do
   let some (after, some (ops, _)) := (addi false).lower.interpret ctx a | none
   guard (ops.size = 1)
   guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .addi)).value = -2048#64)
+  let after ← RewritePattern.applyInContext (addi false).compile.run ctx mod
+  let op ← ((c.next! ctx.raw).getOperand! after.raw 0).definingOp?
+  guard (op.getOpType! after.raw = .riscv .addi)
 
 #guard execute.isSome
 
@@ -136,8 +139,11 @@ def executeCancel : Option Unit := do
   let y := (mod.body! ctx.raw).next! ctx.raw
   let a := (y.next! ctx.raw).next! ctx.raw
   let b := a.next! ctx.raw
+  let user := b.next! ctx.raw
   guard (cancelAdd.lower.matcher.run ctx.raw a).isSome
   guard (cancelAdd.lower.matcher.run ctx.raw b).isNone
+  let after ← RewritePattern.applyInContext cancelAdd.compile.run ctx mod
+  guard (user.getOperands! after.raw == #[(y.getResult 0 : ValuePtr), (b.getResult 0 : ValuePtr)])
 
 #guard executeCancel.isSome
 

@@ -15,3 +15,35 @@ def sample := r#""builtin.module"() ({
 }) : () -> ()"#
 
 end ScopedProgramTest
+
+namespace ScopedInputs
+
+def sample := r#""builtin.module"() ({
+  %a = "riscv.li"() <{"value" = 42 : i64}> : () -> !riscv.reg
+  %b = "riscv.li"() <{"value" = 0 : i64}> : () -> !riscv.reg
+  %sum = "riscv.add"(%a, %b) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  %swapped = "riscv.add"(%b, %a) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  %same = "riscv.add"(%a, %a) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  "test.test"(%sum) : (!riscv.reg) -> ()
+}) : () -> ()"#
+
+def packSample := r#""builtin.module"() ({
+  %addr = "riscv.li"() <{value = 42 : i64}> : () -> !riscv.reg
+  %lo = "riscv.lbu"(%addr) <{value = 0 : i64}> : (!riscv.reg) -> !riscv.reg
+  %hi = "riscv.lbu"(%addr) <{value = 1 : i64}> : (!riscv.reg) -> !riscv.reg
+  %shift = "riscv.slli"(%hi) <{value = 8 : i64}> : (!riscv.reg) -> !riscv.reg
+  %pack = "riscv.or"(%lo, %shift) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  "test.test"(%pack) : (!riscv.reg) -> ()
+}) : () -> ()"#
+
+def highSample := r#""builtin.module"() ({
+  %addr = "riscv.li"() <{value = 42 : i64}> : () -> !riscv.reg
+  %lo = "riscv.lbu"(%addr) <{value = 0 : i64}> : (!riscv.reg) -> !riscv.reg
+  %hi = "riscv.lbu"(%addr) <{value = 1 : i64}> : (!riscv.reg) -> !riscv.reg
+  %left = "riscv.slli"(%lo) <{value = 16 : i64}> : (!riscv.reg) -> !riscv.reg
+  %right = "riscv.slli"(%hi) <{value = 24 : i64}> : (!riscv.reg) -> !riscv.reg
+  %pack = "riscv.or"(%left, %right) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  "test.test"(%pack) : (!riscv.reg) -> ()
+}) : () -> ()"#
+
+end ScopedInputs
