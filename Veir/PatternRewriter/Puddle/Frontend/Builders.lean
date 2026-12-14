@@ -9,7 +9,7 @@ as a continuation so appending an instruction takes constant time.
 
 Open `Veir.Puddle.Frontend` for ordinary `pattern do` blocks.
 In a Lean `module`, add `import all Veir.OpCode` so the kernel can compare
-property types when resolving variables.
+property types when resolving variables. For proofs import `Tactic.Prepare`.
 For a single full rewrite, import `Execution.Rewrite` and use `p.compile.run`.
 Rewrite with `p.compile_eq` to reason about the lowered pattern.
 
@@ -26,6 +26,26 @@ A helper declared as `Matcher .value .value` can use an existing
 SSA value. Define it with `matcherWith fun x => do ...` and call it with
 `useMatcher helper x`. Use `x.pair y` to pass multiple bindings.
 
+For a helper introduced by `useMatcher m`, `prepare_scoped` followed by
+`simp only [puddle_match]` gives a symbolic result `x` and `h : m.Accepted x`.
+A metadata-producing helper gives `h : m.AcceptedWith x md`. Both results
+belong to one match. With an explicit input `v`, the hypothesis records the
+symbolic argument as `m.Accepted x (args := v)` or `m.AcceptedWith x md (args := v)`.
+
+The same simp step resolves references, properties and result indices in the
+rewrite. The goal compares the replacement and root CTrees, with each created
+operation bound to its result. Use `simp [puddle]` to interpret the operations
+once the relevant matcher facts are available. See `UnitTest.Puddle.Frontend.Creation`.
+
+To prove a consequence, state it with these variables and hypothesis, then
+use `prepare_scoped at h` to open just this helper. Prove only the facts
+that callers need and pass them to simp, e.g. `simp [puddle, matchZero_value h]`.
+For an exact specification, state `m.Accepted x ↔ ...` (or the two-output
+version) and start with `prepare_scoped`. Use the resulting iff explicitly
+when you want to expand the relation. An opaque `useGraph q` helper has
+`q.Accepted env x` because the graph can read its surrounding environment.
+See `UnitTest.Puddle.Frontend.Matchers` and `UnitTest.Puddle.Frontend.Builders`.
+
 In the rewrite block, `createType (RegisterType.mk .int none)` binds a fresh
 type. Omit the final argument of `createOp` for default properties, pass an
 existing reference (including `root.properties`) or use `.literal (.mk 0)`.
@@ -39,7 +59,10 @@ inspectOperation (O := Unit) add.op checkRoot
 ```
 
 `O` is a Puddle metadata handle type or tuple of handle types. An inspector
-can reject the candidate. See `UnitTest.Puddle.Frontend.Checks` for complete examples.
+can reject the candidate. Its return value is universally quantified in the
+proof, so use a guard to establish any required facts about it. A unit result
+disappears during `simp only [puddle_match]`. See `UnitTest.Puddle.Frontend.Checks` for
+complete examples.
 -/
 
 namespace Veir.Puddle.Frontend

@@ -1,12 +1,16 @@
+import Veir.PatternRewriter.Puddle.Tactic.Prepare
 import Veir.PatternRewriter.Puddle.Frontend.Builders
 import Veir.PatternRewriter.Puddle.Execution.Rewrite
 import UnitTest.Puddle.Inputs
-import UnitTest.Puddle.IR.Scoped.Basic
+import UnitTest.Puddle.IR.Scoped.Validity
 
 open Veir Veir.Puddle Veir.Puddle.Scoped
 open ScopedProgramTest (fits Li Addi Ty)
 
 namespace ScopedChecks
+
+attribute [local puddle] OperationResult.isRefinedBy Veir.interpretOp' Veir.CTree.interpretOp'
+  Puddle.CTree.CanInterpretTo Riscv.interpretOp' Riscv.interpretOpCTree RuntimeValue.isRefinedBy
 
 -- Deliberately allow the inspector to return an incorrect immediate. Only
 -- the subsequent equality guard licenses the use of its output in creation.
@@ -29,6 +33,16 @@ def checkedAdd (wrong reject : Bool) := pattern do
   rewriteRoot add do
     let result ← createOp (.riscv .addi) [x] [t] md
     replace [result.get 0]
+
+theorem checkedAdd_valid (wrong reject : Bool) :
+    Puddle.CTree.Pattern.Valid (checkedAdd wrong reject).lower := by
+  refine (checkedAdd wrong reject).rule.valid ?_
+  prepare_scoped
+  simp only [puddle_match, RuntimeValue.Conforms.registerType]
+  rintro t _ p hp _ v hv _ ⟨x, rfl⟩ root _ _ md eq mem
+  revert hp v
+  simp [puddle, fits, Data.RISCV.li, ← eq, RISCVImmediateProperties.immField]
+  veir_bv_decide
 
 open Veir.Puddle.Frontend in
 def addZero := pattern do
@@ -76,6 +90,14 @@ def rebuild := pattern do
   rewriteRoot li do
     let copy ← createOp (.riscv .li) [] [md.fst] md.snd
     replace [copy.get 0]
+
+theorem rebuild_valid : Puddle.CTree.Pattern.Valid rebuild.lower := by
+  refine rebuild.rule.valid ?_
+  prepare_scoped
+  simp only [puddle_match]
+  rintro t _ p _ _ _ ⟨ty, q⟩ _ eq mem
+  simp [puddle, Data.RISCV.li]
+  exact eq.symm
 
 def testRebuild : Option Unit := do
   let (ctx, mod, _) ← (Input.parseSourceString ScopedProgramTest.sample.toUTF8).toOption
