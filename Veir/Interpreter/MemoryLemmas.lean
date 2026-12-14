@@ -18,7 +18,7 @@ namespace Veir
 public section
 
 /-- The loop of `hasPoison` finds a nonzero byte among the last `i`. -/
-private theorem MemoryState.forIn_loop_poison (as : ByteArray) (i : Nat) (h : i ≤ as.size) :
+theorem MemoryState.forIn_loop_poison (as : ByteArray) (i : Nat) (h : i ≤ as.size) :
     ByteArray.forIn.loop (m := Interp) as
         (fun b s => if b ≠ 0 then pure (.done true) else pure (.yield s)) i h false
       = pure ((as.data.toList.drop (as.size - i)).any (· != 0)) := by

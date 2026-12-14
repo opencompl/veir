@@ -150,23 +150,6 @@ def brev8 {w : Nat} (x : Data.LLVM.Int w) : Data.LLVM.Int w :=
 Where gMIR does not run the `Data.LLVM.Int` operation that LLVM does. The shift lemmas are stated
 with the cast by which LLVM brings the amount to the width of the shifted value. -/
 
-/-- A same-width shift amount: gMIR's `shiftAmount` keeps it in range and makes it all ones out of
-range, which every shift then treats as the out-of-range amount it was. -/
-private theorem shiftAmount_val {w : Nat} (y : BitVec w) :
-    shiftAmount w (.val y) = if y.toNat < w then .val y else .val (BitVec.allOnes w) := by
-  simp only [shiftAmount]
-  split <;> simp [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem allOnes_ge {w : Nat} : BitVec.ofNat w w ≤ BitVec.allOnes w := by
-  have := Nat.lt_two_pow_self (n := w)
-  simp [BitVec.le_def, BitVec.toNat_allOnes, Nat.mod_eq_of_lt this]
-  omega
-
-private theorem ge_of_not_lt {w : Nat} {y : BitVec w} (h : ¬ y.toNat < w) : BitVec.ofNat w w ≤ y := by
-  have := Nat.lt_two_pow_self (n := w)
-  simp [BitVec.le_def, Nat.mod_eq_of_lt this]
-  omega
-
 theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
     (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
   subst h
