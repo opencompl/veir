@@ -130,4 +130,20 @@ def asDyadic (pf : PackedFloat 11 52) : Dyadic :=
 #guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
   ofFloat 1024.0
 
+/-! ## `EDyadic.round` -/
+
+#guard EDyadic.round .RNE 11 52 (.zero true) = .zero true
+#guard EDyadic.round .RNE 11 52 (.infinity true) = .infinity true
+#guard EDyadic.round .RNE 11 52 .nan = .nan
+
+-- `2^53 + 1` lies halfway between two doubles.
+#guard EDyadic.round .RNE 11 52 (.ofDyadic false (2 ^ 53 + 1 : Int)) =
+  .ofDyadic false (2 ^ 53 : Int)
+#guard EDyadic.round .RTP 11 52 (.ofDyadic false (2 ^ 53 + 1 : Int)) =
+  .ofDyadic false (2 ^ 53 + 2 : Int)
+
+-- `2^-1100` is below half the smallest subnormal, and `2^1024` above the largest double.
+#guard EDyadic.round .RNE 11 52 (.ofDyadic false (Dyadic.ofIntWithPrec 1 1100)) = .zero false
+#guard EDyadic.round .RNE 11 52 (.ofDyadic false (2 ^ 1024 : Int)) = .infinity false
+
 end UnitTest.Fp.EDyadic.Round

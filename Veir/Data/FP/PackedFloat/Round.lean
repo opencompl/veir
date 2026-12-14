@@ -16,7 +16,7 @@ The implementation is the composition
 `PackedFloat → EDyadic → (rounded) EDyadic → PackedFloat`:
 * `PackedFloat.toEDyadic` converts the input to its precise dyadic value
   (preserving NaN, ±∞, and ±0).
-* `Dyadic.round mode` rounds finite nonzero values to a representable
+* `EDyadic.round mode` rounds finite nonzero values to a representable
   value in `(etarget, starget)` per the given rounding mode.
 * `EDyadic.pack` re-encodes the result in the target packed format.
 
@@ -25,11 +25,7 @@ widths change.
 -/
 def round {e s : Nat} (mode : RoundingMode) (etarget starget : Nat)
     (pf : PackedFloat e s) : PackedFloat etarget starget :=
-  let edRounded : EDyadic :=
-    match pf.toEDyadic with
-    | .nonzeroFinite d hne => Dyadic.round mode d etarget starget hne
-    | special => special
-  EDyadic.pack etarget starget edRounded
+  EDyadic.pack etarget starget (EDyadic.round mode etarget starget pf.toEDyadic)
 
 end
 

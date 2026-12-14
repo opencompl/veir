@@ -398,6 +398,21 @@ def round (mode : RoundingMode) (x : Dyadic) (e s : Nat)
 
 end Dyadic
 
+namespace EDyadic
+
+/--
+Round an arbitrary-precision `EDyadic` to the `(e, s)` format under `mode`.
+Specials pass through unchanged; a nonzero finite value may yield a zero or an
+infinity on underflow or overflow.
+-/
+def round (mode : RoundingMode) (e s : Nat) : EDyadic → EDyadic
+  | .nan => .nan
+  | .infinity sign => .infinity sign
+  | .zero sign => .zero sign
+  | .nonzeroFinite d hne => Dyadic.round mode d e s hne
+
+end EDyadic
+
 end
 
 end Veir.Data.FP
