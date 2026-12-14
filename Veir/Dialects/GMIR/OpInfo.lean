@@ -225,6 +225,26 @@ theorem LLT.forall_isSome_ofType?_iff (P : TypeAttr → Prop) :
     · exact hf _
     · exact hp _
 
+/-- A type whose `LLT` is a scalar is an integer type of that width. -/
+theorem LLT.exists_of_ofType?_eq_scalar {type : TypeAttr} {w : Nat}
+    (h : LLT.ofType? type = some (.scalar w)) :
+    ∃ s, type = TypeAttr.of IntegerType ⟨w, s⟩ := by
+  rcases type with ⟨attr, hattr⟩
+  cases attr <;> simp only [LLT.ofType?, Option.some.injEq, reduceCtorEq, LLT.scalar.injEq] at h
+  rename_i integer
+  rcases integer with ⟨width, s⟩
+  cases h
+  exact ⟨s, rfl⟩
+
+/-- A type whose `LLT` is a pointer is a pointer type in that address space. -/
+theorem LLT.exists_of_ofType?_eq_pointer {type : TypeAttr} {n : Nat}
+    (h : LLT.ofType? type = some (.pointer n)) :
+    ∃ p : LLVM.PointerType, p.addressSpace = n ∧ type = TypeAttr.of LLVM.PointerType p := by
+  rcases type with ⟨attr, hattr⟩
+  cases attr <;> simp only [LLT.ofType?, Option.some.injEq, reduceCtorEq, LLT.pointer.injEq] at h
+  rename_i p
+  exact ⟨p, h, rfl⟩
+
 /--
 This replicates the type-group information in LLVM's `GenericOpcodes.td`
 (llvm/include/llvm/Target/GenericOpcodes.td).

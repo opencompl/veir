@@ -1,20 +1,9 @@
 module
 
-public meta import Lean
-public import Veir.Data.RISCV.Reg.Basic
-public import Veir.Data.LLVM.Int.Basic
-public import Veir.Data.LLVM.Ptr.Basic
-public import Veir.Data.Casting
-public import Veir.Data.GMIR.Basic
 public import Veir.PatternRewriter.Puddle.CTreeValidityTactics
-meta import Std.Tactic.BVDecide
-meta import Std.Tactic.BVDecide.Reflect
 meta import Veir.Meta.Tactic.PBVDecide
 meta import all Lean.Meta.Tactic.BVDecide.Normalize.Enums
-import all Veir.Data.RISCV.Reg.Basic
 import all Veir.Data.RISCV.Reg.Lemmas
-import all Veir.Data.LLVM.Int.Basic
-import all Veir.Data.LLVM.Int.Lemmas
 import all Veir.Data.LLVM.Int.Bitblast
 import all Veir.Data.GMIR.Basic
 import all Veir.Data.Casting
@@ -47,19 +36,11 @@ import all Veir.Interpreter.CTree
 import all Veir.Interpreter.MemoryLemmas
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.ForLean
-import all Std.Data.ByteSlice
-import all Init.Data.ByteArray.Extra
 import all Veir.Interfaces.DataLayoutInterfaces
 import all Veir.DataLayout.RISCV64
-import all Init.Data.UInt.Basic
-import all Init.Data.ByteArray.Basic
-import all Veir.Passes.Legalization.RISCV64LegalizerInfoLemmas
-import all Std.Data.ExtHashMap.Lemmas
-import all Init.Data.Range.Polymorphic.Lemmas
+import all Veir.Passes.Legalization.Lemmas
 import all Veir.Interpreter.Refinement.Basic
 import all Veir.Data.LLVM.Ptr
-import Veir.PatternRewriter.Puddle.Definitions
-import Veir.PatternRewriter.Puddle.Validity
 import Veir.Passes.InstructionSelection.Simp
 
 /-!

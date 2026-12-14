@@ -38,7 +38,7 @@ import Veir.Dialects.GMIR.Lemmas
 import Veir.Dialects.RISCV_Cf.Lemmas
 import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.Legalization.Proofs
-import Veir.Passes.Legalization.RISCV64LegalizerInfoLemmas
+import Veir.Passes.Legalization.Lemmas
 
 -- FIXME: These modules are otherwise orphans and would not be compiled.
 import Veir.Analysis.DataFlow.SparseFact
