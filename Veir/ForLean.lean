@@ -131,7 +131,7 @@ private theorem foldrM_loop_succ {β : Type} (f : UInt8 → β → β) (ba : Byt
     ByteSlice.foldrM.loop (m := Id) (fun a b => pure (f a b)) ba.toByteSlice i acc =
       ByteSlice.foldrM.loop (m := Id) (fun a b => pure (f a b)) ba.toByteSlice (i + 1)
         (f (ba[ba.size - 1 - i]'(by omega)) acc) := by
-  conv => lhs; rw [ByteSlice.foldrM.loop]
+  rw [ByteSlice.foldrM.loop]
   simp [ByteArray.toByteSlice, ByteSlice.size, ByteSlice.stop, ByteSlice.start, hi,
     ByteSlice.instGetElemNatUInt8LtSize, ByteSlice.get, ByteSlice.byteArray]
 
@@ -144,17 +144,15 @@ private theorem foldrM_loop_toByteSlice {β : Type} (f : UInt8 → β → β) (b
   induction k with
   | zero =>
     intro i acc hk
-    rw [foldrM_loop_end f ba i acc (by omega)]
+    simp [foldrM_loop_end f ba i acc (by omega)]
     rfl
   | succ k ih =>
     intro i acc hk
-    rw [foldrM_loop_succ f ba i acc (by omega), ih (i + 1) _ (by omega)]
     have hlt : k < ba.data.toList.length := by simp; omega
-    rw [List.take_add_one, List.getElem?_eq_getElem hlt]
-    simp only [List.foldr_append, Array.getElem_toList]
-    congr 2
-    rw [ByteArray.getElem_eq_getElem_data]
-    congr 1
+    rw [foldrM_loop_succ f ba i acc (by omega), ih (i + 1) _ (by omega),
+      List.take_add_one, List.getElem?_eq_getElem hlt, List.foldr_append, Array.getElem_toList,
+      ByteArray.getElem_eq_getElem_data]
+    congr
     omega
 
 /-- `toBitVecLE` is a fold over the bytes, from the most significant one. -/
@@ -162,8 +160,7 @@ theorem toBitVecLE_eq_foldr (ba : ByteArray) (w : Nat) :
     ba.toBitVecLE w =
       ba.data.toList.foldr (fun (b : UInt8) (acc : BitVec w) => acc <<< 8 ||| b.toBitVec.setWidth w)
         (0 : BitVec w) := by
-  simp only [ByteArray.toBitVecLE, ByteSlice.foldr, ByteSlice.foldrM]
-  rw [foldrM_loop_toByteSlice _ ba ba.size 0 0 (by omega)]
+  rw [ByteArray.toBitVecLE, ByteSlice.foldr, ByteSlice.foldrM, foldrM_loop_toByteSlice _ ba ba.size 0 0 (by omega)]
   simp [List.take_of_length_le]
   rfl
 
