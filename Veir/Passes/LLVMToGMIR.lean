@@ -14,6 +14,7 @@ import Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Passes.DCE.dce
 import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
+import Veir.Passes.LLVMToGMIR.Simp
 
 namespace Veir
 
@@ -51,6 +52,7 @@ namespace Veir
   GMIR lowerings with Puddle for binary operations on values that gMIR can represent, i.e. whose
   types have an `LLT`. (This is intended to guard against matching byte type operands.)
 -/
+@[llvm_to_gmir_pattern]
 def lowerBinop (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
     Puddle.Pattern OpCode :=
@@ -106,6 +108,7 @@ def g_urem := (lowerBinop .urem .g_urem).compile
   GMIR lowerings with Puddle for unary operations on values that gMIR can represent, whose
   properties satisfy `guard` and are converted with `convert`.
 -/
+@[llvm_to_gmir_pattern]
 def lowerUnop (lOp : Llvm) (gOp : GMIR)
     (convert : propertiesOf (OpCode.llvm lOp) → propertiesOf (OpCode.gmir gOp))
     (guard : propertiesOf (OpCode.llvm lOp) → Bool := fun _ => true) :
@@ -167,6 +170,7 @@ def g_ushlsat := (lowerBinop .intr__ushl__sat .g_ushlsat).compile
   `llvm.intr.scmp`/`llvm.intr.ucmp` -> `g_scmp`/`g_ucmp`, as LLVM's `IRTranslator`. Only operands
   and results of at most 64 bits are translated; wider ones stay in the LLVM dialect.
 -/
+@[llvm_to_gmir_pattern]
 def lowerThreeWayCmp (lOp : Llvm) (gOp : GMIR) : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -189,6 +193,7 @@ def g_ucmp := (lowerThreeWayCmp .intr__ucmp .g_ucmp).compile
   selection still matches those widths in the LLVM dialect (as rotates or LLVM's
   `expandFunnelShift`), while the legalizer lowers the other widths to shifts.
 -/
+@[llvm_to_gmir_pattern]
 def lowerFunnelShift (lOp : Llvm) (gOp : GMIR) : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -211,6 +216,7 @@ def g_fshr := (lowerFunnelShift .intr__fshr .g_fshr).compile
   selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
   pointers.
 -/
+@[llvm_to_gmir_pattern]
 def lowerSelect : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -230,6 +236,7 @@ def g_select := lowerSelect.compile
 /--
   GMIR lowerings with Puddle for integer casts.
 -/
+@[llvm_to_gmir_pattern]
 def lowerIntegerCast (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
     Puddle.Pattern OpCode :=
@@ -320,6 +327,7 @@ private def staticAllocaProperties? (ctx : IRContext OpCode) (op : OperationPtr)
   `inalloca` need additional stack-lifetime support in the backend. This must run before
   legalization, which can hide a narrow constant count behind `g_trunc`.
 -/
+@[llvm_to_gmir_pattern]
 private def lowerStaticAlloca_pattern : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -377,6 +385,7 @@ def storeMemOperand? (type : TypeAttr) (props : StoreProperties) : Option Machin
   memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal false
 
 /-- `llvm.load` -> `gmir.g_load`, for the loads `loadMemOperand?` accepts. -/
+@[llvm_to_gmir_pattern]
 def lowerLoad_pattern : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -397,6 +406,7 @@ def lowerLoad_pattern : Puddle.Pattern OpCode :=
 def g_load := lowerLoad_pattern.compile
 
 /-- `llvm.store` -> `gmir.g_store`, for the stores `storeMemOperand?` accepts. -/
+@[llvm_to_gmir_pattern]
 def lowerStore_pattern : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -419,6 +429,7 @@ def lowerStore_pattern : Puddle.Pattern OpCode :=
 def g_store := lowerStore_pattern.compile
 
 /-- `llvm.mlir.constant` (integer) -> `gmir.g_constant`. -/
+@[llvm_to_gmir_pattern]
 def lowerIntegerConstant : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -437,6 +448,7 @@ def lowerIntegerConstant : Puddle.Pattern OpCode :=
 def g_constant := lowerIntegerConstant.compile
 
 /-- `llvm.mlir.zero` (integer up to `i64` or pointer) -> `gmir.g_constant 0`. -/
+@[llvm_to_gmir_pattern]
 def lowerZero : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -456,6 +468,7 @@ def g_zero := lowerZero.compile
   `llvm.mlir.poison` (integer or pointer) -> `gmir.g_poison`, as LLVM's IRTranslator turns poison
   of any type into `G_IMPLICIT_DEF`. Byte poison is translated by `lowerBytePoison`.
 -/
+@[llvm_to_gmir_pattern]
 def lowerPoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -472,6 +485,7 @@ def g_poison := lowerPoison.compile
   poison is one arbitrary but fixed value, which refines undef's fresh arbitrary value at every use.
   LLVM's IRTranslator instead turns undef into `G_IMPLICIT_DEF`, like poison.
 -/
+@[llvm_to_gmir_pattern]
 def lowerUndef : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -486,6 +500,7 @@ def lowerUndef : Puddle.Pattern OpCode :=
 def g_undef := lowerUndef.compile
 
 /-- `llvm.mlir.addressof` -> `gmir.g_global_value`. -/
+@[llvm_to_gmir_pattern]
 def lowerAddressof : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -501,6 +516,7 @@ def lowerAddressof : Puddle.Pattern OpCode :=
 def g_global_value := lowerAddressof.compile
 
 /-- `llvm.freeze` (integer) -> `gmir.g_freeze`. -/
+@[llvm_to_gmir_pattern]
 def lowerIntegerFreeze : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -514,6 +530,7 @@ def lowerIntegerFreeze : Puddle.Pattern OpCode :=
 def g_freeze := lowerIntegerFreeze.compile
 
 /-- `llvm.ptrtoint` (pointer to `i64`) -> `gmir.g_ptrtoint`. Other widths stay in LLVM. -/
+@[llvm_to_gmir_pattern]
 def lowerPtrToInt : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -529,6 +546,7 @@ def lowerPtrToInt : Puddle.Pattern OpCode :=
 def g_ptrtoint := lowerPtrToInt.compile
 
 /-- `llvm.inttoptr` (`i64` to pointer) -> `gmir.g_inttoptr`. Other widths stay in LLVM. -/
+@[llvm_to_gmir_pattern]
 def lowerIntToPtr : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -556,6 +574,7 @@ def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
   LLVM converts all byte types to integer types of the same width when translating to gMIR
   (see `getLLTForType`); this mirrors that conversion.
 -/
+@[llvm_to_gmir_pattern]
 def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
     Puddle.Pattern OpCode :=
@@ -585,6 +604,7 @@ def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
   byte type, as in `lowerUnaryByteOp`. An integer poison casts to a wholly poison byte
   (see `LLVM.Byte.fromInt`).
 -/
+@[llvm_to_gmir_pattern]
 def lowerBytePoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
@@ -607,6 +627,7 @@ def g_truncByte := (lowerUnaryByteOp .trunc .g_trunc).compile
   A shift of a byte by an integer amount -> `gOp` on the integer of the same width, between
   `builtin.unrealized_conversion_cast`s, as in `lowerUnaryByteOp`.
 -/
+@[llvm_to_gmir_pattern]
 def lowerByteShift (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
     Puddle.Pattern OpCode :=
@@ -644,6 +665,7 @@ def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
   `llvm.bitcast` between a byte and an integer of the same width -> `builtin.unrealized_conversion_cast`.
   LLVM reuses the source register for these (see `translateBitCast`).
 -/
+@[llvm_to_gmir_pattern]
 def lowerByteIntBitcast : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do

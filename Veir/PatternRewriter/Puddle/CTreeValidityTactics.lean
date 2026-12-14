@@ -111,4 +111,143 @@ elab "simpPuddleValid" : tactic => withMainContext do
 
 end
 
+/-! ## Case splits for goals at symbolic widths -/
+
+open Lean Elab Tactic in
+/-- Clear the hypotheses that each matched operation is verified (`IsFromVerifiedOp`), for proofs that do not use them: `simp` would otherwise try to normalize the contexts they quantify over. -/
+elab "clearVerified" : tactic => do
+  let goals ← getGoals
+  setGoals (← goals.mapM fun goal => goal.withContext do
+    let mut goal := goal
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      if (← instantiateMVars decl.type).isAppOf ``Veir.IsFromVerifiedOp then
+        goal ← goal.tryClear decl.fvarId
+    return goal)
+
+open Lean Meta in
+/-- Case-split, recursively in every resulting goal, each local runtime value `v` that has a
+hypothesis `v.Conforms _`. These are the matched input values; the results of matched
+operations are then fixed by their interpretation equations. -/
+meta partial def casesConformingValues (goal : MVarId) : MetaM (List MVarId) :=
+  goal.withContext do
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      let type ← instantiateMVars decl.type
+      unless type.isAppOfArity ``RuntimeValue.Conforms 2 do continue
+      let .fvar value := type.appFn!.appArg! | continue
+      let subgoals ← goal.cases value
+      return (← subgoals.toList.mapM fun subgoal => casesConformingValues subgoal.mvarId).flatten
+    return [goal]
+
+open Lean Elab Tactic in
+/-- Case-split every matched input value of a normalized Puddle validity goal. -/
+elab "casesConformingValues" : tactic => do
+  let goals ← getGoals
+  setGoals (← goals.flatMapM fun goal => casesConformingValues goal)
+
+/-- A width guard `W ≤ w` of an extension is false for a matched width `w < W`. -/
+public theorem le_eq_false_of_lt {w W : Nat} (h : w < W) : (W ≤ w) = False := by
+  simp only [eq_iff_iff, iff_false, Nat.not_le]
+  exact h
+
+/-- A guard `a < b` is false when `b ≤ a`, e.g. after the other branch of a split guard. -/
+public theorem lt_eq_false_of_le {a b : Nat} (h : b ≤ a) : (a < b) = False := by
+  simp only [eq_iff_iff, iff_false, Nat.not_lt]
+  exact h
+
+open Lean Meta in
+/-- Case-split, recursively, each local integer type into its width and signedness, so that the
+widths of matched values are variables that width equalities can substitute. -/
+meta partial def casesIntegerTypes (goal : MVarId) : MetaM (List MVarId) :=
+  goal.withContext do
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      unless (← instantiateMVars decl.type).isConstOf ``IntegerType do continue
+      let subgoals ← goal.cases decl.fvarId
+      return (← subgoals.toList.mapM fun subgoal => casesIntegerTypes subgoal.mvarId).flatten
+    return [goal]
+
+open Lean Elab Tactic in
+/-- Case-split every local integer type of a normalized Puddle validity goal. -/
+elab "casesIntegerTypes" : tactic => do
+  let goals ← getGoals
+  setGoals (← goals.flatMapM fun goal => casesIntegerTypes goal)
+
+open Lean Meta in
+/-- Case-split, recursively, each local existential and conjunction, e.g. the choice of high bits
+by which a matched `g_anyext` produced its result, or a width equation of a type check. -/
+meta partial def casesExistsAnd (goal : MVarId) : MetaM (List MVarId) :=
+  goal.withContext do
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      let type ← instantiateMVars decl.type
+      unless type.isAppOfArity ``Exists 2 || type.isAppOfArity ``And 2 do continue
+      let subgoals ← goal.cases decl.fvarId
+      return (← subgoals.toList.mapM fun subgoal => casesExistsAnd subgoal.mvarId).flatten
+    return [goal]
+
+open Lean Elab Tactic in
+/-- Case-split every local existential and conjunction. -/
+elab "casesExistsAnd" : tactic => do
+  let goals ← getGoals
+  setGoals (← goals.flatMapM fun goal => casesExistsAnd goal)
+
+open Lean Meta in
+/-- Whether `c` compares two natural numbers. -/
+meta def isNatGuard (c : Expr) : Bool :=
+  !c.hasLooseBVars &&
+    ((c.isAppOfArity ``Eq 3 && (c.getArg! 0).isConstOf ``Nat) ||
+      (c.isAppOfArity ``LT.lt 4 && (c.getArg! 0).isConstOf ``Nat) ||
+      (c.isAppOfArity ``LE.le 4 && (c.getArg! 0).isConstOf ``Nat) ||
+      /- A boolean check of an interpreter, e.g. whether a division has undefined behavior. -/
+      (c.isAppOfArity ``Eq 3 && (c.getArg! 0).isConstOf ``Bool &&
+        (c.getArg! 2).isConstOf ``Bool.true))
+
+open Lean Elab Tactic in
+/-- Case-split on the condition of the first `if` of the goal that compares two natural numbers,
+such as an interpreter's check that two operand widths agree, or that is a boolean check, such as
+whether a division has undefined behavior. -/
+elab "splitGuards" : tactic => withMainContext do
+  let isGuarded (e : Expr) : Bool :=
+    (e.isAppOfArity ``dite 5 || e.isAppOfArity ``ite 5) && isNatGuard (e.getArg! 1)
+  /- Look in the goal first, then in the hypotheses, which describe the results of matched
+  operations. -/
+  let mut found := (← instantiateMVars (← getMainTarget)).find? isGuarded
+  if found.isNone then
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      if let some ite := (← instantiateMVars decl.type).find? isGuarded then
+        found := some ite
+        break
+  let some ite := found | throwError "splitGuards: no width guard"
+  let condition ← Term.exprToSyntax (ite.getArg! 1)
+  evalTactic (← `(tactic| by_cases _guard : $condition))
+
+open Lean Meta in
+/-- Case-split, recursively, each local type `t : TypeAttr` whose attribute `t.val` an
+interpreter matches on, into the constructors of `Attribute`. -/
+meta partial def casesResultTypes (goal : MVarId) : MetaM (List MVarId) :=
+  goal.withContext do
+    let target ← instantiateMVars (← goal.getType)
+    let some val := target.find? fun e =>
+        e.isAppOfArity ``Subtype.val 3 && (e.getArg! 2).isFVar
+      | return [goal]
+    let fvarId := (val.getArg! 2).fvarId!
+    unless (← instantiateMVars (← fvarId.getType)).isConstOf ``TypeAttr do return [goal]
+    let subgoals ← goal.cases fvarId
+    let mut goals := []
+    for subgoal in subgoals do
+      let some (Expr.fvar attr) := (subgoal.fields[0]? : Option Expr)
+        | goals := goals ++ [subgoal.mvarId]; continue
+      for attrGoal in ← subgoal.mvarId.cases attr do
+        goals := goals ++ (← casesResultTypes attrGoal.mvarId)
+    return goals
+
+open Lean Elab Tactic in
+/-- Case-split the attribute of every local type that an interpreter matches on. -/
+elab "casesResultTypes" : tactic => do
+  let goals ← getGoals
+  setGoals (← goals.flatMapM fun goal => casesResultTypes goal)
+
 end Veir.Puddle.CTree
