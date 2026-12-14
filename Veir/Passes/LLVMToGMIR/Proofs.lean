@@ -7,8 +7,6 @@ import all Veir.Interpreter.CTreeInterpreter
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.LLVM.Interpreter
-import all Veir.Data.GMIR.Basic
-import all Veir.IR.Attribute
 import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Data.Pointer.Basic
 import all Veir.Data.Casting
@@ -17,7 +15,6 @@ import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Passes.CastsReconciliation.Reconciliation
 import all Veir.Verifier
 import all Init.Data.ByteArray.Extra
-import all Veir.Verifier.Lemmas
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
@@ -36,7 +33,6 @@ Most proofs are one call to a single tactic, `proveToGMIRValid`:
 3. `simp [puddle, llvm_to_gmir]` unfolds the semantics, and turns the matched types and values
    into integers and pointers at symbolic widths,
 4. `grind` splits the width checks of the interpreters and closes the goal with the local lemmas.
-
 -/
 
 namespace Veir.LLVMToGMIR.CTreeProofs
@@ -53,89 +49,39 @@ attribute [local puddle]
 attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.getEffects
   Builtin.getEffects
 
-/- `createConstant` is the builder of `Veir.Passes.GlobalISel.MachineIRBuilder` that `lowerZero`
-uses, and `reconcilePairingCast` the pattern of `Veir.Passes.CastsReconciliation` that the
-int/byte round trip reuses. -/
 attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
 
-/- The interpreters match on the attribute of a result type. -/
-attribute [local llvm_to_gmir] Attribute.of_def IsAttr.inject Data.LLVM.Int.isRefinedBy_refl
-  Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
+attribute [local llvm_to_gmir]
+  Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
+  Data.LLVM.Int.isRefinedBy_refl Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
+  RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
+  select_selectNonzero shl_shiftAmount lshr_shiftAmount ashr_shiftAmount sshlSat_shiftAmount
+  ushlSat_shiftAmount fshl_funnelShiftAmount fshr_funnelShiftAmount isRefinedBy_resizeCount
+  Data.LLVM.Int.abs_isRefinedBy_abs_false
 
-/-- Unfold an `llvm-to-gmir` pattern, discharge the structural obligations, and normalize the
-semantics to integers and pointers at symbolic widths. The lemmas folding an attribute constructor
-back into `Attribute.of` would undo the normalization of the result types. -/
+attribute [local grind =] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
+
+attribute [local grind .]
+  select_selectNonzero shl_shiftAmount lshr_shiftAmount ashr_shiftAmount sshlSat_shiftAmount
+  ushlSat_shiftAmount fshl_funnelShiftAmount fshr_funnelShiftAmount isRefinedBy_resizeCount
+  Data.LLVM.Int.abs_isRefinedBy_abs_false
+
+attribute [local grind →]
+  TypeAttr.of_integerType_ne_of_llvmPointerType TypeAttr.of_integerType_inj
+  IsFromVerifiedOp.llvm_icmp_resultType
+  IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
+  IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
+  IsFromVerifiedOp.llvm_intr__ctpop_operandType_eq_resultType
+
 macro "simpToGMIRValid" : tactic => `(tactic| (
   simp only [llvm_to_gmir_pattern]
   simpPuddleValid
   simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of, -Attribute.llvmPointerType_eq_of,
     -Attribute.byteType_eq_of, -Attribute.registerType_eq_of]))
 
-/-- Prove the validity of an `llvm-to-gmir` pattern: unfold it, discharge the structural
-obligations, normalize the semantics to integers and pointers at symbolic widths, and close the
-goal with the local lemmas. The lemmas folding an attribute constructor back into `Attribute.of`
-would undo the normalization of the result types. -/
 macro "proveToGMIRValid" : tactic => `(tactic| (
   simpToGMIRValid
   all_goals grind))
-
-/-! ## Normalization -/
-
-attribute [local llvm_to_gmir] LLT.forall_isSome_ofType?_iff RuntimeValue.int_isRefinedBy_int
-  RuntimeValue.int_singleton_isRefinedBy
-attribute [local grind =] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
-
-/-! ## Facts from the verifier
-
-`Pattern.Valid` gives, for each matched operation, that its opcode, types and properties come from
-a verified operation (`IsFromVerifiedOp`). The translations of `llvm.icmp` and of the bit counts
-need it: gMIR computes them at the width of the result type, which LLVM's verifier ties to `i1`
-and to the operand's type. `grind` derives that fact from the hypothesis with the lemmas below. -/
-
-attribute [local grind →] IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
-  IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
-  IsFromVerifiedOp.llvm_intr__ctpop_operandType_eq_resultType
-
-/-- The result of a verified `llvm.icmp` is an `i1`. -/
-@[local grind →]
-theorem icmp_bitwidth_of_verified {ops : Array TypeAttr} {i : IntegerType}
-    {props : propertiesOf (OpCode.llvm .icmp)}
-    (h : IsFromVerifiedOp (.llvm .icmp) ops #[.of IntegerType i] props) : i.bitwidth = 1 := by
-  obtain ⟨j, hj, hw⟩ := h.llvm_icmp_resultType
-  cases hj
-  exact hw
-
-/-- The result of a verified `llvm.icmp` is not a pointer. -/
-@[local grind →]
-theorem icmp_not_pointer_of_verified {ops : Array TypeAttr} {p : LLVM.PointerType}
-    {props : propertiesOf (OpCode.llvm .icmp)}
-    (h : IsFromVerifiedOp (.llvm .icmp) ops #[.of LLVM.PointerType p] props) : False := by
-  obtain ⟨j, hj, -⟩ := h.llvm_icmp_resultType
-  cases hj
-
-/-- An integer type is not a pointer type. -/
-@[local grind →]
-theorem of_integerType_ne_of_pointerType {i : IntegerType} {p : LLVM.PointerType}
-    (h : TypeAttr.of IntegerType i = TypeAttr.of LLVM.PointerType p) : False := by
-  cases congrArg Subtype.val h
-
-@[local grind →]
-theorem of_integerType_inj {i j : IntegerType}
-    (h : TypeAttr.of IntegerType i = TypeAttr.of IntegerType j) : i = j := by
-  cases congrArg Subtype.val h
-  rfl
-
-/-! ## Local lemmas
-
-Where the gMIR interpreter does not run the `Data.LLVM.Int` operation of the LLVM one, a lemma of
-`Veir.Data.GMIR` or `Veir.Data.LLVM.Int` relates the two at every width. -/
-
-attribute [local llvm_to_gmir] select_selectNonzero shl_shiftAmount lshr_shiftAmount
-  ashr_shiftAmount sshlSat_shiftAmount ushlSat_shiftAmount fshl_funnelShiftAmount
-  fshr_funnelShiftAmount isRefinedBy_resizeCount Data.LLVM.Int.abs_isRefinedBy_abs_false
-attribute [local grind .] select_selectNonzero shl_shiftAmount lshr_shiftAmount
-  ashr_shiftAmount sshlSat_shiftAmount ushlSat_shiftAmount fshl_funnelShiftAmount
-  fshr_funnelShiftAmount isRefinedBy_resizeCount Data.LLVM.Int.abs_isRefinedBy_abs_false
 
 /-! ## Integers and pointers -/
 

@@ -1219,14 +1219,14 @@ What `IsFromVerifiedOp` says about the declared types of an operation.
 theorem IsFromVerifiedOp.llvm_icmp_resultType {operandTypes : Array TypeAttr}
     {resultType : TypeAttr} {props : propertiesOf (OpCode.llvm .icmp)}
     (h : IsFromVerifiedOp (.llvm .icmp) operandTypes #[resultType] props) :
-    ∃ i : IntegerType, resultType.val = .integerType i ∧ i.bitwidth = 1 := by
+    ∃ i : IntegerType, resultType = .of IntegerType i ∧ i.bitwidth = 1 := by
   obtain ⟨ctx, op, hin, hverified, hop, -, hres, -⟩ := h
   obtain ⟨hn, -, -, -, ⟨i, hi, hw⟩, -⟩ := hverified.llvm_icmp hop
   have hget := OperationPtr.getResultTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
     (by omega)
   rw [hres] at hget
   simp at hget
-  exact ⟨i, by rw [hget, hi]; rfl, hw⟩
+  exact ⟨i, Subtype.ext (by rw [hget, hi]; rfl), hw⟩
 
 /-- The result of a verified `llvm.intr.ctlz` has the type of its operand. -/
 theorem IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
