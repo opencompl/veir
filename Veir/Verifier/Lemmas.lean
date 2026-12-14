@@ -108,10 +108,7 @@ theorem OperationPtr.IsVerifiedIntegerUnop.operandType_eq_resultType {ctx : WfIR
     (by omega)
   have hget' := OperationPtr.getOperandTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
     (by omega)
-  rw [hres] at hget
-  rw [hops] at hget'
-  simp at hget hget'
-  rw [hget, hget', heq]
+  grind
 
 /-- Extract structural facts from a successful `verifyIntegerUnop` check. -/
 theorem OperationPtr.verifyIntegerUnop_eq_ok
