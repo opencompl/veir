@@ -19,6 +19,15 @@ attribute [local isel]
 
 attribute [local implicit_reducible] TypeAttr
 
+/- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
+attribute [-simp]
+  Builtin.interpretUnrealizedConversionCastCTree_reg_int
+  Builtin.interpretUnrealizedConversionCastCTree_reg_byte
+  Builtin.interpretUnrealizedConversionCastCTree_int_reg
+  Builtin.interpretUnrealizedConversionCastCTree_byte_reg
+  Builtin.interpretUnrealizedConversionCastCTree_reg_addr
+  Builtin.interpretUnrealizedConversionCastCTree_addr_reg
+
 /- These raw interpreter witnesses use mismatched operand and result widths.
 They do not satisfy `IsFromVerifiedOp` and therefore do not refute the
 pattern-validity statements below. -/

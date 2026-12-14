@@ -25,6 +25,15 @@ attribute [local isel]
 
 attribute [local implicit_reducible] TypeAttr
 
+/- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
+attribute [-simp]
+  Builtin.interpretUnrealizedConversionCastCTree_reg_int
+  Builtin.interpretUnrealizedConversionCastCTree_reg_byte
+  Builtin.interpretUnrealizedConversionCastCTree_int_reg
+  Builtin.interpretUnrealizedConversionCastCTree_byte_reg
+  Builtin.interpretUnrealizedConversionCastCTree_reg_addr
+  Builtin.interpretUnrealizedConversionCastCTree_addr_reg
+
 private theorem legalTrunc_types (src dst : TypeAttr) (h : isLegalTrunc src dst = true) :
     (∃ a b : IntegerType, src = .of IntegerType a ∧ dst = .of IntegerType b ∧ b.bitwidth < a.bitwidth ∧ a.bitwidth ≤ 64) ∨
     (∃ a b : LLVM.ByteType, src = .of LLVM.ByteType a ∧ dst = .of LLVM.ByteType b ∧ b.bitwidth < a.bitwidth ∧ a.bitwidth ≤ 64) := by

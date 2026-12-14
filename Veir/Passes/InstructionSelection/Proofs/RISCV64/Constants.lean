@@ -33,6 +33,15 @@ private theorem forall_gmirConstantProperties (P : propertiesOf (OpCode.gmir GMI
 
 attribute [local implicit_reducible] TypeAttr
 
+/- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
+attribute [-simp]
+  Builtin.interpretUnrealizedConversionCastCTree_reg_int
+  Builtin.interpretUnrealizedConversionCastCTree_reg_byte
+  Builtin.interpretUnrealizedConversionCastCTree_int_reg
+  Builtin.interpretUnrealizedConversionCastCTree_byte_reg
+  Builtin.interpretUnrealizedConversionCastCTree_reg_addr
+  Builtin.interpretUnrealizedConversionCastCTree_addr_reg
+
 theorem constant_pattern_valid :
     Puddle.CTree.Pattern.Valid constant_pattern := by
   simpIselSemantics [←Attribute.integerType_eq_of]

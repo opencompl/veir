@@ -27,6 +27,15 @@ attribute [local isel]
 
 attribute [local implicit_reducible] TypeAttr
 
+/- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
+attribute [-simp]
+  Builtin.interpretUnrealizedConversionCastCTree_reg_int
+  Builtin.interpretUnrealizedConversionCastCTree_reg_byte
+  Builtin.interpretUnrealizedConversionCastCTree_int_reg
+  Builtin.interpretUnrealizedConversionCastCTree_byte_reg
+  Builtin.interpretUnrealizedConversionCastCTree_reg_addr
+  Builtin.interpretUnrealizedConversionCastCTree_addr_reg
+
 /-- The recognized power of two is exactly the mask named by the emitted bit index. -/
 private theorem singleSetBit_mask {x : BitVec 64} {imm : Int}
     (h : singleSetBit x = some imm) : x = 1#64 <<< ((mkRISCVImm imm).immField 6) := by

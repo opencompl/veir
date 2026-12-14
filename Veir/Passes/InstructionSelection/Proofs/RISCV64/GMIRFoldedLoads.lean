@@ -17,6 +17,15 @@ attribute [local isel]
   Builtin.interpretOpCTree Llvm.interpretOpCTree GMIR.interpretOpCTree
 attribute [local implicit_reducible] TypeAttr
 
+/- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
+attribute [-simp]
+  Builtin.interpretUnrealizedConversionCastCTree_reg_int
+  Builtin.interpretUnrealizedConversionCastCTree_reg_byte
+  Builtin.interpretUnrealizedConversionCastCTree_int_reg
+  Builtin.interpretUnrealizedConversionCastCTree_byte_reg
+  Builtin.interpretUnrealizedConversionCastCTree_reg_addr
+  Builtin.interpretUnrealizedConversionCastCTree_addr_reg
+
 /- Keep the register that a cast introduces a variable, for the proofs to `intro`. -/
 attribute [-simp] Data.RISCV.forall_val_eq
 
