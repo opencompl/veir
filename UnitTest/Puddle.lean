@@ -6,3 +6,5 @@ import UnitTest.Puddle.Frontend.Builders
 import UnitTest.Puddle.Frontend.Checks
 import UnitTest.Puddle.Frontend.Creation
 import UnitTest.Puddle.Frontend.Matchers
+
+import UnitTest.Puddle.Conversion.ScopedToFlat

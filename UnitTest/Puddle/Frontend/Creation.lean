@@ -36,6 +36,21 @@ def copyPair := pattern do
     let ys ← createOp (.test .test) [x] [t, t] user.properties
     replace [ys.get 0, ys.get 1]
 
+def execute : Option Unit := do
+  let (ctx, mod, _) ← (Input.parseSourceString ScopedProgramTest.sample.toUTF8).toOption
+  let x := mod.body! ctx.raw
+  let some (after, some (ops, vs)) := copyLi.lower.interpret ctx x | none
+  guard (ops.size = 1 && vs.size == 1)
+  guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .li)).value = 5000#64)
+  guard (vs[0]!.getType! after.raw = TypeAttr.of RegisterType (.mk .int none))
+  let a := (((x.next! ctx.raw).next! ctx.raw).next! ctx.raw).next! ctx.raw
+  let some (after, some (ops, vs)) := copyAdd.lower.interpret ctx a | none
+  guard (ops.size = 2 && vs == #[(ops[1]!.getResult 0 : ValuePtr)])
+  guard (ops[0]!.getOpType! after.raw = .riscv .add)
+  guard ((ops[1]!.getProperties! after.raw (OpCode.riscv .addi)).value = 0#64)
+
+#guard execute.isSome
+
 -- The same constructor infers both result shapes without return annotations.
 open Veir.Puddle.Frontend in
 def plain := matcher do

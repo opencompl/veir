@@ -1,4 +1,7 @@
 import Veir.PatternRewriter.Puddle.Frontend.Builders
+import Veir.PatternRewriter.Puddle.Conversion.ScopedToFlat
+import Veir.PatternRewriter.Puddle.Execution
+import UnitTest.Puddle.Inputs
 import UnitTest.Puddle.IR.Scoped.Basic
 
 open Veir Veir.Puddle Veir.Puddle.Scoped
@@ -38,6 +41,22 @@ def addZero := pattern do
   rewriteRoot add do
     replace [a.res 0]
 
+def testAdd : Option Unit := do
+  let (ctx, mod, _) ← (Input.parseSourceString ScopedProgramTest.sample.toUTF8).toOption
+  let x := mod.body! ctx.raw
+  let a := (((x.next! ctx.raw).next! ctx.raw).next! ctx.raw).next! ctx.raw
+  let c := (a.next! ctx.raw).next! ctx.raw
+  guard ((addZero.lower.matcher.run ctx.raw a).isNone)
+  guard ((addZero.lower.matcher.run ctx.raw c).isSome)
+  guard (((checkedAdd true false).lower.matcher.run ctx.raw a).isNone)
+  guard (((checkedAdd false true).lower.matcher.run ctx.raw a).isNone)
+  let some (after, some (ops, vs)) := (checkedAdd false false).lower.interpret ctx a | none
+  guard (ops.size = 1 && vs == #[(ops[0]!.getResult 0 : ValuePtr)])
+  guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .addi)).value = -2048#64)
+  guard (ops[0]!.getOperands! after.raw = #[(x.getResult 0 : ValuePtr)])
+
+#guard testAdd.isSome
+
 -- Inspect a root, check a single property and compare typed tuples. The
 -- inspected metadata is available to subsequent guards and the creation.
 def readLi (ctx : IRContext OpCode) (op : OperationPtr) : Option (TypeAttr × RISCVImmediateProperties) :=
@@ -54,6 +73,16 @@ def rebuild := pattern do
   rewriteRoot li do
     let copy ← createOp (.riscv .li) [] [md.fst] md.snd
     replace [copy.get 0]
+
+def testRebuild : Option Unit := do
+  let (ctx, mod, _) ← (Input.parseSourceString ScopedProgramTest.sample.toUTF8).toOption
+  let lo := (mod.body! ctx.raw).next! ctx.raw
+  guard ((rebuild.lower.matcher.run ctx.raw (lo.next! ctx.raw)).isNone)
+  let some (after, some (ops, _)) := rebuild.lower.interpret ctx lo | none
+  guard (ops.size = 1)
+  guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .li)).value = -2048#64)
+
+#guard testRebuild.isSome
 
 -- A check output cannot become a structural operand, even when the Lean
 -- type of the inspected value matches the expected type of the operand.

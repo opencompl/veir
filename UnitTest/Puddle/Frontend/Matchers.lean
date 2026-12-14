@@ -54,6 +54,22 @@ def twoZeros := pattern do
   let add := root (.riscv .add) [a, b] [t]
   rewriteRoot add do replace [a]
 
+def execute : Option Unit := do
+  let (ctx, mod, _) ← (Input.parseSourceString ScopedProgramTest.sample.toUTF8).toOption
+  let x := mod.body! ctx.raw
+  let a := (((x.next! ctx.raw).next! ctx.raw).next! ctx.raw).next! ctx.raw
+  let c := (a.next! ctx.raw).next! ctx.raw
+  guard (((addZero true).lower.matcher.run ctx.raw c).isNone)
+  guard (((addZero false).lower.matcher.run ctx.raw a).isNone)
+  let some (_, some (ops, vs)) := (addZero false).lower.interpret ctx c | none
+  guard (ops.isEmpty && vs == #[(x.getResult 0 : ValuePtr)])
+  guard (((addi true).lower.matcher.run ctx.raw a).isNone)
+  let some (after, some (ops, _)) := (addi false).lower.interpret ctx a | none
+  guard (ops.size = 1)
+  guard ((ops[0]!.getProperties! after.raw (OpCode.riscv .addi)).value = -2048#64)
+
+#guard execute.isSome
+
 -- An inspection cannot populate the structural result of a reusable matcher.
 open Veir.Puddle.Frontend in
 example : (buildMatcher (do
@@ -103,6 +119,27 @@ def cancelAdd := pattern do
   let sum ← useMatcher matchAddWith x
   let sub := root (.riscv .sub) [sum.fst, x] [t]
   rewriteRoot sub do replace [sum.snd]
+
+-- Both subtraction roots see the same sum, but only the first reuses the
+-- first operand of the addition.
+def cancelSample := r#""builtin.module"() ({
+  %x = "riscv.li"() <{value = 1 : i64}> : () -> !riscv.reg
+  %y = "riscv.li"() <{value = 2 : i64}> : () -> !riscv.reg
+  %s = "riscv.add"(%x, %y) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  %a = "riscv.sub"(%s, %x) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  %b = "riscv.sub"(%s, %y) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+  "test.test"(%a, %b) : (!riscv.reg, !riscv.reg) -> ()
+}) : () -> ()"#
+
+def executeCancel : Option Unit := do
+  let (ctx, mod, _) ← (Input.parseSourceString cancelSample.toUTF8).toOption
+  let y := (mod.body! ctx.raw).next! ctx.raw
+  let a := (y.next! ctx.raw).next! ctx.raw
+  let b := a.next! ctx.raw
+  guard (cancelAdd.lower.matcher.run ctx.raw a).isSome
+  guard (cancelAdd.lower.matcher.run ctx.raw b).isNone
+
+#guard executeCancel.isSome
 
 -- A deferred check can still read an input after the structural phase.
 def checkImmediate : Matcher (.prop (.riscv .li)) .unit (.prop (.riscv .li)) :=
