@@ -83,7 +83,7 @@ registers and values are opened by their simulation lemmas, so the `puddle` lemm
 their interpreter are left out. -/
 attribute [isel]
   TypeAttr.forall_of_eq_imp_iff IntegerType.forall_bitwidth_eq_implies_iff
-  Sim.monadLift_right_iff CTree.Sim.pure_bind_choose_iff
+  Sim.monadLift_right_iff Sim.bind_monadLift_left_iff CTree.Sim.pure_bind_choose_iff
   CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_int_iff
   CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_byte_iff
   CTree.Sim.bind_interpretUnrealizedConversionCastCTree_int_reg_iff
@@ -3179,6 +3179,9 @@ attribute [local isel]
   Builtin.interpretOpCTree Llvm.interpretOpCTree GMIR.interpretOpCTree
 attribute [local implicit_reducible] TypeAttr
 
+/- These proofs step through the lifted memory accesses by hand. -/
+attribute [-isel] Sim.bind_monadLift_left_iff
+
 /- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
 attribute [-simp]
   Builtin.interpretUnrealizedConversionCastCTree_reg_int
@@ -3211,7 +3214,7 @@ theorem lowerLoad_reg_lbu_valid :
         intro reg hreg
         have hr := hreg
         obtain ⟨bits, hload, href⟩ := llvmLoad_integer_loadByte memory p sign 1 (by simp) value hl
-        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
   · contradiction
@@ -3236,7 +3239,7 @@ theorem lowerLoad_reg_lh_valid :
         intro reg hreg
         have hr := hreg
         obtain ⟨bits, hload, href⟩ := llvmLoad_integer_loadByte memory p sign 2 (by simp) value hl
-        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
   · contradiction
@@ -3261,7 +3264,7 @@ theorem lowerLoad_reg_lw_valid :
         intro reg hreg
         have hr := hreg
         obtain ⟨bits, hload, href⟩ := llvmLoad_integer_loadByte memory p sign 4 (by simp) value hl
-        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
   · contradiction
@@ -3286,7 +3289,7 @@ theorem lowerLoad_reg_ld_valid :
         intro reg hreg
         have hr := hreg
         obtain ⟨bits, hload, href⟩ := llvmLoad_integer_loadByte memory p sign 8 (by simp) value hl
-        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [hr, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
   · cases arg <;> simp [isel]
@@ -3303,7 +3306,7 @@ theorem lowerLoad_reg_ld_valid :
         rename_i value
         intro reg hreg
         obtain ⟨bits, hload, href⟩ := llvmLoad_pointer_loadByte memory p pointer value hl
-        simp [hreg, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind
+        simp [hreg, riscvEffectiveAddr, RISCVMemProperties.imm12, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind
           , RuntimeValue.arrayIsRefinedBy]
         exact href
 
@@ -3356,7 +3359,7 @@ theorem lowerLoad_gepConst_lbu_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3410,7 +3413,7 @@ theorem lowerLoad_gepConst_lh_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3464,7 +3467,7 @@ theorem lowerLoad_gepConst_lw_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3518,7 +3521,7 @@ theorem lowerLoad_gepConst_ld_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · cases ha : addr.checkAlignment (Llvm.accessAlignment DataLayout.riscv64 props.alignment
@@ -3538,7 +3541,7 @@ theorem lowerLoad_gepConst_ld_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
 
@@ -3591,7 +3594,7 @@ theorem lowerLoad_gepIndex_lbu_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[index] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3646,7 +3649,7 @@ theorem lowerLoad_gepIndex_lh_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[index] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3702,7 +3705,7 @@ theorem lowerLoad_gepIndex_lw_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[index] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · contradiction
@@ -3757,7 +3760,7 @@ theorem lowerLoad_gepIndex_ld_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[index] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
       · cases ha : addr.checkAlignment (Llvm.accessAlignment DataLayout.riscv64 props.alignment
@@ -3777,7 +3780,7 @@ theorem lowerLoad_gepIndex_ld_valid :
           rw [pointer_add_offset]
           simp [hr, selectedOffset_signExtend gep #[index] offset hcount hselect]
         simp [hselect, isel] at hreg ⊢
-        simp [heffective, hload, isel, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
+        simp [heffective, hload, isel, monadLift, MonadLift.monadLift, MemoryState.decode, CTree.choose_def, CTree.tau_def, Functor.map, Bind.bind,
           RuntimeValue.arrayIsRefinedBy]
         exact href
 
@@ -4806,6 +4809,9 @@ attribute [local isel]
   Builtin.interpretOpCTree Llvm.interpretOpCTree GMIR.interpretOpCTree
 attribute [local implicit_reducible] TypeAttr
 
+/- These proofs step through the lifted memory accesses by hand. -/
+attribute [-isel] Sim.bind_monadLift_left_iff
+
 /- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
 attribute [-simp]
   Builtin.interpretUnrealizedConversionCastCTree_reg_int
@@ -4958,6 +4964,9 @@ attribute [local isel]
   Riscv.interpretOp' Llvm.interpretOp' GMIR.interpretOp'
   Builtin.interpretOpCTree Llvm.interpretOpCTree GMIR.interpretOpCTree
 attribute [local implicit_reducible] TypeAttr
+
+/- These proofs step through the lifted memory accesses by hand. -/
+attribute [-isel] Sim.bind_monadLift_left_iff
 
 /- Keep the register casts folded, so that the `isel` lemmas about them apply. -/
 attribute [-simp]
@@ -5560,8 +5569,7 @@ theorem gmirGlobalValue_pattern_valid :
     rcases pointer with ⟨address⟩
     simp [isel, Builtin.interpretUnrealizedConversionCastCTree,
       Attribute.of_def, -Attribute.llvmPointerType_eq_of, MemoryState.ptrFromInt,
-      MemoryState.decode, Data.LLVM.Ptr.toInt,
-      RISCV.Reg.toInt, MemoryState.isRefinedBy_refl]
+      MemoryState.decode, MemoryState.isRefinedBy_refl]
 
 /- No validity theorem is exported for the call fallbacks: the checked
 `memcpyCall_semantics_counterexample` and `memsetCall_semantics_counterexample`
