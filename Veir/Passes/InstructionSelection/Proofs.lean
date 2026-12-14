@@ -8,14 +8,10 @@ import all Veir.Data.Casting
 import all Veir.Passes.InstructionSelection.RISCV64
 import all Veir.Passes.InstructionSelection.Common
 import all Veir.Dialects.RISCV_Cf.OpInfo
-import all Veir.Dialects.Builtin.OpInfo
-import all Veir.GlobalOpInfo
 import all Veir.Interpreter.CTreeInterpreter
 import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR_RISCV.OpInfo
-import all Veir.IR.Attribute
 import all Veir.Dialects.RISCV.Properties
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Passes.Legalization.LegalizerInfo
