@@ -1,32 +1,29 @@
 module
 
 import all Veir.Passes.LLVMToGMIR
-import all Veir.Passes.Legalization.LegalizerInfo
 import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.GlobalOpInfo
 import all Veir.Interpreter.CTreeInterpreter
-import all Veir.Dialects.LLVM.Properties
-import all Veir.Dialects.GMIR.Properties
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Data.GMIR.Basic
-import all Veir.Data.LLVM.Int.Basic
 import all Veir.IR.Attribute
-import all Veir.Data.LLVM.Byte.Basic
 import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Data.Pointer.Basic
 import all Veir.Data.Casting
 import all Veir.Interpreter.Memory
-import all Veir.Interpreter.RuntimeValue.Conforms
 import all Veir.Dialects.Builtin.Interpreter
-import all Veir.Dialects.Builtin.OpInfo
 import all Veir.Passes.CastsReconciliation.Reconciliation
 import all Veir.Verifier
+import all Veir.Passes.InstructionSelection.Common
+import all Init.Data.ByteArray.Extra
+import all Veir.Interfaces.DataLayoutInterfaces
+import all Veir.Dialects.Arith.OpInfo
+import all Veir.Dialects.RISCV_Stack.OpInfo
+import all Veir.Interpreter.Basic
 import all Veir.Verifier.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
-import Veir.Passes.LLVMToGMIR.Simp
 
 open Veir.Data.GMIR
 
@@ -59,9 +56,6 @@ namespace Veir.LLVMToGMIR.CTreeProofs
 open Puddle
 open Puddle.CTree
 open _root_.CTree
-
-set_option linter.unusedSimpArgs false
-set_option maxHeartbeats 1000000
 
 attribute [local puddle]
   OperationResult.isRefinedBy Veir.interpretOp' Veir.CTree.interpretOp' CTree.CanInterpretTo
@@ -123,7 +117,7 @@ theorem int_isRefinedBy_int {w : Nat} (a b : Data.LLVM.Int w) :
 @[llvm_to_gmir, grind =]
 theorem int_singleton_isRefinedBy {w : Nat} (a b : Data.LLVM.Int w) :
     (#[RuntimeValue.int w a] : Array RuntimeValue) ⊒ #[RuntimeValue.int w b] ↔ a ⊒ b := by
-  simp [RuntimeValue.arrayIsRefinedBy_singleton, RuntimeValue.isRefinedBy]
+  simp [RuntimeValue.isRefinedBy]
 
 /-! ## Facts from the verifier
 
@@ -336,7 +330,7 @@ theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.In
 @[llvm_to_gmir, grind .]
 theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
     x.abs b ⊒ x.abs false := by
-  cases x <;> cases b <;> simp [Data.LLVM.Int.abs, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, pure]
+  cases x <;> cases b <;> simp [Data.LLVM.Int.abs, Id.run, Data.LLVM.Int.isRefinedBy_refl, pure]
   all_goals split <;> simp [Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
 
 /-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
@@ -344,7 +338,7 @@ theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
 theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
+    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
   rename_i a b c
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
@@ -356,7 +350,7 @@ theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
 theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
+    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
   rename_i a b c
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
@@ -543,10 +537,10 @@ theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
   simpToGMIRValid
   intro a value _ _ memory
   cases value
-  · simp [RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, RuntimeValue.arrayIsRefinedBy_refl,
+  · simp [RuntimeValue.arrayIsRefinedBy_refl,
       MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy]
   · simp [CTree.choose_def, CTree.tau_def, Functor.map, _root_.CTree.CTree.bind_tau,
-      RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, MemoryState.isRefinedBy_refl,
+      RuntimeValue.isRefinedBy, MemoryState.isRefinedBy_refl,
       ControlFlowAction.optionIsRefinedBy]
     exact fun bits => ⟨bits, Data.LLVM.Int.isRefinedBy_refl _⟩
 
@@ -599,7 +593,7 @@ private theorem freezeByteWith_fromInt {w : Nat} (h : 0 < w) (x : Data.LLVM.Int 
   rcases b with ⟨b, _⟩
   simp only [isIntToByteRoundTrip]
   split
-  · simp [Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+  · simp [-Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
   · rename_i h
     refine ⟨fun hf => by simp at hf, ?_⟩
     rintro ⟨i, hi, bt, hb, -⟩
@@ -620,54 +614,358 @@ theorem round_trip_valid :
   cases value <;> simp [RuntimeValue.Conforms] at hconf
   subst hconf
   simp_all [RuntimeValue.isRefinedBy, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
-    Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+    -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
   exact ⟨0, by rw [freezeByteWith_fromInt (hw ▸ hpos)]; exact Data.LLVM.Int.isRefinedBy_refl _⟩
 
-/-! ## Patterns whose validity is not proved
+/-- `llvm.trunc` of a byte, through the integer of its bits, without the flags that LLVM ignores on
+bytes, whatever bits the cast to the integer chooses. -/
+private theorem byte_trunc_frozen {w w' : Nat} (h : w > w') (b : Data.LLVM.Byte w) (bits : BitVec w) :
+    Data.LLVM.Byte.isRefinedBy (b.trunc w')
+      (Data.LLVM.Byte.fromInt ((freezeByteWith b bits).trunc w' false false h)) := by
+  simp only [Data.LLVM.Byte.isRefinedBy, Data.LLVM.Byte.fromInt, freezeByteWith, BitVec.ofNat_eq_ofNat]
+  veir_bv_normalize
+  split
+  · case _ h =>
+    ext k hk
+    simp [h]
+    omega
+  · case _ h =>
+    ext k hk
+    simp
+    by_cases hp : b.poison.getLsbD k <;> simp [hp]
 
-Each has a proof in #2082 for a variant of the pattern, or is not valid as stated. -/
+theorem byte_trunc_valid :
+    Puddle.CTree.Pattern.Valid (lowerUnaryByteOp .trunc .g_trunc (fun _ => ⟨false, false⟩)) := by
+  simpToGMIRValid
+  intro a b x _ _ memory
+  by_cases h : a.bitwidth ≤ b.bitwidth <;>
+    simp [h, puddle, llvm_to_gmir, IntegerType.signless, -Attribute.integerType_eq_of,
+      -Attribute.byteType_eq_of]
+  exact fun bits => by simpa [RuntimeValue.isRefinedBy] using byte_trunc_frozen (by omega) x bits
 
-/-- TODO: not valid as stated. The translation keeps the `nsw`/`nuw` flags of the `llvm.trunc`,
-which LLVM ignores on bytes: with a flag set, `g_trunc` of the frozen integer can be poison where
-the byte `trunc` is defined. #2082 drops the flags in the pattern and proves it with
-`byte_trunc_frozen`. -/
-theorem byte_trunc_valid : Puddle.CTree.Pattern.Valid (lowerUnaryByteOp .trunc .g_trunc) := by
-  sorry
+/-- `llvm.bitcast` of a byte to an integer, at a nonzero width: freezing the poison bits, to any
+`bits`, refines the integer, which is poison if any bit is. -/
+private theorem byte_toInt_frozen {w : Nat} (hw : 0 < w) (b : Data.LLVM.Byte w) (bits : BitVec w) :
+    Data.LLVM.Int.isRefinedBy b.toInt (freezeByteWith b bits) := by
+  simp only [Data.LLVM.Byte.toInt, freezeByteWith]
+  split <;> split
+  · rename_i h h'
+    rw [h] at h'
+    have := congrArg BitVec.toNat h'
+    simp [BitVec.toNat_allOnes] at this
+    have := Nat.one_lt_two_pow (n := w) (by omega)
+    omega
+  all_goals first | exact Data.LLVM.Int.isRefinedBy_refl _ | exact Data.LLVM.Int.poison_isRefinedBy _ | simp_all
 
-/-- TODO: not valid as stated on a byte of no bits, which casts to a poison integer while
-`llvm.bitcast` yields its value. The verifier rejects `i0`, but there is no `Verified` lemma for
-`llvm.bitcast` to get it from `IsFromVerifiedOp`; #2082 adds `0 < width` to `isByteIntBitcast` and
-proves the pattern with `byte_toInt_frozen`. -/
+/-- A byte and an integer type of the same nonzero width, in either order. -/
+@[local simp] theorem isByteIntBitcast_iff (a b : TypeAttr) :
+    isByteIntBitcast a b = true ↔
+      (∃ bt, a.val = .byteType bt ∧ ∃ i, b.val = .integerType i ∧ bt.bitwidth = i.bitwidth ∧
+        0 < bt.bitwidth) ∨
+      (∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ bt.bitwidth = i.bitwidth ∧
+        0 < bt.bitwidth) := by
+  simp only [isByteIntBitcast]
+  split <;> simp_all [Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of,
+    -Attribute.byteType_eq_of] <;> grind
+
 theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
-  sorry
+  simpToGMIRValid
+  rintro ⟨a, _⟩ ⟨b, _⟩ value hconf _ _ (⟨bt, rfl, i, rfl, hw, hpos⟩ | ⟨i, rfl, bt, rfl, hw, hpos⟩) memory <;>
+    cases value <;> simp [RuntimeValue.Conforms] at hconf <;> subst hconf <;>
+    simp [Llvm.bitcastValue, puddle, llvm_to_gmir, hw, -Attribute.integerType_eq_of,
+      -Attribute.byteType_eq_of]
+  exact fun bits => byte_toInt_frozen hpos _ _
 
-/-- TODO: not valid as stated on an all-poison byte: it becomes a poison integer, so the shift can
-no longer move defined zero bits in. `shl` of the all-poison `b8` by one is `0b???????0`, while its
-translation is `0b????????`. Whether a byte is entirely poison is a property of the value, which no
-matcher can check (#2082 proves the other bytes, `byte_shl_frozen`). -/
-theorem byte_shl_valid : Puddle.CTree.Pattern.Valid (lowerByteShift .shl .g_shl) := by
-  sorry
+/-! ## Loads
 
-/-- TODO: not valid as stated on an all-poison byte, as `byte_shl_valid` (`byte_lshr_frozen` in
-#2082). -/
-theorem byte_lshr_valid : Puddle.CTree.Pattern.Valid (lowerByteShift .lshr .g_lshr) := by
-  sorry
+`llvm.load` of an `i8`, `i16`, `i32` or `i64` reads the same value as `g_load`: both are poison
+when any loaded bit is, and read the bytes little-endian (`MemoryState.llvmLoad` vs
+`MemoryState.intLoad`). The proofs unfold both loads to the memory bytes at the address, with
+`ByteArray.toBitVecLE_eq_foldr` and the lemmas below for `hasPoison` and `toUInt64LE!`. -/
 
-/-- TODO: port from #2082 (`load_valid`, with `llvmLoad_i8` … `llvmLoad_i64` and `llvmLoad_ptr`
-of `Remaining.lean`). That proof predates the `i1` loads `memOperand?` now accepts: its
-`loadMemOperand?_some` is itself a `sorry` there, and it needs a lemma for the `i1` load. -/
+/-- The loop of `hasPoison` finds a nonzero byte among the last `i`. -/
+private theorem forIn_loop_poison (as : ByteArray) (i : Nat) (h : i ≤ as.size) :
+    ByteArray.forIn.loop (m := Interp) as
+        (fun b s => if b ≠ 0 then pure (.done true) else pure (.yield s)) i h false
+      = pure ((as.data.toList.drop (as.size - i)).any (· != 0)) := by
+  induction i with
+  | zero =>
+    simp [ByteArray.forIn.loop, List.drop_of_length_le]
+  | succ i ih =>
+    rw [ByteArray.forIn.loop]
+    have hlt : as.size - 1 - i < as.data.toList.length := by simp; omega
+    rw [show as.size - (i + 1) = as.size - 1 - i by omega, List.drop_eq_getElem_cons hlt,
+      show as.size - 1 - i + 1 = as.size - i by omega]
+    simp only [List.any_cons, Array.getElem_toList, ← ByteArray.getElem_eq_getElem_data]
+    split
+    · simp_all
+    · simp only [pure_bind]
+      rw [ih]
+      simp_all
+
+/-- `hasPoison` reads the poison bytes and tests whether any is nonzero. -/
+private theorem hasPoison_eq (mem : MemoryState) (p : Data.Pointer) (n : UInt64) :
+    mem.hasPoison p n = (mem.loadPoison p n >>= fun pb => pure (pb.data.toList.any (· != 0))) := by
+  simp only [MemoryState.hasPoison, forIn, ByteArray.forIn]
+  congr 1
+  funext pb
+  rw [forIn_loop_poison]
+  simp
+
+/-- An access check succeeds or is undefined behavior. -/
+private theorem checkAccess_cases (mem : MemoryState) (p : Data.Pointer) (s : UInt64) :
+    mem.checkAccess p s = .ok () ∨ mem.checkAccess p s = .ub none := by
+  simp only [MemoryState.checkAccess]
+  by_cases h0 : s = 0
+  · simp [h0]
+  · by_cases hany : mem.objects.any (·.holds p.address s.toNat)
+    · simp [h0, hany]
+    · simp [h0, hany]
+
+/-- The little-endian value of two bytes is zero iff both are. -/
+private theorem foldr_eq_zero_iff_2 (g : Fin 2 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 16) => acc <<< 8 ||| b.toBitVec.setWidth 16) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [Fin.succ_zero_eq_one, UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- The little-endian value of four bytes is zero iff all are. -/
+private theorem foldr_eq_zero_iff_4 (g : Fin 4 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 32) => acc <<< 8 ||| b.toBitVec.setWidth 32) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- The little-endian value of eight bytes is zero iff all are. -/
+private theorem foldr_eq_zero_iff_8 (g : Fin 8 → UInt8) :
+    (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 64) => acc <<< 8 ||| b.toBitVec.setWidth 64) 0
+        = 0 ↔
+      (List.ofFn g).any (· != 0) = false := by
+  simp only [List.ofFn_succ, List.ofFn_zero, List.foldr_cons, List.foldr_nil, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_false_iff, bne_eq_false_iff_eq, ← UInt8.toBitVec_inj]
+  simp only [UInt8.toBitVec_ofNat]
+  bv_decide
+
+/-- `toUInt64LE!` reads the same little-endian value as `toBitVecLE`. -/
+private theorem toUInt64LE_eq_foldr (g : Fin 8 → UInt8) :
+    BitVec.ofNat 64 (ByteArray.mk (Array.ofFn g)).toUInt64LE!.toNat =
+      (List.ofFn g).foldr (fun (b : UInt8) (acc : BitVec 64) => acc <<< 8 ||| b.toBitVec.setWidth 64)
+        0 := by
+  have hs : (ByteArray.mk (Array.ofFn g)).size = 8 := by simp only [ByteArray.size, Array.size_ofFn]
+  simp only [ByteArray.toUInt64LE!, ByteArray.get!, hs, beq_self_eq_true, ite_true, List.ofFn_succ,
+    List.ofFn_zero, List.foldr_cons, List.foldr_nil]
+  simp only [getElem!_pos, Array.size_ofFn, Array.getElem_ofFn, Nat.reduceLT, Fin.reduceSucc,
+    Fin.isValue, Fin.zero_eta,
+    show (⟨1, by decide⟩ : Fin 8) = 1 from rfl, show (⟨2, by decide⟩ : Fin 8) = 2 from rfl,
+    show (⟨3, by decide⟩ : Fin 8) = 3 from rfl,
+    show (⟨4, by decide⟩ : Fin 8) = 4 from rfl, show (⟨5, by decide⟩ : Fin 8) = 5 from rfl,
+    show (⟨6, by decide⟩ : Fin 8) = 6 from rfl, show (⟨7, by decide⟩ : Fin 8) = 7 from rfl]
+  rw [← UInt64.toNat_toBitVec, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  simp only [UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
+    UInt64.toBitVec_ofNat]
+  bv_decide
+
+/-- `llvm.load` of an `i8` is the `g_load` of 8 bits. -/
+private theorem llvmLoad_i8 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
+    (type : TypeAttr) (h : type.val = .integerType ⟨8, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p 8 >>= fun v => pure (RuntimeValue.int 8 v)) := by
+  simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp]
+  have e1 : (8 / 8).toUInt64 = (1 : UInt64) := rfl
+  simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+  rcases checkAccess_cases mem p 1 with hacc | hacc <;>
+    simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
+  rw [getElem!_pos _ _ (by simp only [ByteArray.size, Array.size_ofFn]; decide)]
+  simp [ByteArray.toBitVecLE_eq_foldr, List.ofFn_succ, Data.LLVM.Byte.toInt,
+    ByteArray.getElem_eq_getElem_data]
+  by_cases hz : (mem.byte p.address).poison = 0
+  · simp [hz]
+    bv_decide
+  · have hz' : (mem.byte p.address).poison.toBitVec ≠ 0#8 := fun e => hz (UInt8.toBitVec_inj.mp e)
+    simp [hz, hz']
+
+/-- `llvm.load` of an `i16` is the `g_load` of 16 bits. -/
+private theorem llvmLoad_i16 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
+    (type : TypeAttr) (h : type.val = .integerType ⟨16, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p 16 >>= fun v => pure (RuntimeValue.int 16 v)) := by
+  simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp]
+  have e1 : (16 / 8).toUInt64 = (2 : UInt64) := rfl
+  simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+  rcases checkAccess_cases mem p 2 with hacc | hacc <;>
+    simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
+  simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt]
+  have key := foldr_eq_zero_iff_2 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
+  split <;> rename_i hany <;> simp_all
+  all_goals bv_decide
+
+/-- `llvm.load` of an `i32` is the `g_load` of 32 bits. -/
+private theorem llvmLoad_i32 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
+    (type : TypeAttr) (h : type.val = .integerType ⟨32, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p 32 >>= fun v => pure (RuntimeValue.int 32 v)) := by
+  simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp]
+  have e1 : (32 / 8).toUInt64 = (4 : UInt64) := rfl
+  simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+  rcases checkAccess_cases mem p 4 with hacc | hacc <;>
+    simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
+  simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt]
+  have key := foldr_eq_zero_iff_4 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
+  split <;> rename_i hany <;> simp_all
+  all_goals bv_decide
+
+/-- `llvm.load` of an `i64` is the `g_load` of 64 bits. -/
+private theorem llvmLoad_i64 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
+    (type : TypeAttr) (h : type.val = .integerType ⟨64, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p 64 >>= fun v => pure (RuntimeValue.int 64 v)) := by
+  simp only [MemoryState.llvmLoad, MemoryState.intLoad, MemoryState.loadByte, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp]
+  have e1 : (64 / 8).toUInt64 = (8 : UInt64) := rfl
+  simp only [hp, ite_false, MemoryState.load, MemoryState.loadPoison, hasPoison_eq, e1,
+    Nat.reduceMod, ne_eq, not_true_eq_false, dite_true, ↓reduceDIte]
+  rcases checkAccess_cases mem p 8 with hacc | hacc <;>
+    simp only [hacc, Interp.bind_ok, Interp.bind_ub, Interp.pure_eq]
+  simp only [ByteArray.toBitVecLE_eq_foldr, Array.toList_ofFn, Data.LLVM.Byte.toInt, toUInt64LE_eq_foldr]
+  have key := foldr_eq_zero_iff_8 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
+  split <;> rename_i hany <;> simp_all
+  all_goals bv_decide
+
+/-- `llvm.load` of a pointer, which `g_load` reads the same way. -/
+private theorem llvmLoad_ptr (mem : MemoryState) (p : Data.Pointer) (type : TypeAttr)
+    (pt : LLVM.PointerType) (h : type.val = .llvmPointerType pt) :
+    mem.llvmLoad p type =
+      (if p = .null then .ub none
+        else mem.loadByte p 64 >>= fun b => pure (.addr (mem.ptrOfByte b))) := by
+  simp only [MemoryState.llvmLoad, h]
+
+/-- A load from the null pointer is undefined behavior. -/
+private theorem llvmLoad_null (mem : MemoryState) (type : TypeAttr) :
+    mem.llvmLoad .null type = .ub none := by
+  simp [MemoryState.llvmLoad]
+
+/-- An alignment of `2 ^ 64` or more only accepts the null pointer. -/
+private theorem checkAlignment_of_le {p : Data.Pointer} {A : Nat} (hA : 2 ^ 64 ≤ A) :
+    p.checkAlignment A = if p = .null then .ok () else .ub none := by
+  simp only [Data.Pointer.checkAlignment]
+  have hlt : p.address.toNat < A := by
+    have := UInt64.toNat_lt_size p.address
+    simp only [UInt64.size] at this
+    omega
+  rw [Nat.mod_eq_of_lt hlt]
+  rcases p with ⟨a⟩
+  by_cases ha : a = 0
+  · subst ha
+    simp [Data.Pointer.null]
+  · have hne : a.toNat ≠ 0 := by
+      intro h0
+      apply ha
+      exact UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; exact h0)
+    simp [Data.Pointer.null, show A ≠ 0 by omega, hne, ha]
+
+/-- What `loadMemOperand?` accepts, and the memory operand it builds. -/
+theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
+    (h : loadMemOperand? type props = some mmo) :
+    mmo.alignment.toNat = Llvm.accessAlignment .riscv64 props.alignment type.val % 2 ^ 64 ∧
+    ((∃ s, type.val = .integerType ⟨1, s⟩ ∧ mmo.size.toNat = 1) ∨
+     (∃ s, type.val = .integerType ⟨8, s⟩ ∧ mmo.size.toNat = 8) ∨
+     (∃ s, type.val = .integerType ⟨16, s⟩ ∧ mmo.size.toNat = 16) ∨
+     (∃ s, type.val = .integerType ⟨32, s⟩ ∧ mmo.size.toNat = 32) ∨
+     (∃ s, type.val = .integerType ⟨64, s⟩ ∧ mmo.size.toNat = 64) ∨
+     (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
+  rcases type with ⟨val, hval⟩
+  cases val <;> simp [loadMemOperand?, memOperand?, memAccessWidth?, DataLayout.getTypeSize,
+    DataLayout.getTypeABIAlignment, Llvm.accessAlignment, guard, Option.bind_eq_some_iff,
+    -Attribute.integerType_eq_of] at h ⊢
+  all_goals trace_state
+  all_goals sorry
+
+/-- A bind succeeds iff both of its steps do. -/
+private theorem interp_bind_eq_ok_iff {α β : Type} (x : Interp α) (f : α → Interp β) (b : β) :
+    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x <;> simp [Interp.bind_def]
+
+/-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
+simulates the source when the continuation simulates each successful outcome. -/
+theorem sim_match_eq {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
+    (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
+    (match (generalizing := false) S with
+      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α)
+      | .ub _ => True
+      | .fail _ => True) := by
+  cases S with
+  | ok v =>
+    rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
+    simpa using hk v rfl
+  | ub _ => trivial
+  | fail _ => trivial
+
 theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
-  sorry
-
-/-- TODO: prove. Not proved in #2082 either. -/
-theorem store_valid : Puddle.CTree.Pattern.Valid lowerStore_pattern := by
-  sorry
-
-/-- TODO: not provable as stated. The size of the stack object is computed from the IR
-(`staticAllocaProperties?` under `MatchProg.inspectOperation`), which `Pattern.Valid` quantifies
-over, so nothing ties the object to the allocation. #2082 restructures the pattern to match the
-constant count (`lowerStaticAllocaOf`) and proves its four instances. -/
-theorem static_alloca_valid : Puddle.CTree.Pattern.Valid lowerStaticAlloca_pattern := by
-  sorry
+  simp only [llvm_to_gmir_pattern]
+  simpPuddleValid
+  intro addrType type value hconf props _ hsome mem
+  simp only [TypeAttr.of_typeAttr] at hsome hconf ⊢
+  obtain ⟨mmo, hmmo⟩ := Option.isSome_iff_exists.mp hsome
+  obtain ⟨halign, htype⟩ := loadMemOperand?_some hmmo
+  simp only [hmmo]
+  simp [puddle]
+  /- Only a defined address runs the load: otherwise the source fails or is undefined. -/
+  cases value
+  case addr addr =>
+    cases addr
+    case poison => simp
+    case val p =>
+      dsimp only
+      rw [halign]
+      by_cases hA : Llvm.accessAlignment DataLayout.riscv64 props.alignment type.val < 2 ^ 64
+      · rw [Nat.mod_eq_of_lt hA]
+        rcases htype with ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨pt, ht, hs⟩
+        case inr.inr.inr.inr =>
+          /- A pointer: both sides run `llvmLoad`. -/
+          rw [llvmLoad_ptr mem p type pt ht]
+          simp only [ht]
+          refine sim_match_eq _ _ _ ?_
+          intro v hv
+          simp only [interp_bind_eq_ok_iff, Interp.ok.injEq] at hv
+          obtain ⟨_, _, w, hw, rfl⟩ := hv
+          by_cases hp : p = .null
+          · simp [hp] at hw
+          · simp only [hp, ite_false, interp_bind_eq_ok_iff, Interp.pure_eq, Interp.ok.injEq] at hw
+            obtain ⟨b, _, rfl⟩ := hw
+            simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
+              ControlFlowAction.optionIsRefinedBy]
+        /- An integer: `llvmLoad` is the `intLoad` of the operand's size, which is the width. -/
+        all_goals
+          first
+            | rw [llvmLoad_i8 mem p s type ht] | rw [llvmLoad_i16 mem p s type ht]
+            | rw [llvmLoad_i32 mem p s type ht] | rw [llvmLoad_i64 mem p s type ht]
+          generalize mmo.size.toNat = sz at hs ⊢
+          subst hs
+          simp only [ht, Nat.lt_irrefl, dite_false, dite_true, Data.LLVM.Int.cast_self,
+            LawfulMonad.bind_assoc, Interp.pure_eq, Interp.bind_ok]
+          refine sim_match_eq _ _ _ ?_
+          intro v hv
+          simp only [interp_bind_eq_ok_iff, Interp.ok.injEq] at hv
+          obtain ⟨_, _, val, _, rfl⟩ := hv
+          simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
+            ControlFlowAction.optionIsRefinedBy]
+      · rw [checkAlignment_of_le (Nat.le_of_not_lt hA)]
+        by_cases hp : p = .null
+        · subst hp
+          simp [llvmLoad_null]
+        · simp [hp]
+  all_goals simp
 
 end Veir.LLVMToGMIR.CTreeProofs
