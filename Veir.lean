@@ -32,6 +32,7 @@ import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.RISCV_RegAlloc.InterpreterLemmas
 import Veir.Dominance
 import Veir.Passes.InstructionSelection.Proofs
+import Veir.Passes.InstructionSelection.Proofs.I32
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.GMIR.Lemmas
 import Veir.Dialects.RISCV_Cf.Lemmas
