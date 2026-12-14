@@ -98,7 +98,7 @@ continuation assignments that still agree on all available outputs. -/
 theorem CTree.CreateDecl.semantics_congr
     (decl : CreateDecl OpCode) {before after : HandleContext} {a b : SemanticAssignment}
     (checked : decl.checkBindings before = some after) (agree : before.AgreesOn [] a b)
-    (memory : MemoryState) (next next' : SemanticAssignment → MemoryState → Tree α)
+    (memory : MemoryState) (next next' : SemanticAssignment → MemoryState → FunctionTree α)
     (hnext : ∀ a b m, after.AgreesOn [] a b → next a m = next' b m) :
     CTree.CreateDecl.semantics decl a memory next = CTree.CreateDecl.semantics decl b memory next' := by
   cases decl with
@@ -148,7 +148,7 @@ theorem CTree.CreateProg.semanticsDecls_congr
     (decls : List (CreateDecl OpCode)) {before after : HandleContext} {a b : SemanticAssignment}
     (checked : decls.foldlM CreateDecl.checkBindings before = some after)
     (agree : before.AgreesOn [] a b) (memory : MemoryState)
-    (next next' : SemanticAssignment → MemoryState → Tree α)
+    (next next' : SemanticAssignment → MemoryState → FunctionTree α)
     (hnext : ∀ a b m, after.AgreesOn [] a b → next a m = next' b m) :
     CTree.CreateProg.semanticsDecls decls a memory next =
       CTree.CreateProg.semanticsDecls decls b memory next' := by

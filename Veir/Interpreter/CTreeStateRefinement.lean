@@ -177,11 +177,11 @@ theorem interp_sim_of_pureOrErr {FIn CIn α : Type}
       exact _root_.CTree.Sim.ub _ _ ubUB
 
 /-- Embed a raw tree into the unresolved region-effect family. -/
-def embedRaw {ctx : WfIRContext OpCode} {σ α : Type} (tree : Tree α) :
-    RegionTree ctx σ α :=
+def embedRaw {ctx : WfIRContext OpCode} {σ α : Type} (tree : FunctionTree α) :
+    RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ α :=
   _root_.CTree.interp _root_.CTree.CTree.trigger tree
 
-theorem embedRaw_pureOrErr {ctx : WfIRContext OpCode} {σ α : Type} {tree : Tree α}
+theorem embedRaw_pureOrErr {ctx : WfIRContext OpCode} {σ α : Type} {tree : FunctionTree α}
     (shape : PureOrErr tree) : PureOrErr (embedRaw (ctx := ctx) (σ := σ) tree) := by
   induction shape with
   | ret value =>
@@ -210,7 +210,7 @@ theorem embedRaw_pureOrErr {ctx : WfIRContext OpCode} {σ α : Type} {tree : Tre
 /-- Embedding distributes over binding a finite pure/error prefix, up to the
 silent steps introduced by the interpreter. The continuation may be infinite. -/
 theorem sim_embedRaw_bind {ctx : WfIRContext OpCode} {σ α β : Type}
-    {tree : Tree α} (shape : PureOrErr tree) (next : α → Tree β) :
+    {tree : FunctionTree α} (shape : PureOrErr tree) (next : α → FunctionTree β) :
     _root_.CTree.Sim Eq (embedRaw (ctx := ctx) (σ := σ) (tree >>= next))
         (embedRaw tree >>= fun x => embedRaw (next x)) ∧
       _root_.CTree.Sim Eq (embedRaw tree >>= fun x => embedRaw (next x))
@@ -247,7 +247,7 @@ theorem sim_embedRaw_bind {ctx : WfIRContext OpCode} {σ α β : Type}
 /-- Forget unreachable region callbacks while retaining external error/UB events. -/
 def eraseRegionHandler {ctx : WfIRContext OpCode} {σ : Type} :
     (event : RunRegionEIn ctx σ ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn)) →
-      Tree ((RunRegionE ctx σ ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event)
+      FunctionTree ((RunRegionE ctx σ ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event)
   | .inl _ => fail
   | .inr event => _root_.CTree.CTree.trigger
       (SubE := ErrorE ⊕ₑ _root_.CTree.UBE) event
@@ -263,8 +263,8 @@ private theorem eraseRegionHandler_preservesUB {ctx : WfIRContext OpCode} {σ : 
 /-- Recursive region handling and simple effect erasure coincide on a finite
 pure/error tree, because it contains no recursive region request. -/
 theorem interp_mrec_eq_erase {ctx : WfIRContext OpCode} {σ α : Type}
-    (handler : (event : RunRegionEIn ctx σ) → RegionTree ctx σ (RunRegionE ctx σ event))
-    {tree : RegionTree ctx σ α} (shape : PureOrErr tree) :
+    (handler : (event : RunRegionEIn ctx σ) → RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ (RunRegionE ctx σ event))
+    {tree : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ α} (shape : PureOrErr tree) :
     _root_.CTree.interp_mrec handler tree =
       _root_.CTree.interp (eraseRegionHandler (ctx := ctx) (σ := σ)) tree := by
   induction shape with
@@ -290,7 +290,7 @@ theorem interp_mrec_eq_erase {ctx : WfIRContext OpCode} {σ α : Type}
 
 /-- Erasing an embedding preserves a finite raw computation up to silent steps. -/
 theorem sim_erase_embedRaw {ctx : WfIRContext OpCode} {σ α : Type}
-    {tree : Tree α} (shape : PureOrErr tree) :
+    {tree : FunctionTree α} (shape : PureOrErr tree) :
     _root_.CTree.Sim Eq
         (_root_.CTree.interp (eraseRegionHandler (ctx := ctx) (σ := σ)) (embedRaw tree)) tree ∧
       _root_.CTree.Sim Eq tree
@@ -326,7 +326,7 @@ theorem sim_erase_embedRaw {ctx : WfIRContext OpCode} {σ α : Type}
 /-- The region handler used by actual operation interpretation. -/
 def operationRegionHandler {ctx : WfIRContext OpCode} (state : InterpreterState ctx) :
     (event : RunRegionEIn ctx MemoryState ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn)) →
-      RegionTree ctx (InterpreterState ctx)
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx)
         ((RunRegionE ctx MemoryState ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event)
   | .inl ⟨region, values, memoryState, inBounds⟩ => do
     let (state, results) ← runRegion region values
@@ -335,7 +335,7 @@ def operationRegionHandler {ctx : WfIRContext OpCode} (state : InterpreterState 
   | .inr event => _root_.CTree.CTree.trigger (SubE := ErrorE ⊕ₑ _root_.CTree.UBE) event
 
 theorem operationRegionHandler_pureOrErr {ctx : WfIRContext OpCode} {α : Type}
-    (state : InterpreterState ctx) {tree : RegionTree ctx MemoryState α}
+    (state : InterpreterState ctx) {tree : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx MemoryState α}
     (shape : PureOrErr tree) :
     PureOrErr (_root_.CTree.interp (operationRegionHandler state) tree) := by
   induction shape with
@@ -357,7 +357,7 @@ theorem operationRegionHandler_pureOrErr {ctx : WfIRContext OpCode} {α : Type}
     exact .ub
 
 theorem sim_operationRegionHandler_embedRaw {ctx : WfIRContext OpCode} {α : Type}
-    (state : InterpreterState ctx) {tree : Tree α} (shape : PureOrErr tree) :
+    (state : InterpreterState ctx) {tree : FunctionTree α} (shape : PureOrErr tree) :
     _root_.CTree.Sim Eq
         (_root_.CTree.interp (operationRegionHandler state)
           (embedRaw (σ := MemoryState) tree))
@@ -402,7 +402,7 @@ shared-effect computation of operation interpretation, after raw effects resolve
 def commitOpResults {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw)
     (outcome : Array RuntimeValue × MemoryState × Option ControlFlowAction) :
-    Tree (InterpreterState ctx × Option ControlFlowAction) := do
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) := do
   let some variables := state.variables.setResultValues? op outcome.1 opIn | fail
   return (⟨variables, outcome.2.1⟩, outcome.2.2)
 
@@ -450,7 +450,7 @@ theorem sim_bind_commitOpResults
     (resultPointers : targetOp.getResults! targetCtx.raw =
       mapping.applyToArray (sourceOp.getResults! sourceCtx.raw))
     (reflects : mapping.ReflectsResults sourceOp targetOp)
-    (targetRaw sourceRaw : Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
+    (targetRaw sourceRaw : FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
     (primitive : _root_.CTree.Sim
       (fun t s => OperationResult.isRefinedBy s t ∧
         RuntimeValue.ArrayConforms t.1 (targetOp.getResultTypes! targetCtx.raw))
@@ -470,8 +470,8 @@ results. A primitive may already have had its region effects handled. -/
 def runOpWith {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw)
     (raw : Array RuntimeValue → MemoryState →
-      Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) :
-    Tree (InterpreterState ctx × Option ControlFlowAction) := do
+      FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) :
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) := do
   let some operands := state.variables.getOperandValues op | fail
   let outcome ← raw operands state.memory
   commitOpResults op state opIn outcome
@@ -491,7 +491,7 @@ theorem sim_runOpWith
       mapping.applyToArray (sourceOp.getResults! sourceCtx.raw))
     (reflects : mapping.ReflectsResults sourceOp targetOp)
     (targetRaw sourceRaw : Array RuntimeValue → MemoryState →
-      Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
+      FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
     (primitive : ∀ sourceValues targetValues,
       sourceState.variables.getOperandValues sourceOp = some sourceValues →
       targetState.variables.getOperandValues targetOp = some targetValues →
@@ -521,7 +521,7 @@ theorem sim_runOpWith
 family. The current primitive opcode interpreter has no region callbacks. -/
 def interpretOpCore {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    Tree (InterpreterState ctx × Option ControlFlowAction) :=
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) :=
   runOpWith op state opIn (OperationPtr.interpretCTree op opIn)
 
 /-- Cross-context operation-core simulation from explicit primitive semantics and
@@ -556,7 +556,7 @@ theorem sim_interpretOpCore
 def commitOpResultsRegion {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw)
     (outcome : Array RuntimeValue × MemoryState × Option ControlFlowAction) :
-    RegionTree ctx (InterpreterState ctx) (InterpreterState ctx × Option ControlFlowAction) := do
+    RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) (InterpreterState ctx × Option ControlFlowAction) := do
   let some variables := state.variables.setResultValues? op outcome.1 opIn | fail
   return (⟨variables, outcome.2.1⟩, outcome.2.2)
 
@@ -580,7 +580,7 @@ theorem sim_commitOpResults_embed {ctx : WfIRContext OpCode} (op : OperationPtr)
 /-- Operation interpretation with the unused region-callback handler removed. -/
 def interpretOpEmbeddedCore {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    RegionTree ctx (InterpreterState ctx) (InterpreterState ctx × Option ControlFlowAction) := do
+    RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) (InterpreterState ctx × Option ControlFlowAction) := do
   let some operands := state.variables.getOperandValues op | fail
   let outcome ← embedRaw (OperationPtr.interpretCTree op opIn operands state.memory)
   commitOpResultsRegion op state opIn outcome
@@ -589,8 +589,8 @@ def interpretOpEmbeddedCore {ctx : WfIRContext OpCode} (op : OperationPtr)
 simulate each other. The proof uses finite opcode shape, without a new axiom. -/
 theorem sim_interpretOp_embeddedCore {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    _root_.CTree.Sim Eq (interpretOp op state opIn) (interpretOpEmbeddedCore op state opIn) ∧
-      _root_.CTree.Sim Eq (interpretOpEmbeddedCore op state opIn) (interpretOp op state opIn) := by
+    _root_.CTree.Sim Eq (interpretOp @Veir.CTree.interpretOp' op state opIn) (interpretOpEmbeddedCore op state opIn) ∧
+      _root_.CTree.Sim Eq (interpretOpEmbeddedCore op state opIn) (interpretOp @Veir.CTree.interpretOp' op state opIn) := by
   cases get : state.variables.getOperandValues op with
   | none =>
     simp only [interpretOp, interpretOpEmbeddedCore, get]
@@ -618,8 +618,8 @@ up to finite silent steps. This links the core state-refinement theorem to the
 runtime interpreter without assuming a normalization axiom. -/
 theorem sim_interpretOp_embedCore {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    _root_.CTree.Sim Eq (interpretOp op state opIn) (embedRaw (interpretOpCore op state opIn)) ∧
-      _root_.CTree.Sim Eq (embedRaw (interpretOpCore op state opIn)) (interpretOp op state opIn) := by
+    _root_.CTree.Sim Eq (interpretOp @Veir.CTree.interpretOp' op state opIn) (embedRaw (interpretOpCore op state opIn)) ∧
+      _root_.CTree.Sim Eq (embedRaw (interpretOpCore op state opIn)) (interpretOp @Veir.CTree.interpretOp' op state opIn) := by
   have actual := sim_interpretOp_embeddedCore op state opIn
   have core :
       _root_.CTree.Sim Eq (interpretOpEmbeddedCore op state opIn)
@@ -679,7 +679,7 @@ theorem interpretOpCore_pureOrErr {ctx : WfIRContext OpCode} (op : OperationPtr)
 
 theorem interpretOp_pureOrErr {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    PureOrErr (interpretOp op state opIn) := by
+    PureOrErr (interpretOp @Veir.CTree.interpretOp' op state opIn) := by
   unfold interpretOp
   split
   next operands get =>
@@ -702,12 +702,12 @@ to the common-effect raw core. The recursive handler is irrelevant because the
 current opcode interpreters never request a region callback. -/
 theorem sim_interp_mrec_interpretOp {ctx : WfIRContext OpCode}
     (handler : (event : RunRegionEIn ctx (InterpreterState ctx)) →
-      RegionTree ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
     (op : OperationPtr) (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretOp op state opIn))
+    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretOp @Veir.CTree.interpretOp' op state opIn))
         (interpretOpCore op state opIn) ∧
       _root_.CTree.Sim Eq (interpretOpCore op state opIn)
-        (_root_.CTree.interp_mrec handler (interpretOp op state opIn)) := by
+        (_root_.CTree.interp_mrec handler (interpretOp @Veir.CTree.interpretOp' op state opIn)) := by
   rw [interp_mrec_eq_erase handler (interpretOp_pureOrErr op state opIn)]
   have normalized := sim_interpretOp_embedCore op state opIn
   have forward := sim_interp_of_pureOrErr eraseRegionHandler eraseRegionHandler_preservesUB
@@ -719,8 +719,8 @@ theorem sim_interp_mrec_interpretOp {ctx : WfIRContext OpCode}
     _root_.CTree.Sim.trans erased.2 backward (fun _ _ _ => Eq.trans)⟩
 
 theorem interp_mrec_fail_eq {ctx : WfIRContext OpCode} {σ α : Type}
-    (handler : (event : RunRegionEIn ctx σ) → RegionTree ctx σ (RunRegionE ctx σ event)) :
-    _root_.CTree.interp_mrec handler (fail : RegionTree ctx σ α) = (fail : Tree α) := by
+    (handler : (event : RunRegionEIn ctx σ) → RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ (RunRegionE ctx σ event)) :
+    _root_.CTree.interp_mrec handler (fail : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ α) = (fail : FunctionTree α) := by
   simp [fail, _root_.CTree.CTree.trigger_def, Bind.bind,
     _root_.CTree.interp_mrec_external_step]
   congr 1
@@ -729,7 +729,7 @@ theorem interp_mrec_fail_eq {ctx : WfIRContext OpCode} {σ α : Type}
 
 /-- A CFG step executed directly in the common external effect family. -/
 def interpretCFGCore.iter {ctx : WfIRContext OpCode} (location : interpretCFG.StateLocation ctx)
-    (state : InterpreterState ctx) : Tree
+    (state : InterpreterState ctx) : FunctionTree
       ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
         (InterpreterState ctx × Array RuntimeValue)) := do
   match location with
@@ -752,20 +752,20 @@ def interpretCFGCore.iter {ctx : WfIRContext OpCode} (location : interpretCFG.St
 /-- Region execution with callbacks absent, directly in the external effect family. -/
 def interpretCFGCore {ctx : WfIRContext OpCode} (region : RegionPtr)
     (values : Array RuntimeValue) (state : InterpreterState ctx)
-    (inBounds : region.InBounds ctx.raw) : Tree (InterpreterState ctx × Array RuntimeValue) := do
+    (inBounds : region.InBounds ctx.raw) : FunctionTree (InterpreterState ctx × Array RuntimeValue) := do
   rlet some firstBlock := region.getFirstBlock ctx.raw | fail
   _root_.CTree.iter (fun (next, state) => interpretCFGCore.iter next state)
     (.inl (⟨firstBlock, by grind⟩, values), state)
 
 theorem sim_interp_mrec_CFG_iter {ctx : WfIRContext OpCode}
     (handler : (event : RunRegionEIn ctx (InterpreterState ctx)) →
-      RegionTree ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
     (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx) :
-    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretCFG.iter location state))
+    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretCFG.iter @Veir.CTree.interpretOp' location state))
         (interpretCFGCore.iter location state) ∧
       _root_.CTree.Sim Eq (interpretCFGCore.iter location state)
-        (_root_.CTree.interp_mrec handler (interpretCFG.iter location state)) := by
-  have self : ∀ tree : Tree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
+        (_root_.CTree.interp_mrec handler (interpretCFG.iter @Veir.CTree.interpretOp' location state)) := by
+  have self : ∀ tree : FunctionTree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
       (InterpreterState ctx × Array RuntimeValue)), _root_.CTree.Sim Eq tree tree :=
     fun tree => _root_.CTree.Sim.refl _ (fun _ => rfl) tree
   cases location with
@@ -859,24 +859,24 @@ theorem sim_interp_mrec_CFG_iter {ctx : WfIRContext OpCode}
 /-- Recursive region interpretation of a CFG normalizes to a core CFG loop. -/
 theorem sim_interp_mrec_CFG {ctx : WfIRContext OpCode}
     (handler : (event : RunRegionEIn ctx (InterpreterState ctx)) →
-      RegionTree ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) (RunRegionE ctx (InterpreterState ctx) event))
     (region : RegionPtr) (values : Array RuntimeValue) (state : InterpreterState ctx)
     (regionIn : region.InBounds ctx.raw) :
-    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretCFG region values state regionIn))
+    _root_.CTree.Sim Eq (_root_.CTree.interp_mrec handler (interpretCFG @Veir.CTree.interpretOp' region values state regionIn))
         (interpretCFGCore region values state regionIn) ∧
       _root_.CTree.Sim Eq (interpretCFGCore region values state regionIn)
-        (_root_.CTree.interp_mrec handler (interpretCFG region values state regionIn)) := by
+        (_root_.CTree.interp_mrec handler (interpretCFG @Veir.CTree.interpretOp' region values state regionIn)) := by
   unfold interpretCFG interpretCFGCore
   split
   next bb entry =>
     let initial : interpretCFG.StateLocation ctx × InterpreterState ctx :=
       (.inl (⟨bb, by grind⟩, values), state)
     have fusion := _root_.CTree.sim_interp_mrec_iter handler
-      (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx => interpretCFG.iter p.1 p.2)
+      (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx => interpretCFG.iter @Veir.CTree.interpretOp' p.1 p.2)
       initial
     have forward : _root_.CTree.Sim Eq
         (_root_.CTree.iter (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx =>
-          _root_.CTree.interp_mrec handler (interpretCFG.iter p.1 p.2)) initial)
+          _root_.CTree.interp_mrec handler (interpretCFG.iter @Veir.CTree.interpretOp' p.1 p.2)) initial)
         (_root_.CTree.iter (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx =>
           interpretCFGCore.iter p.1 p.2) initial) := by
       apply _root_.CTree.Sim.iter _ _ _ _ rfl
@@ -888,7 +888,7 @@ theorem sim_interp_mrec_CFG {ctx : WfIRContext OpCode}
         (_root_.CTree.iter (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx =>
           interpretCFGCore.iter p.1 p.2) initial)
         (_root_.CTree.iter (fun p : interpretCFG.StateLocation ctx × InterpreterState ctx =>
-          _root_.CTree.interp_mrec handler (interpretCFG.iter p.1 p.2)) initial) := by
+          _root_.CTree.interp_mrec handler (interpretCFG.iter @Veir.CTree.interpretOp' p.1 p.2)) initial) := by
       apply _root_.CTree.Sim.iter _ _ _ _ rfl
       intro x y equal
       subst y
@@ -902,7 +902,7 @@ theorem sim_interp_mrec_CFG {ctx : WfIRContext OpCode}
   next missing =>
     rw [interp_mrec_fail_eq]
     have same := _root_.CTree.Sim.refl Eq (fun _ => rfl)
-      (fail : Tree (InterpreterState ctx × Array RuntimeValue))
+      (fail : FunctionTree (InterpreterState ctx × Array RuntimeValue))
     grind
 
 /-- The actual recursive region interpreter and the common-effect core CFG
@@ -910,10 +910,10 @@ mutually simulate each other, including possibly nonterminating CFG execution. -
 theorem sim_interpretRegion_core {ctx : WfIRContext OpCode}
     (region : RegionPtr) (values : Array RuntimeValue) (state : InterpreterState ctx)
     (regionIn : region.InBounds ctx.raw) :
-    _root_.CTree.Sim Eq (interpretRegion region values state regionIn)
+    _root_.CTree.Sim Eq (interpretRegion @Veir.CTree.interpretOp' region values state regionIn)
         (interpretCFGCore region values state regionIn) ∧
       _root_.CTree.Sim Eq (interpretCFGCore region values state regionIn)
-        (interpretRegion region values state regionIn) := by
+        (interpretRegion @Veir.CTree.interpretOp' region values state regionIn) := by
   unfold interpretRegion _root_.CTree.mrec
   exact sim_interp_mrec_CFG _ region values state regionIn
 
@@ -937,8 +937,8 @@ theorem sim_interpretOp
     _root_.CTree.Sim
       (fun t s => s.1.isRefinedBy t.1 mapping ∧
         ControlFlowAction.optionIsRefinedBy s.2 t.2)
-      (interpretOp targetOp targetState targetIn)
-      (interpretOp sourceOp sourceState sourceIn) := by
+      (interpretOp @Veir.CTree.interpretOp' targetOp targetState targetIn)
+      (interpretOp @Veir.CTree.interpretOp' sourceOp sourceState sourceIn) := by
   have core := sim_interpretOpCore sourceIn targetIn states frame primitive
   have lifted := sim_interp_of_pureOrErr
     (_root_.CTree.CTree.trigger (E := RunRegionE ctx (InterpreterState ctx) ⊕ₑ

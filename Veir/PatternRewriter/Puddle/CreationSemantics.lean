@@ -341,7 +341,7 @@ theorem MetadataTuple.denote_bind {Handles : Type} [self : IsMetadataTuple OpCod
 theorem CTree.CreateDecl.semantics_of_run_metadata
     (decl : CreateDecl OpCode) {a b : Assignment OpCode} {ctx newCtx : WfIRContext OpCode}
     {newOps : Array OperationPtr} (resolve : ValuePtr → Option RuntimeValue)
-    (memory : MemoryState) (next : SemanticAssignment → MemoryState → Tree α)
+    (memory : MemoryState) (next : SemanticAssignment → MemoryState → FunctionTree α)
     (hmeta : match decl with | .operation .. => False | _ => True)
     (h : decl.run a ctx = some (newCtx, newOps, b))
     (typeOf : ValuePtr → TypeAttr) :
@@ -377,7 +377,7 @@ theorem CTree.CreateProg.semanticsDecls_of_run_metadata
     (decls : List (CreateDecl OpCode)) {a b : Assignment OpCode}
     {ctx newCtx : WfIRContext OpCode} {newOps : Array OperationPtr}
     (resolve : ValuePtr → Option RuntimeValue) (memory : MemoryState)
-    (next : SemanticAssignment → MemoryState → Tree α)
+    (next : SemanticAssignment → MemoryState → FunctionTree α)
     (hmeta : ∀ decl ∈ decls, match decl with | .operation .. => False | _ => True)
     (h : CreateProg.runDecls decls ctx a = some (newCtx, newOps, b))
     (typeOf : ValuePtr → TypeAttr) :

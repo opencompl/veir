@@ -593,7 +593,7 @@ def getelementptr_pattern (strides : Array Nat) (offset : GEPOffset) : Pattern O
         | none => false
       return (ptr, idxs, resType, root.properties))
     (fun (ptr, idxs, resType, gep) => do
-      let regType ← CreateProg.type (RegisterType.mk none)
+      let regType ← CreateProg.type (RegisterType.mk .int none)
       let pcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[ptr] #[regType]
       let mut addr := pcastOp.res[0]!
       for (idx, stride) in idxs.zip strides do
@@ -1019,7 +1019,7 @@ def memIntrinsicInline_pattern (isMemset : Bool) (accesses : Array (Nat × Nat))
         guard (memFill ctx isMemset accesses (op.getOperand! ctx 1) = fill)
       return (dst, src, constant?, srcType, root.properties))
     (fun (dst, src, constant?, srcType, props) => do
-      let regType ← CreateProg.type (RegisterType.mk none)
+      let regType ← CreateProg.type (RegisterType.mk .int none)
       let dstCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[dst] #[regType]
       let dstReg := dstCast.res[0]!
       /- The source register of a `memcpy`; the value to store for a `memset`. Narrower stores
@@ -1140,7 +1140,7 @@ def splitLoad_pattern (bytes : Nat) : Pattern OpCode :=
       let root ← MatchProg.root (.llvm .load) #[addr] #[resType]
       return (resType, addr, root.properties))
     (fun (resType, addr, loadProps) => do
-      let regType ← CreateProg.type (RegisterType.mk none)
+      let regType ← CreateProg.type (RegisterType.mk .int none)
       let addrCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[addr] #[regType]
       let addrReg := addrCast.res[0]!
       /- Replaced by the piece at offset 0, which comes first. -/
@@ -1171,7 +1171,7 @@ def splitStore_pattern (bytes : Nat) : Pattern OpCode :=
       let root ← MatchProg.root (.llvm .store) #[val, addr] #[]
       return (val, addr, root.properties))
     (fun (val, addr, storeProps) => do
-      let regType ← CreateProg.type (RegisterType.mk none)
+      let regType ← CreateProg.type (RegisterType.mk .int none)
       let valCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[val] #[regType]
       let addrCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[addr] #[regType]
       for (offset, width) in splitAccesses bytes do

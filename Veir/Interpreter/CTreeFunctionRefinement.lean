@@ -255,8 +255,8 @@ theorem sim_interpretRegion_of_verified
     (states : sourceState.isRefinedBy targetState (ValueMapping.identity ctx))
     (values : RuntimeValue.arrayIsRefinedBy sourceValues targetValues) :
     _root_.CTree.Sim CFGResultRefines
-      (interpretRegion region targetValues targetState regionIn)
-      (interpretRegion region sourceValues sourceState regionIn) := by
+      (interpretRegion @Veir.CTree.interpretOp' region targetValues targetState regionIn)
+      (interpretRegion @Veir.CTree.interpretOp' region sourceValues sourceState regionIn) := by
   have core := sim_interpretCFGCore_of_verified primitive verified region regionIn
     targetValues sourceValues targetState sourceState states values
   have targetNorm := (sim_interpretRegion_core region targetValues targetState regionIn).1
@@ -274,7 +274,7 @@ theorem sim_interpretFunction_of_verified
     (mem : MemoryState)
     (values : RuntimeValue.arrayIsRefinedBy sourceValues targetValues) :
     _root_.CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source target)
-      (interpretFunction op targetValues mem opIn) (interpretFunction op sourceValues mem opIn) := by
+      (interpretFunction @Veir.CTree.interpretOp' op targetValues mem opIn) (interpretFunction @Veir.CTree.interpretOp' op sourceValues mem opIn) := by
   apply sim_interpretFunction opIn opIn targetValues sourceValues mem
   intro function functionEq oneRegion
   refine ⟨function, functionEq, oneRegion, ?_⟩

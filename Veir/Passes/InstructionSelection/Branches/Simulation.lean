@@ -113,7 +113,7 @@ theorem interpretOp_cast {op : OperationPtr} {state : InterpreterState ctx}
       interpretOp' (.builtin .unrealized_conversion_cast) properties #[type] #[input]
         successors state.memory = .ok (#[output], state.memory, none))
     (hConforms : output.Conforms type) :
-    ∃ state', interpretOp op state opIn = .ok (state', none) ∧
+    ∃ state', interpretOp @Veir.CTree.interpretOp' op state opIn = .ok (state', none) ∧
       state'.memory = state.memory ∧
       ∀ value, state'.variables.getVar? value =
         if value = op.getResult 0 then some output else state.variables.getVar? value := by
@@ -139,9 +139,9 @@ theorem interpretOp_cast {op : OperationPtr} {state : InterpreterState ctx}
 /-- `rv64.get_register` of `x0` binds its result to the register that holds zero. -/
 theorem interpretOp_getRegister {op : OperationPtr} {state : InterpreterState ctx}
     (opIn : op.InBounds ctx.raw) (hType : op.getOpType! ctx.raw = .rv64 .get_register)
-    (hResultTypes : op.getResultTypes! ctx.raw = #[(RegisterType.mk (some 0) : TypeAttr)])
+    (hResultTypes : op.getResultTypes! ctx.raw = #[(RegisterType.mk .int (some 0) : TypeAttr)])
     (hOperands : op.getOperands! ctx.raw = #[]) :
-    ∃ state', interpretOp op state opIn = .ok (state', none) ∧
+    ∃ state', interpretOp @Veir.CTree.interpretOp' op state opIn = .ok (state', none) ∧
       state'.memory = state.memory ∧
       ∀ value, state'.variables.getVar? value =
         if value = op.getResult 0 then some (.reg ⟨0⟩) else state.variables.getVar? value := by
@@ -603,7 +603,7 @@ theorem ConstantsHold.setArgumentValues? {state : InterpreterState ctx} {block :
 /-- Running an operation keeps every `g_constant` holding its value. -/
 theorem ConstantsHold.interpretOp {op : OperationPtr} {opIn : op.InBounds ctx.raw}
     {state state' : InterpreterState ctx} {action : Option ControlFlowAction}
-    (hRun : interpretOp op state opIn = .ok (state', action)) (h : ConstantsHold state) :
+    (hRun : interpretOp @Veir.CTree.interpretOp' op state opIn = .ok (state', action)) (h : ConstantsHold state) :
     ConstantsHold state' := by
   obtain ⟨operands, results, mem, variables, -, hInterp, hSet, rfl⟩ := interpretOp_some_iff.mp hRun
   intro constant constantIn hType value type t hValue hResultType hVal
@@ -648,7 +648,7 @@ def CompareFact (op : OperationPtr) (state : InterpreterState ctx) : Prop :=
 theorem compareFact_of_interpretOp {op : OperationPtr} {c : Compare} (opIn : op.InBounds ctx.raw)
     (hCompare : L.compare op = some c) {state state' : InterpreterState ctx}
     {action : Option ControlFlowAction} {icmpIn : (L.icmpOf op).InBounds ctx.raw}
-    (hRun : interpretOp (L.icmpOf op) state icmpIn = .ok (state', action)) :
+    (hRun : interpretOp @Veir.CTree.interpretOp' (L.icmpOf op) state icmpIn = .ok (state', action)) :
     L.CompareFact op state' := by
   obtain ⟨-, -, hType, hNum, -, hNumOps, hLhs, hRhs, -⟩ := L.compareSpec opIn hCompare
   obtain ⟨operands, results, mem, variables, hOperands, hInterp, hSet, rfl⟩ :=
@@ -736,7 +736,7 @@ theorem interpretOpList_regOps {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     obtain ⟨source, hSource⟩ := L.regOperands_getElem? hk'
     /- The operation at `k` binds `register`, related to its source as `RegFor` says. -/
     obtain ⟨register, target', hOk', hMem, hGet, hReg⟩ : ∃ register target',
-        interpretOp (L.regOp op k) target hSpec.1 = .ok (target', none) ∧
+        interpretOp @Veir.CTree.interpretOp' (L.regOp op k) target hSpec.1 = .ok (target', none) ∧
         target'.memory = target.memory ∧
         (∀ value, target'.variables.getVar? value =
           if value = (L.regOp op k).getResult 0 then some register
@@ -1113,10 +1113,10 @@ theorem interpretOp_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     {state' : InterpreterState ctx'} (hState : state.RefinedUnder Eq state' L.mapping)
     (hConstants : ConstantsHold state)
     (hFact : ∀ c, L.compare op = some c → L.CompareFact op state) :
-    Interp.isRefinedBy L.BranchRel (interpretOp op state opIn)
+    Interp.isRefinedBy L.BranchRel (interpretOp @Veir.CTree.interpretOp' op state opIn)
       (interpretOpList (lowerOp ctx.raw L.compare L.regOp L.newBranch op) state'
         (L.lowerOp_inBounds opIn)) := by
-  rcases hsrc : interpretOp op state opIn with _ | _ | ⟨source₁, action⟩
+  rcases hsrc : interpretOp @Veir.CTree.interpretOp' op state opIn with _ | _ | ⟨source₁, action⟩
   · simp [Interp.isRefinedBy]
   · simp [Interp.isRefinedBy]
   obtain ⟨operands, results, mem₁, variables₁, hOperands, hInterp, hSetResults, rfl⟩ :=
@@ -1136,7 +1136,7 @@ theorem interpretOp_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     rw [VariableState.setResultValues?_empty (L.branchNumResults opIn hBranch)] at hSetResults
     exact (Option.some.inj hSetResults).symm
   subst hVariables
-  have hNewOk : interpretOp (L.newBranch op) target hSpec.1 =
+  have hNewOk : interpretOp @Veir.CTree.interpretOp' (L.newBranch op) target hSpec.1 =
       .ok (target, some (.branch values' dest)) :=
     (interpretOp_ok_iff_of_getOperandValues_eq_some hNewOperands).mpr
       ⟨#[], hNewInterp, VariableState.setResultValues?_empty hSpec.2.1⟩

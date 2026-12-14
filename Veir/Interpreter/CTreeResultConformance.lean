@@ -27,7 +27,7 @@ def RuntimeValue.ResultShapeRefines (left right : Array RuntimeValue) : Prop :=
   ∀ types, RuntimeValue.ArrayConforms left types → RuntimeValue.ArrayConforms right types
 
 private theorem liftedInterp_ok_iff (value : Interp α) (result : α) :
-    PureOrErr.CanInterpretTo (liftM value : Tree α) (.ok result) ↔ value = .ok result := by
+    PureOrErr.CanInterpretTo (liftM value : FunctionTree α) (.ok result) ↔ value = .ok result := by
   cases value <;> simp [liftM, monadLift, MonadLift.monadLift, Veir.fail, Veir.ub,
     CTree.trigger_def, Bind.bind, eq_comm]
 
@@ -41,7 +41,7 @@ theorem Llvm.interpretOpCTree_result_shape
     (operands : Array RuntimeValue) (successors : Array BlockPtr)
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (h : PureOrErr.CanInterpretTo
-      (Llvm.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (Llvm.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) :
     ∃ deterministic, Llvm.interpretOp' code properties types operands successors before .riscv64 =
       .ok (deterministic, after, action) ∧ RuntimeValue.ResultShapeRefines deterministic results := by
@@ -70,7 +70,7 @@ theorem GMIR.interpretOpCTree_result_shape
     (operands : Array RuntimeValue) (successors : Array BlockPtr)
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (h : PureOrErr.CanInterpretTo
-      (GMIR.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (GMIR.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) :
     ∃ deterministic, GMIR.interpretOp' code properties types operands successors before =
       .ok (deterministic, after, action) ∧ RuntimeValue.ResultShapeRefines deterministic results := by
@@ -155,7 +155,7 @@ theorem Builtin.interpretOpCTree_result_shape
     (operands : Array RuntimeValue) (successors : Array BlockPtr)
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (h : PureOrErr.CanInterpretTo
-      (Builtin.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (Builtin.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) :
     ∃ deterministic, Veir.interpretOp' (.builtin code) properties types operands successors before =
       .ok (deterministic, after, action) ∧ RuntimeValue.ResultShapeRefines deterministic results := by
@@ -228,7 +228,7 @@ theorem Riscv.interpretOpCTree_result_shape
     (operands : Array RuntimeValue) (successors : Array BlockPtr)
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (h : PureOrErr.CanInterpretTo
-      (Riscv.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (Riscv.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) :
     ∃ deterministic, Riscv.interpretOp' code properties types operands successors before =
       .ok (deterministic, after, action) ∧ RuntimeValue.ResultShapeRefines deterministic results := by

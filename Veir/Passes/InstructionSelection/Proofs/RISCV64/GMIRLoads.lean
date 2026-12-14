@@ -44,7 +44,7 @@ theorem intLoad_loadByte (memory : MemoryState) (p : Data.Pointer)
 /-- The target memory read and result cast shared by all GMIR load addressing modes. -/
 def gmirLoad_target (memory : MemoryState) (address : BitVec 64) (resultType : TypeAttr)
     (bytes : Nat) (ext : LoadExtension) :
-    Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
+    FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
   let b ← monadLift (memory.loadByte (memory.decode (UInt64.ofBitVec address)) (8 * bytes))
   let choice : FreezeC (.mk (8 * bytes)) ← CTree.choose (FreezeCIn.mk (8 * bytes))
   let bits := loadResolvedBits b choice ext
@@ -148,7 +148,7 @@ theorem gmirLoad_target_expanded (memory : MemoryState) (imm : BitVec 12) (reg :
       (fun r => CTree.bind (Builtin.interpretUnrealizedConversionCastCTree #[resultType] #[r.1[0]!] r.2.1)
         (fun r => pure (#[r.1[0]!],r.2.1,none))) =
       gmirLoad_target memory (riscvEffectiveAddr reg.val imm) resultType bytes ext := by
-  have hassoc {α β γ : Type} (x : Tree α) (f : α → Tree β) (g : β → Tree γ) :
+  have hassoc {α β γ : Type} (x : FunctionTree α) (f : α → FunctionTree β) (g : β → FunctionTree γ) :
       CTree.bind (CTree.bind x f) g = CTree.bind x (fun x => CTree.bind (f x) g) :=
     _root_.CTree.bind_assoc x f g
   simp [riscvLoadCTree, gmirLoad_target, riscvEffectiveAddr, loadResolvedBits,

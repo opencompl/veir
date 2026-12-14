@@ -232,7 +232,7 @@ theorem interpretOp'_memory_of_noEffects
 open _root_.CTree
 
 private theorem liftedInterp_ok_iff (value : Interp α) (result : α) :
-    PureOrErr.CanInterpretTo (liftM value : CTree (ErrorE ⊕ₑ UBE) FreezeC α) (.ok result) ↔
+    PureOrErr.CanInterpretTo (liftM value : CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α) (.ok result) ↔
       value = .ok result := by
   cases value <;> simp [liftM, monadLift, MonadLift.monadLift, Veir.fail, Veir.ub,
     _root_.CTree.CTree.trigger_def, Bind.bind, eq_comm]
@@ -244,7 +244,7 @@ set_option maxHeartbeats 1000000 in
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (effects : code.getEffects properties = .none) (nonterm : code.isTerminator = false)
     (h : PureOrErr.CanInterpretTo
-      (Llvm.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (Llvm.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) : after = before := by
   unfold Llvm.interpretOpCTree at h
   split at h
@@ -265,7 +265,7 @@ theorem GMIR.interpretOpCTree_memory_of_noEffects
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (effects : code.getEffects properties = .none)
     (h : PureOrErr.CanInterpretTo
-      (GMIR.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (GMIR.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) : after = before := by
   unfold GMIR.interpretOpCTree at h
   split at h
@@ -293,7 +293,7 @@ theorem Builtin.interpretOpCTree_memory
     (operands : Array RuntimeValue) (successors : Array BlockPtr)
     (before after : MemoryState) (results : Array RuntimeValue) (action : Option ControlFlowAction)
     (h : PureOrErr.CanInterpretTo
-      (Builtin.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+      (Builtin.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
       (.ok (results, after, action))) : after = before := by
   unfold Builtin.interpretOpCTree at h
   simp only [Builtin.interpretUnrealizedConversionCastCTree] at h
@@ -329,7 +329,7 @@ theorem CTree.interpretOp'_memory_of_noEffects
         before after results action h
   | riscv code =>
       change PureOrErr.CanInterpretTo
-        (Riscv.interpretOpCTree (E := ErrorE ⊕ₑ UBE) code properties types operands successors before)
+        (Riscv.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) code properties types operands successors before)
         (.ok (results, after, action)) at h
       unfold Riscv.interpretOpCTree at h
       split at h

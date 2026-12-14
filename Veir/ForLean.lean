@@ -1392,19 +1392,6 @@ theorem ofInt_two_pow_eq_setWidth_allones {v w : Nat} :
   apply BitVec.eq_of_toInt_eq
   simp [Int.ofNat_sub (by exact Nat.one_le_two_pow (n := w))]
 
-/-- Powers of two written as `Int` constants are `twoPow`s, which `pbv_decide` can push. -/
-@[veir_bv_normalize]
-theorem ofInt_two_pow (n k : Nat) : BitVec.ofInt n ((2 : Int) ^ k) = BitVec.twoPow n k := by
-  rw [show (2 : Int) ^ k = ((2 ^ k : Nat) : Int) by simp, BitVec.ofInt_natCast]
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_twoPow]
-
-/-- Negated powers of two written as `Int` constants are negated `twoPow`s. -/
-@[veir_bv_normalize]
-theorem ofInt_neg_two_pow (n k : Nat) :
-    BitVec.ofInt n (-(2 : Int) ^ k) = -BitVec.twoPow n k := by
-  rw [BitVec.ofInt_neg, ofInt_two_pow]
-
 /-- Shifting left and back right keeps `a` iff its top `s` bits are zero. -/
 theorem shiftLeft_ushiftRight_eq_iff {w : Nat} (a : BitVec w) (s : Nat) :
     (a <<< s) >>> s = a ↔ ∀ i < w, w ≤ s + i → a.getLsbD i = false := by

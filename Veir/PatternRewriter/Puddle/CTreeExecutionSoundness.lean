@@ -149,7 +149,7 @@ theorem Pattern.Valid.createdOps_sim_rootSemantics {rule : Veir.Puddle.Pattern O
     (inBounds : matched.ValuesInBounds ctx.raw)
     (equations : ∀ decl ∈ rule.matcher.decls,
       MatchDecl.RuntimeEquations ctx.raw rule.matcher.rootHandle resolve matched decl)
-    {source : Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction)}
+    {source : FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)}
     (rootTree : MatchProg.rootSemantics rule.matcher
       (matched.denote resolve (fun p => p.getType! ctx.raw)) memory = some source) :
     _root_.CTree.Sim (fun target source => OperationResult.isRefinedBy source target)

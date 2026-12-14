@@ -37,7 +37,7 @@ abbrev CFGResult (ctx : WfIRContext OpCode) : Type :=
 
 /-- One step of the closed CFG loop. -/
 @[expose]
-def cfgStep (current : CFGState ctx) : Tree (CFGState ctx ⊕ CFGResult ctx) :=
+def cfgStep (current : CFGState ctx) : FunctionTree (CFGState ctx ⊕ CFGResult ctx) :=
   interpretCFGTreeStep current.1 current.2
 
 /-- Whether the loop is about to run an operation, rather than enter a block. -/
@@ -47,7 +47,7 @@ def CFGState.atOperation (current : CFGState ctx) : Bool :=
 
 /-- A step that runs a whole block: enter it, and run its operations up to its terminator. -/
 @[expose]
-def blockStep : CFGState ctx → Tree (CFGState ctx ⊕ CFGResult ctx) :=
+def blockStep : CFGState ctx → FunctionTree (CFGState ctx ⊕ CFGResult ctx) :=
   spliceWhile cfgStep CFGState.atOperation
 
 theorem iter_cfgStep_eq_iter_blockStep (current : CFGState ctx) :

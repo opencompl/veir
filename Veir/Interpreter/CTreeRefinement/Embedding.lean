@@ -13,7 +13,7 @@ public section
 /-!
 # Embedding closed trees into region trees
 
-`embedRegion` views a closed `Tree` as a `RegionTree` that never calls a region, without adding
+`embedRegion` views a closed `FunctionTree` as a `RegionTree` that never calls a region, without adding
 silent steps. It commutes with `bind` and `iter`, and event handlers applied to an embedded tree
 reduce to `inflate`.
 -/
@@ -24,7 +24,7 @@ namespace Veir.CTree
 
 /-- Embed a closed interpreter tree into the region-effect signature without
 introducing additional silent steps. -/
-def embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : Tree α) : RegionTree ctx σ α :=
+def embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : FunctionTree α) : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ α :=
   match tree.unfold with
   | .ret value => pure value
   | .tau choice next => .tauG choice (fun value => embedRegion ctx σ (next value))
@@ -40,7 +40,7 @@ theorem embedRegion_pure (ctx : WfIRContext OpCode) (σ : Type) (value : α) :
 
 @[simp]
 theorem embedRegion_tau (ctx : WfIRContext OpCode) (σ : Type)
-    (choice : C1In ⊕ FreezeCIn) (next : (C1 ⊕ₑ FreezeC) choice → Tree α) :
+    (choice : C1In ⊕ FreezeCIn) (next : (C1 ⊕ₑ FreezeC) choice → FunctionTree α) :
     embedRegion ctx σ (.tauG choice next) =
       .tauG choice (fun value => embedRegion ctx σ (next value)) := by
   rw [embedRegion]
@@ -48,19 +48,19 @@ theorem embedRegion_tau (ctx : WfIRContext OpCode) (σ : Type)
 
 @[simp]
 theorem embedRegion_fail (ctx : WfIRContext OpCode) (σ : Type) :
-    embedRegion ctx σ (fail : Tree α) = fail := by
+    embedRegion ctx σ (fail : FunctionTree α) = fail := by
   rw [embedRegion]
   simp [fail, CTree.trigger, Bind.bind]
 
 @[simp]
 theorem embedRegion_ub (ctx : WfIRContext OpCode) (σ : Type) :
-    embedRegion ctx σ (ub : Tree α) = ub := by
+    embedRegion ctx σ (ub : FunctionTree α) = ub := by
   rw [embedRegion]
   simp [ub, CTree.trigger, Bind.bind]
 
 /-- Structural embedding commutes with sequencing. -/
 theorem embedRegion_bind (ctx : WfIRContext OpCode) (σ : Type)
-    (tree : Tree α) (next : α → Tree β) :
+    (tree : FunctionTree α) (next : α → FunctionTree β) :
     embedRegion ctx σ (CTree.bind tree next) =
       CTree.bind (embedRegion ctx σ tree) (fun value => embedRegion ctx σ (next value)) := by
   ext n
@@ -82,10 +82,10 @@ theorem embedRegion_bind (ctx : WfIRContext OpCode) (σ : Type)
 
 /-- Structural event embedding commutes with potentially infinite iteration. -/
 theorem embedRegion_iter (ctx : WfIRContext OpCode) (σ : Type)
-    (body : ι → Tree (ι ⊕ α)) (state : ι) :
+    (body : ι → FunctionTree (ι ⊕ α)) (state : ι) :
     embedRegion ctx σ (CTree.iter body state) =
       CTree.iter (fun state => embedRegion ctx σ (body state)) state := by
-  have hnext : ∀ n (tree : Tree (ι ⊕ α)),
+  have hnext : ∀ n (tree : FunctionTree (ι ⊕ α)),
       (embedRegion ctx σ (tree >>= fun
         | .inl state => CTree.CTree.tau1 (CTree.iter body state)
         | .inr value => pure value)).approx n =
@@ -125,10 +125,10 @@ theorem embedRegion_iter (ctx : WfIRContext OpCode) (σ : Type)
 
 /-- Interpreting only terminal error events into a region signature is the
 structural embedding of the same interpretation in the closed signature. -/
-theorem interp_embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : Tree α) :
-    CTree.interp (fun event => CTree.trigger (SubE := ErrorE ⊕ₑ UBE) event) tree =
+theorem interp_embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : FunctionTree α) :
+    CTree.interp (fun event => CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event) tree =
       embedRegion ctx σ
-        (CTree.interp (fun event => CTree.trigger (SubE := ErrorE ⊕ₑ UBE) event) tree) := by
+        (CTree.interp (fun event => CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event) tree) := by
   unfold CTree.interp
   rw [embedRegion_iter]
   congr 1
@@ -146,8 +146,8 @@ theorem interp_embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : Tree �
       exact nomatch impossible
 
 private theorem error_vis_eq_fail (event : ErrorEIn)
-    (next : (ErrorE ⊕ₑ UBE) (.inl event) → Tree α) :
-    .vis (.inl event) next = (fail : Tree α) := by
+    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inl event) → FunctionTree α) :
+    .vis (.inl event) next = (fail : FunctionTree α) := by
   cases event
   simp only [fail, CTree.trigger, Bind.bind, CTree.CTree.bind_vis]
   congr 1
@@ -155,8 +155,8 @@ private theorem error_vis_eq_fail (event : ErrorEIn)
   exact nomatch impossible
 
 private theorem ub_vis_eq_ub (event : UBEIn)
-    (next : (ErrorE ⊕ₑ UBE) (.inr event) → Tree α) :
-    .vis (.inr event) next = (ub : Tree α) := by
+    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inr event) → FunctionTree α) :
+    .vis (.inr event) next = (ub : FunctionTree α) := by
   cases event
   simp only [ub, CTree.trigger, Bind.bind, CTree.CTree.bind_vis]
   congr 1
@@ -230,14 +230,14 @@ input is a structurally embedded closed tree. -/
 theorem interp_embedRegion_closed
     (sourceCtx targetCtx : WfIRContext OpCode) (sourceState targetState : Type)
     (handler : (event : RunRegionEIn sourceCtx sourceState ⊕ (ErrorEIn ⊕ UBEIn)) →
-      RegionTree targetCtx targetState ((RunRegionE sourceCtx sourceState ⊕ₑ (ErrorE ⊕ₑ UBE)) event))
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) targetCtx targetState ((RunRegionE sourceCtx sourceState ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) event))
     (herrors : ∀ event, handler (.inr event) =
-      CTree.trigger (SubE := ErrorE ⊕ₑ UBE) event)
-    (tree : Tree α) :
+      CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event)
+    (tree : FunctionTree α) :
     CTree.interp handler (embedRegion sourceCtx sourceState tree) =
       embedRegion targetCtx targetState (inflate tree) := by
   rw [show embedRegion targetCtx targetState (inflate tree) =
-      CTree.interp (fun event => CTree.trigger (SubE := ErrorE ⊕ₑ UBE) event) tree from
+      CTree.interp (fun event => CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event) tree from
         (interp_embedRegion targetCtx targetState tree).symm]
   unfold CTree.interp
   apply iter_mapState (mapState := embedRegion sourceCtx sourceState)
@@ -273,7 +273,7 @@ theorem interp_embedRegion_closed
 
 /-! ## `inflate` on finished trees -/
 
-@[simp] theorem inflate_fail : inflate (fail : Tree α) = fail := by
+@[simp] theorem inflate_fail : inflate (fail : FunctionTree α) = fail := by
   unfold inflate CTree.interp
   rw [CTree.iter]
   simp [fail, CTree.trigger, Bind.bind]
@@ -281,7 +281,7 @@ theorem interp_embedRegion_closed
   funext impossible
   exact nomatch impossible
 
-@[simp] theorem inflate_ub : inflate (ub : Tree α) = ub := by
+@[simp] theorem inflate_ub : inflate (ub : FunctionTree α) = ub := by
   unfold inflate CTree.interp
   rw [CTree.iter]
   simp [ub, CTree.trigger, Bind.bind]
@@ -291,7 +291,7 @@ theorem interp_embedRegion_closed
 
 /-- `inflate` leaves the lift of an `Interp` outcome alone. -/
 @[simp] theorem inflate_monadLift (outcome : Interp α) :
-    inflate (monadLift outcome : Tree α) = monadLift outcome := by
+    inflate (monadLift outcome : FunctionTree α) = monadLift outcome := by
   cases outcome <;> simp [monadLift, MonadLift.monadLift]
 
 end Veir.CTree

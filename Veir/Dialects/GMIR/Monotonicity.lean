@@ -8,7 +8,7 @@ import all Veir.Interpreter.Basic
 import all Veir.Interpreter.Memory
 import all Veir.Interpreter.Refinement.Basic
 import all Veir.Dialects.GMIR.OpInfo
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.LLVM.Ptr.Basic
 import all Veir.Data.LLVM.Int.Basic
@@ -222,19 +222,19 @@ instance gmir_monotone_g_ssubo : InterpretOp'Monotone (.gmir .g_ssubo) where
 
 instance gmir_monotone_g_fshl : InterpretOp'Monotone (.gmir .g_fshl) where
   monotone _ _ _ _ _ _ _ _ hMem := by
-    op_mono [GMIR.interpretOp'] [LLVM.Int.fshl, GMIR.funnelShiftAmount, LLVM.Int.cast]
+    op_mono [GMIR.interpretOp'] [LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, LLVM.Int.cast]
 
 instance gmir_monotone_g_fshr : InterpretOp'Monotone (.gmir .g_fshr) where
   monotone _ _ _ _ _ _ _ _ hMem := by
-    op_mono [GMIR.interpretOp'] [LLVM.Int.fshr, GMIR.funnelShiftAmount, LLVM.Int.cast]
+    op_mono [GMIR.interpretOp'] [LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, LLVM.Int.cast]
 
 instance gmir_monotone_g_rotl : InterpretOp'Monotone (.gmir .g_rotl) where
   monotone _ _ _ _ _ _ _ _ hMem := by
-    op_mono [GMIR.interpretOp'] [GMIR.rotl, LLVM.Int.fshl, GMIR.funnelShiftAmount, LLVM.Int.cast]
+    op_mono [GMIR.interpretOp'] [Data.GMIR.rotl, LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, LLVM.Int.cast]
 
 instance gmir_monotone_g_rotr : InterpretOp'Monotone (.gmir .g_rotr) where
   monotone _ _ _ _ _ _ _ _ hMem := by
-    op_mono [GMIR.interpretOp'] [GMIR.rotr, LLVM.Int.fshr, GMIR.funnelShiftAmount, LLVM.Int.cast]
+    op_mono [GMIR.interpretOp'] [Data.GMIR.rotr, LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, LLVM.Int.cast]
 
 /-- `g_select` picks an operand by a condition that is not poison, which the target shares. -/
 instance gmir_monotone_g_select : InterpretOp'Monotone (.gmir .g_select) where
@@ -247,16 +247,16 @@ instance gmir_monotone_g_select : InterpretOp'Monotone (.gmir .g_select) where
       split
       · simp [Interp.isRefinedBy]
       · rcases h1 with rfl | ⟨c, rfl, rfl⟩
-        · simp [GMIR.selectNonzero, Id.run, Interp.isRefinedBy, OperationResult.isRefinedBy,
+        · simp [Data.GMIR.selectNonzero, Id.run, Interp.isRefinedBy, OperationResult.isRefinedBy,
             ControlFlowAction.optionIsRefinedBy, RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy,
             hMem]
         · by_cases hc : c = 0#_
           · rcases h3 with rfl | ⟨_, rfl, rfl⟩ <;>
-              simp [GMIR.selectNonzero, Id.run, hc, LLVM.Int.cast, Interp.isRefinedBy,
+              simp [Data.GMIR.selectNonzero, Id.run, hc, LLVM.Int.cast, Interp.isRefinedBy,
                 OperationResult.isRefinedBy, ControlFlowAction.optionIsRefinedBy,
                 RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy, hMem]
           · rcases h2 with rfl | ⟨_, rfl, rfl⟩ <;>
-              simp [GMIR.selectNonzero, Id.run, hc, Interp.isRefinedBy, OperationResult.isRefinedBy,
+              simp [Data.GMIR.selectNonzero, Id.run, hc, Interp.isRefinedBy, OperationResult.isRefinedBy,
                 ControlFlowAction.optionIsRefinedBy, RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy,
                 hMem]
     · simp [Interp.isRefinedBy]

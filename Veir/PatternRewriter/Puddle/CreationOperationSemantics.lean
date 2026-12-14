@@ -264,7 +264,7 @@ namespace CTree
 /-- Raw interpretation of one allocated operation using concrete pointer lookups. -/
 @[expose]
 def interpretCreatedOp (ctx : IRContext OpCode) (op : OperationPtr) (resolve : ValueResolver)
-    (memory : MemoryState) (next : ValueResolver → MemoryState → Tree α) : Tree α :=
+    (memory : MemoryState) (next : ValueResolver → MemoryState → FunctionTree α) : FunctionTree α :=
   match (op.getOperands! ctx).toList.mapM resolve with
   | none => fail
   | some operands => do
@@ -276,7 +276,7 @@ def interpretCreatedOp (ctx : IRContext OpCode) (op : OperationPtr) (resolve : V
 /-- Existing operations have the same raw interpretation after allocating more operations. -/
 theorem interpretCreatedOp_withCreatedOps {ctx ctx' : WfIRContext OpCode}
     (h : Veir.WfIRContext.WithCreatedOps ctx ctx') (op : OperationPtr) (hop : op.InBounds ctx.raw)
-    (resolve : ValueResolver) (memory : MemoryState) (next : ValueResolver → MemoryState → Tree α) :
+    (resolve : ValueResolver) (memory : MemoryState) (next : ValueResolver → MemoryState → FunctionTree α) :
     interpretCreatedOp ctx.raw op resolve memory next = interpretCreatedOp ctx'.raw op resolve memory next := by
   obtain ⟨hc, ht, ho, hp⟩ := WfIRContext.WithCreatedOps.operation_fields h op hop
   unfold interpretCreatedOp
@@ -285,7 +285,7 @@ theorem interpretCreatedOp_withCreatedOps {ctx ctx' : WfIRContext OpCode}
 /-- Interpret the actual returned operations in their final concrete context. -/
 @[expose]
 def interpretCreatedOps (ctx : IRContext OpCode) (ops : List OperationPtr)
-    (resolve : ValueResolver) (memory : MemoryState) (next : ValueResolver → MemoryState → Tree α) : Tree α :=
+    (resolve : ValueResolver) (memory : MemoryState) (next : ValueResolver → MemoryState → FunctionTree α) : FunctionTree α :=
   match ops with
   | [] => next resolve memory
   | op :: ops => interpretCreatedOp ctx op resolve memory fun r m => interpretCreatedOps ctx ops r m next
@@ -294,7 +294,7 @@ def interpretCreatedOps (ctx : IRContext OpCode) (ops : List OperationPtr)
 @[expose]
 def CreateDecl.executeSemantics (decl : CreateDecl OpCode) (ctx : WfIRContext OpCode)
     (a : Assignment OpCode) (resolve : ValueResolver) (memory : MemoryState)
-    (next : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → Tree α) : Tree α :=
+    (next : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → FunctionTree α) : FunctionTree α :=
   match decl.run a ctx with
   | none => fail
   | some (newCtx, newOps, b) =>
@@ -308,7 +308,7 @@ theorem CreateDecl.executeSemantics_eq
     (decl : CreateDecl OpCode) {ctx newCtx : WfIRContext OpCode}
     {a b : Assignment OpCode} {newOps : Array OperationPtr}
     (resolve : ValueResolver) (memory : MemoryState)
-    (next : SemanticAssignment → MemoryState → Tree α)
+    (next : SemanticAssignment → MemoryState → FunctionTree α)
     (hbound : a.ValuesInBounds ctx.raw)
     (h : decl.run a ctx = some (newCtx, newOps, b)) :
     CreateDecl.executeSemantics decl ctx a resolve memory (fun ctx b r m => next (b.denote r (fun p => p.getType! ctx.raw)) m) =
@@ -375,7 +375,7 @@ theorem CreateDecl.executeSemantics_congr_of_run
     {decl : CreateDecl OpCode} {ctx newCtx : WfIRContext OpCode}
     {a b : Assignment OpCode} {newOps : Array OperationPtr}
     (resolve : ValueResolver) (memory : MemoryState)
-    (next next' : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → Tree α)
+    (next next' : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → FunctionTree α)
     (h : decl.run a ctx = some (newCtx, newOps, b))
     (hnext : ∀ r m, next newCtx b r m = next' newCtx b r m) :
     CreateDecl.executeSemantics decl ctx a resolve memory next =
@@ -388,7 +388,7 @@ theorem CreateDecl.executeSemantics_congr_of_run
 @[expose]
 def CreateProg.executeDecls (decls : List (CreateDecl OpCode)) (ctx : WfIRContext OpCode)
     (a : Assignment OpCode) (resolve : ValueResolver) (memory : MemoryState)
-    (next : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → Tree α) : Tree α :=
+    (next : WfIRContext OpCode → Assignment OpCode → ValueResolver → MemoryState → FunctionTree α) : FunctionTree α :=
   match decls with
   | [] => next ctx a resolve memory
   | decl :: decls => CreateDecl.executeSemantics decl ctx a resolve memory fun ctx a resolve memory =>
@@ -399,7 +399,7 @@ theorem CreateProg.executeDecls_eq
     (decls : List (CreateDecl OpCode)) {ctx newCtx : WfIRContext OpCode}
     {a b : Assignment OpCode} {newOps : Array OperationPtr}
     (resolve : ValueResolver) (memory : MemoryState)
-    (next : SemanticAssignment → MemoryState → Tree α)
+    (next : SemanticAssignment → MemoryState → FunctionTree α)
     (hbound : a.ValuesInBounds ctx.raw)
     (h : Veir.Puddle.CreateProg.runDecls decls ctx a = some (newCtx, newOps, b)) :
     CreateProg.executeDecls decls ctx a resolve memory (fun ctx b r m => next (b.denote r (fun p => p.getType! ctx.raw)) m) =
@@ -427,7 +427,7 @@ theorem CreateProg.executeDecls_eq_returnedOps
     (decls : List (CreateDecl OpCode)) {ctx newCtx : WfIRContext OpCode}
     {a b : Assignment OpCode} {newOps : Array OperationPtr}
     (resolve : ValueResolver) (memory : MemoryState)
-    (next : Assignment OpCode → ValueResolver → MemoryState → Tree α)
+    (next : Assignment OpCode → ValueResolver → MemoryState → FunctionTree α)
     (h : Veir.Puddle.CreateProg.runDecls decls ctx a = some (newCtx, newOps, b)) :
     CreateProg.executeDecls decls ctx a resolve memory (fun _ => next) =
       interpretCreatedOps newCtx.raw newOps.toList resolve memory (next b) := by
@@ -464,7 +464,7 @@ theorem CreateProg.executeDecls_eq_returnedOps
 def CreateProg.executeSemantics (prog : Veir.Puddle.CreateProg OpCode β)
     (replacement : Replacement OpCode) (ctx : WfIRContext OpCode) (a : Assignment OpCode)
     (resolve : ValueResolver) (memory : MemoryState) :
-    Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
+    FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
   CreateProg.executeDecls prog.decls ctx a resolve memory fun _ final resolve memory =>
     match final.getValues replacement.values >>= fun pointers => pointers.toList.mapM resolve with
     | some values => pure (values.toArray, memory, none)
@@ -481,7 +481,7 @@ theorem CreateProg.executeSemantics_eq
   unfold CreateProg.executeSemantics CreateProg.semantics
   have hnext : (fun (_ : WfIRContext OpCode) (final : Assignment OpCode) (r : ValueResolver) m =>
       match final.getValues replacement.values >>= fun pointers => pointers.toList.mapM r with
-      | some values => (pure (values.toArray, m, none) : Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
+      | some values => (pure (values.toArray, m, none) : FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
       | none => fail) =
       (fun ctx final r m =>
         match (final.denote r (fun p => p.getType! ctx.raw)).getValues replacement.values.toList with

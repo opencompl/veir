@@ -54,7 +54,6 @@ import Veir.Dialects.GMIR.Lemmas
 import Veir.Dialects.RV64.Lemmas
 import Veir.Passes.InstructionSelection.Branches.Pass
 import Veir.Passes.LLVMToGMIR.BranchPass
-import Veir.Passes.InstructionSelection.Proofs.I32
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.RISCV_Cf.Lemmas
 import Veir.Passes.CastsReconciliation.Reconciliation

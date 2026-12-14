@@ -251,8 +251,6 @@ theorem RuntimeValue.byte_isRefinedBy_byte {bw : Nat} {b b' : Data.LLVM.Byte bw}
     RuntimeValue.byte bw b ⊒ RuntimeValue.byte bw b' ↔ b ⊒ b' := by
   simp [RuntimeValue.isRefinedBy, Data.LLVM.Byte.cast]
 
-/-- A runtime value `tv` that refines a float runtime value `v` is equal to it. -/
-theorem RuntimeValue.float_of_isRefinedBy {ty : FloatType} {v : Data.Float.FloatValue ty.format}
 /--
 A runtime value `tv` that refines a float runtime value `v` is itself a float of the same type,
 and the underlying float value refines `v`.

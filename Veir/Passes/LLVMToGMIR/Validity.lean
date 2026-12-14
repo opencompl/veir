@@ -18,7 +18,7 @@ import all Veir.Interpreter.RuntimeValue.Conforms
 import all Veir.Passes.CastsReconciliation.Reconciliation
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Dialects.Builtin.Interpreter
@@ -143,7 +143,7 @@ macro "proveToGMIRValid" "with" closer:tacticSeq : tactic => `(tactic| (
 
 /-- A target that casts a byte to an integer simulates the source whatever bits it chooses. -/
 @[local simp] theorem sim_bind_map_byteToIntCTree_left {X Y Z : Type} {RR : Y → Z → Prop}
-    {w : Nat} (b : Data.LLVM.Byte w) (f : Data.LLVM.Int w → X) (k : X → Tree Y) (u : Tree Z) :
+    {w : Nat} (b : Data.LLVM.Byte w) (f : Data.LLVM.Int w → X) (k : X → FunctionTree Y) (u : FunctionTree Z) :
     Sim RR (CTree.bind (f <$> Builtin.byteToIntCTree b) k) u ↔
       ∀ bits, Sim RR (k (f (freezeByteWith b bits))) u := by
   unfold Builtin.byteToIntCTree freezeByteWith
@@ -152,7 +152,7 @@ macro "proveToGMIRValid" "with" closer:tacticSeq : tactic => `(tactic| (
 /-- A source that casts a byte to an integer simulates a value it can choose bits for. -/
 @[local simp] theorem sim_pure_map_byteToIntCTree_right {X Y : Type} {RR : X → Y → Prop}
     {w : Nat} (b : Data.LLVM.Byte w) (f : Data.LLVM.Int w → Y) (x : X) :
-    Sim RR (pure x : Tree X) (f <$> Builtin.byteToIntCTree b) ↔
+    Sim RR (pure x : FunctionTree X) (f <$> Builtin.byteToIntCTree b) ↔
       ∃ bits, RR x (f (freezeByteWith b bits)) := by
   unfold Builtin.byteToIntCTree freezeByteWith
   split <;> simp [CTree.choose_def, CTree.tau_def, Functor.map, Data.LLVM.Byte.fillPoison]
@@ -172,8 +172,8 @@ macro "proveToGMIRValid" "with" closer:tacticSeq : tactic => `(tactic| (
 
 /-- `llvm.select` on an `i1` condition is `g_select`. -/
 private theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
-    c.select x y ⊒ GMIR.selectNonzero c x y := by
-  rw [GMIR.selectNonzero_one]
+    c.select x y ⊒ Data.GMIR.selectNonzero c x y := by
+  rw [Data.GMIR.selectNonzero_one]
   exact Data.LLVM.Int.isRefinedBy_refl _
 
 /-- A same-width shift amount: gMIR's `shiftAmount` keeps it in range and makes it all ones out of
@@ -235,9 +235,9 @@ private theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Boo
 
 /-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
 private theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
-    a.fshl b c ⊒ a.fshl b (GMIR.funnelShiftAmount w c) := by
+    a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshl, GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
+    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
   rename_i a b c
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
@@ -246,9 +246,9 @@ private theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     exact Data.LLVM.Int.isRefinedBy_refl _
 
 private theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
-    a.fshr b c ⊒ a.fshr b (GMIR.funnelShiftAmount w c) := by
+    a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshr, GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
+    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
   rename_i a b c
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
@@ -268,7 +268,7 @@ private theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
 
 /-- A failing operation mapped to a result still has no successful outcome. -/
 @[local simp] theorem canInterpretTo_map_fail_ok {R X : Type} (f : X → R) (v : R) :
-    PureOrErr.CanInterpretTo (f <$> (fail : CTree (ErrorE ⊕ₑ UBE) FreezeC X)) (.ok v) ↔ False := by
+    PureOrErr.CanInterpretTo (f <$> (fail : CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC X)) (.ok v) ↔ False := by
   simp [PureOrErr.CanInterpretTo.map_iff]
 
 /-- Only an integer of its width conforms to a type whose attribute is an integer type. -/
@@ -541,10 +541,10 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
 
 /-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
 simulates the source when the continuation simulates each successful outcome. -/
-theorem sim_match_eq {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → Tree β)
-    (k : β → Tree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : Tree α)) :
+theorem sim_match_eq {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
+    (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
     (match (generalizing := false) S with
-      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : Tree α) m) k) (pure v : Tree α)
+      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α)
       | .ub _ => True
       | .fail _ => True) := by
   cases S with

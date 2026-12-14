@@ -6,7 +6,7 @@ public import Veir.Interpreter.CTreeRefinement.Monotone
 import all Veir.Interpreter.Basic
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR_RISCV.OpInfo
-import all Veir.Dialects.GMIR_RISCV.Semantics
+import all Veir.Data.GMIR_RISCV.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Interpreter.Refinement.Basic
 import all Veir.Interpreter.Interp
@@ -81,7 +81,7 @@ instance gmirRiscv_monotone (op : GMIR_RISCV) : InterpretOp'Monotone (.gmir_risc
       refine isRefinedBy_base ?_ hMem
       rcases h1 with rfl | ⟨_, rfl, rfl⟩ <;> rcases h2 with rfl | ⟨_, rfl, rfl⟩ <;> split <;>
         simp [RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy, LLVM.Int.trunc, Id.run,
-          GMIR_RISCV.wordShiftAmount, LLVM.Int.and]
+          Data.GMIR_RISCV.wordShiftAmount, LLVM.Int.and]
     · simp [Interp.isRefinedBy]
 
 /-- A `gmir_riscv` opcode runs its `Interp` semantics in CTrees. -/

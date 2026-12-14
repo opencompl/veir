@@ -125,7 +125,7 @@ private theorem addScaled_exec (p i : Handle OpCode .value) (t : Handle OpCode .
     let built := (addScaled p i t s).run { nextId := n }
     ∃ a', (∀ j < n, a' j = a j) ∧
       a'.getValue built.1 = some (.reg ⟨base.val + index.val * BitVec.ofNat 64 s⟩) ∧
-      ∀ {α : Type} (k : SemanticAssignment → MemoryState → Tree α),
+      ∀ {α : Type} (k : SemanticAssignment → MemoryState → FunctionTree α),
         CreateProg.semanticsDecls built.2.decls.reverse a mem k = k a' mem := by
   unfold addScaled
   split <;> (try split)
@@ -537,7 +537,7 @@ private def finishGEP (offset : GEPOffset) (count : Nat)
   CreateProg.operation (.builtin .unrealized_conversion_cast) #[addr] #[res]
 
 private def prefixGEP (n : Nat) : CreateProg.BuilderState :=
-  let (t, st) := (CreateProg.type (RegisterType.mk none)).run ⟨n + 4, []⟩
+  let (t, st) := (CreateProg.type (RegisterType.mk .int none)).run ⟨n + 4, []⟩
   ((castReg ⟨1⟩ t).run st).2
 
 /-- After the index handles, the matcher allocates the result type, root, root result, and
@@ -714,8 +714,8 @@ private theorem castReg_sim (v : Handle OpCode .value) (t : Handle OpCode .type)
     (a : SemanticAssignment) (mem : MemoryState) (val : Data.LLVM.Ptr ⊕ Index)
     (hv : a.getValue v = some (val.elim RuntimeValue.addr (.int 64 ·)))
     (ht : a.getType t = some (TypeAttr.of RegisterType {}))
-    (lv : v.id < n) (lt : t.id < n) {R : α → β → Prop} (source : Tree β)
-    (k : SemanticAssignment → MemoryState → Tree α)
+    (lv : v.id < n) (lt : t.id < n) {R : α → β → Prop} (source : FunctionTree β)
+    (k : SemanticAssignment → MemoryState → FunctionTree α)
     (hk : ∀ a' bits, (∀ j < n, a' j = a j) →
       a'.getValue ((castReg v t).run ⟨n, []⟩).1 = some (.reg ⟨bits⟩) →
       realizes (val.elim ptrWord indexWord) bits → _root_.CTree.Sim R (k a' mem) source) :
@@ -746,7 +746,7 @@ private theorem castReg_sim (v : Handle OpCode .value) (t : Handle OpCode .type)
     · simp [realizes, ptrWord, indexWord]
 
 private theorem semanticsDecls_append (xs ys : List (CreateDecl OpCode)) (a : SemanticAssignment)
-    (mem : MemoryState) (k : SemanticAssignment → MemoryState → Tree α) :
+    (mem : MemoryState) (k : SemanticAssignment → MemoryState → FunctionTree α) :
     CTree.CreateProg.semanticsDecls (xs ++ ys) a mem k =
       CTree.CreateProg.semanticsDecls xs a mem (fun a' m => CTree.CreateProg.semanticsDecls ys a' m k) := by
   induction xs generalizing a mem with
@@ -806,7 +806,7 @@ private theorem scaleLoop_sim (xs : ScaleInputs) (p t n) (a : SemanticAssignment
     (hp : a.getValue p = some (.reg ⟨base⟩)) (ht : a.getType t = some (TypeAttr.of RegisterType {}))
     (hx : a.getValues (xs.map Prod.fst) = some (values.map (.int 64 ·)))
     (lp : p.id < n) (lt : t.id < n) (lx : ∀ x ∈ xs, x.1.id < n)
-    {R : α → β → Prop} (source : Tree β) (k : SemanticAssignment → MemoryState → Tree α)
+    {R : α → β → Prop} (source : FunctionTree β) (k : SemanticAssignment → MemoryState → FunctionTree α)
     (hk : ∀ a' bits, (∀ j < n, a' j = a j) →
       a'.getValue (scaledLoop xs p t n).1 = some (.reg ⟨bits⟩) →
       realizes (applyStrides src (values.zip (xs.map Prod.snd))) bits → _root_.CTree.Sim R (k a' mem) source) :
@@ -847,7 +847,7 @@ private theorem scaleLoop_sim (xs : ScaleInputs) (p t n) (a : SemanticAssignment
     have lc : cast.1.id < n + 3 := by simp [cast, castReg, bind, pure, CreateProg.operation, CreateProg.property]
     obtain ⟨as', es, hs, hexec⟩ := addScaled_exec p cast.1 t x.2 (n + 3) ac mem _ _ _
       hbase hv' htype (by omega) lc (by omega)
-    change ∀ {γ : Type} (k : SemanticAssignment → MemoryState → Tree γ),
+    change ∀ {γ : Type} (k : SemanticAssignment → MemoryState → FunctionTree γ),
       CTree.CreateProg.semanticsDecls scaled.2.decls.reverse ac mem k = k as' mem at hexec
     rw [hexec]
     have bounds := addScaled_ids p cast.1 t x.2 (n + 3)
@@ -909,7 +909,7 @@ private abbrev GEPResult := Array RuntimeValue × MemoryState × Option ControlF
 private abbrev gepRel (target source : GEPResult) := OperationResult.isRefinedBy source target
 
 private def returnCreated (ids : Array (Handle OpCode .value)) (a : SemanticAssignment)
-    (mem : MemoryState) : Tree GEPResult :=
+    (mem : MemoryState) : FunctionTree GEPResult :=
   match a.getValues ids.toList with
   | some vs => pure (vs.toArray, mem, none)
   | none => fail
@@ -928,7 +928,7 @@ private theorem finishGEP_sim (kind count gep reg res addr n) (a : SemanticAssig
     (lr : reg.id < n) (ls : res.id < n) (la : addr.id < n) :
     let b := (finishGEP kind count gep reg res addr).run ⟨n, []⟩
     _root_.CTree.Sim gepRel (CTree.CreateProg.semanticsDecls b.2.decls.reverse a m (returnCreated b.1.res))
-      (pure (#[.addr (resultPtr off src)], m, none) : Tree GEPResult) := by
+      (pure (#[.addr (resultPtr off src)], m, none) : FunctionTree GEPResult) := by
   cases kind <;>
     simp only [finishGEP, gepOffsetImm, bind, pure, CreateProg.applyNative, CreateProg.operation,
       CreateProg.property, MetadataTuple.fresh, IsMetadataTuple.shape_property, MetadataTuple.Shape.fresh,
@@ -1002,7 +1002,7 @@ private theorem gep_target (ss : Array Nat) (kind : GEPOffset) (a : SemanticAssi
     _root_.CTree.Sim gepRel
       (CTree.CreateProg.semantics (getelementptr_pattern ss kind).creation
         (getelementptr_pattern ss kind).replacement a m)
-      (pure (#[.addr (resultPtr off (applyStrides (ptrWord p) (vs.zip ss.toList)))], m, none) : Tree GEPResult) := by
+      (pure (#[.addr (resultPtr off (applyStrides (ptrWord p) (vs.zip ss.toList)))], m, none) : FunctionTree GEPResult) := by
   let n := endIndices ss
   let reg : Handle OpCode .type := ⟨n + 4⟩
   let ar := a.bindType reg (TypeAttr.of RegisterType {})

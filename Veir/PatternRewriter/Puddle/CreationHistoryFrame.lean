@@ -123,7 +123,7 @@ theorem Pattern.interpret_checked_sim_with_source_lookups (rule : Veir.Puddle.Pa
     {source created target : WfIRContext OpCode} {root : OperationPtr}
     {newOps : Array OperationPtr} {replacements : Array ValuePtr}
     (run : rule.interpret source root = some (created, some (newOps, replacements)))
-    (before : InterpreterState target) {γ : Type} {original : Tree γ}
+    (before : InterpreterState target) {γ : Type} {original : FunctionTree γ}
     {relation : InterpreterState target → γ → Prop}
     (simulation : _root_.CTree.Sim relation
       (interpretCreatedOpsChecked target newOps.toList before) original) :

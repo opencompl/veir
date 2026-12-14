@@ -7,7 +7,7 @@ import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Properties
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.LLVM.Int.Bitblast

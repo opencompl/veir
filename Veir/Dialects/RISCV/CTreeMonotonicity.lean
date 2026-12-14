@@ -39,7 +39,7 @@ theorem interpretOp'_riscv {op : Riscv} (h : op.isLoad = false)
   cases op <;> simp at h <;> rfl
 
 /-- A tree that returns a result may return it. -/
-private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : Tree α) r :=
+private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : FunctionTree α) r :=
   (MayReturn.pure_iff _ _).mpr rfl
 
 /--
@@ -50,11 +50,11 @@ The result is of the types every result the target may return has.
 private theorem sim_riscvLoadCTree (imm12 : BitVec 12) {operands operands' : Array RuntimeValue}
     {mem mem' : MemoryState} (bytes : Nat) (ext : LoadExtension) (h : operands ⊒ operands')
     (hMem : mem ⊒ mem') {types : Array TypeAttr}
-    (hT : ∀ vals m a, MayReturn (riscvLoadCTree imm12 operands' mem' bytes ext : Tree _)
+    (hT : ∀ vals m a, MayReturn (riscvLoadCTree imm12 operands' mem' bytes ext : FunctionTree _)
       (vals, m, a) → RuntimeValue.ArrayConforms vals types) :
     Sim (fun t s => OperationResult.isRefinedBy s t ∧ RuntimeValue.ArrayConforms t.1 types)
-      (riscvLoadCTree imm12 operands' mem' bytes ext : Tree _)
-      (riscvLoadCTree imm12 operands mem bytes ext : Tree _) := by
+      (riscvLoadCTree imm12 operands' mem' bytes ext : FunctionTree _)
+      (riscvLoadCTree imm12 operands mem bytes ext : FunctionTree _) := by
   unfold riscvLoadCTree at hT ⊢
   rcases hs : operands.toList with _ | ⟨v, _ | ⟨_, _⟩⟩
   · simp

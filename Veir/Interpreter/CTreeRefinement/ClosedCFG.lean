@@ -13,7 +13,7 @@ closes them with `CTree.mrec`. The event type of a `RegionTree` depends on its c
 trees from different contexts cannot be compared with `CTree.Sim` before `mrec` removes the
 region calls.
 
-No operation calls a region, so the CFG loop can be run as a closed `Tree` instead. This file
+No operation calls a region, so the CFG loop can be run as a closed `FunctionTree` instead. This file
 defines that closed loop. It keeps the silent steps of the ordinary interpreter: `inflate` is the
 event-handler layer that `interpretOp` and `mrec` each wrap around a tree.
 -/
@@ -25,23 +25,23 @@ namespace Veir.CTree
 /-- Re-emit the events of a closed tree with the ordinary CTree event interpreter, keeping the
 silent steps it inserts. -/
 @[expose]
-def inflate (tree : Tree α) : Tree α :=
-  CTree.interp (fun event => CTree.trigger (SubE := ErrorE ⊕ₑ UBE) event) tree
+def inflate (tree : FunctionTree α) : FunctionTree α :=
+  CTree.interp (fun event => CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event) tree
 
-@[simp] theorem inflate_pure (value : α) : inflate (pure value : Tree α) = pure value := by
+@[simp] theorem inflate_pure (value : α) : inflate (pure value : FunctionTree α) = pure value := by
   unfold inflate CTree.interp
   rw [CTree.iter]
   simp
 
 private theorem inflate_tau (choice : C1In ⊕ FreezeCIn)
-    (next : (C1 ⊕ₑ FreezeC) choice → Tree α) :
+    (next : (C1 ⊕ₑ FreezeC) choice → FunctionTree α) :
     inflate (.tauG choice next) = .tauG choice (fun x => .tau1 (inflate (next x))) := by
   unfold inflate CTree.interp
   rw [CTree.iter]
   simp
 
 private theorem inflate_vis (event : ErrorEIn ⊕ UBEIn)
-    (next : (ErrorE ⊕ₑ UBE) event → Tree α) :
+    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event → FunctionTree α) :
     inflate (.vis event next) = .vis event next := by
   unfold inflate CTree.interp
   rw [CTree.iter]
@@ -50,13 +50,13 @@ private theorem inflate_vis (event : ErrorEIn ⊕ UBEIn)
 
 open Tower in
 /-- Inflation preserves the tree up to silent steps, including on infinite branches. -/
-theorem inflate_sim_eq (t : Tree α) : Sim Eq (inflate t) t ∧ Sim Eq t (inflate t) := by
+theorem inflate_sim_eq (t : FunctionTree α) : Sim Eq (inflate t) t ∧ Sim Eq t (inflate t) := by
   letI : Std.Refl (@Eq α) := ⟨fun _ => rfl⟩
-  let F := MuSimF (E := ErrorE ⊕ₑ UBE) (C := FreezeC) (C' := FreezeC) (@Eq α)
-  have both : ∀ R : Chain F, ∀ t : Tree α,
+  let F := MuSimF (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (C := FreezeC) (C' := FreezeC) (@Eq α)
+  have both : ∀ R : Chain F, ∀ t : FunctionTree α,
       R.elem true (inflate t) t ∧ R.elem true t (inflate t) := by
     apply tower_ind (f := F)
-      (P := fun R => ∀ t : Tree α, R true (inflate t) t ∧ R true t (inflate t))
+      (P := fun R => ∀ t : FunctionTree α, R true (inflate t) t ∧ R true t (inflate t))
     · intro P ih t
       constructor <;> rw [inf_iff_ternary_rel] <;> intro R hR
       · exact (ih R hR t).1
@@ -84,7 +84,7 @@ theorem inflate_sim_eq (t : Tree α) : Sim Eq (inflate t) t ∧ Sim Eq t (inflat
   · exact (both R t).2
 
 /-- Re-emitting the same events preserves simulation, including undefined behavior. -/
-theorem sim_inflate {RR : α → β → Prop} {t : Tree α} {u : Tree β} (h : Sim RR t u) :
+theorem sim_inflate {RR : α → β → Prop} {t : FunctionTree α} {u : FunctionTree β} (h : Sim RR t u) :
     Sim RR (inflate t) (inflate u) := by
   apply Sim.trans ((inflate_sim_eq t).1) (Sim.trans h (inflate_sim_eq u).2 ?_)
   · rintro _ _ _ rfl hrel
@@ -96,7 +96,7 @@ theorem sim_inflate {RR : α → β → Prop} {t : Tree α} {u : Tree β} (h : S
 @[expose]
 def interpretOperationTree (op : OperationPtr) {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (inBounds : op.InBounds ctx.raw := by grind) :
-    Tree (InterpreterState ctx × Option ControlFlowAction) := do
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) := do
   let some operands := state.variables.getOperandValues op | fail
   let opType := op.getOpType ctx.raw inBounds
   let (resultValues, mem, action) ← inflate (inflate (interpretOp' opType
@@ -110,7 +110,7 @@ def interpretOperationTree (op : OperationPtr) {ctx : WfIRContext OpCode}
 def interpretCFGTreeContinue {ctx : WfIRContext OpCode} (op : OperationPtr)
     (state : InterpreterState ctx) (action : Option ControlFlowAction)
     (opIn : op.InBounds ctx.raw := by grind) :
-    Tree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
+    FunctionTree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
       (InterpreterState ctx × Array RuntimeValue)) := do
   match action with
   | some (.return results) => return .inr (state, results)
@@ -126,7 +126,7 @@ def interpretCFGTreeContinue {ctx : WfIRContext OpCode} (op : OperationPtr)
 @[expose]
 def interpretCFGTreeStep {ctx : WfIRContext OpCode}
     (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx) :
-    Tree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
+    FunctionTree ((interpretCFG.StateLocation ctx × InterpreterState ctx) ⊕
       (InterpreterState ctx × Array RuntimeValue)) := do
   match location with
   | .inl (⟨block, blockIn⟩, values) =>
@@ -143,7 +143,7 @@ def interpretCFGTreeStep {ctx : WfIRContext OpCode}
 def interpretCFGTree (region : RegionPtr) (values : Array RuntimeValue)
     {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (regionIn : region.InBounds ctx.raw := by grind) :
-    Tree (InterpreterState ctx × Array RuntimeValue) := do
+    FunctionTree (InterpreterState ctx × Array RuntimeValue) := do
   rlet some firstBlock := region.getFirstBlock ctx.raw | fail
   _root_.CTree.iter (fun (location, state) => interpretCFGTreeStep location state)
     (.inl (⟨firstBlock, by grind⟩, values), state)

@@ -7,7 +7,7 @@ import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Data.LLVM.Int.Basic
 import all Init.Data.Array.Basic
@@ -98,12 +98,12 @@ private theorem IntegerAttr.ofInt_zero_value (t : IntegerType) : (IntegerAttr.of
 /-- `lowerShlSat true`: `sshl.sat a b = a != (a << b) >>s b ? (a <s 0 ? INT_MIN : INT_MAX) : a << b`. -/
 private theorem sshlSat_lowering {w v : Nat} (x : Data.LLVM.Int w) (a : Data.LLVM.Int v) :
     x.sshlSat (shiftAmount w a) ⊒
-      GMIR.selectNonzero (x.icmp ((x.shl (shiftAmount w a)).ashr (shiftAmount w a)) .ne)
-        (GMIR.selectNonzero (x.icmp (.val 0#w) .slt) (.val (BitVec.ofInt w (-2 ^ (w - 1))))
+      Data.GMIR.selectNonzero (x.icmp ((x.shl (shiftAmount w a)).ashr (shiftAmount w a)) .ne)
+        (Data.GMIR.selectNonzero (x.icmp (.val 0#w) .slt) (.val (BitVec.ofInt w (-2 ^ (w - 1))))
           (.val (BitVec.ofInt w (2 ^ (w - 1) - 1))))
         (x.shl (shiftAmount w a)) := by
   cases x <;> cases a <;> simp [shiftAmount, Data.LLVM.Int.sshlSat, Data.LLVM.Int.shl, Data.LLVM.Int.ashr,
-    Data.LLVM.Int.icmp, GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure, Data.LLVM.IntPred.eval]
+    Data.LLVM.Int.icmp, Data.GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure, Data.LLVM.IntPred.eval]
   rename_i x a
   generalize (if a.toNat < w then BitVec.setWidth w a else BitVec.allOnes w) = s
   -- An amount of at least the width makes the source poison.
@@ -121,10 +121,10 @@ private theorem sshlSat_lowering {w v : Nat} (x : Data.LLVM.Int w) (a : Data.LLV
 /-- `lowerShlSat false`: `ushl.sat a b = a != (a << b) >>u b ? UINT_MAX : a << b`. -/
 private theorem ushlSat_lowering {w v : Nat} (x : Data.LLVM.Int w) (a : Data.LLVM.Int v) :
     x.ushlSat (shiftAmount w a) ⊒
-      GMIR.selectNonzero (x.icmp ((x.shl (shiftAmount w a)).lshr (shiftAmount w a)) .ne)
+      Data.GMIR.selectNonzero (x.icmp ((x.shl (shiftAmount w a)).lshr (shiftAmount w a)) .ne)
         (.val (BitVec.ofInt w (-1))) (x.shl (shiftAmount w a)) := by
   cases x <;> cases a <;> simp [shiftAmount, Data.LLVM.Int.ushlSat, Data.LLVM.Int.shl, Data.LLVM.Int.lshr,
-    Data.LLVM.Int.icmp, GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure, Data.LLVM.IntPred.eval]
+    Data.LLVM.Int.icmp, Data.GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure, Data.LLVM.IntPred.eval]
   rename_i x a
   generalize (if a.toNat < w then BitVec.setWidth w a else BitVec.allOnes w) = s
   by_cases hpo : BitVec.ofNat w w ≤ s

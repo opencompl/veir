@@ -163,7 +163,7 @@ theorem changedChunkSim {op : OperationPtr} (opIn : op.InBounds src.raw) {fixed 
   have targetZero : op.getNumResults! dst.raw = 0 := by
     rw [← OperationPtr.getResultTypes!.size_eq_getNumResults!, hdr.results,
       OperationPtr.getResultTypes!.size_eq_getNumResults!, zero]
-  have targetRun : Veir.interpretOp op mid hdr.inBounds =
+  have targetRun : Veir.interpretOp @Veir.CTree.interpretOp' op mid hdr.inBounds =
       .ok (mid, some (.branch (wide.extract first last) dest)) :=
     (interpretOp_ok_iff_of_getOperandValues_eq_some hWide).mpr
       ⟨#[], targetAction, VariableState.setResultValues?_empty targetZero⟩

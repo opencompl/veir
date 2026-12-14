@@ -16,7 +16,7 @@ The two sets of locations and states may differ. The event family must be shared
 region callbacks must therefore already have a common representation. -/
 theorem sim_cfgLoop
     {I J X Y : Type} (reachable : I → J → Prop) (results : X → Y → Prop)
-    (target : I → Tree (I ⊕ X)) (source : J → Tree (J ⊕ Y))
+    (target : I → FunctionTree (I ⊕ X)) (source : J → FunctionTree (J ⊕ Y))
     {i : I} {j : J} (initial : reachable i j)
     (step : ∀ i j, reachable i j →
       _root_.CTree.Sim (Sum.LiftRel reachable results) (target i) (source j)) :
@@ -24,18 +24,18 @@ theorem sim_cfgLoop
   _root_.CTree.Sim.iter target source i j initial step
 
 /-- Common-effect specialization of the generic finite iteration helper. -/
-abbrev cfgSteps {I X : Type} (step : I → Tree (I ⊕ X)) :=
+abbrev cfgSteps {I X : Type} (step : I → FunctionTree (I ⊕ X)) :=
   _root_.CTree.iterSteps step
 
 @[simp]
-theorem cfgSteps_one {I X : Type} (step : I → Tree (I ⊕ X)) (i : I) :
+theorem cfgSteps_one {I X : Type} (step : I → FunctionTree (I ⊕ X)) (i : I) :
     cfgSteps step 1 i = step i :=
   _root_.CTree.iterSteps_one step i
 
 /-- Synchronized local simulations compose over any finite batch of CFG steps. -/
 theorem sim_cfgSteps {I J X Y : Type}
     (reachable : I → J → Prop) (results : X → Y → Prop)
-    (target : I → Tree (I ⊕ X)) (source : J → Tree (J ⊕ Y))
+    (target : I → FunctionTree (I ⊕ X)) (source : J → FunctionTree (J ⊕ Y))
     (step : ∀ i j, reachable i j →
       _root_.CTree.Sim (Sum.LiftRel reachable results) (target i) (source j))
     (n : Nat) {i : I} {j : J} (initial : reachable i j) :
@@ -45,13 +45,13 @@ theorem sim_cfgSteps {I J X Y : Type}
 
 /-- Common-effect specialization of the generic finite-batch invariant. -/
 abbrev BatchedCFGSimulation {I J X Y : Type}
-    (target : I → Tree (I ⊕ X)) (source : J → Tree (J ⊕ Y))
+    (target : I → FunctionTree (I ⊕ X)) (source : J → FunctionTree (J ⊕ Y))
     (reachable : I → J → Prop) (results : X → Y → Prop) :=
   _root_.CTree.IterBatchedSimulation target source reachable results
 
 /-- Unit batches recover the synchronized reachable-step invariant. -/
 def BatchedCFGSimulation.of_step {I J X Y : Type}
-    {target : I → Tree (I ⊕ X)} {source : J → Tree (J ⊕ Y)}
+    {target : I → FunctionTree (I ⊕ X)} {source : J → FunctionTree (J ⊕ Y)}
     {reachable : I → J → Prop} {results : X → Y → Prop}
     (step : ∀ i j, reachable i j →
       _root_.CTree.Sim (Sum.LiftRel reachable results) (target i) (source j)) :
@@ -69,10 +69,10 @@ theorem sim_interpretCFG_loop {ctx : WfIRContext OpCode}
     (initial : reachable i j)
     (step : ∀ i j, reachable i j → _root_.CTree.Sim
       (Sum.LiftRel reachable results)
-      (interpretCFG.iter i.1 i.2) (interpretCFG.iter j.1 j.2)) :
+      (interpretCFG.iter @Veir.CTree.interpretOp' i.1 i.2) (interpretCFG.iter @Veir.CTree.interpretOp' j.1 j.2)) :
     _root_.CTree.Sim results
-      (_root_.CTree.iter (fun p => interpretCFG.iter p.1 p.2) i)
-      (_root_.CTree.iter (fun p => interpretCFG.iter p.1 p.2) j) :=
+      (_root_.CTree.iter (fun p => interpretCFG.iter @Veir.CTree.interpretOp' p.1 p.2) i)
+      (_root_.CTree.iter (fun p => interpretCFG.iter @Veir.CTree.interpretOp' p.1 p.2) j) :=
   _root_.CTree.Sim.iter _ _ i j initial step
 
 /-- Start the reachable-step argument at a region's entry block. -/
@@ -90,10 +90,10 @@ theorem sim_interpretCFG {ctx : WfIRContext OpCode}
         (.inl (⟨bb, bbIn⟩, sourceValues), sourceState))
     (step : ∀ i j, reachable i j → _root_.CTree.Sim
       (Sum.LiftRel reachable results)
-      (interpretCFG.iter i.1 i.2) (interpretCFG.iter j.1 j.2)) :
+      (interpretCFG.iter @Veir.CTree.interpretOp' i.1 i.2) (interpretCFG.iter @Veir.CTree.interpretOp' j.1 j.2)) :
     _root_.CTree.Sim results
-      (interpretCFG region targetValues targetState regionIn)
-      (interpretCFG region sourceValues sourceState regionIn) := by
+      (interpretCFG @Veir.CTree.interpretOp' region targetValues targetState regionIn)
+      (interpretCFG @Veir.CTree.interpretOp' region sourceValues sourceState regionIn) := by
   unfold interpretCFG
   split
   next bb entry =>
@@ -105,14 +105,14 @@ theorem sim_interpretCFG {ctx : WfIRContext OpCode}
 /-- A single unfolding of recursive region handling. Its output effects are shared
 across contexts even though the unresolved region-effect families differ. -/
 def regionRecStep {ctx : WfIRContext OpCode} {X : Type}
-    (t : RegionTree ctx (InterpreterState ctx) X) :
-    Tree (RegionTree ctx (InterpreterState ctx) X ⊕ X) :=
+    (t : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) X) :
+    FunctionTree (RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx) X ⊕ X) :=
   match t.unfold with
   | .ret r => return .inr r
   | .tau i k => _root_.CTree.CTree.tauG i (fun x => return .inl (k x))
   | .vis (.inl i) k => pure (.inl
       ((fun ⟨region, values, state, inBounds⟩ =>
-        interpretCFG region values state inBounds) i >>= k))
+        interpretCFG @Veir.CTree.interpretOp' region values state inBounds) i >>= k))
   | .vis (.inr i) k => _root_.CTree.CTree.vis i (fun x => return .inl (k x))
 
 /-- Cross-context recursive interpretation follows from a relation closed under
@@ -128,18 +128,18 @@ theorem sim_interpretRegion
     (results : (InterpreterState targetCtx × Array RuntimeValue) →
       (InterpreterState sourceCtx × Array RuntimeValue) → Prop)
     (reachable :
-      RegionTree targetCtx (InterpreterState targetCtx)
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) targetCtx (InterpreterState targetCtx)
         (InterpreterState targetCtx × Array RuntimeValue) →
-      RegionTree sourceCtx (InterpreterState sourceCtx)
+      RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) sourceCtx (InterpreterState sourceCtx)
         (InterpreterState sourceCtx × Array RuntimeValue) → Prop)
     (initial : reachable
-      (interpretCFG targetRegion targetValues targetState targetIn)
-      (interpretCFG sourceRegion sourceValues sourceState sourceIn))
+      (interpretCFG @Veir.CTree.interpretOp' targetRegion targetValues targetState targetIn)
+      (interpretCFG @Veir.CTree.interpretOp' sourceRegion sourceValues sourceState sourceIn))
     (step : ∀ t s, reachable t s → _root_.CTree.Sim
       (Sum.LiftRel reachable results) (regionRecStep t) (regionRecStep s)) :
     _root_.CTree.Sim results
-      (interpretRegion targetRegion targetValues targetState targetIn)
-      (interpretRegion sourceRegion sourceValues sourceState sourceIn) := by
+      (interpretRegion @Veir.CTree.interpretOp' targetRegion targetValues targetState targetIn)
+      (interpretRegion @Veir.CTree.interpretOp' sourceRegion sourceValues sourceState sourceIn) := by
   unfold interpretRegion _root_.CTree.mrec _root_.CTree.interp_mrec
   apply _root_.CTree.Sim.iter _ _ _ _ initial
   intro t s h
@@ -162,12 +162,13 @@ theorem sim_interpretFunction
         FunctionOp.of? target targetCtx.raw = some targetFn ∧
         ∃ (targetOne : target.getNumRegions targetCtx.raw = 1),
           _root_.CTree.Sim (fun t s => results t.2 s.2)
-            (interpretRegion (targetFn.getFunctionBody targetIn (by omega)) targetValues
+            (interpretRegion @Veir.CTree.interpretOp' (targetFn.getFunctionBody targetIn (by omega)) targetValues
               ⟨.empty targetCtx, mem⟩)
-            (interpretRegion (sourceFn.getFunctionBody sourceIn (by omega)) sourceValues
+            (interpretRegion @Veir.CTree.interpretOp' (sourceFn.getFunctionBody sourceIn (by omega)) sourceValues
               ⟨.empty sourceCtx, mem⟩)) :
-    _root_.CTree.Sim results
-      (interpretFunction target targetValues mem targetIn) (interpretFunction source sourceValues mem sourceIn) := by
+    _root_.CTree.Sim (fun t s => results t.2 s.2)
+      (interpretFunction @Veir.CTree.interpretOp' target targetValues mem targetIn)
+      (interpretFunction @Veir.CTree.interpretOp' source sourceValues mem sourceIn) := by
   cases sourceEq : FunctionOp.of? source sourceCtx.raw with
   | none =>
     simp only [interpretFunction, sourceEq]
@@ -198,14 +199,15 @@ theorem OperationPtr.isRefinedByAsFunctionCTree_of_bodies
       sourceValues ⊒ targetValues →
       ∀ (sourceOne : source.getNumRegions sourceCtx.raw = 1),
       _root_.CTree.Sim (fun t s => RuntimeValue.arrayIsRefinedBy s.2 t.2)
-        (CTree.interpretRegion (targetFn.getFunctionBody targetIn (by have := headers sourceOne; omega))
+        (CTree.interpretRegion @Veir.CTree.interpretOp' (targetFn.getFunctionBody targetIn (by have := headers sourceOne; omega))
           targetValues ⟨.empty targetCtx, mem⟩)
-        (CTree.interpretRegion (sourceFn.getFunctionBody sourceIn (by omega))
+        (CTree.interpretRegion @Veir.CTree.interpretOp' (sourceFn.getFunctionBody sourceIn (by omega))
           sourceValues ⟨.empty sourceCtx, mem⟩)) :
     source.isRefinedByAsFunctionCTree sourceCtx target targetCtx sourceIn targetIn := by
   simp only [isRefinedByAsFunctionCTree, sourceHeader, targetHeader]
   intro sourceValues targetValues mem refined
   apply CTree.sim_interpretFunction targetIn sourceIn targetValues sourceValues mem
+    (fun t s => RuntimeValue.arrayIsRefinedBy s t)
   intro sf sfEq sourceOne
   have : sf = sourceFn := by grind
   subst sf

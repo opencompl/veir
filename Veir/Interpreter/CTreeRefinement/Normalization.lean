@@ -25,8 +25,8 @@ namespace Veir.CTree
 /-- Recursive region interpretation of a closed tree never invokes its region
 handler. It retains the silent steps of ordinary event interpretation. -/
 theorem interp_mrec_embedRegion (ctx : WfIRContext OpCode) (σ : Type)
-    (handler : (event : RunRegionEIn ctx σ) → RegionTree ctx σ (RunRegionE ctx σ event))
-    (tree : Tree α) :
+    (handler : (event : RunRegionEIn ctx σ) → RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx σ (RunRegionE ctx σ event))
+    (tree : FunctionTree α) :
     CTree.interp_mrec handler (embedRegion ctx σ tree) = inflate tree := by
   unfold CTree.interp_mrec inflate CTree.interp
   apply iter_mapState (mapState := embedRegion ctx σ)
@@ -62,7 +62,7 @@ theorem interp_mrec_embedRegion (ctx : WfIRContext OpCode) (σ : Type)
 ordinary region interpretation, including their silent steps. -/
 theorem interpretOp_eq_embedOperationTree (op : OperationPtr) {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw) :
-    interpretOp op state opIn =
+    interpretOp @Veir.CTree.interpretOp' op state opIn =
       embedRegion ctx (InterpreterState ctx) (interpretOperationTree op state opIn) := by
   cases hoperands : state.variables.getOperandValues op with
   | none => simp [interpretOp, interpretOperationTree, hoperands]
@@ -79,7 +79,7 @@ theorem interpretOp_eq_embedOperationTree (op : OperationPtr) {ctx : WfIRContext
 /-- No operation calls a region, so a CFG step is an embedded closed step. -/
 theorem interpretCFG_iter_eq_embedTreeStep {ctx : WfIRContext OpCode}
     (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx) :
-    interpretCFG.iter location state =
+    interpretCFG.iter @Veir.CTree.interpretOp' location state =
       embedRegion ctx (InterpreterState ctx) (interpretCFGTreeStep location state) := by
   cases location with
   | inl entry =>
@@ -117,10 +117,10 @@ theorem interpretCFG_iter_eq_embedTreeStep {ctx : WfIRContext OpCode}
 theorem interpretCFG_eq_embedTree (region : RegionPtr) (values : Array RuntimeValue)
     {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (regionIn : region.InBounds ctx.raw) :
-    interpretCFG region values state regionIn =
+    interpretCFG @Veir.CTree.interpretOp' region values state regionIn =
       embedRegion ctx (InterpreterState ctx) (interpretCFGTree region values state regionIn) := by
   have hloop (initial : interpretCFG.StateLocation ctx × InterpreterState ctx) :
-      CTree.iter (fun (location, state) => interpretCFG.iter location state) initial =
+      CTree.iter (fun (location, state) => interpretCFG.iter @Veir.CTree.interpretOp' location state) initial =
       embedRegion ctx (InterpreterState ctx)
         (CTree.iter (fun (location, state) => interpretCFGTreeStep location state) initial) := by
     rw [embedRegion_iter]
@@ -138,7 +138,7 @@ loop, with all silent steps retained. -/
 theorem interpretRegion_eq_inflateCFGTree (region : RegionPtr) (values : Array RuntimeValue)
     {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (regionIn : region.InBounds ctx.raw) :
-    interpretRegion region values state regionIn =
+    interpretRegion @Veir.CTree.interpretOp' region values state regionIn =
       inflate (interpretCFGTree region values state regionIn) := by
   unfold interpretRegion CTree.mrec
   dsimp only

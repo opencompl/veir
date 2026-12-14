@@ -25,7 +25,7 @@ namespace Veir.Tree
 
 /-- Every target behavior is simulated by a source behavior, with results related by `relation`. -/
 @[expose]
-def Refines (relation : α → β → Prop) (source : Tree α) (target : Tree β) : Prop :=
+def Refines (relation : α → β → Prop) (source : FunctionTree α) (target : FunctionTree β) : Prop :=
   _root_.CTree.Sim (fun target source => relation source target) target source
 
 /-- Returned values refine exactly when they are related. -/
@@ -34,25 +34,25 @@ theorem refines_pure (relation : α → β → Prop) (source : α) (target : β)
   simp [Refines]
 
 /-- Weakening the relation on returned values preserves refinement. -/
-theorem refines_mono {relation relation' : α → β → Prop} {source : Tree α} {target : Tree β}
+theorem refines_mono {relation relation' : α → β → Prop} {source : FunctionTree α} {target : FunctionTree β}
     (h : Refines relation source target) (weaker : ∀ a b, relation a b → relation' a b) :
     Refines relation' source target :=
   _root_.CTree.Sim.mono h fun b a hab => weaker a b hab
 
 /-- Undefined source behavior admits every target behavior. The archived proof assumed this as
 `refines_ub`; on the trees themselves it is the simulation rule for undefined behavior. -/
-theorem refines_ub (relation : α → β → Prop) (target : Tree β) :
-    Refines relation (ub : Tree α) target := by
+theorem refines_ub (relation : α → β → Prop) (target : FunctionTree β) :
+    Refines relation (ub : FunctionTree α) target := by
   simp [Refines]
 
 /-- Source failure admits every target behavior, like undefined behavior. -/
-theorem refines_fail (relation : α → β → Prop) (target : Tree β) :
-    Refines relation (fail : Tree α) target := by
+theorem refines_fail (relation : α → β → Prop) (target : FunctionTree β) :
+    Refines relation (fail : FunctionTree α) target := by
   simp [Refines]
 
 /-- Related computations followed by related continuations are related. -/
 theorem refines_bind {relation : α → β → Prop} {relation' : γ → δ → Prop}
-    {source : Tree α} {target : Tree β} {next : α → Tree γ} {next' : β → Tree δ}
+    {source : FunctionTree α} {target : FunctionTree β} {next : α → FunctionTree γ} {next' : β → FunctionTree δ}
     (h : Refines relation source target)
     (hnext : ∀ a b, relation a b → Refines relation' (next a) (next' b)) :
     Refines relation' (source >>= next) (target >>= next') :=
@@ -61,7 +61,7 @@ theorem refines_bind {relation : α → β → Prop} {relation' : γ → δ → 
 /-- Refining loop bodies give refining loops from related loop states. The archived proof assumed
 this as `refines_iter : IterationCompatible`; it is the simulation rule for iteration. -/
 theorem refines_iter {ι κ α β : Type} (stateRelation : ι → κ → Prop) (relation : α → β → Prop)
-    (bodySource : ι → Tree (ι ⊕ α)) (bodyTarget : κ → Tree (κ ⊕ β))
+    (bodySource : ι → FunctionTree (ι ⊕ α)) (bodyTarget : κ → FunctionTree (κ ⊕ β))
     (hbody : ∀ source target, stateRelation source target →
       Refines (Sum.LiftRel stateRelation relation) (bodySource source) (bodyTarget target))
     (source : ι) (target : κ) (hstate : stateRelation source target) :

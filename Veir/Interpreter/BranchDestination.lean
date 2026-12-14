@@ -12,6 +12,7 @@ import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.RISCV_Cf.OpInfo
 import all Veir.Dialects.RISCV_Stack.OpInfo
 import all Veir.Dialects.RV64.OpInfo
+import all Veir.Dialects.RISCV_RegAlloc.OpInfo
 import all Veir.Dialects.Cf.OpInfo
 import all Veir.Dialects.Comb.OpInfo
 import all Veir.Dialects.HW.OpInfo
@@ -125,6 +126,7 @@ theorem interpretOp'_branch_dest_mem {opType : OpCode} {properties : propertiesO
   case riscv_cf op => cases op <;> dest_tac Riscv_Cf.interpretOp'
   case riscv_stack op => cases op <;> dest_tac Riscv_Stack.interpretOp'
   case rv64 op => cases op <;> dest_tac Rv64.interpretOp'
+  case riscv_regalloc op => cases op <;> dest_tac Riscv_RegAlloc.interpretOp'
   case cf op => cases op <;> dest_tac Cf.interpretOp'
   case comb op => cases op <;> dest_tac Comb.interpretOp'
   case hw op => cases op <;> dest_tac HW.interpretOp'

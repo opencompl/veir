@@ -32,7 +32,7 @@ theorem interpretOp'_llvm_of_ne_freeze {op : Llvm} (h : op ≠ .freeze)
   cases op <;> simp_all [interpretOp', Veir.interpretOp', Llvm.interpretOpCTree]
 
 /-- A tree that returns a result may return it. -/
-private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : Tree α) r :=
+private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : FunctionTree α) r :=
   (MayReturn.pure_iff _ _).mpr rfl
 
 /-! ## `llvm.freeze` -/

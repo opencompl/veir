@@ -123,7 +123,7 @@ theorem Pattern.Valid.root_checked_invariant
   have targetDefined : target.DefinesDominatingIn region (.before next) := by
     by_cases empty : newOps.toList = []
     · have targetEqual : targetState = target := by
-        have observedPure : PureOrErr.CanInterpretTo (pure targetState : Tree (InterpreterState result.ctx)) (.ok target) := by
+        have observedPure : PureOrErr.CanInterpretTo (pure targetState : FunctionTree (InterpreterState result.ctx)) (.ok target) := by
           simpa only [empty, interpretCreatedOpsChecked] using targetOutcome
         have equal := (PureOrErr.CanInterpretTo.pure_iff _ _).mp observedPure
         exact (Interp.ok.inj equal).symm

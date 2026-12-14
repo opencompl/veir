@@ -25,11 +25,12 @@ the width of the truncated type satisfies `narrowWidth`.
 Returns `x`, the truncated type and the result type.
 -/
 def matchExtOfTrunc (extOpcode : GMIR) (relation : IntegerType → IntegerType → Bool)
+    (narrowWidth : Nat → Bool := fun _ => true)
     (truncPred : NswNuwProperties → Bool := fun _ => true) :
     MatchProg.Builder (Handle OpCode .value × Handle OpCode .type × Handle OpCode .type) := do
   let srcType ← MatchProg.type (Attr := IntegerType)
   let x ← MatchProg.value srcType
-  let narrowType ← MatchProg.type (Attr := IntegerType)
+  let narrowType ← MatchProg.type (Attr := IntegerType) (narrowWidth ·.bitwidth)
   let trunc ← MatchProg.operation (.gmir .g_trunc) #[x] #[narrowType] truncPred
   let type ← MatchProg.type (Attr := IntegerType)
   MatchProg.matchNative (srcType, type) fun (srcType, type) =>
@@ -51,7 +52,7 @@ extension would not recover `x`, so replacing the round trip by `x` is a refinem
 def combineExtOfTruncNoWrap (signed : Bool) : Pattern OpCode :=
   Pattern.Builder
     (matchExtOfTrunc (if signed then .g_sext else .g_zext) (· = ·)
-      (fun props => if signed then props.nsw else props.nuw))
+      (truncPred := fun props => if signed then props.nsw else props.nuw))
     pure (fun (x, _, _) => x)
 
 /--
@@ -227,12 +228,13 @@ def tryCombineInstruction : GMIR → List (Pattern OpCode)
       -- Unproven (`rechoosesMatchedChoice`), so not run: `, combineAnyExtOfAnyExt`
       ]
   | .g_zext => [
-      combineExtOfTruncNoWrap false,
+      -- Unproven, so not run: `combineExtOfTruncNoWrap false,`
       combineZExtOfTruncOfICmp,
       combineExtOfTruncOfConstant false,
       combineZExtOfTrunc false,
       combineZExtOfTrunc true]
-  | .g_sext => [combineExtOfTruncNoWrap true,
+  | .g_sext => [
+      -- Unproven, so not run: `combineExtOfTruncNoWrap true,`
       combineExtOfTruncOfConstant true, combineSExtOfTrunc false, combineSExtOfTrunc true]
   | .g_trunc => [combineTruncOfTrunc]
   | .g_unmerge_values => [combineUnmergeOfMerge]

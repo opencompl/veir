@@ -328,16 +328,6 @@ theorem MemoryState.llvmLoad_of_isRefinedBy_of_ok {mem : MemoryState} {p p' : Po
     mem.llvmLoad p' type = .ok v := by
   rwa [Pointer.isRefinedBy_iff.mp hp]
 
-/--
-  Loads a `w`-bit integer from `p`. It is poison if any bit is, as an integer `llvmLoad`, so
-  translating `llvm.load` to `g_load` is exact, and splitting a `g_load` is a refinement.
-  Yields UB if the access is out of bounds or `p` is null.
--/
-def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
-    : Interp (Data.LLVM.Int w) := do
-  if p = .null then Interp.ub none else
-  return (← mem.loadByte p w).toInt
-
 /-- The type `b8`, which keeps the poison bits of a byte loaded from memory. -/
 def byte8Type : TypeAttr := TypeAttr.of LLVM.ByteType ⟨8⟩
 

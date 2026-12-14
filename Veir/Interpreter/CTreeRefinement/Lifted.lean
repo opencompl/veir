@@ -42,11 +42,11 @@ def OpCode.isLifted : OpCode → Bool
 namespace CTree
 
 @[simp]
-theorem ub_bind (k : α → Tree β) : (ub : Tree α) >>= k = ub := by
+theorem ub_bind (k : α → FunctionTree β) : (ub : FunctionTree α) >>= k = ub := by
   rw [tree_bind_eq, bind_ub]
 
 @[simp]
-theorem fail_bind (k : α → Tree β) : (fail : Tree α) >>= k = fail := by
+theorem fail_bind (k : α → FunctionTree β) : (fail : FunctionTree α) >>= k = fail := by
   rw [tree_bind_eq, bind_fail]
 
 /-- A builtin opcode runs its CTree semantics. -/
@@ -172,7 +172,7 @@ theorem _root_.Veir.OperationPtr.interpretCTree_eq {op : OperationPtr} {ctx : Wf
 theorem interpretOperationTree_eq_monadLift {op : OperationPtr} {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw)
     (hLifted : (op.getOpType! ctx.raw).isLifted) :
-    interpretOperationTree op state opIn = monadLift (Veir.interpretOp op state opIn) := by
+    interpretOperationTree op state opIn = monadLift (Veir.interpretOp @Veir.CTree.interpretOp' op state opIn) := by
   have hOp : ∀ operands, interpretOp' (op.getOpType ctx.raw opIn)
       (op.getProperties ctx.raw (op.getOpType ctx.raw opIn)) (op.getResultTypes ctx.raw) operands
       (op.getSuccessors ctx.raw) state.memory (op.getRegions ctx.raw) =
@@ -198,7 +198,7 @@ theorem interpretOperationTree_eq_monadLift {op : OperationPtr} {ctx : WfIRConte
 
 /-- Forget the control-flow action of an outcome. -/
 abbrev dropAction (r : Array RuntimeValue × MemoryState × Option ControlFlowAction) :
-    Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
+    FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
   pure (r.1, r.2.1, none)
 
 /-- An opcode with CTree semantics of its own does not branch or return. -/

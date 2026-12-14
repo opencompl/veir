@@ -43,8 +43,8 @@ theorem rawStore_sim (memory source : MemoryState) (p : Data.Pointer) (data : By
         (monadLift (do
           let mem ← memory.store p data
           pure ((#[] : Array RuntimeValue), mem, (none : Option ControlFlowAction))))
-        (fun result => pure (#[], result.2.1, none)) : Tree _)
-      (pure (#[], source, none) : Tree _) := by
+        (fun result => pure (#[], result.2.1, none)) : FunctionTree _)
+      (pure (#[], source, none) : FunctionTree _) := by
   cases h : memory.store p data <;> rw [h] at href
   all_goals simp only [Interp.isRefinedBy] at href
   all_goals simp [ctree_semantics, href]

@@ -7,7 +7,7 @@ import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Data.LLVM.Int.Basic
 import all Init.Data.Array.Basic
@@ -48,54 +48,54 @@ theorem custom_mul_valid : Puddle.CTree.Pattern.Valid (customLegalizeWordBinary 
   proveLegalValid using Data.LLVM.mul_drop_flags
 
 private theorem shl_word (x y : Data.LLVM.Int 32) (nsw nuw : Bool) :
-    x.shl (shiftAmount 32 y) nsw nuw ⊒ x.shl (shiftAmount 32 (GMIR_RISCV.wordShiftAmount y)) := by
+    x.shl (shiftAmount 32 y) nsw nuw ⊒ x.shl (shiftAmount 32 (Data.GMIR_RISCV.wordShiftAmount y)) := by
   have h31 : ∀ y : BitVec 32, y.toNat &&& 31 < 32 :=
     fun _ => Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
   rcases y with y | _
   · by_cases h : y.toNat < 32
     · have hlt : y < 32#32 := by bv_omega
       have hy : y &&& 31#32 = y := by bv_decide
-      simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
+      simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-    · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
+    · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-  · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
+  · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
     veir_bv_decide
 
 private theorem lshr_word (x y : Data.LLVM.Int 32) (exact : Bool) :
-    x.lshr (shiftAmount 32 y) exact ⊒ x.lshr (shiftAmount 32 (GMIR_RISCV.wordShiftAmount y)) := by
+    x.lshr (shiftAmount 32 y) exact ⊒ x.lshr (shiftAmount 32 (Data.GMIR_RISCV.wordShiftAmount y)) := by
   have h31 : ∀ y : BitVec 32, y.toNat &&& 31 < 32 :=
     fun _ => Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
   rcases y with y | _
   · by_cases h : y.toNat < 32
     · have hlt : y < 32#32 := by bv_omega
       have hy : y &&& 31#32 = y := by bv_decide
-      simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
+      simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-    · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
+    · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-  · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
+  · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
     veir_bv_decide
 
 private theorem ashr_word (x y : Data.LLVM.Int 32) (exact : Bool) :
-    x.ashr (shiftAmount 32 y) exact ⊒ x.ashr (shiftAmount 32 (GMIR_RISCV.wordShiftAmount y)) := by
+    x.ashr (shiftAmount 32 y) exact ⊒ x.ashr (shiftAmount 32 (Data.GMIR_RISCV.wordShiftAmount y)) := by
   have h31 : ∀ y : BitVec 32, y.toNat &&& 31 < 32 :=
     fun _ => Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
   rcases y with y | _
   · by_cases h : y.toNat < 32
     · have hlt : y < 32#32 := by bv_omega
       have hy : y &&& 31#32 = y := by bv_decide
-      simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
+      simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h, hy,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-    · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
+    · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run, h,
         BitVec.toNat_and, h31, ↓reduceIte, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       veir_bv_decide
-  · simp only [shiftAmount, GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
+  · simp only [shiftAmount, Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.and, Id.run]
     veir_bv_decide
 
 @[proof_bv]
@@ -168,12 +168,12 @@ private theorem shiftAmount_width_sub_one {w : Nat} (hw : 0 < w) :
 /-- `lowerAddSubSatToAddoSubo .g_saddsat`: on overflow, the wrapped sum has the opposite sign of
 `x`, so `(r >>s (w - 1)) + INT_MIN` saturates towards the sign of `x`. -/
 private theorem saddSat_addo {w : Nat} (x y : Data.LLVM.Int w) :
-    x.saddSat y ⊒ GMIR.selectNonzero (x.saddOverflowFlag y)
+    x.saddSat y ⊒ Data.GMIR.selectNonzero (x.saddOverflowFlag y)
       (((x.add y).ashr (shiftAmount w (Data.LLVM.Int.val (BitVec.ofInt w (↑w - 1))))).add
         (Data.LLVM.Int.val (BitVec.ofInt w (-2 ^ (w - 1)))))
       (x.add y) := by
   cases x <;> cases y <;> simp [Data.LLVM.Int.saddSat, Data.LLVM.Int.add, Data.LLVM.Int.saddOverflowFlag,
-    GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure]
+    Data.GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure]
   rename_i x y
   by_cases h : x.saddOverflow y <;> simp only [h, ite_true, ite_false, Bool.false_eq_true]
   · have hw : 0 < w := by
@@ -192,12 +192,12 @@ private theorem saddSat_addo {w : Nat} (x y : Data.LLVM.Int w) :
 
 /-- `lowerAddSubSatToAddoSubo .g_ssubsat`, as `saddSat_addo`. -/
 private theorem ssubSat_subo {w : Nat} (x y : Data.LLVM.Int w) :
-    x.ssubSat y ⊒ GMIR.selectNonzero (x.ssubOverflowFlag y)
+    x.ssubSat y ⊒ Data.GMIR.selectNonzero (x.ssubOverflowFlag y)
       (((x.sub y).ashr (shiftAmount w (Data.LLVM.Int.val (BitVec.ofInt w (↑w - 1))))).add
         (Data.LLVM.Int.val (BitVec.ofInt w (-2 ^ (w - 1)))))
       (x.sub y) := by
   cases x <;> cases y <;> simp [Data.LLVM.Int.ssubSat, Data.LLVM.Int.sub, Data.LLVM.Int.add,
-    Data.LLVM.Int.ssubOverflowFlag, GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure]
+    Data.LLVM.Int.ssubOverflowFlag, Data.GMIR.selectNonzero, Id.run, Data.LLVM.Int.isRefinedBy_eq, pure]
   rename_i x y
   by_cases h : x.ssubOverflow y <;> simp only [h, ite_true, ite_false, Bool.false_eq_true]
   · have hw : 0 < w := by

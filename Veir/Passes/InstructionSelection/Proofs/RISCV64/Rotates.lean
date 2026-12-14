@@ -42,8 +42,8 @@ theorem lowerFsh_width_simulation_counterexample (bw : Nat) (hbw : bw = 32 ∨ b
     ¬ CTree.Sim
       (fun (target source : Array RuntimeValue × MemoryState × Option ControlFlowAction) =>
         OperationResult.isRefinedBy source target)
-      (pure (#[.int bw target], memory, none) : Tree _)
-      (pure (#[.int 8 (.val 1)], memory, none) : Tree _) := by
+      (pure (#[.int bw target], memory, none) : FunctionTree _)
+      (pure (#[.int 8 (.val 1)], memory, none) : FunctionTree _) := by
   rcases hbw with rfl | rfl <;>
     simp [OperationResult.isRefinedBy, RuntimeValue.arrayIsRefinedBy, RuntimeValue.isRefinedBy]
 

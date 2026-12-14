@@ -26,9 +26,10 @@ instance func_monotone (op : Func) : InterpretOp'Monotone (.func op) where
     cases op <;> simp [interpretOp', Interp.isRefinedBy, OperationResult.isRefinedBy,
       ControlFlowAction.optionIsRefinedBy, ControlFlowAction.isRefinedBy, h, hMem]
 
-/-- A `func` opcode runs its `Interp` semantics in CTrees. -/
-instance (op : Func) [ResultsConform (.func op)] : InterpretCTreeMonotone (.func op) :=
-  ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+/-- A `func` opcode other than `func.call` runs its `Interp` semantics in CTrees. A call triggers a
+`CallE` effect on its arguments, so refined arguments make a different call. -/
+instance [ResultsConform (.func .func)] : InterpretCTreeMonotone (.func .func) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.func .return)] : InterpretCTreeMonotone (.func .return) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
 
 end Veir
 

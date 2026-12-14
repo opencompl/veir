@@ -6,7 +6,7 @@ public import Veir.PatternRewriter.Puddle.Builders
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Passes.Legalization.LegalizerHelper
 import Veir.Passes.GMIRCombines.Simp
-import Veir.Passes.GlobalISel.MachineIRBuilder
+public import Veir.Passes.GlobalISel.MachineIRBuilder
 import Veir.Passes.Matching.GMIR.Basic
 
 /-!
@@ -1220,9 +1220,6 @@ def urem_pow2_to_mask_pattern : Pattern OpCode :=
 /-- `c₁ op c₂` → the constant `fold c₁ c₂`, with both constants read as signed integers. -/
 @[gmir_pattern]
 def constant_fold_binop_pattern (opcode : GMIR) (fold : Int → Int → Int) : Pattern OpCode :=
-/-- `c₁ op c₂` → the constant `fold c₁ c₂`, at the width of the constants. -/
-def constant_fold_binop_pattern (opcode : GMIR)
-    (fold : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← matchLegalInt
@@ -1231,12 +1228,12 @@ def constant_fold_binop_pattern (opcode : GMIR)
       let _ ← MatchProg.root (.gmir opcode) #[c₁.res[0]!, c₂.res[0]!] #[type]
       return (type, c₁.properties, c₂.properties))
     (fun (type, c₁, c₂) =>
-      createConstantWith type (c₁, c₂) fun (c₁, c₂) => (fold c₁.bits (c₂.bits.setWidth _)).toInt)
+      createConstantWith type (c₁, c₂) fun (c₁, c₂) => fold c₁.bits.toInt c₂.bits.toInt)
     (fun op => op)
 
 /-! ### select_combines
 
-A `g_select` condition wider than `i1` is true when it is nonzero (see `GMIR.selectNonzero`). LLVM's
+A `g_select` condition wider than `i1` is true when it is nonzero (see `Data.GMIR.selectNonzero`). LLVM's
 `select_not`, which reads the condition as an `i1` boolean, is not ported: RV64 legalizes `g_select`
 only with an `s64` condition, so it could never fire after legalization. `match_selects` reads it
 the same way, so its `tryFoldSelectOfConstants` runs before legalization, in
@@ -1337,12 +1334,7 @@ condition could not produce, and values wider than 64 bits, whose extensions the
 not lower.
 -/
 
-/-- The `g_xor` of the `i1` value `c` with all ones, as LLVM's `MachineIRBuilder::buildNot`. -/
-@[gmir_pattern]
-def createNot (type : Handle OpCode .type) (c : Handle OpCode .value) :
-    CreateProg.Builder CreatedOpHandle := do
-  let ones ← createConstant type (-1)
-  CreateProg.operation (.gmir .g_xor) #[c, ones.res[0]!] #[type]
+attribute [gmir_pattern] createNot createLog2
 
 /-- What the select of constants rewrites read: the type of the values, the type of the condition,
     the condition, the constant false value, and the properties of the true and false constants. -/
@@ -1368,12 +1360,6 @@ def select_of_constants_pattern
       return (type, condType, c, f.res[0]!, t.properties, f.properties))
     rewrite
     (fun op => op)
-
-/-- `k` when the constant is `2^k`, read as an unsigned integer. -/
-@[gmir_pattern]
-def createLog2 (type : Handle OpCode .type) (c : Handle OpCode (.prop (.gmir .g_constant))) :
-    CreateProg.Builder CreatedOpHandle :=
-  createConstantWith type c fun c => c.ulog2?.get!
 
 /-- `c ? 1 : 0` → `zext c` -/
 @[gmir_pattern]
@@ -1456,7 +1442,6 @@ def select_const_allOnes_pattern : Pattern OpCode :=
       let constant ← createConstantWith type t fun t => t.value.value
       CreateProg.operation (.gmir .g_or) #[ext.res[0]!, constant.res[0]!] #[type]
 
-/-- The patterns of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
 /-- The combines of `tryFoldSelectOfConstants`, in LLVM's order. The patterns overlap: for example,
     `c ? 1 : 0` also has the form `c ? C : C - 1`, and the first match wins. -/
 def selectOfConstantsPatterns : Array (Pattern OpCode) := #[
@@ -1533,12 +1518,11 @@ def combinePatterns : Array (Pattern OpCode) :=
       #[GMIR.g_and, .g_or, .g_xor].map (hoist_logic_op_pattern · hand)) ++
   #[sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
     sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
-    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
-    add_shift_pattern false, add_shift_pattern true,
-    /- `ptr_add_immed_chain` must come before `reassoc_ptradd_inner_lhs`: on two constant offsets,
-       the latter only swaps them and would loop. -/
-    ptr_add_immed_chain_pattern, reassoc_ptradd_inner_lhs_pattern,
-    reassoc_ptradd_inner_rhs_pattern] ++
+    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext, mulo_by_2_pattern,
+    add_shift_pattern false, add_shift_pattern true] ++
+  /- Unproven, so not run: `ptr_add_immed_chain_pattern`, `reassoc_ptradd_inner_lhs_pattern` and
+     `reassoc_ptradd_inner_rhs_pattern` (in this order: on two constant offsets,
+     `reassoc_ptradd_inner_lhs` only swaps them and would loop). -/
   (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
       #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·)) ++
   #[not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,
@@ -1561,14 +1545,12 @@ def combinePatterns : Array (Pattern OpCode) :=
     sub_of_mul_const_pattern, canonicalize_icmp_pattern,
     bitreverse_shift_pattern .g_shl .g_lshr, bitreverse_shift_pattern .g_lshr .g_shl,
     udiv_by_pow2_pattern, mul_to_shl_pattern, urem_pow2_to_mask_pattern] ++
-  #[constant_fold_binop_pattern .g_add (· + ·), constant_fold_binop_pattern .g_sub (· - ·),
-    constant_fold_binop_pattern .g_mul (· * ·),
-    constant_fold_binop_pattern .g_smin fun a b => if a.sle b then a else b,
-    constant_fold_binop_pattern .g_smax fun a b => if a.sle b then b else a,
-    constant_fold_binop_pattern .g_shl (· <<< ·)] ++
+  /- The `g_shl` fold of main is unproven, so not run. -/
+  #[(GMIR.g_add, fun a b => a + b), (.g_sub, (· - ·)), (.g_mul, (· * ·)),
+    (.g_smin, min), (.g_smax, max)].map (fun (opcode, fold) => constant_fold_binop_pattern opcode fold) ++
   #[sub_minus_one_pattern] ++
-  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr, .g_ptr_add].map
-    right_identity_zero_pattern ++
+  /- `right_identity_zero_pattern .g_ptr_add` is unproven, so not run. -/
+  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr].map right_identity_zero_pattern ++
   #[right_identity_one_int_pattern, binop_same_val_pattern .g_and, binop_same_val_pattern .g_or,
     same_val_zero_pattern .g_sub, same_val_zero_pattern .g_xor, binop_right_to_zero_pattern,
     mul_by_neg_one_pattern, or_and_xor_to_or_pattern .g_or .g_and,

@@ -62,7 +62,7 @@ theorem interpretOpCTree_byteToInt (value : LLVM.Byte width) (memory : MemorySta
       #[⟨.integerType (.signless width), by rfl⟩] #[.byte width value] #[] memory =
       (do let result ← byteToIntCTree value
           pure (#[.int width result], memory, none) :
-        Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := by
+        FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := by
   cbv
 
 /-- Regression on the actual cast opcode: a defined target value of one remains available. -/
@@ -139,10 +139,10 @@ theorem byteToIntCTree_outcome_monotone (source target : LLVM.Byte width) (href 
     · simp
 
 private theorem sim_pure_of_outcome {α β : Type} (relation : α → β → Prop)
-    {source : Tree β} {sourceValue : β} (targetValue : α)
+    {source : FunctionTree β} {sourceValue : β} (targetValue : α)
     (h : PureOrErr.CanInterpretTo source (.ok sourceValue))
     (hrel : relation targetValue sourceValue) :
-    _root_.CTree.Sim relation (pure targetValue : Tree α) source := by
+    _root_.CTree.Sim relation (pure targetValue : FunctionTree α) source := by
   generalize heq : Interp.ok sourceValue = outcome at h
   induction h with
   | ret value => cases heq; exact (_root_.CTree.Sim.pure _ _ _).mpr hrel
@@ -160,7 +160,7 @@ theorem byteToIntCTree_monotone (source target : LLVM.Byte width) (href : source
       (hresult : PureOrErr.CanInterpretTo
         (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target) (.ok result)) :
       _root_.CTree.Sim (fun (target source : LLVM.Int width) => source ⊒ target)
-        (pure result : Tree (LLVM.Int width)) (byteToIntCTree source) := by
+        (pure result : FunctionTree (LLVM.Int width)) (byteToIntCTree source) := by
     obtain ⟨value, hvalue, hrefine⟩ := byteToIntCTree_outcome_monotone source target href result hresult
     exact sim_pure_of_outcome _ result hvalue hrefine
   by_cases hfull : target.poison = BitVec.allOnes width

@@ -116,7 +116,7 @@ theorem returns_interpretOperationTree_cast {op : OperationPtr} {state : Interpr
 /-- `rv64.get_register` of `x0` binds its result to the register that holds zero. -/
 theorem interpretOperationTree_getRegister {op : OperationPtr} {state : InterpreterState ctx}
     (opIn : op.InBounds ctx.raw) (hType : op.getOpType! ctx.raw = .rv64 .get_register)
-    (hResultTypes : op.getResultTypes! ctx.raw = #[(RegisterType.mk (some 0) : TypeAttr)])
+    (hResultTypes : op.getResultTypes! ctx.raw = #[(RegisterType.mk .int (some 0) : TypeAttr)])
     (hOperands : op.getOperands! ctx.raw = #[]) :
     ∃ state', interpretOperationTree op state opIn = pure (state', none) ∧
       state'.memory = state.memory ∧
@@ -396,7 +396,7 @@ theorem sim_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     {state' : InterpreterState ctx'} (hState : L.StateRel state state')
     (hConstants : ConstantsHold state)
     (hFact : ∀ c, L.compare op = some c → L.CompareFact op state) :
-    Sim (fun t s => L.BranchRelC s t ∧ interpretOp op state opIn = .ok s)
+    Sim (fun t s => L.BranchRelC s t ∧ interpretOp @Veir.CTree.interpretOp' op state opIn = .ok s)
       (opListTree (lowerOp ctx.raw L.compare L.regOp L.newBranch op) state'
         (L.lowerOp_inBounds opIn))
       (interpretOperationTree op state opIn) := by
@@ -429,7 +429,7 @@ theorem sim_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     rw [VariableState.setResultValues?_empty (L.branchNumResults opIn hBranch)] at hSetResults
     exact (Option.some.inj hSetResults).symm
   subst hVariables
-  have hNewOk : interpretOp (L.newBranch op) target hSpec.1 =
+  have hNewOk : interpretOp @Veir.CTree.interpretOp' (L.newBranch op) target hSpec.1 =
       .ok (target, some (.branch values' dest)) :=
     (interpretOp_ok_iff_of_getOperandValues_eq_some hNewOperands).mpr
       ⟨#[], hNewInterp, VariableState.setResultValues?_empty hSpec.2.1⟩
@@ -480,7 +480,7 @@ theorem keptRel_of_interpretOp {op : OperationPtr} {ops : List OperationPtr}
     (hBranch : ¬ op.IsGmirBranch ctx.raw) {state : InterpreterState ctx}
     (hConstants : ConstantsHold state) (hAdjacent : L.ComparesAdjacent (op :: ops))
     {source : InterpreterState ctx × Option ControlFlowAction}
-    (hsrc : interpretOp op state opIn = .ok source)
+    (hsrc : interpretOp @Veir.CTree.interpretOp' op state opIn = .ok source)
     {target : InterpreterState ctx' × Option ControlFlowAction}
     (hRel : L.StateRel source.1 target.1)
     (hAction : ControlFlowAction.optionIsRefinedBy source.2 target.2) :
@@ -538,7 +538,7 @@ theorem sim_keptOp_of_treeMonotone {op : OperationPtr} {ops : List OperationPtr}
   rw [interpretOperationTree_eq_monadLift state opIn hLifted] at hOp ⊢
   refine sim_monadLift fun source hsrc => ?_
   rw [hsrc] at hOp
-  refine sim_mono (sim_pure_and hOp (P := fun s => interpretOp op state opIn = .ok s) hsrc) ?_
+  refine sim_mono (sim_pure_and hOp (P := fun s => interpretOp @Veir.CTree.interpretOp' op state opIn = .ok s) hsrc) ?_
   rintro target source₂ ⟨⟨hRel, hAction, -⟩, hsrc₂⟩
   exact L.keptRel_of_interpretOp opIn opsIn hBranch hConstants hAdjacent hsrc₂ hRel hAction
 
@@ -551,7 +551,7 @@ theorem keptOpsSim_of_treeMonotoneOps (hMono : TreeMonotoneOps ctx) : L.KeptOpsS
   · exact L.sim_keptOp_of_treeMonotone opIn opsIn hBranch hLifted (hMono _ opIn) hState
       hConstants hAdjacent
 
-theorem tau1_bind (t : Tree α) (k : α → Tree β) :
+theorem tau1_bind (t : FunctionTree α) (k : α → FunctionTree β) :
     CTree.tau1 t >>= k = CTree.tau1 (t >>= k) := by
   simp [CTree.tau1_def]
 

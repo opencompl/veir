@@ -5,7 +5,7 @@ import all Veir.Dialects.RISCV.Interpreter
 import all Init.Data.Nat.Power2.Basic
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Passes.Legalization.LegalizerInfo
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 meta import Veir.Meta.ProofKind

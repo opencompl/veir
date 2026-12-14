@@ -2,17 +2,17 @@ module
 
 public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.Casting
-public import Veir.Dialects.GMIR.Semantics
-public import Veir.Dialects.GMIR_RISCV.Semantics
+public import Veir.Data.GMIR.Basic
+public import Veir.Data.GMIR_RISCV.Basic
 meta import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
 meta import Veir.Meta.Tactic.PBVDecide
 public meta import Veir.PatternRewriter.Puddle.CTreeProofs
 import Veir.ForLean
 import all Veir.Data.LLVM.Int.Basic
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR.OpInfo
-import all Veir.Dialects.GMIR_RISCV.Semantics
+import all Veir.Data.GMIR_RISCV.Basic
 public import Veir.IR.Simp
 public import Veir.IR.Attribute
 import all Veir.PatternRewriter.Puddle.CTreeProofs
@@ -114,7 +114,7 @@ macro "llvm_refines" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tac
 
 macro "combine_tac" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
   simp only [Int.add, Int.sub, Int.and, Int.or, Int.xor, Int.shl, Int.lshr, Int.ashr, Int.icmp, Int.zext,
-    Int.sext, Int.trunc, Int.bitreverse, Int.smin, Int.smax, Int.umin, Int.umax, GMIR.selectNonzero,
+    Int.sext, Int.trunc, Int.bitreverse, Int.smin, Int.smax, Int.umin, Int.umax, Data.GMIR.selectNonzero,
     Id.run, pure]
   llvm_refines [$ls,*]))
 
@@ -387,12 +387,12 @@ private theorem and_zext_icmp_odd {v W : Nat} (x y : Data.LLVM.Int v) (p : Data.
 /-- `redundant_and_select_pattern .icmp .icmp`, for an `i1` result: both arms are comparisons. -/
 private theorem and_select_icmp_odd {wc v₁ v₂ : Nat} (c : Data.LLVM.Int wc) (x y : Data.LLVM.Int v₁)
     (x' y' : Data.LLVM.Int v₂) (p q : Data.LLVM.IntPred) (k : _root_.Int) (hk : k % 2 = 1) :
-    (GMIR.selectNonzero c (x.icmp y p) (x'.icmp y' q)).and (.val (BitVec.ofInt 1 k)) ⊒
-      GMIR.selectNonzero c (x.icmp y p) (x'.icmp y' q) := by
+    (Data.GMIR.selectNonzero c (x.icmp y p) (x'.icmp y' q)).and (.val (BitVec.ofInt 1 k)) ⊒
+      Data.GMIR.selectNonzero c (x.icmp y p) (x'.icmp y' q) := by
   cases c with
-  | poison => simp [GMIR.selectNonzero, Data.LLVM.Int.and, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+  | poison => simp [Data.GMIR.selectNonzero, Data.LLVM.Int.and, Id.run, Data.LLVM.Int.poison_isRefinedBy]
   | val c =>
-    by_cases h : c = 0#wc <;> simp only [GMIR.selectNonzero, Id.run, h, bne_self_eq_false, ite_false,
+    by_cases h : c = 0#wc <;> simp only [Data.GMIR.selectNonzero, Id.run, h, bne_self_eq_false, ite_false,
       ite_true, bne_iff_ne, ne_eq, not_false_eq_true, Bool.false_eq_true]
     · exact and_icmp_odd x' y' q k hk
     · exact and_icmp_odd x y p k hk
@@ -400,13 +400,13 @@ private theorem and_select_icmp_odd {wc v₁ v₂ : Nat} (c : Data.LLVM.Int wc) 
 /-- `redundant_and_select_pattern .icmp .icmp`, for a wider result. -/
 private theorem and_select_zext_icmp_odd {wc v₁ v₂ W : Nat} (c : Data.LLVM.Int wc) (x y : Data.LLVM.Int v₁)
     (x' y' : Data.LLVM.Int v₂) (p q : Data.LLVM.IntPred) (k : _root_.Int) (hk : k % 2 = 1) (hW : 1 < W) :
-    (GMIR.selectNonzero c ((x.icmp y p).zext W false hW) ((x'.icmp y' q).zext W false hW)).and
+    (Data.GMIR.selectNonzero c ((x.icmp y p).zext W false hW) ((x'.icmp y' q).zext W false hW)).and
         (.val (BitVec.ofInt W k)) ⊒
-      GMIR.selectNonzero c ((x.icmp y p).zext W false hW) ((x'.icmp y' q).zext W false hW) := by
+      Data.GMIR.selectNonzero c ((x.icmp y p).zext W false hW) ((x'.icmp y' q).zext W false hW) := by
   cases c with
-  | poison => simp [GMIR.selectNonzero, Data.LLVM.Int.and, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+  | poison => simp [Data.GMIR.selectNonzero, Data.LLVM.Int.and, Id.run, Data.LLVM.Int.poison_isRefinedBy]
   | val c =>
-    by_cases h : c = 0#wc <;> simp only [GMIR.selectNonzero, Id.run, h, bne_self_eq_false, ite_false,
+    by_cases h : c = 0#wc <;> simp only [Data.GMIR.selectNonzero, Id.run, h, bne_self_eq_false, ite_false,
       ite_true, bne_iff_ne, ne_eq, not_false_eq_true, Bool.false_eq_true]
     · exact and_zext_icmp_odd x' y' q k hk hW
     · exact and_zext_icmp_odd x y p k hk hW
@@ -448,10 +448,10 @@ private theorem fshl_or_shl_bits {w : Nat} (x z : BitVec w) (s : Nat) :
     simp
 
 private theorem fshl_or_shl {w v : Nat} (x z : Data.LLVM.Int w) (y : Data.LLVM.Int v) (n u d : Bool) :
-    (x.fshl z (GMIR.funnelShiftAmount w y)).or (x.shl (shiftAmount w y) n u) d ⊒
-      x.fshl z (GMIR.funnelShiftAmount w y) := by
+    (x.fshl z (Data.GMIR.funnelShiftAmount w y)).or (x.shl (shiftAmount w y) n u) d ⊒
+      x.fshl z (Data.GMIR.funnelShiftAmount w y) := by
   cases x <;> cases z <;> cases y <;>
-    simp [GMIR.funnelShiftAmount, shiftAmount, Data.LLVM.Int.fshl, Data.LLVM.Int.shl, Data.LLVM.Int.or,
+    simp [Data.GMIR.funnelShiftAmount, shiftAmount, Data.LLVM.Int.fshl, Data.LLVM.Int.shl, Data.LLVM.Int.or,
       Id.run, Data.LLVM.Int.poison_isRefinedBy, pure]
   rename_i x z y
   by_cases h : y.toNat < w
@@ -482,8 +482,8 @@ private theorem or_comm' {w : Nat} (a b : Data.LLVM.Int w) (d : Bool) : a.or b d
   cases a <;> cases b <;> simp [Data.LLVM.Int.or, Id.run, BitVec.or_comm, BitVec.and_comm]
 
 private theorem shl_or_fshl {w v : Nat} (x z : Data.LLVM.Int w) (y : Data.LLVM.Int v) (n u d : Bool) :
-    (x.shl (shiftAmount w y) n u).or (x.fshl z (GMIR.funnelShiftAmount w y)) d ⊒
-      x.fshl z (GMIR.funnelShiftAmount w y) := by
+    (x.shl (shiftAmount w y) n u).or (x.fshl z (Data.GMIR.funnelShiftAmount w y)) d ⊒
+      x.fshl z (Data.GMIR.funnelShiftAmount w y) := by
   rw [or_comm']
   exact fshl_or_shl x z y n u d
 
@@ -1005,15 +1005,15 @@ private theorem and_select_bool {w wc : Nat} (c : LLVM.Int wc) (t f : LLVM.Int w
     (mask : BitVec w) (hmask : mask.toNat % 2 = 1)
     (ht : t = .poison ∨ t = .val 0#w ∨ t = .val 1#w)
     (hf : f = .poison ∨ f = .val 0#w ∨ f = .val 1#w) :
-    LLVM.Int.and (GMIR.selectNonzero c t f) (.val mask) = GMIR.selectNonzero c t f := by
+    LLVM.Int.and (Data.GMIR.selectNonzero c t f) (.val mask) = Data.GMIR.selectNonzero c t f := by
   have hone : 1#w &&& mask = 1#w := by
     apply BitVec.eq_of_toNat_eq
     cases w <;> simp_all
   cases c with
-  | poison => simp [GMIR.selectNonzero, LLVM.Int.and, Id.run]
+  | poison => simp [Data.GMIR.selectNonzero, LLVM.Int.and, Id.run]
   | val c =>
     rcases ht with rfl | rfl | rfl <;> rcases hf with rfl | rfl | rfl <;>
-      by_cases hc : c = 0#wc <;> simp [GMIR.selectNonzero, LLVM.Int.and, Id.run, hone, hc]
+      by_cases hc : c = 0#wc <;> simp [Data.GMIR.selectNonzero, LLVM.Int.and, Id.run, hone, hc]
 
 open Veir.Data Veir.Data.LLVM in
 /-- `redundant_and_select_pattern`, whose mask `k` is odd as an integer, at every width. -/
@@ -1021,9 +1021,9 @@ private theorem and_select_bool_odd {w : Nat} {wc : Nat} (c : LLVM.Int wc) (t f 
     (hk : k % 2 = 1)
     (ht : t = .poison ∨ t = .val 0#w ∨ t = .val 1#w)
     (hf : f = .poison ∨ f = .val 0#w ∨ f = .val 1#w) :
-    LLVM.Int.and (GMIR.selectNonzero c t f) (.val (BitVec.ofInt w k)) ⊒ GMIR.selectNonzero c t f := by
+    LLVM.Int.and (Data.GMIR.selectNonzero c t f) (.val (BitVec.ofInt w k)) ⊒ Data.GMIR.selectNonzero c t f := by
   rcases Nat.eq_zero_or_pos w with rfl | hw
-  · generalize GMIR.selectNonzero c t f = r
+  · generalize Data.GMIR.selectNonzero c t f = r
     cases r <;> simp [LLVM.Int.and, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl,
       BitVec.of_length_zero]
   · rw [and_select_bool c t f _ _ ht hf]
@@ -1059,18 +1059,18 @@ theorem combine_redundant_and_select_constant_constant_valid :
   proveCombineValid using and_select_bool_odd
 
 open Veir.Data Veir.Data.LLVM in
-/-- A property of `GMIR.selectNonzero` on an `i1` condition follows from its three cases. -/
+/-- A property of `Data.GMIR.selectNonzero` on an `i1` condition follows from its three cases. -/
 private theorem selectNonzero_refines {w : Nat} (c : LLVM.Int 1) (x y : LLVM.Int w)
     (r : LLVM.Int w)
     (hp : c = .poison → r = .poison)
     (h1 : c = .val 1#1 → x ⊒ r) (h0 : c = .val 0#1 → y ⊒ r) :
-    GMIR.selectNonzero c x y ⊒ r := by
+    Data.GMIR.selectNonzero c x y ⊒ r := by
   cases c with
-  | poison => simp [GMIR.selectNonzero, Id.run, hp, LLVM.Int.isRefinedBy]
+  | poison => simp [Data.GMIR.selectNonzero, Id.run, hp, LLVM.Int.isRefinedBy]
   | val c =>
     rcases BitVec.eq_zero_or_eq_one c with rfl | rfl
-    · simpa [GMIR.selectNonzero, Id.run] using h0 rfl
-    · simpa [GMIR.selectNonzero, Id.run] using h1 rfl
+    · simpa [Data.GMIR.selectNonzero, Id.run] using h0 rfl
+    · simpa [Data.GMIR.selectNonzero, Id.run] using h1 rfl
 
 /-- Closes one case of a `tryFoldSelectOfConstants` proof, where the condition is known. -/
 macro "select_const_tac" : tactic =>
@@ -1083,7 +1083,7 @@ macro "select_const_tac" : tactic =>
 open Veir.Data Veir.Data.LLVM in
 /-- Prove the correctness of combining `c ? 2^k : 0` to `shl (zext c), k`. -/
 private theorem select_pow2_zero {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
-    GMIR.selectNonzero c (LLVM.Int.val (BitVec.twoPow w k)) (LLVM.Int.constant w 0) ⊒
+    Data.GMIR.selectNonzero c (LLVM.Int.val (BitVec.twoPow w k)) (LLVM.Int.constant w 0) ⊒
       LLVM.Int.shl (LLVM.Int.zext c w false h) (LLVM.Int.constant w k) := by
   have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
   apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
@@ -1101,7 +1101,7 @@ private theorem ulog2_some {w : Nat} {t : BitVec w} (h : (exactLog2? t.toNat).is
 
 private theorem soc_pow2_zero {w : Nat} (h : 1 < w) (_hw : w ≤ 64) (c : Data.LLVM.Int 1)
     (t f : BitVec w) (ht : (exactLog2? t.toNat).isSome = true) (hf : f = 0) :
-    GMIR.selectNonzero c (.val t) (.val f) ⊒
+    Data.GMIR.selectNonzero c (.val t) (.val f) ⊒
       (c.zext w false h).shl (shiftAmount w (.val (BitVec.ofNat w (exactLog2? t.toNat).get!))) := by
   obtain ⟨k, hk, hkw, rfl⟩ := ulog2_some ht
   subst hf
@@ -1116,7 +1116,7 @@ theorem combine_select_pow2_zero_valid :
 open Veir.Data Veir.Data.LLVM in
 /-- Prove the correctness of combining `c ? 0 : 2^k` to `shl (zext (not c)), k`. -/
 private theorem select_zero_pow2 {w : Nat} (h : 1 < w) (c : LLVM.Int 1) (k : Nat) (hk : k < w) :
-    GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.val (BitVec.twoPow w k)) ⊒
+    Data.GMIR.selectNonzero c (LLVM.Int.constant w 0) (LLVM.Int.val (BitVec.twoPow w k)) ⊒
       LLVM.Int.shl (LLVM.Int.zext (notI1 c) w false h) (LLVM.Int.constant w k) := by
   have hkpow := Nat.lt_trans hk Nat.lt_two_pow_self
   apply selectNonzero_refines <;> rintro rfl <;> select_const_tac
@@ -1128,7 +1128,7 @@ private theorem notI1_eq (c : Data.LLVM.Int 1) : Data.LLVM.notI1 c = c.xor (.val
 
 private theorem soc_zero_pow2 {w : Nat} (h : 1 < w) (_hw : w ≤ 64) (c : Data.LLVM.Int 1)
     (t f : BitVec w) (hf : (exactLog2? f.toNat).isSome = true) (ht : t = 0) :
-    GMIR.selectNonzero c (.val t) (.val f) ⊒
+    Data.GMIR.selectNonzero c (.val t) (.val f) ⊒
       ((c.xor (.val 1#1)).zext w false h).shl
         (shiftAmount w (.val (BitVec.ofNat w (exactLog2? f.toNat).get!))) := by
   obtain ⟨k, hk, hkw, rfl⟩ := ulog2_some hf
@@ -1144,9 +1144,9 @@ theorem combine_select_zero_pow2_valid :
 /-! ### Funnel shifts by a constant -/
 
 private theorem fshr_zero {w v : Nat} (x y : Data.LLVM.Int w) (c : BitVec v) (hc : c = 0) :
-    x.fshr y (GMIR.funnelShiftAmount w (.val c)) ⊒ y := by
+    x.fshr y (Data.GMIR.funnelShiftAmount w (.val c)) ⊒ y := by
   subst hc
-  cases x <;> cases y <;> simp [Data.LLVM.Int.fshr, GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+  cases x <;> cases y <;> simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy]
   ext i hi; simp [hi, BitVec.getLsbD_append]
 
 set_option maxHeartbeats 4000000 in
@@ -1163,9 +1163,9 @@ theorem combine_funnel_shift_right_zero_valid :
     all_goals closeConstWith fshr_zero
 
 private theorem fshl_zero {w v : Nat} (x y : Data.LLVM.Int w) (c : BitVec v) (hc : c = 0) :
-    x.fshl y (GMIR.funnelShiftAmount w (.val c)) ⊒ x := by
+    x.fshl y (Data.GMIR.funnelShiftAmount w (.val c)) ⊒ x := by
   subst hc
-  cases x <;> cases y <;> simp [Data.LLVM.Int.fshl, GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+  cases x <;> cases y <;> simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy]
   ext i hi; simp [hi, BitVec.getLsbD_append, BitVec.getElem_extractLsb', BitVec.getElem_append,
     show ¬ w + i < w by omega]
 
@@ -1200,18 +1200,18 @@ private theorem overshiftAmount?_integerType (v : Int) (t' t : IntegerType)
 /-- The amount `C % w` that replaces an over-large constant amount `C`: the funnel shift takes its
 amount modulo `w` anyway. -/
 private theorem funnelShiftAmount_overshift {w v : Nat} (c : BitVec v) (s : IntegerType.Signedness) :
-    GMIR.funnelShiftAmount w
+    Data.GMIR.funnelShiftAmount w
         (Data.LLVM.Int.val (BitVec.ofInt v (IntegerAttr.ofInt ((c.toNat % w : Nat) : Int) ⟨v, s⟩).value)) =
-      GMIR.funnelShiftAmount w (.val c) := by
+      Data.GMIR.funnelShiftAmount w (.val c) := by
   rw [ofInt_ofInt_value, BitVec.ofInt_natCast]
-  simp only [GMIR.funnelShiftAmount, BitVec.toNat_ofNat]
+  simp only [Data.GMIR.funnelShiftAmount, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le _ _) c.isLt), Nat.mod_mod]
 
 /-- `funnelShiftAmount_overshift`, in the normal form of `simp`. -/
 private theorem funnelShiftAmount_overshift' {w v : Nat} (x : Int) (s : IntegerType.Signedness) :
-    GMIR.funnelShiftAmount w
+    Data.GMIR.funnelShiftAmount w
         (Data.LLVM.Int.val (BitVec.ofInt v (IntegerAttr.ofInt (max (x % 2 ^ v) 0 % (w : Int)) ⟨v, s⟩).value)) =
-      GMIR.funnelShiftAmount w (.val (BitVec.ofInt v x)) := by
+      Data.GMIR.funnelShiftAmount w (.val (BitVec.ofInt v x)) := by
   have := funnelShiftAmount_overshift (w := w) (BitVec.ofInt v x) s
   simpa using this
 

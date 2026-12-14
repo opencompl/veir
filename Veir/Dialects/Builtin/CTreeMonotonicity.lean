@@ -25,30 +25,30 @@ open CTree
 namespace Veir.CTree
 
 /-- A tree that returns a result may return it. -/
-private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : Tree α) r :=
+private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : FunctionTree α) r :=
   (MayReturn.pure_iff _ _).mpr rfl
 
 /-- A tree may return what its continuation returns on a value its first part may return. -/
-private theorem mayReturn_bind {t : Tree α} {k : α → Tree β} {x : α} (hx : MayReturn t x) {r : β}
+private theorem mayReturn_bind {t : FunctionTree α} {k : α → FunctionTree β} {x : α} (hx : MayReturn t x) {r : β}
     (h : MayReturn (k x) r) : MayReturn (t >>= k) r := by
   rw [tree_bind_eq]
   exact (MayReturn.bind_iff _ _ _).mpr ⟨x, hx, h⟩
 
 theorem sim_choose_left_map {RR : α → β → Prop} (i : FreezeCIn) {f : FreezeC i → α}
-    {s : Tree β} (h : ∀ x, Sim RR (pure (f x) : Tree α) s) :
-    Sim RR (f <$> (CTree.choose (E := ErrorE ⊕ₑ UBE) (SubC := FreezeC) i : Tree (FreezeC i))) s := by
+    {s : FunctionTree β} (h : ∀ x, Sim RR (pure (f x) : FunctionTree α) s) :
+    Sim RR (f <$> (CTree.choose (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (SubC := FreezeC) i : FunctionTree (FreezeC i))) s := by
   rw [map_eq_pure_bind]
   exact sim_choose_left i h
 
 theorem sim_choose_right_map {RR : α → β → Prop} (i : FreezeCIn) {f : FreezeC i → β}
-    {t : Tree α} (x : FreezeC i) (h : Sim RR t (pure (f x) : Tree β)) :
-    Sim RR t (f <$> (CTree.choose (E := ErrorE ⊕ₑ UBE) (SubC := FreezeC) i : Tree (FreezeC i))) := by
+    {t : FunctionTree α} (x : FreezeC i) (h : Sim RR t (pure (f x) : FunctionTree β)) :
+    Sim RR t (f <$> (CTree.choose (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (SubC := FreezeC) i : FunctionTree (FreezeC i))) := by
   rw [map_eq_pure_bind]
   exact sim_choose_right i x h
 
 /-- A tree that maps a choice may return the image of any choice. -/
 private theorem mayReturn_choose_map {i : FreezeCIn} {f : FreezeC i → α} (x : FreezeC i) :
-    MayReturn (f <$> (CTree.choose (E := ErrorE ⊕ₑ UBE) (SubC := FreezeC) i : Tree (FreezeC i)))
+    MayReturn (f <$> (CTree.choose (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (SubC := FreezeC) i : FunctionTree (FreezeC i)))
       (f x) := by
   rw [map_eq_pure_bind]
   exact mayReturn_choose_bind x (mayReturn_pure _)
@@ -56,7 +56,7 @@ private theorem mayReturn_choose_map {i : FreezeCIn} {f : FreezeC i → α} (x :
 /-- Casting a byte whose bits are all poison to an integer gives poison. -/
 private theorem mayReturn_byteToIntCTree_poison {w : Nat} {b : Data.LLVM.Byte w}
     (h : b.poison = BitVec.allOnes w) :
-    MayReturn (Builtin.byteToIntCTree b : Tree (Data.LLVM.Int w)) .poison := by
+    MayReturn (Builtin.byteToIntCTree b : FunctionTree (Data.LLVM.Int w)) .poison := by
   simp only [Builtin.byteToIntCTree, h, ↓reduceIte]
   exact mayReturn_pure _
 
@@ -64,7 +64,7 @@ private theorem mayReturn_byteToIntCTree_poison {w : Nat} {b : Data.LLVM.Byte w}
 any bits. -/
 private theorem mayReturn_byteToIntCTree_val {w : Nat} {b : Data.LLVM.Byte w}
     (h : ¬ b.poison = BitVec.allOnes w) (bits : FreezeC.{0} (.mk w)) :
-    MayReturn (Builtin.byteToIntCTree b : Tree (Data.LLVM.Int w)) (.val (b.fillPoison bits)) := by
+    MayReturn (Builtin.byteToIntCTree b : FunctionTree (Data.LLVM.Int w)) (.val (b.fillPoison bits)) := by
   simp only [Builtin.byteToIntCTree, h, ↓reduceIte]
   exact mayReturn_choose_bind bits (mayReturn_pure _)
 
@@ -73,9 +73,9 @@ Casting a byte and its refinement to integers: whatever the target chooses for i
 the source can choose to give a refined integer.
 -/
 theorem sim_byteToIntCTree {w : Nat} {b b' : Data.LLVM.Byte w} (hb : b ⊒ b') {RR : α → β → Prop}
-    {k : Data.LLVM.Int w → Tree β} {k' : Data.LLVM.Int w → Tree α}
+    {k : Data.LLVM.Int w → FunctionTree β} {k' : Data.LLVM.Int w → FunctionTree α}
     (hk : ∀ x x', Data.LLVM.Int.isRefinedBy x x' →
-      MayReturn (Builtin.byteToIntCTree b' : Tree (Data.LLVM.Int w)) x' →
+      MayReturn (Builtin.byteToIntCTree b' : FunctionTree (Data.LLVM.Int w)) x' →
       Sim RR (k' x') (k x)) :
     Sim RR (Builtin.byteToIntCTree b' >>= k') (Builtin.byteToIntCTree b >>= k) := by
   by_cases hp : b.poison = BitVec.allOnes w

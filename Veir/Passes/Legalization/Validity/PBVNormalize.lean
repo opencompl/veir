@@ -1,7 +1,7 @@
 module
 
 import all Veir.Dialects.GMIR.OpInfo
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.LLVM.Int.Bitblast
 import all Veir.Passes.Legalization.LegalizerHelper
@@ -22,7 +22,7 @@ set_option linter.unusedSimpArgs false
 
 section Normalize
 
-open Data.LLVM
+open Data.LLVM Data.GMIR
 
 /-- `x.toNat < w` as a comparison at a width that holds both `x` and `w`. -/
 theorem toNat_lt_iff_setWidth_lt {v : Nat} (w : Nat) (x : BitVec v) :
@@ -170,22 +170,22 @@ theorem getValue_usubWithBorrow_snd {w : Nat} (x y : Int w) (b : Int 1) (h) :
 
 @[veir_bv_normalize]
 theorem isPoison_funnelShiftAmount {v : Nat} (w : Nat) (z : Int v) :
-    (GMIR.funnelShiftAmount w z).isPoison = z.isPoison := by
+    (Data.GMIR.funnelShiftAmount w z).isPoison = z.isPoison := by
   cases z <;> rfl
 
 @[veir_bv_normalize]
 theorem getValue_funnelShiftAmount {v : Nat} (w : Nat) (z : Int v) (h) :
-    (GMIR.funnelShiftAmount w z).getValue h =
+    (Data.GMIR.funnelShiftAmount w z).getValue h =
       ((z.getValueD.setWidth (v + w)).umod (BitVec.ofNat (v + w) w)).setWidth w := by
   cases z with
-  | poison => simp [GMIR.funnelShiftAmount, Int.isPoison] at h
+  | poison => simp [Data.GMIR.funnelShiftAmount, Int.isPoison] at h
   | val z =>
     have hz : z.toNat < 2 ^ (v + w) :=
       Nat.lt_of_lt_of_le z.isLt (Nat.pow_le_pow_right (by decide) (by omega))
     have hw : w < 2 ^ (v + w) :=
       Nat.lt_of_lt_of_le Nat.lt_two_pow_self (Nat.pow_le_pow_right (by decide) (by omega))
     apply BitVec.eq_of_toNat_eq
-    simp [GMIR.funnelShiftAmount, Int.getValue, Int.getValueD, BitVec.toNat_umod,
+    simp [Data.GMIR.funnelShiftAmount, Int.getValue, Int.getValueD, BitVec.toNat_umod,
       Nat.mod_eq_of_lt hz, Nat.mod_eq_of_lt hw]
 
 /-- The top bit as a one-bit vector. -/

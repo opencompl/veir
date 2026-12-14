@@ -73,16 +73,16 @@ theorem bind_bind {EIn CIn : Type} {E : EIn → Type} {C : CIn → Type} {α β 
 
 /-- A lifted failing source is simulated by any target. -/
 @[simp]
-theorem sim_monadLift_fail_right {α β : Type} (R : α → β → Prop) (target : Tree α)
+theorem sim_monadLift_fail_right {α β : Type} (R : α → β → Prop) (target : FunctionTree α)
     (location : Option OperationPtr) :
-    CTree.Sim R target (monadLift (Interp.fail location : Interp β) : Tree β) := by
+    CTree.Sim R target (monadLift (Interp.fail location : Interp β) : FunctionTree β) := by
   simp [monadLift, MonadLift.monadLift]
 
 /-- A lifted source with undefined behavior is simulated by any target. -/
 @[simp]
-theorem sim_monadLift_ub_right {α β : Type} (R : α → β → Prop) (target : Tree α)
+theorem sim_monadLift_ub_right {α β : Type} (R : α → β → Prop) (target : FunctionTree α)
     (location : Option OperationPtr) :
-    CTree.Sim R target (monadLift (Interp.ub location : Interp β) : Tree β) := by
+    CTree.Sim R target (monadLift (Interp.ub location : Interp β) : FunctionTree β) := by
   simp [monadLift, MonadLift.monadLift]
 
 /-- A failing tree has no successful outcome, so a matched operation whose semantics fail is not

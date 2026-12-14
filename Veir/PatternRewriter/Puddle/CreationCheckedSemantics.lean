@@ -19,7 +19,7 @@ public section
 open _root_.CTree
 
 /-- Finite primitive computations simulate themselves while retaining their successful outcome witness. -/
-theorem PureOrErr.sim_with_outcome {tree : Tree α} (shape : PureOrErr tree) :
+theorem PureOrErr.sim_with_outcome {tree : FunctionTree α} (shape : PureOrErr tree) :
     Sim (fun x y => x = y ∧ PureOrErr.CanInterpretTo tree (.ok x)) tree tree := by
   induction shape with
   | ret value => simp [CTree.ret_pure]
@@ -36,12 +36,12 @@ namespace Puddle.CTree
 
 /-- Retain the final SSA resolver, rather than projecting immediately to replacement values. -/
 def interpretCreatedOpsEnriched (ctx : IRContext OpCode) (ops : List OperationPtr)
-    (resolve : ValueResolver) (memory : MemoryState) : Tree (ValueResolver × MemoryState) :=
+    (resolve : ValueResolver) (memory : MemoryState) : FunctionTree (ValueResolver × MemoryState) :=
   interpretCreatedOps ctx ops resolve memory (fun r m => pure (r, m))
 
 /-- Checked state execution of a finite operation batch, using the actual operation core. -/
 def interpretCreatedOpsChecked (ctx : WfIRContext OpCode) (ops : List OperationPtr)
-    (state : InterpreterState ctx) : Tree (InterpreterState ctx) :=
+    (state : InterpreterState ctx) : FunctionTree (InterpreterState ctx) :=
   match ops with
   | [] => pure state
   | op :: ops =>

@@ -2,7 +2,7 @@ module
 
 public import Veir.IR.Simp
 public import Veir.Data.LLVM.Int.Basic
-public import Veir.Dialects.GMIR.Semantics
+public import Veir.Data.GMIR.Basic
 public import Veir.IR.Attribute
 import all Veir.PatternRewriter.Puddle.CTreeProofs
 import all Veir.Passes.Legalization.LegalizerHelper
@@ -10,9 +10,9 @@ import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import all Veir.Dialects.GMIR.Semantics
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
-import all Veir.Dialects.GMIR_RISCV.Semantics
+import all Veir.Data.GMIR_RISCV.Basic
 import all Veir.GlobalOpInfo
 import all Veir.Interpreter.Basic
 import all Veir.Interpreter.CTreeInterpreter
@@ -64,14 +64,14 @@ theorem trunc_sext {n m : Nat} (h : n < m) (x : LLVM.Int n) :
 /-- `widenScalar` of the condition of `g_select` (type group 1) with `g_zext`: a zero-extended
 condition is nonzero exactly when the condition is. -/
 theorem selectNonzero_zext {w W : Nat} {v : Nat} (h : w < W) (c : LLVM.Int w) (x y : LLVM.Int v) :
-    GMIR.selectNonzero (c.zext W false h) x y = GMIR.selectNonzero c x y := by
+    Data.GMIR.selectNonzero (c.zext W false h) x y = Data.GMIR.selectNonzero c x y := by
   cases c with
-  | poison => simp [Int.zext, GMIR.selectNonzero, Id.run]
+  | poison => simp [Int.zext, Data.GMIR.selectNonzero, Id.run]
   | val c =>
     have : (c.setWidth W = 0#W) = (c = 0#w) := by
       rw [eq_iff_iff, ← BitVec.toNat_inj, ← BitVec.toNat_inj, toNat_setWidth_of_le (Nat.le_of_lt h)]
       simp
-    simp [Int.zext, GMIR.selectNonzero, Id.run, this]
+    simp [Int.zext, Data.GMIR.selectNonzero, Id.run, this]
 
 /-- Zero extension without `nneg` keeps refinement both ways. -/
 theorem zext_isRefinedBy_zext {w W : Nat} (x y : LLVM.Int w) (h : w < W) :

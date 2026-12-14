@@ -31,55 +31,55 @@ namespace Veir.CTree
 Every behavior of `t` returns a value that satisfies `P`: `t` has no undefined behavior, does not
 fail, and returns only values that satisfy `P`.
 -/
-abbrev Returns (t : Tree α) (P : α → Prop) : Prop :=
-  Sim (fun a (_ : Unit) => P a) t (pure () : Tree Unit)
+abbrev Returns (t : FunctionTree α) (P : α → Prop) : Prop :=
+  Sim (fun a (_ : Unit) => P a) t (pure () : FunctionTree Unit)
 
 
 @[simp]
-theorem returns_pure {a : α} {P : α → Prop} : Returns (pure a : Tree α) P ↔ P a :=
+theorem returns_pure {a : α} {P : α → Prop} : Returns (pure a : FunctionTree α) P ↔ P a :=
   Sim.pure _ _ _
 
 /-- A tree followed by a continuation that returns only values satisfying `Q` for what it may
 return. -/
-theorem Returns.bind {t : Tree α} {P : α → Prop} {k : α → Tree β} {Q : β → Prop}
+theorem Returns.bind {t : FunctionTree α} {P : α → Prop} {k : α → FunctionTree β} {Q : β → Prop}
     (h : Returns t P) (hk : ∀ a, P a → Returns (k a) Q) : Returns (t >>= k) Q := by
   have := Sim.bind (RR' := fun b (_ : Unit) => Q b) t (pure ()) k (fun _ => pure ()) h
     (fun a _ ha => hk a ha)
   rw [CTree.bind_pure] at this
   rwa [tree_bind_eq]
 
-theorem Returns.mono {t : Tree α} {P Q : α → Prop} (h : Returns t P) (hPQ : ∀ a, P a → Q a) :
+theorem Returns.mono {t : FunctionTree α} {P Q : α → Prop} (h : Returns t P) (hPQ : ∀ a, P a → Q a) :
     Returns t Q := by
   have := h.bind (k := pure) (fun a ha => returns_pure.mpr (hPQ a ha))
   rwa [_root_.bind_pure] at this
 
-theorem returns_tau1 {t : Tree α} {P : α → Prop} : Returns (CTree.tau1 t) P ↔ Returns t P := by
+theorem returns_tau1 {t : FunctionTree α} {P : α → Prop} : Returns (CTree.tau1 t) P ↔ Returns t P := by
   rw [CTree.tau1_def]
   exact (Sim.tau_l _ _ _ _).trans ⟨fun h => h ⟨⟩, fun h _ => h⟩
 
 /-- A tree that chooses a value and then returns only values satisfying `P`, whatever it chose. -/
 theorem returns_choose_bind {SubCIn : Type} {SubC : SubCIn → Type} [SubC -< FreezeC]
-    (i : SubCIn) {k : SubC i → Tree β} {P : β → Prop} (h : ∀ x, Returns (k x) P) :
-    Returns (CTree.choose (E := ErrorE ⊕ₑ UBE) i >>= k) P := by
+    (i : SubCIn) {k : SubC i → FunctionTree β} {P : β → Prop} (h : ∀ x, Returns (k x) P) :
+    Returns (CTree.choose (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) i >>= k) P := by
   rw [CTree.choose_def, CTree.tau_def, bind_tau]
   refine (Sim.tau_l _ _ _ _).mpr fun x => ?_
   rw [CTree.CTree.ret_pure, pure_bind]
   exact h _
 
-theorem Returns.inflate {t : Tree α} {P : α → Prop} (h : Returns t P) : Returns (inflate t) P := by
+theorem Returns.inflate {t : FunctionTree α} {P : α → Prop} (h : Returns t P) : Returns (inflate t) P := by
   show Sim _ (Veir.CTree.inflate t) (pure ())
   rw [← inflate_pure ()]
   exact sim_inflate h
 
 /-- A simulation with a stronger relation. -/
-theorem sim_mono {RR RR' : α → β → Prop} {t : Tree α} {s : Tree β} (h : Sim RR t s)
+theorem sim_mono {RR RR' : α → β → Prop} {t : FunctionTree α} {s : FunctionTree β} (h : Sim RR t s)
     (hRR : ∀ a b, RR a b → RR' a b) : Sim RR' t s := by
   have := Sim.bind (RR' := RR') t s pure pure h (fun a b hab => (Sim.pure _ _ _).mpr (hRR a b hab))
   rwa [← tree_bind_eq, ← tree_bind_eq, _root_.bind_pure, _root_.bind_pure] at this
 
 /-- A simulation of a source that returns one value, together with what holds of that value. -/
-theorem sim_pure_and {RR : α → β → Prop} {t : Tree α} {b : β} (h : Sim RR t (pure b : Tree β))
-    {P : β → Prop} (hb : P b) : Sim (fun a b => RR a b ∧ P b) t (pure b : Tree β) := by
+theorem sim_pure_and {RR : α → β → Prop} {t : FunctionTree α} {b : β} (h : Sim RR t (pure b : FunctionTree β))
+    {P : β → Prop} (hb : P b) : Sim (fun a b => RR a b ∧ P b) t (pure b : FunctionTree β) := by
   classical
   have := Sim.bind (RR' := fun a b => RR a b ∧ P b) t (pure b) pure
     (fun b' => if P b' then pure b' else ub) h fun a b' hab => by
@@ -90,23 +90,23 @@ theorem sim_pure_and {RR : α → β → Prop} {t : Tree α} {b : β} (h : Sim R
   simpa only [hb, ↓reduceIte] using this
 
 /-- A source step after a target tree that returns only values satisfying `P`. -/
-theorem sim_bind_of_returns {RR : β → γ → Prop} {t : Tree α} {P : α → Prop} {k : α → Tree β}
-    {s : Tree γ} (h : Returns t P) (hk : ∀ a, P a → Sim RR (k a) s) : Sim RR (t >>= k) s := by
+theorem sim_bind_of_returns {RR : β → γ → Prop} {t : FunctionTree α} {P : α → Prop} {k : α → FunctionTree β}
+    {s : FunctionTree γ} (h : Returns t P) (hk : ∀ a, P a → Sim RR (k a) s) : Sim RR (t >>= k) s := by
   have := Sim.bind (RR' := RR) t (pure ()) k (fun _ => s) h (fun a _ ha => hk a ha)
   rw [CTree.bind_pure] at this
   rwa [tree_bind_eq]
 
 /-- A target tree that returns only values related to the value the source returns. -/
-theorem sim_pure_of_returns {RR : α → γ → Prop} {t : Tree α} {s : γ}
-    (h : Returns t (fun a => RR a s)) : Sim RR t (pure s : Tree γ) := by
-  have := sim_bind_of_returns (k := pure) (s := (pure s : Tree γ)) h
+theorem sim_pure_of_returns {RR : α → γ → Prop} {t : FunctionTree α} {s : γ}
+    (h : Returns t (fun a => RR a s)) : Sim RR t (pure s : FunctionTree γ) := by
+  have := sim_bind_of_returns (k := pure) (s := (pure s : FunctionTree γ)) h
     (fun a ha => (Sim.pure _ _ _).mpr ha)
   rwa [_root_.bind_pure] at this
 
 /-- A source that is the lift of an `Interp` outcome: only its successful outcome needs a
 target. -/
-theorem sim_monadLift_bind {RR : β → γ → Prop} {t : Tree β} {outcome : Interp α}
-    {k : α → Tree γ} (h : ∀ a, outcome = .ok a → Sim RR t (k a)) :
+theorem sim_monadLift_bind {RR : β → γ → Prop} {t : FunctionTree β} {outcome : Interp α}
+    {k : α → FunctionTree γ} (h : ∀ a, outcome = .ok a → Sim RR t (k a)) :
     Sim RR t (monadLift outcome >>= k) := by
   cases outcome with
   | ok a => simpa [monadLift, MonadLift.monadLift] using h a rfl
@@ -114,20 +114,20 @@ theorem sim_monadLift_bind {RR : β → γ → Prop} {t : Tree β} {outcome : In
   | fail _ => simp [monadLift, MonadLift.monadLift, tree_bind_eq]
 
 /-- A source that is the lift of an `Interp` outcome, without a continuation. -/
-theorem sim_monadLift {RR : β → α → Prop} {t : Tree β} {outcome : Interp α}
-    (h : ∀ a, outcome = .ok a → Sim RR t (pure a : Tree α)) :
-    Sim RR t (monadLift outcome : Tree α) := by
+theorem sim_monadLift {RR : β → α → Prop} {t : FunctionTree β} {outcome : Interp α}
+    (h : ∀ a, outcome = .ok a → Sim RR t (pure a : FunctionTree α)) :
+    Sim RR t (monadLift outcome : FunctionTree α) := by
   have := sim_monadLift_bind (k := pure) h
   rwa [_root_.bind_pure] at this
 
 /-- A silent step of the target. -/
-theorem sim_tau1_left {RR : α → β → Prop} {t : Tree α} {s : Tree β} (h : Sim RR t s) :
+theorem sim_tau1_left {RR : α → β → Prop} {t : FunctionTree α} {s : FunctionTree β} (h : Sim RR t s) :
     Sim RR (CTree.tau1 t) s := by
   rw [CTree.tau1_def]
   exact (Sim.tau_l _ _ _ _).mpr fun _ => h
 
 /-- A silent step of the source. -/
-theorem sim_tau1_right {RR : α → β → Prop} {t : Tree α} {s : Tree β} (h : Sim RR t s) :
+theorem sim_tau1_right {RR : α → β → Prop} {t : FunctionTree α} {s : FunctionTree β} (h : Sim RR t s) :
     Sim RR t (CTree.tau1 s) := by
   rw [CTree.tau1_def]
   exact Sim.tau_r _ _ _ _ ⟨⟩ h
@@ -141,7 +141,7 @@ Run a list of operations as a closed tree, stopping at the first terminator, as 
 does. Each operation is one silent step, as in the closed CFG loop.
 -/
 def opListTree (ops : List OperationPtr) (state : InterpreterState ctx)
-    (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw) : Tree (InterpreterState ctx × Option ControlFlowAction) :=
+    (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw) : FunctionTree (InterpreterState ctx × Option ControlFlowAction) :=
   match ops with
   | [] => pure (state, none)
   | op :: ops => CTree.tau1 (interpretOperationTree op state (opsIn op (by simp)) >>= fun r =>
@@ -164,7 +164,7 @@ theorem opListTree_cons {op : OperationPtr} {ops : List OperationPtr}
 /-- What runs after a list of operations that is followed by more operations. -/
 abbrev opListCont (ops : List OperationPtr) (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw)
     (r : InterpreterState ctx × Option ControlFlowAction) :
-    Tree (InterpreterState ctx × Option ControlFlowAction) :=
+    FunctionTree (InterpreterState ctx × Option ControlFlowAction) :=
   r.2.elim (opListTree ops r.1 opsIn) (fun cf => pure (r.1, some cf))
 
 theorem opListTree_append {ops₁ ops₂ : List OperationPtr} {state : InterpreterState ctx}
@@ -191,7 +191,7 @@ theorem opListTree_congr {ops ops' : List OperationPtr} (h : ops = ops')
 
 /-- Run a list of operations that ends in a terminator, as `interpretTerminatedOpList` does. -/
 def terminatedOpListTree (ops : List OperationPtr) (state : InterpreterState ctx)
-    (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw) : Tree (InterpreterState ctx × ControlFlowAction) :=
+    (opsIn : ∀ op ∈ ops, op.InBounds ctx.raw) : FunctionTree (InterpreterState ctx × ControlFlowAction) :=
   opListTree ops state opsIn >>= fun r => r.2.elim fail (fun cf => pure (r.1, cf))
 
 theorem terminatedOpListTree_eq {ops : List OperationPtr} {state : InterpreterState ctx}
@@ -204,7 +204,7 @@ theorem terminatedOpListTree_eq {ops : List OperationPtr} {state : InterpreterSt
 
 /-- Where the closed CFG loop goes after the terminator of a block. -/
 def finishBlock (r : InterpreterState ctx × ControlFlowAction) :
-    Tree (CFGState ctx ⊕ CFGResult ctx) :=
+    FunctionTree (CFGState ctx ⊕ CFGResult ctx) :=
   match r.2 with
   | .return results => pure (.inr (r.1, results))
   | .branch args dest =>

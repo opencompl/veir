@@ -143,7 +143,7 @@ theorem MatchProg.Models.of_realizes {prog : MatchProg OpCode α}
 theorem Pattern.Valid.refines_of_realizes {rule : Veir.Puddle.Pattern OpCode}
     (valid : Pattern.Valid rule) {assignment : SemanticAssignment}
     (realizes : MatchProg.Realizes rule.matcher assignment) (memory : MemoryState)
-    {source : Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction)}
+    {source : FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)}
     (hsource : MatchProg.rootSemantics rule.matcher assignment memory = some source) :
     _root_.CTree.Sim (fun target source => OperationResult.isRefinedBy source target)
       (CreateProg.semantics rule.creation rule.replacement assignment memory) source := by

@@ -2,7 +2,7 @@ module
 
 import all Veir.Passes.InstructionSelection.Proofs.RISCV64.Common
 import all Veir.Dialects.RISCV.Interpreter
-import all Veir.Dialects.GMIR_RISCV.Semantics
+import all Veir.Data.GMIR_RISCV.Basic
 meta import Veir.Meta.ProofKind
 
 /-! Instruction-selection validity proofs: Integer shifts, including word and immediate forms. -/
@@ -110,7 +110,7 @@ theorem gmirRiscvSlliw_pattern_valid :
   generalize BitVec.ofInt 64 c.value = bits at *
   intro v hv
   cases a <;> simp_all -failIfUnchanged
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 @[proof_bv]
@@ -127,7 +127,7 @@ theorem gmirRiscvSrliw_pattern_valid :
   generalize BitVec.ofInt 64 c.value = bits at *
   intro v hv
   cases a <;> simp_all -failIfUnchanged
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 @[proof_bv]
@@ -144,7 +144,7 @@ theorem gmirRiscvSraiw_pattern_valid :
   generalize BitVec.ofInt 64 c.value = bits at *
   intro v hv
   cases a <;> simp_all -failIfUnchanged
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 @[proof_bv]
@@ -192,7 +192,7 @@ theorem gmirRiscvSllw_pattern_valid :
   simpIselSemantics [GMIR_RISCV.base]
   intro sign a b props _hverified v hv w hw
   cases a <;> cases b <;> simp_all [RuntimeValue.isRefinedBy]
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 @[proof_bv]
@@ -201,7 +201,7 @@ theorem gmirRiscvSrlw_pattern_valid :
   simpIselSemantics [GMIR_RISCV.base]
   intro sign a b props _hverified v hv w hw
   cases a <;> cases b <;> simp_all [RuntimeValue.isRefinedBy]
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 @[proof_bv]
@@ -210,7 +210,7 @@ theorem gmirRiscvSraw_pattern_valid :
   simpIselSemantics [GMIR_RISCV.base]
   intro sign a b props _hverified v hv w hw
   cases a <;> cases b <;> simp_all [RuntimeValue.isRefinedBy]
-  all_goals simp only [GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
   all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 end Veir

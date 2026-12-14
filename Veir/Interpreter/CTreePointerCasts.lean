@@ -59,7 +59,7 @@ theorem inttoptr_allocated :
 theorem inttoptr_tree (mem : MemoryState) :
     CTree.interpretOp' (.llvm .inttoptr) () #[pointerType] intOperand #[] mem =
       (pure (#[.addr (mem.ptrFromInt (.val 65536))], mem, none) :
-        Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := by
+        FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction)) := by
   simp [CTree.interpretOp', Llvm.interpretOpCTree, Llvm.interpretOp', pointerType, intOperand,
     monadLift, MonadLift.monadLift]
   rfl

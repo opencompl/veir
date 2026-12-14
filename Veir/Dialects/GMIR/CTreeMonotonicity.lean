@@ -58,7 +58,7 @@ private theorem toList_int1_of_isRefinedBy_target {a b : Array RuntimeValue} (h 
   | _ => simp [RuntimeValue.isRefinedBy] at hv
 
 /-- A tree that returns a result may return it. -/
-private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : Tree α) r :=
+private theorem mayReturn_pure {α : Type} (r : α) : MayReturn (pure r : FunctionTree α) r :=
   (MayReturn.pure_iff _ _).mpr rfl
 
 /-! ## `g_anyext` and `g_load` -/

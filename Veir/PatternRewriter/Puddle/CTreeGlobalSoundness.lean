@@ -252,7 +252,7 @@ theorem Pattern.Valid.compile_moduleRefinement_of_verified_output_of_reachable
                     have deleted : _root_.CTree.Sim (fun target source =>
                         RewriteOpInvariant mapping root newOps sourceFn.getFunctionBody! sourceFn.getFunctionBody!
                           ⟨next, nextIn⟩ ⟨next, targetNextIn⟩ source.1 target)
-                        (pure targetState : Tree (InterpreterState result.ctx))
+                        (pure targetState : FunctionTree (InterpreterState result.ctx))
                         (Veir.CTree.interpretOpCore root sourceState rootIn) := by
                       simpa only [listEq, interpretCreatedOpsChecked, currentRegion] using
                         checked.mono (fun _ _ h => h.1)

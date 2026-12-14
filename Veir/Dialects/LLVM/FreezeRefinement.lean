@@ -16,14 +16,14 @@ open Veir.CTree
 
 /-- Freezing a concrete pointer preserves its address. -/
 theorem freeze_concrete_pointer (p : Pointer) (memory : MemoryState) :
-    interpretOpCTree (E := ErrorE ⊕ₑ UBE) .freeze () #[]
+    interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) .freeze () #[]
       #[.addr (.val p)] #[] memory = pure (#[.addr (.val p)], memory, none) := by
   rfl
 
 /-- Freezing poison admits every concrete pointer address. -/
 theorem freeze_poison_pointer_allows (p : Pointer) (memory : MemoryState) :
     Sim (fun target source => OperationResult.isRefinedBy source target)
-      (pure (#[.addr (.val p)], memory, none) : Tree _)
+      (pure (#[.addr (.val p)], memory, none) : FunctionTree _)
       (interpretOpCTree .freeze () #[] #[.addr .poison] #[] memory) := by
   simp only [interpretOpCTree, _root_.CTree.CTree.choose_def,
     _root_.CTree.CTree.tau_def, _root_.CTree.bind_tau]
@@ -36,7 +36,7 @@ theorem freeze_poison_pointer_allows (p : Pointer) (memory : MemoryState) :
 theorem freeze_pointer_monotone (source target : LLVM.Ptr)
     (h : source ⊒ target) (memory : MemoryState) :
     Sim (fun target source => OperationResult.isRefinedBy source target)
-      (interpretOpCTree (E := ErrorE ⊕ₑ UBE) .freeze () #[]
+      (interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) .freeze () #[]
         #[.addr target] #[] memory)
       (interpretOpCTree .freeze () #[] #[.addr source] #[] memory) := by
   cases source with

@@ -71,9 +71,20 @@ instance riscv_cf_monotone (op : Riscv_Cf) : InterpretOp'Monotone (.riscv_cf op)
         · rcf_close h hMem
       · rcf_close h hMem
 
-/-- A `riscv_cf` opcode runs its `Interp` semantics in CTrees. -/
-instance (op : Riscv_Cf) [ResultsConform (.riscv_cf op)] : InterpretCTreeMonotone (.riscv_cf op) :=
-  ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+/-- A `riscv_cf` opcode other than `riscv_cf.call` runs its `Interp` semantics in CTrees. A call
+triggers a `CallE` effect on its arguments, so refined arguments make a different call. -/
+instance [ResultsConform (.riscv_cf .func)] : InterpretCTreeMonotone (.riscv_cf .func) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .branch)] : InterpretCTreeMonotone (.riscv_cf .branch) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .beqz)] : InterpretCTreeMonotone (.riscv_cf .beqz) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .bnez)] : InterpretCTreeMonotone (.riscv_cf .bnez) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .beq)] : InterpretCTreeMonotone (.riscv_cf .beq) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .bne)] : InterpretCTreeMonotone (.riscv_cf .bne) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .blt)] : InterpretCTreeMonotone (.riscv_cf .blt) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .bge)] : InterpretCTreeMonotone (.riscv_cf .bge) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .bltu)] : InterpretCTreeMonotone (.riscv_cf .bltu) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .bgeu)] : InterpretCTreeMonotone (.riscv_cf .bgeu) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .unreachable)] : InterpretCTreeMonotone (.riscv_cf .unreachable) := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
+instance [ResultsConform (.riscv_cf .«return»)] : InterpretCTreeMonotone (.riscv_cf .«return») := ⟨.of_lift fun _ _ _ _ _ _ => rfl⟩
 
 end Veir
 

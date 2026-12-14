@@ -106,28 +106,17 @@ theorem toNat_clz_setWidth_add_one {a : BitVec w} (h : w ≤ o) :
     simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt a_lt,
       Nat.mod_eq_of_lt (Nat.lt_trans a_lt (Nat.pow_lt_pow_succ (by decide)))]
     omega
-/-- Zero-extending a nonzero bitvector keeps it nonzero. -/
-theorem setWidth_ne_zero_of_le {a : BitVec w} (h : w ≤ o) (ha : a ≠ 0#w) :
-    a.setWidth o ≠ 0#o :=
-  fun hz => ha (setWidth_inj h (by rw [hz, setWidth_zero]))
 
 /-- Zero-extending by `o - w` bits adds `o - w` leading zeros. -/
 theorem toNat_clz_setWidth {o w : Nat} (a : BitVec w) (h : w ≤ o) :
     (a.setWidth o).clz.toNat = a.clz.toNat + (o - w) := by
-  induction o
-  case zero =>
-    have : w = 0 := by grind
-    simp only [BitVec.clz, Nat.zero_le, Nat.sub_eq_zero_of_le, BitVec.clzAuxRec, Std.le_refl,
-      BitVec.getLsbD_of_ge, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat, Nat.pow_zero,
-      Nat.mod_succ, this, Nat.add_zero]
-  case succ o' ih =>
-    rcases Nat.lt_or_eq_of_le h
-    case inl h' =>
-      have w_le_o : w ≤ o' := by apply Nat.le_of_lt_add_one h'
-      rw [toNat_clz_setWidth_add_one w_le_o, ih w_le_o, Nat.add_assoc, Nat.sub_add_comm w_le_o]
-    case inr h' =>
-      subst h'
-      simp only [BitVec.setWidth_eq, Nat.sub_self, Nat.add_zero]
+  by_cases ha : a = 0#w
+  · subst ha
+    simp [toNat_clz]
+    omega
+  · have := (Nat.log2_lt (by simpa [toNat_eq] using ha)).2 a.isLt
+    simp [toNat_clz, ha, setWidth_ne_zero_of_le h ha, toNat_setWidth_of_le h]
+    omega
 
 /-- Zero-extending a nonzero bitvector does not change its trailing zeros. -/
 theorem toNat_ctz_setWidth_of_ne_zero {a : BitVec w} (h : w ≤ o) (ha : a ≠ 0#w) :
@@ -152,12 +141,5 @@ theorem toNat_ctz_setWidth_of_ne_zero {a : BitVec w} (h : w ≤ o) (ha : a ≠ 0
     have := BitVec.getLsbD_false_of_lt_ctz hlt
     rw [← hb] at this
     simp_all
-  by_cases ha : a = 0#w
-  · subst ha
-    simp [toNat_clz]
-    omega
-  · have := (Nat.log2_lt (by simpa [toNat_eq] using ha)).2 a.isLt
-    simp [toNat_clz, ha, setWidth_ne_zero_of_le h ha, toNat_setWidth_of_le h]
-    omega
 
 end BitVec

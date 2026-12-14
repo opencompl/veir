@@ -39,7 +39,7 @@ private theorem riscvLoadCTree_ok_reg {imm12 : BitVec 12} {operands : Array Runt
     {mem : MemoryState} {bytes : Nat} {ext : LoadExtension} {vals : Array RuntimeValue}
     {mem' : MemoryState} {act : Option ControlFlowAction}
     (h : CTree.MayReturn
-      (riscvLoadCTree (E := ErrorE ⊕ₑ UBE) imm12 operands mem bytes ext)
+      (riscvLoadCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) imm12 operands mem bytes ext)
       (vals, mem', act)) :
     ∃ r, vals = #[.reg r] := by
   simp only [riscvLoadCTree] at h

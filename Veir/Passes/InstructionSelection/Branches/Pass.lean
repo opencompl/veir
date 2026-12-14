@@ -46,7 +46,7 @@ theorem regOf_ok {ip : InsertPoint} {ctx ctx' : WfIRContext OpCode} {regs regs' 
       | some value => WfRewriter.createOp! ctx Builtin.unrealized_conversion_cast
           #[RegisterType.mk] #[value] #[] #[] default (some ip) = some (ctx', newOp)
       | none => WfRewriter.createOp! ctx Rv64.get_register
-          #[(RegisterType.mk (some 0) : TypeAttr)] #[] #[] #[] () (some ip) = some (ctx', newOp) := by
+          #[(RegisterType.mk .int (some 0) : TypeAttr)] #[] #[] #[] () (some ip) = some (ctx', newOp) := by
   rcases source with _ | value
   · simp only [regOf] at h
     split at h
@@ -72,7 +72,7 @@ def RegOpIs (ctx : IRContext OpCode) (newOp : OperationPtr) : Option ValuePtr �
       newOp.getResultTypes! ctx = #[(RegisterType.mk : TypeAttr)] ∧
       newOp.getOperands! ctx = #[value]
   | none => newOp.getOpType! ctx = .rv64 .get_register ∧
-      newOp.getResultTypes! ctx = #[(RegisterType.mk (some 0) : TypeAttr)] ∧
+      newOp.getResultTypes! ctx = #[(RegisterType.mk .int (some 0) : TypeAttr)] ∧
       newOp.getOperands! ctx = #[]
 
 /-- An operation that stays the same keeps putting its source into a register. -/

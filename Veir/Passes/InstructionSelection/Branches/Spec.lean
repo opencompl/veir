@@ -139,7 +139,7 @@ structure BranchLowering (ctx ctx' : WfIRContext OpCode) where
   regOpX0 {op : OperationPtr} {i : Nat} : op.InBounds ctx.raw →
     op.IsGmirBranch ctx.raw → (regOperands ctx.raw op (compare op))[i]? = some none →
     (regOp op i).getOpType! ctx'.raw = .rv64 .get_register ∧
-    (regOp op i).getResultTypes! ctx'.raw = #[(RegisterType.mk (some 0) : TypeAttr)] ∧
+    (regOp op i).getResultTypes! ctx'.raw = #[(RegisterType.mk .int (some 0) : TypeAttr)] ∧
     (regOp op i).getOperands! ctx'.raw = #[]
   regOpInj {op : OperationPtr} {i j : Nat} : op.InBounds ctx.raw →
     op.IsGmirBranch ctx.raw → i < (regOperands ctx.raw op (compare op)).length →

@@ -43,7 +43,7 @@ theorem interpretCTree_eq_bang {ctx : WfIRContext OpCode} (op : OperationPtr)
 simulation proved after projecting it away. This is derived from graph simulation
 and composition, rather than inversion of the abstract simulation relation. -/
 theorem sim_of_projected_target {α β γ : Type} (project : α → β)
-    (target : Tree α) (source : Tree γ) (relation : β → γ → Prop)
+    (target : FunctionTree α) (source : FunctionTree γ) (relation : β → γ → Prop)
     (simulation : _root_.CTree.Sim relation (target >>= fun value => pure (project value)) source) :
     _root_.CTree.Sim (fun target source => relation (project target) source) target source := by
   have graph := _root_.CTree.Sim.bind target target Pure.pure (fun value => pure (project value))
@@ -58,14 +58,14 @@ theorem sim_of_projected_target {α β γ : Type} (project : α → β)
     (fun _ _ _ equal related => equal ▸ related)
 
 /-- Observe an optional projection, reporting interpreter failure if absent. -/
-def projectToTree {α β : Type} (project : α → Option β) (value : α) : Tree β :=
+def projectToTree {α β : Type} (project : α → Option β) (value : α) : FunctionTree β :=
   (project value).elim fail Pure.pure
 
 /-- Projecting away execution metadata may itself fail. On related successful
 returns, composition recovers both a successful projection witness and the
 original return relation. This is useful for replacement-pointer lookup. -/
 theorem sim_of_partial_projected_target {α β γ : Type} (project : α → Option β)
-    (target : Tree α) (source : Tree γ) (relation : β → γ → Prop)
+    (target : FunctionTree α) (source : FunctionTree γ) (relation : β → γ → Prop)
     (simulation : _root_.CTree.Sim relation
       (target >>= projectToTree project) source) :
     _root_.CTree.Sim (fun target source => ∃ result,
@@ -95,7 +95,7 @@ theorem sim_of_partial_projected_target {α β γ : Type} (project : α → Opti
 final result. This permits retaining its final resolver before observing values. -/
 theorem interpretCreatedOps_bind {α β : Type} (ctx : IRContext OpCode)
     (ops : List OperationPtr) (resolve : ValueResolver) (memory : MemoryState)
-    (next : ValueResolver → MemoryState → Tree α) (after : α → Tree β) :
+    (next : ValueResolver → MemoryState → FunctionTree α) (after : α → FunctionTree β) :
     (interpretCreatedOps ctx ops resolve memory next >>= after) =
       interpretCreatedOps ctx ops resolve memory (fun r m => next r m >>= after) := by
   induction ops generalizing resolve memory with
@@ -112,12 +112,12 @@ theorem interpretCreatedOps_bind {α β : Type} (ctx : IRContext OpCode)
 
 /-- The actual raw created list with its final SSA resolver and memory retained. -/
 def interpretCreatedOpsFinal (ctx : IRContext OpCode) (ops : List OperationPtr)
-    (resolve : ValueResolver) (memory : MemoryState) : Tree (ValueResolver × MemoryState) :=
+    (resolve : ValueResolver) (memory : MemoryState) : FunctionTree (ValueResolver × MemoryState) :=
   interpretCreatedOps ctx ops resolve memory (fun r m => pure (r, m))
 
 theorem interpretCreatedOpsFinal_bind {α : Type} (ctx : IRContext OpCode)
     (ops : List OperationPtr) (resolve : ValueResolver) (memory : MemoryState)
-    (next : ValueResolver → MemoryState → Tree α) :
+    (next : ValueResolver → MemoryState → FunctionTree α) :
     (interpretCreatedOpsFinal ctx ops resolve memory >>= fun (r, m) => next r m) =
       interpretCreatedOps ctx ops resolve memory next := by
   unfold interpretCreatedOpsFinal
@@ -131,7 +131,7 @@ retaining the final resolver of the actual raw created-operation list. -/
 theorem sim_createdOpsFinal_of_replacements
     {γ : Type} (ctx : IRContext OpCode) (ops : List OperationPtr)
     (resolve : ValueResolver) (memory : MemoryState) (replacements : Array ValuePtr)
-    (source : Tree γ)
+    (source : FunctionTree γ)
     (relation : (Array RuntimeValue × MemoryState × Option ControlFlowAction) → γ → Prop)
     (localSimulation : _root_.CTree.Sim relation
       (interpretCreatedOps ctx ops resolve memory (fun r m =>
@@ -273,8 +273,8 @@ theorem sim_checked_createdOps_of_local
 
 /-- A finite pure/error prefix may use different continuations when they agree
 on every successful outcome that prefix can actually produce. -/
-theorem bind_eq_on_outcomes {α β : Type} {tree : Tree α} (shape : PureOrErr tree)
-    (left right : α → Tree β)
+theorem bind_eq_on_outcomes {α β : Type} {tree : FunctionTree α} (shape : PureOrErr tree)
+    (left right : α → FunctionTree β)
     (same : ∀ value, PureOrErr.CanInterpretTo tree (.ok value) → left value = right value) :
     (tree >>= left) = (tree >>= right) := by
   induction shape with
@@ -500,7 +500,7 @@ theorem sim_runOpWith_scoped
     {targetValues : Array RuntimeValue}
     (targetGet : targetState.variables.getOperandValues targetOp = some targetValues)
     (targetRaw sourceRaw : Array RuntimeValue → MemoryState →
-      Tree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
+      FunctionTree (Array RuntimeValue × MemoryState × Option ControlFlowAction))
     (primitive : ∀ sourceValues,
       sourceState.variables.getOperandValues sourceOp = some sourceValues →
       RuntimeValue.arrayIsRefinedBy sourceValues targetValues →
@@ -694,7 +694,7 @@ theorem sim_commitRoot_scoped
     _root_.CTree.Sim
       (fun target source => ScopedStateRefines mapping sourcePoint targetPoint
         sourcePointIn targetPointIn source.1 target ∧ source.2 = none)
-      (pure targetState : Tree (InterpreterState targetCtx))
+      (pure targetState : FunctionTree (InterpreterState targetCtx))
       (Veir.CTree.commitOpResults root sourceState rootIn sourceResult) := by
   cases sourceSet : sourceState.variables.setResultValues? root sourceResult.1 rootIn with
   | none =>
@@ -786,7 +786,7 @@ theorem sim_checked_createdOps_rootCore
   have committed := _root_.CTree.Sim.bind
     (RR' := fun target source => ScopedStateRefines mapping sourcePoint targetPoint
       sourcePointIn targetPointIn source.1 target ∧ source.2 = none) _ _
-    (fun final => (pure final : Tree (InterpreterState targetCtx)))
+    (fun final => (pure final : FunctionTree (InterpreterState targetCtx)))
     (Veir.CTree.commitOpResults root sourceState rootIn) enriched
     (fun target source related => ?_)
   · change _root_.CTree.Sim _
@@ -850,12 +850,12 @@ theorem sim_cfgDeletedRoot
     (nextEq : root.getNextOp! sourceCtx.raw = some next)
     (nonterm : (root.getOpType! sourceCtx.raw).isTerminator = false)
     (sourceState : InterpreterState sourceCtx) (targetState : InterpreterState targetCtx)
-    (targetStep : InterpreterState targetCtx → Tree α)
+    (targetStep : InterpreterState targetCtx → FunctionTree α)
     (relation : α → (Veir.CTree.interpretCFG.StateLocation sourceCtx × InterpreterState sourceCtx ⊕
       InterpreterState sourceCtx × Array RuntimeValue) → Prop)
     (related : InterpreterState targetCtx → InterpreterState sourceCtx → Prop)
     (deleted : _root_.CTree.Sim (fun target source => related target source.1)
-      (pure targetState : Tree (InterpreterState targetCtx))
+      (pure targetState : FunctionTree (InterpreterState targetCtx))
       (Veir.CTree.interpretOpCore root sourceState rootIn))
     (successorStep : ∀ target (source : InterpreterState sourceCtx × Option ControlFlowAction), related target source.1 →
       _root_.CTree.Sim relation (targetStep target)
@@ -1093,7 +1093,7 @@ theorem ScopedStepFrame.of_straightLine
 
 /-- Finite primitive simulations can retain successful outcome witnesses for
 both concrete trees, allowing historical SSA invariants to be updated. -/
-theorem sim_with_outcomes {α β : Type} {target : Tree α} {source : Tree β}
+theorem sim_with_outcomes {α β : Type} {target : FunctionTree α} {source : FunctionTree β}
     (targetShape : PureOrErr target) (sourceShape : PureOrErr source)
     (relation : α → β → Prop) (simulation : _root_.CTree.Sim relation target source) :
     _root_.CTree.Sim (fun t s => relation t s ∧
