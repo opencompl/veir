@@ -103,6 +103,7 @@ private def s16 : LLT := .scalar 16
 private def s32 : LLT := .scalar 32
 private def s64 : LLT := .scalar 64
 private def p0 : LLT := .pointer 0
+private def f64 : LLT := .float .f64
 
 public section
 
@@ -280,6 +281,9 @@ def riscv64LegalizerInfo : LegalizerInfo where
       -- LLVM's custom `i64` rule only decides on the constant pool, which we don't need.
       .legalFor [s64, p0],
       .minScalar (.type 0) 64,
+    ]
+    | .g_fconstant => [
+      .legalFor [f64],
     ]
     | .g_poison => [
       .legalFor [s64, p0],
