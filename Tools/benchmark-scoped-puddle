@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Run Tools/benchmark-scoped-puddle [--opaque] to compare identical matcher claims.
+
+Lean's #time measures the entire declaration, including kernel checking with
+Elab.async disabled. Importing the modules and executing the matcher are excluded.
+"""
+
+import argparse
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+PRELUDE = """import Veir.PatternRewriter.Puddle.Scoped
+open Veir.Puddle.Scoped
+set_option Elab.async false
+
+def below (limit : Expr Γ Nat) : Matcher Γ Nat := .read limit
+
+@[puddle] theorem below_matches (limit : Expr Γ Nat) (env : Γ) (x : Nat) :
+    (below limit).Matches env x ↔ x < limit.eval env := by
+  simp only [below, puddle]
+
+attribute [local irreducible] below
+"""
+
+
+def benchmark(n, opaque):
+    action = "below" if opaque else "Matcher.read"
+    reads = "\n".join(f"  let x{i} ← {action} x{i-1}" for i in range(1, n))
+    bounds = "".join(f"∀ x{i}, x{i} < x{i-1} → " for i in range(1, n))
+    query = f"(∀ y ∈ chain{n}, P y) ↔ ∀ x0, x0 < 256 → {bounds}P x{n-1}"
+    return f"""
+#eval IO.println "{n} reads: definition, direct proof, staged proof"
+#time def chain{n} : Matcher Unit Nat := puddle_do
+  let x0 ← below (.lit 256)
+{reads}
+  return x{n-1}
+
+#time theorem direct{n} (P : Nat → Prop) : {query} := by
+  simp only [chain{n}, Matcher.mem_iff, Matcher.letIn]
+  simp only [puddle]
+
+#time theorem staged{n} (P : Nat → Prop) : {query} := by
+  rw [Matcher.forall_mem]
+  dsimp only [chain{n}, Matcher.letIn, Matcher.Forall]
+  simp only [puddle]
+  dsimp only [Matcher.forallStep, Expr.eval]
+  rfl
+"""
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--opaque", action="store_true", help="use a helper for every read")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent.parent
+    subprocess.run(["lake", "build", "Veir.PatternRewriter.Puddle.Scoped"], cwd=root, check=True)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "ScopedBench.lean"
+        path.write_text(PRELUDE + "".join(benchmark(n, args.opaque) for n in [16, 32, 64]))
+        subprocess.run(["lake", "env", "lean", str(path)], cwd=root, check=True)

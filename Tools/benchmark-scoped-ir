@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Compare production Puddle and scoped proofs, or pass --runtime for native rewrites.
+
+Use the original proofs from the source files. SameRules.lean uses ordinary
+simpPuddleValid on precisely the same lowered patterns as the scoped proofs.
+#time includes kernel checking and excludes imports. Report helper costs separately.
+"""
+from pathlib import Path
+import argparse
+import re
+import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run(*command):
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def proofs(tmp, addi_only):
+    source = (ROOT / "Veir/Passes/RISCVCombines/Proofs.lean").read_text()
+    prod = source[: source.index("/-! ## Identities")].replace(
+        "namespace Veir.RISCV.CTreeProofs",
+        "set_option Elab.async false\nnamespace Veir.RISCV.CTreeProofs",
+    )
+    names = ["add_li_to_addi_valid", "add_li_to_addi_commuted_valid"]
+    if not addi_only:
+        names.extend(["right_identity_zero_add_valid", "packh_low_bytes_valid", "packh_high_bytes_valid"])
+    for name in names:
+        theorem = source[source.index("theorem " + name):].split("\n\n", 1)[0]
+        prod += f'#eval IO.println "{name}"\n#time {theorem}\n'
+    source = (ROOT / "UnitTest/ScopedPuddleIR.lean").read_text()
+    scoped = source.replace("open Veir Veir.Puddle", "set_option Elab.async false\nopen Veir Veir.Puddle")
+    names = "matchZero_models|matchLbu_models|addZero_preserves|addZero_valid|pack_valid|high_valid|commute_valid"
+    scoped, count = re.subn(
+        rf"(?m)^((?:@\[puddle\] )?theorem ({names}) )",
+        r'#eval IO.println "\2"\n#time \1',
+        scoped,
+    )
+    assert count == len(names.split("|")), "update the benchmark to match the current proof names"
+    (tmp / "Production.lean").write_text(prod)
+    (tmp / "Scoped.lean").write_text(scoped)
+    program = (ROOT / "UnitTest/ScopedPuddleProgram.lean").read_text()
+    program = program.replace("open Veir Veir.Puddle", "set_option Elab.async false\nopen Veir Veir.Puddle")
+    program, count = re.subn(
+        r"(?m)^((?:@\[puddle, puddle_match\] )?theorem (matchLi_models|foldAdd_valid) )",
+        r'#eval IO.println "\2"\n#time \1',
+        program,
+    )
+    assert count == 2
+    # Stop before the runtime fixtures. Use fresh processes for both versions so
+    # the second proof cannot reuse the first one's elaborator/kernel caches.
+    program = program[:program.index("def sample")]
+    (tmp / "Program.lean").write_text(program)
+    if addi_only:
+        original = program[:program.index("  refine Rule.valid _ ?_")] + """  cases commuted <;> refine Rule.valid _ ?_
+  all_goals
+    dsimp only [Rule.Preserves, foldAdd, Match.letIn, Match.Models, Ref.eval]
+    simp only [puddle]
+    simp [puddle, riscv_combine, fits, RISCVImmediateProperties.immField]
+  all_goals veir_bv_decide
+"""
+        (tmp / "OriginalProgram.lean").write_text(original)
+        return [tmp / "Production.lean", tmp / "OriginalProgram.lean", tmp / "Program.lean"]
+    return [tmp / "Production.lean", ROOT / "Tools/BenchScoped/SameRules.lean",
+            tmp / "Scoped.lean", tmp / "Program.lean"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--runtime", action="store_true")
+    mode.add_argument("--addi", action="store_true",
+                      help="compare production, original scoped, and staged scoped addi proofs")
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    if args.runtime:
+        with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as lakefile:
+            lakefile.write((ROOT / "lakefile.toml").read_text())
+            lakefile.write("""
+[[lean_lib]]
+name = "BenchScoped.Baseline"
+srcDir = "Tools"
+
+[[lean_exe]]
+name = "bench-scoped"
+root = "BenchScoped"
+srcDir = "Tools"
+""")
+            lakefile.flush()
+            run("lake", "-f", lakefile.name, "build", "bench-scoped")
+        for _ in range(args.runs):
+            run(".lake/build/bin/bench-scoped")
+    else:
+        run("lake", "build", "Veir.Passes.RISCVCombines.Combine", "UnitTest.ScopedPuddleIR",
+            "UnitTest.ScopedPuddleProgram")
+        with TemporaryDirectory() as tmp:
+            files = proofs(Path(tmp), args.addi)
+            for i in range(args.runs):
+                for file in files:
+                    print(file.name, flush=True)
+                    run("lake", "env", "lean", str(file))
+                if args.addi:
+                    files = files[1:] + files[:1]
+                else:
+                    files.reverse()
+
+
+if __name__ == "__main__":
+    main()

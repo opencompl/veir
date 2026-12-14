@@ -6,3 +6,4 @@ public import Veir.PatternRewriter.Puddle.Execution
 public import Veir.PatternRewriter.Puddle.CTreeValidity
 public import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 public import Veir.PatternRewriter.Puddle.CTreeVerificationPreservation
+public import Veir.PatternRewriter.Puddle.ScopedProgramValidity
