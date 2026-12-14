@@ -13,8 +13,6 @@ import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.RISCV.Properties
-import all Veir.Passes.Legalization.RISCV64LegalizerInfo
-import all Veir.Passes.Legalization.LegalizerInfo
 import all Veir.Verifier
 import all Veir.Dialects.RISCV.Interpreter
 import all Veir.Data.GMIR_RISCV.Basic
