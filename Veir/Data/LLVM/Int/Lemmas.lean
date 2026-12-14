@@ -144,5 +144,12 @@ theorem poison_zext {w₁ w₂ : Nat} {nneg : Bool} (h : w₁ < w₂) :
     zext (poison : Int w₁) w₂ nneg h = poison := by
   simp only [zext, Id.run]
 
+/- # abs -/
+
+/-- `is_int_min_poison` only adds poison to `abs`. -/
+theorem abs_isRefinedBy_abs_false {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
+    x.abs b ⊒ x.abs false := by
+  cases x <;> cases b <;> simp [Data.LLVM.Int.abs, Id.run, Data.LLVM.Int.isRefinedBy_refl, pure]
+  all_goals split <;> simp [Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
 
 end Int

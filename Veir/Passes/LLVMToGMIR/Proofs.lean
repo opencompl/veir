@@ -18,6 +18,7 @@ import all Veir.Passes.CastsReconciliation.Reconciliation
 import all Veir.Verifier
 import all Init.Data.ByteArray.Extra
 import all Veir.Verifier.Lemmas
+import Veir.Data.LLVM.Int.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
 open Veir.Data.GMIR
@@ -29,21 +30,13 @@ A `Puddle.CTree.Pattern.Valid` theorem for each Puddle pattern of `llvm-to-gmir`
 pattern the pass compiles. The other steps of the pass (switches, branches, overflow intrinsics,
 aggregates, GEP indices) are not Puddle patterns and are not covered here.
 
-As for the RISC-V combines, most proofs are one call to a single tactic, `proveToGMIRValid`:
+Most proofs are one call to a single tactic, `proveToGMIRValid`:
 1. the pattern unfolds by `simp only [llvm_to_gmir_pattern]`,
 2. `simpPuddleValid` discharges the structural obligations,
 3. `simp [puddle, llvm_to_gmir]` unfolds the semantics, and turns the matched types and values
    into integers and pointers at symbolic widths,
 4. `grind` splits the width checks of the interpreters and closes the goal with the local lemmas.
 
-The values are not registers of a fixed width, so the last step cannot bit-blast: where the two
-interpreters differ, a local lemma relates them at every width (`llvm_to_gmir`, `grind`).
-
-`llvm.icmp` and the bit counts also use the verification of the matched operation
-(`IsFromVerifiedOp`), which fixes their result type. `llvm.intr.scmp`, `llvm.intr.ucmp` and
-`llvm.mlir.undef` have no semantics in the interpreter, so their translations are valid vacuously.
-
-The patterns without a proof are at the end of the file, each with the reason.
 -/
 
 namespace Veir.LLVMToGMIR.CTreeProofs
@@ -88,31 +81,8 @@ macro "proveToGMIRValid" : tactic => `(tactic| (
 
 /-! ## Normalization -/
 
-/-- A type with an `LLT` is an integer or a pointer type. -/
-@[llvm_to_gmir]
-theorem forall_LLT_isSome_iff (P : TypeAttr → Prop) :
-    (∀ t, (LLT.ofType? t).isSome = true → P t) ↔
-      (∀ i : IntegerType, P (.of IntegerType i)) ∧
-        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) := by
-  constructor
-  · intro h
-    exact ⟨fun i => h _ rfl, fun p => h _ rfl⟩
-  · rintro ⟨hi, hp⟩ ⟨t, ht⟩ h
-    cases t <;> simp [LLT.ofType?] at h
-    · exact hi _
-    · exact hp _
-
-/-- Integers of the same width refine each other as their values do. -/
-@[llvm_to_gmir, grind =]
-theorem int_isRefinedBy_int {w : Nat} (a b : Data.LLVM.Int w) :
-    RuntimeValue.int w a ⊒ RuntimeValue.int w b ↔ a ⊒ b := by
-  simp [RuntimeValue.isRefinedBy]
-
-/-- `int_isRefinedBy_int`, for the results of an operation. -/
-@[llvm_to_gmir, grind =]
-theorem int_singleton_isRefinedBy {w : Nat} (a b : Data.LLVM.Int w) :
-    (#[RuntimeValue.int w a] : Array RuntimeValue) ⊒ #[RuntimeValue.int w b] ↔ a ⊒ b := by
-  simp [RuntimeValue.isRefinedBy]
+attribute [local llvm_to_gmir] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
+attribute [local grind =] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
 
 /-! ## Facts from the verifier
 
@@ -244,123 +214,15 @@ theorem ctpop_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
 
 /-! ## Local lemmas
 
-Where the gMIR interpreter does not run the `Data.LLVM.Int` operation of the LLVM one. The shift
-lemmas are stated with the cast by which the LLVM interpreter brings the amount to the width of
-the shifted value. -/
+Where the gMIR interpreter does not run the `Data.LLVM.Int` operation of the LLVM one, a lemma of
+`Veir.Data.GMIR` or `Veir.Data.LLVM.Int` relates the two at every width. -/
 
-/-- `llvm.select` on an `i1` condition is `g_select`. -/
-@[llvm_to_gmir, grind .]
-theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
-    c.select x y ⊒ Data.GMIR.selectNonzero c x y := by
-  rw [Data.GMIR.selectNonzero_one]
-  exact Data.LLVM.Int.isRefinedBy_refl _
-
-/-- A same-width shift amount: gMIR's `shiftAmount` keeps it in range and makes it all ones out of
-range, which every shift then treats as the out-of-range amount it was. -/
-private theorem shiftAmount_val {w : Nat} (y : BitVec w) :
-    shiftAmount w (.val y) = if y.toNat < w then .val y else .val (BitVec.allOnes w) := by
-  simp only [shiftAmount]
-  split <;> simp [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem allOnes_ge {w : Nat} : BitVec.ofNat w w ≤ BitVec.allOnes w := by
-  have := Nat.lt_two_pow_self (n := w)
-  simp [BitVec.le_def, BitVec.toNat_allOnes, Nat.mod_eq_of_lt this]
-  omega
-
-private theorem ge_of_not_lt {w : Nat} {y : BitVec w} (h : ¬ y.toNat < w) : BitVec.ofNat w w ≤ y := by
-  have := Nat.lt_two_pow_self (n := w)
-  simp [BitVec.le_def, Nat.mod_eq_of_lt this]
-  omega
-
-/-- Closes the shift lemmas, by cases on whether the amount `y` is in range. -/
-local macro "shift_tac" x:ident y:ident w:ident "[" op:Lean.Parser.Tactic.simpLemma "]" : tactic => `(tactic| (
-  cases $x:ident with
-  | poison => cases $y:ident <;> simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
-  | val $x:ident =>
-    cases $y:ident with
-    | poison => simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
-    | val $y:ident =>
-      rw [shiftAmount_val]
-      by_cases h : ($y).toNat < $w
-      · simp only [h, ite_true]
-        exact Data.LLVM.Int.isRefinedBy_refl _
-      · simp [h, $op, Id.run, ge_of_not_lt h, allOnes_ge, Data.LLVM.Int.poison_isRefinedBy]))
-
-@[llvm_to_gmir, grind .]
-theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
-    (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
-  subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.shl]
-
-@[llvm_to_gmir, grind .]
-theorem lshr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
-    (e : Bool) : x.lshr (y.cast h) e ⊒ x.lshr (shiftAmount w y) e := by
-  subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.lshr]
-
-@[llvm_to_gmir, grind .]
-theorem ashr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
-    (e : Bool) : x.ashr (y.cast h) e ⊒ x.ashr (shiftAmount w y) e := by
-  subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.ashr]
-
-@[llvm_to_gmir, grind .]
-theorem sshlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
-    x.sshlSat (y.cast h) ⊒ x.sshlSat (shiftAmount w y) := by
-  subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.sshlSat]
-
-@[llvm_to_gmir, grind .]
-theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
-    x.ushlSat (y.cast h) ⊒ x.ushlSat (shiftAmount w y) := by
-  subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.ushlSat]
-
-/-- `g_abs` is `llvm.intr.abs` without `is_int_min_poison`, which only adds poison. -/
-@[llvm_to_gmir, grind .]
-theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
-    x.abs b ⊒ x.abs false := by
-  cases x <;> cases b <;> simp [Data.LLVM.Int.abs, Id.run, Data.LLVM.Int.isRefinedBy_refl, pure]
-  all_goals split <;> simp [Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
-
-/-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
-@[llvm_to_gmir, grind .]
-theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
-    a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
-  cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
-  rename_i a b c
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
-  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
-      Nat.mod_mod]
-    exact Data.LLVM.Int.isRefinedBy_refl _
-
-@[llvm_to_gmir, grind .]
-theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
-    a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
-  cases a <;> cases b <;> cases c <;>
-    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
-  rename_i a b c
-  rcases Nat.eq_zero_or_pos w with rfl | hw
-  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
-  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
-      Nat.mod_mod]
-    exact Data.LLVM.Int.isRefinedBy_refl _
-
-/-- A count is refined by itself resized to the width it has. -/
-@[llvm_to_gmir, grind .]
-theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
-  have : resizeCount w c = c := by
-    simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    split <;> rfl
-  rw [this]
-  exact Data.LLVM.Int.isRefinedBy_refl _
+attribute [local llvm_to_gmir] select_selectNonzero shl_shiftAmount lshr_shiftAmount
+  ashr_shiftAmount sshlSat_shiftAmount ushlSat_shiftAmount fshl_funnelShiftAmount
+  fshr_funnelShiftAmount isRefinedBy_resizeCount Data.LLVM.Int.abs_isRefinedBy_abs_false
+attribute [local grind .] select_selectNonzero shl_shiftAmount lshr_shiftAmount
+  ashr_shiftAmount sshlSat_shiftAmount ushlSat_shiftAmount fshl_funnelShiftAmount
+  fshr_funnelShiftAmount isRefinedBy_resizeCount Data.LLVM.Int.abs_isRefinedBy_abs_false
 
 /-! ## Integers and pointers -/
 
@@ -882,11 +744,6 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
      (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
   sorry
 
-/-- A bind succeeds iff both of its steps do. -/
-private theorem interp_bind_eq_ok_iff {α β : Type} (x : Interp α) (f : α → Interp β) (b : β) :
-    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
-  cases x <;> simp [Interp.bind_def]
-
 /-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
 simulates the source when the continuation simulates each successful outcome. -/
 theorem sim_match_eq {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
@@ -931,11 +788,11 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
           simp only [ht]
           refine sim_match_eq _ _ _ ?_
           intro v hv
-          simp only [interp_bind_eq_ok_iff, Interp.ok.injEq] at hv
+          simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
           obtain ⟨_, _, w, hw, rfl⟩ := hv
           by_cases hp : p = .null
           · simp [hp] at hw
-          · simp only [hp, ite_false, interp_bind_eq_ok_iff, Interp.pure_eq, Interp.ok.injEq] at hw
+          · simp only [hp, ite_false, Interp.bind_eq_ok_iff, Interp.pure_eq, Interp.ok.injEq] at hw
             obtain ⟨b, _, rfl⟩ := hw
             simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
               ControlFlowAction.optionIsRefinedBy]
@@ -950,7 +807,7 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
             LawfulMonad.bind_assoc, Interp.pure_eq, Interp.bind_ok]
           refine sim_match_eq _ _ _ ?_
           intro v hv
-          simp only [interp_bind_eq_ok_iff, Interp.ok.injEq] at hv
+          simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
           obtain ⟨_, _, val, _, rfl⟩ := hv
           simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
             ControlFlowAction.optionIsRefinedBy]

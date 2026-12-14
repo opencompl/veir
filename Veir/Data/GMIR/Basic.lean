@@ -145,6 +145,109 @@ widths of 8, 16, 32 and 64 bits.
 def brev8 {w : Nat} (x : Data.LLVM.Int w) : Data.LLVM.Int w :=
   if w = 8 then Data.LLVM.Int.bitreverse x else Data.LLVM.Int.bitreverse (Data.LLVM.Int.bswap x)
 
+/-! ## Refinement of the LLVM operations
+
+Where gMIR does not run the `Data.LLVM.Int` operation that LLVM does. The shift lemmas are stated
+with the cast by which LLVM brings the amount to the width of the shifted value. -/
+
+/-- `llvm.select` on an `i1` condition is `g_select`. -/
+theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
+    c.select x y ⊒ Data.GMIR.selectNonzero c x y := by
+  rw [Data.GMIR.selectNonzero_one]
+  exact Data.LLVM.Int.isRefinedBy_refl _
+
+/-- A same-width shift amount: gMIR's `shiftAmount` keeps it in range and makes it all ones out of
+range, which every shift then treats as the out-of-range amount it was. -/
+private theorem shiftAmount_val {w : Nat} (y : BitVec w) :
+    shiftAmount w (.val y) = if y.toNat < w then .val y else .val (BitVec.allOnes w) := by
+  simp only [shiftAmount]
+  split <;> simp [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
+private theorem allOnes_ge {w : Nat} : BitVec.ofNat w w ≤ BitVec.allOnes w := by
+  have := Nat.lt_two_pow_self (n := w)
+  simp [BitVec.le_def, BitVec.toNat_allOnes, Nat.mod_eq_of_lt this]
+  omega
+
+private theorem ge_of_not_lt {w : Nat} {y : BitVec w} (h : ¬ y.toNat < w) : BitVec.ofNat w w ≤ y := by
+  have := Nat.lt_two_pow_self (n := w)
+  simp [BitVec.le_def, Nat.mod_eq_of_lt this]
+  omega
+
+/-- Closes the shift lemmas, by cases on whether the amount `y` is in range. -/
+local macro "shift_tac" x:ident y:ident w:ident "[" op:Lean.Parser.Tactic.simpLemma "]" : tactic => `(tactic| (
+  cases $x:ident with
+  | poison => cases $y:ident <;> simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+  | val $x:ident =>
+    cases $y:ident with
+    | poison => simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
+    | val $y:ident =>
+      rw [shiftAmount_val]
+      by_cases h : ($y).toNat < $w
+      · simp only [h, ite_true]
+        exact Data.LLVM.Int.isRefinedBy_refl _
+      · simp [h, $op, Id.run, ge_of_not_lt h, allOnes_ge, Data.LLVM.Int.poison_isRefinedBy]))
+
+theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.shl]
+
+theorem lshr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (e : Bool) : x.lshr (y.cast h) e ⊒ x.lshr (shiftAmount w y) e := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.lshr]
+
+theorem ashr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (e : Bool) : x.ashr (y.cast h) e ⊒ x.ashr (shiftAmount w y) e := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.ashr]
+
+theorem sshlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
+    x.sshlSat (y.cast h) ⊒ x.sshlSat (shiftAmount w y) := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.sshlSat]
+
+theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
+    x.ushlSat (y.cast h) ⊒ x.ushlSat (shiftAmount w y) := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.ushlSat]
+
+/-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
+theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
+    a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
+  cases a <;> cases b <;> cases c <;>
+    simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
+  rename_i a b c
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
+  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
+      Nat.mod_mod]
+    exact Data.LLVM.Int.isRefinedBy_refl _
+
+theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
+    a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
+  cases a <;> cases b <;> cases c <;>
+    simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.isRefinedBy_refl]
+  rename_i a b c
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · exact BitVec.of_length_zero.trans BitVec.of_length_zero.symm
+  · rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ hw) (Nat.le_of_lt Nat.lt_two_pow_self)),
+      Nat.mod_mod]
+    exact Data.LLVM.Int.isRefinedBy_refl _
+
+/-- A count is refined by itself resized to the width it has. -/
+theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
+  have : resizeCount w c = c := by
+    simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    split <;> rfl
+  rw [this]
+  exact Data.LLVM.Int.isRefinedBy_refl _
+
 end
 
 end Veir.Data.GMIR
