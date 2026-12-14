@@ -19,8 +19,6 @@ import all Veir.Data.GMIR_RISCV.Basic
 import all Init.Data.Nat.Power2.Basic
 import all Veir.Dialects.GMIR.Properties
 import all Veir.Data.LLVM.Ptr.Basic
-import all Veir.Data.LLVM.Byte.Basic
-import all Veir.Interpreter.CTree
 import all Veir.Interpreter.MemoryLemmas
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.ForLean
