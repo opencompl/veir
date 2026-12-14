@@ -216,6 +216,8 @@ public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) := 
   let ldecls ← getBvLocalDecls
   -- Traverse the context to find props on widths (preconditions)
   reifyPreconditions ldecls
+  -- Reify the `Nat` values which are built from the widths
+  reifyValues
   let s ← get
   trace[pbv_decide] m!"reified widths: {s.widthTms.toList.map (·.toExpr s.env)}\n\
     opaque width atoms: {s.env.toList.filter (!·.isFVar)}\n\

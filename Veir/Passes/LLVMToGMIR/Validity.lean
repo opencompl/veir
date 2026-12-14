@@ -8,6 +8,7 @@ import all Veir.Passes.LLVMToGMIR
 import all Veir.Passes.LLVMToGMIR.Remaining
 import all Veir.Passes.Legalization.LegalizerInfo
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.InstructionSelection.Common
 import Veir.DataLayout.RISCV64
 import all Veir.Interfaces.DataLayoutInterfaces
@@ -35,6 +36,8 @@ import all Veir.Dialects.Arith.OpInfo
 meta import Veir.Meta.ProofKind
 import Veir.Passes.LLVMToGMIR.Simp
 
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
+
 /-!
 # CTree validity of the LLVM to gMIR translation
 
@@ -44,7 +47,8 @@ covers `llvmToGMIRPatternList`: a pattern added to the pass without a proof does
 the branches are translated by a separate step (`convertLLVMBranches`), whose operation semantics
 are proven to agree below (`br_interpretOp'_eq`, `cond_br_interpretOp'_refines`).
 
-The byte shifts are not valid, so the pass does not run them: an all-poison byte becomes a poison
+The byte shifts are not valid, although the pass runs them as main does (their theorems are
+`sorry`): an all-poison byte becomes a poison
 integer, so the shift can no longer move defined zero bits in. `shl` of the all-poison `b8` by one
 is `0b???????0`, while its translation is `0b????????`, which does not refine it. Whether a byte is
 entirely poison is a property of the value, which no matcher can check (`byte_shl_frozen` and
@@ -796,5 +800,44 @@ theorem inttoptr_valid : Puddle.CTree.Pattern.Valid lowerIntToPtr := by
   simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, dite_true]
   simp only [Sim.bind_monadLift_right_iff]
   cases v <;> simp [RuntimeValue.isRefinedBy, MemoryState.ptrFromInt, Data.LLVM.Ptr.isRefinedBy]
+
+/-! ### Patterns whose validity is not proved yet -/
+
+/-- TODO: prove. -/
+@[llvm_to_gmir_valid]
+theorem scmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__scmp .g_scmp) := by
+  sorry
+
+/-- TODO: prove. -/
+@[llvm_to_gmir_valid]
+theorem ucmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__ucmp .g_ucmp) := by
+  sorry
+
+/-- TODO: prove. -/
+@[llvm_to_gmir_valid]
+theorem undef_valid : Puddle.CTree.Pattern.Valid lowerUndef := by
+  sorry
+
+/-- TODO: prove. -/
+@[llvm_to_gmir_valid]
+theorem addressof_valid : Puddle.CTree.Pattern.Valid lowerAddressof := by
+  sorry
+
+/-- TODO: prove. -/
+@[llvm_to_gmir_valid]
+theorem store_valid : Puddle.CTree.Pattern.Valid lowerStore_pattern := by
+  sorry
+
+/-- TODO: not valid as stated on an all-poison byte (see the header of this file); the pass runs
+the pattern as main does. -/
+@[llvm_to_gmir_valid]
+theorem byte_shl_valid : Puddle.CTree.Pattern.Valid (lowerByteShift .shl .g_shl) := by
+  sorry
+
+/-- TODO: not valid as stated on an all-poison byte (see the header of this file); the pass runs
+the pattern as main does. -/
+@[llvm_to_gmir_valid]
+theorem byte_lshr_valid : Puddle.CTree.Pattern.Valid (lowerByteShift .lshr .g_lshr) := by
+  sorry
 
 end Veir.LLVMToGMIR.CTreeProofs

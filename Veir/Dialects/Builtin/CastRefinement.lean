@@ -23,7 +23,7 @@ theorem byteToIntCTree_allPoison {EIn : Type} {E : EIn → Type} (width : Nat) :
 /-- A byte with no poison has exactly its concrete integer as a successful outcome. -/
 theorem byteToIntCTree_concrete (value : LLVM.Byte width)
     (hzero : value.poison = 0) (hwidth : 0 < width) (result : LLVM.Int width) :
-    PureOrErr.CanInterpretTo (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) value)
+    PureOrErr.CanInterpretTo (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) value)
       (.ok result) ↔ result = .val value.val := by
   simp [byteToIntCTree, LLVM.Byte.fillPoison, hzero, Nat.ne_of_gt hwidth,
     PureOrErr.CanInterpretTo.map_iff, PureOrErr.CanInterpretTo.choose_iff]
@@ -31,7 +31,7 @@ theorem byteToIntCTree_concrete (value : LLVM.Byte width)
 /-- Integer-to-byte-to-integer casts preserve both concrete integer outcomes and poison. -/
 theorem byteToIntCTree_fromInt (value result : LLVM.Int width) (hwidth : 0 < width) :
     PureOrErr.CanInterpretTo
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) (LLVM.Byte.fromInt value))
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) (LLVM.Byte.fromInt value))
       (.ok result) ↔ result = value := by
   cases value with
   | poison => simp [LLVM.Byte.fromInt, byteToIntCTree]
@@ -41,7 +41,7 @@ theorem byteToIntCTree_fromInt (value result : LLVM.Int width) (hwidth : 0 < wid
 theorem byteToIntCTree_canInterpret_partial (value : LLVM.Byte width)
     (hfull : value.poison ≠ BitVec.allOnes width)
     (bits : BitVec width) :
-    PureOrErr.CanInterpretTo (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) value)
+    PureOrErr.CanInterpretTo (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) value)
       (.ok (.val (value.val ||| (value.poison &&& bits)))) := by
   simp only [byteToIntCTree, hfull, ↓reduceIte]
   apply (PureOrErr.CanInterpretTo.bind_iff _ _ _).mpr
@@ -51,14 +51,14 @@ theorem byteToIntCTree_canInterpret_partial (value : LLVM.Byte width)
 /-- Regression: the low poisoned bit may be one, rather than being forced to zero. -/
 theorem byteToIntCTree_partialPoison_admits_one :
     PureOrErr.CanInterpretTo
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) (⟨0, 1, by decide⟩ : LLVM.Byte 2))
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) (⟨0, 1, by decide⟩ : LLVM.Byte 2))
       (.ok (.val 1)) := by
   simpa using byteToIntCTree_canInterpret_partial (⟨0, 1, by decide⟩ : LLVM.Byte 2)
     (by decide) 1
 
 /-- The opcode delegates its byte-to-integer branch to the nondeterministic cast. -/
 theorem interpretOpCTree_byteToInt (value : LLVM.Byte width) (memory : MemoryState) :
-    Builtin.interpretOpCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) .unrealized_conversion_cast ()
+    Builtin.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) .unrealized_conversion_cast ()
       #[⟨.integerType (.signless width), by rfl⟩] #[.byte width value] #[] memory =
       (do let result ← byteToIntCTree value
           pure (#[.int width result], memory, none) :
@@ -68,7 +68,7 @@ theorem interpretOpCTree_byteToInt (value : LLVM.Byte width) (memory : MemorySta
 /-- Regression on the actual cast opcode: a defined target value of one remains available. -/
 theorem interpretOpCTree_partialPoison_admits_one (memory : MemoryState) :
     PureOrErr.CanInterpretTo
-      (Builtin.interpretOpCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) .unrealized_conversion_cast ()
+      (Builtin.interpretOpCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) .unrealized_conversion_cast ()
         #[⟨.integerType (.signless 2), by rfl⟩]
         #[.byte 2 (⟨0, 1, by decide⟩ : LLVM.Byte 2)] #[] memory)
       (.ok (#[.int 2 (.val 1)], memory, none)) := by
@@ -115,9 +115,9 @@ theorem byte_poison_mask_of_refinement (source target : LLVM.Byte width) (href :
 theorem byteToIntCTree_outcome_monotone (source target : LLVM.Byte width) (href : source ⊒ target)
     (result : LLVM.Int width)
     (hresult : PureOrErr.CanInterpretTo
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target) (.ok result)) :
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) target) (.ok result)) :
     ∃ sourceResult, PureOrErr.CanInterpretTo
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) source) (.ok sourceResult) ∧ sourceResult ⊒ result := by
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) source) (.ok sourceResult) ∧ sourceResult ⊒ result := by
   have hm := byte_poison_mask_of_refinement source target href
   by_cases hsfull : source.poison = BitVec.allOnes width
   · refine ⟨.poison, ?_, ?_⟩
@@ -154,23 +154,23 @@ private theorem sim_pure_of_outcome {α β : Type} (relation : α → β → Pro
 /-- The byte-to-integer CTree cast is monotone in the byte refinement ordering. -/
 theorem byteToIntCTree_monotone (source target : LLVM.Byte width) (href : source ⊒ target) :
     _root_.CTree.Sim (fun (target source : LLVM.Int width) => source ⊒ target)
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target)
-      (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) source) := by
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) target)
+      (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) source) := by
   have hsim (result : LLVM.Int width)
       (hresult : PureOrErr.CanInterpretTo
-        (byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target) (.ok result)) :
+        (byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) target) (.ok result)) :
       _root_.CTree.Sim (fun (target source : LLVM.Int width) => source ⊒ target)
         (pure result : FunctionTree (LLVM.Int width)) (byteToIntCTree source) := by
     obtain ⟨value, hvalue, hrefine⟩ := byteToIntCTree_outcome_monotone source target href result hresult
     exact sim_pure_of_outcome _ result hvalue hrefine
   by_cases hfull : target.poison = BitVec.allOnes width
-  · have heq : byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target = pure (.poison) := by
+  · have heq : byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) target = pure (.poison) := by
       simp only [byteToIntCTree, hfull, ↓reduceIte]
     rw [heq]
     apply hsim
     rw [heq]
     exact .ret _
-  · have heq : byteToIntCTree (E := ErrorE ⊕ₑ _root_.CTree.UBE) target =
+  · have heq : byteToIntCTree (E := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) target =
         (do let bits : BitVec width ← _root_.CTree.CTree.choose (SubC := FreezeC) (FreezeCIn.mk width)
             pure (.val (target.val ||| (target.poison &&& bits)))) := by
       simp only [byteToIntCTree, LLVM.Byte.fillPoison, hfull, ↓reduceIte]

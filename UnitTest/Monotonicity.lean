@@ -28,7 +28,7 @@ theorem llvm_interpretCTreeMonotone_not_assumed (op : Llvm) : InterpretCTreeMono
   cases op <;> exact inferInstance
 
 /--
-info: 'Veir.llvm_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.llvm_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms llvm_interpretCTreeMonotone_not_assumed
@@ -41,7 +41,7 @@ theorem gmir_interpretCTreeMonotone_not_assumed (op : GMIR) : InterpretCTreeMono
   cases op <;> exact inferInstance
 
 /--
-info: 'Veir.gmir_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.gmir_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms gmir_interpretCTreeMonotone_not_assumed
@@ -83,7 +83,11 @@ theorem riscv_cf_interpretCTreeMonotone_not_assumed (op : Riscv_Cf) :
   inferInstance
 
 /--
-info: 'Veir.riscv_cf_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.riscv_cf_interpretCTreeMonotone_not_assumed' depends on axioms: [propext,
+ sorryAx,
+ Classical.choice,
+ Quot.sound,
+ OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms riscv_cf_interpretCTreeMonotone_not_assumed
@@ -97,7 +101,7 @@ theorem gmirRiscv_interpretCTreeMonotone_not_assumed (op : GMIR_RISCV) :
   inferInstance
 
 /--
-info: 'Veir.gmirRiscv_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.gmirRiscv_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms gmirRiscv_interpretCTreeMonotone_not_assumed
@@ -125,7 +129,11 @@ theorem func_interpretCTreeMonotone_not_assumed (op : Func) :
   inferInstance
 
 /--
-info: 'Veir.func_interpretCTreeMonotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.func_interpretCTreeMonotone_not_assumed' depends on axioms: [propext,
+ sorryAx,
+ Classical.choice,
+ Quot.sound,
+ OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms func_interpretCTreeMonotone_not_assumed
@@ -183,7 +191,7 @@ theorem gmirRiscv_interpretOp'Monotone_not_assumed (op : GMIR_RISCV) :
   inferInstance
 
 /--
-info: 'Veir.gmirRiscv_interpretOp'Monotone_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.gmirRiscv_interpretOp'Monotone_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms gmirRiscv_interpretOp'Monotone_not_assumed

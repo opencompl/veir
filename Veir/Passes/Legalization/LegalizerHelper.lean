@@ -36,9 +36,9 @@ def matchLegalInt (matcher : IntegerType → Bool := fun _ => true) :
 end
 
 /-- The type groups of `opcode` that may hold pointers: the values of a `g_select`, the operands of a
-`g_icmp` and the address of a `g_load`. -/
+`g_icmp` and the address of a `g_load` or `g_store`. -/
 def mayHoldPointer : GMIR → TypeGroup → Bool
-  | .g_select, .type 0 | .g_icmp, .type 1 | .g_load, .type 1 => true
+  | .g_select, .type 0 | .g_icmp, .type 1 | .g_load, .type 1 | .g_store, .type 1 => true
   | _, _ => false
 
 /--
@@ -217,11 +217,6 @@ def lowerZext : Pattern OpCode :=
     (fun op => op)
 
 /--
-Widens the condition of the `g_brcond` `op` to `width` bits with a `g_zext`, which is what LLVM's
-`LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V:
-the `g_zext` and a new `g_brcond` on it are created in front of `op`, which is erased. `g_brcond`
-forwards a variable number of operands to its successors, which a Puddle pattern cannot match, so
-this rewrites the context directly. Fails unless the condition is an integer narrower than `width`.
 Lowers a `g_store` whose memory size is `w` bits, not a whole number of bytes (e.g. `i1`),
 by truncating a wider operand to `w` bits and zero-extending to the fewest whole bytes that hold
 it, as LLVM's `LegalizerHelper::lowerStore`. The zero extension preserves the narrow store's
@@ -248,10 +243,11 @@ def lowerStore : LocalRewritePattern OpCode := fun ctx op => do
   return (ctx, some (ops ++ #[ext, store], #[]))
 
 /--
-Widens the condition of `g_brcond` to `width` bits with a `g_zext`, which is what LLVM's
-`LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V.
-`g_brcond` forwards a variable number of operands to its successors, which a Puddle pattern cannot
-match, so this is a local rewrite.
+Widens the condition of the `g_brcond` `op` to `width` bits with a `g_zext`, which is what LLVM's
+`LegalizerHelper::widenScalar` extends it with on a target whose booleans are 0 or 1, as on RISC-V:
+the `g_zext` and a new `g_brcond` on it are created in front of `op`, which is erased. `g_brcond`
+forwards a variable number of operands to its successors, which a Puddle pattern cannot match, so
+this rewrites the context directly. Fails unless the condition is an integer narrower than `width`.
 -/
 public def widenBrcondCondition (width : Nat) (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode) :=
@@ -786,15 +782,16 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
       CreateProg.operation (.gmir .g_trunc) #[shifted.res[0]!] #[type])
     (fun trunc => trunc)
 
-/-- The pattern that lowers `opcode`, if it can be lowered. -/
-def lower? : GMIR → Option (LocalRewritePattern OpCode)
+/-- The local rewrite that lowers `opcode`, for the lowerings that are not Puddle patterns. -/
+def lowerLocal? : GMIR → Option (LocalRewritePattern OpCode)
   | .g_store => lowerStore
-  | opcode => Option.map Puddle.Pattern.interpret <|
-  match opcode with
+  | _ => none
+
+/-- The Puddle pattern that lowers `opcode`, if it can be lowered by one (see `lowerLocal?`). -/
+def lower? : GMIR → Option (Pattern OpCode)
   | .g_sext => lowerSext
-  -- Unproven (`widthDependent`), so not run:
-  -- | .g_fshl => lowerFunnelShift true
-  -- | .g_fshr => lowerFunnelShift false
+  | .g_fshl => lowerFunnelShift true
+  | .g_fshr => lowerFunnelShift false
   | .g_zext => lowerZext
   | .g_ctlz_zero_poison => lowerZeroPoisonCount .g_ctlz_zero_poison .g_ctlz
   | .g_cttz_zero_poison => lowerZeroPoisonCount .g_cttz_zero_poison .g_cttz
@@ -897,10 +894,20 @@ def widenScalarPattern? : GMIR → (typeIdx : TypeGroup) → (width : Nat) → O
   | .g_ssubo, .type 0, width => widenScalarAddSubOverflow .g_ssubo width
   | _, _, _ => none
 
+/-- The local rewrite that widens type group `typeIdx` of `opcode` to `width` bits, for the
+widenings that are not a single Puddle pattern. -/
+def widenScalarLocal? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
+    Option (LocalRewritePattern OpCode)
+  | .g_smulo, .type 0, width => widenScalarMulo true width
+  | .g_umulo, .type 0, width => widenScalarMulo false width
+  | _, _, _ => none
+
 /-- Widens type group `typeIdx` of `opcode` to `width` bits. -/
 def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
     Option (LocalRewritePattern OpCode)
-  | opcode, typeIdx, width => (widenScalarPattern? opcode typeIdx width).map Puddle.Pattern.interpret
+  | opcode, typeIdx, width =>
+    (widenScalarLocal? opcode typeIdx width).or
+      ((widenScalarPattern? opcode typeIdx width).map Puddle.Pattern.interpret)
 
 /-- Narrows type group `typeIdx` of `opcode` to `width` bits. -/
 def narrowScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) → Option (Pattern OpCode)

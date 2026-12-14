@@ -233,7 +233,7 @@ def lowerIntegerCast (lOp : Llvm) (gOp : GMIR)
   and truncate wider ones before scaling them. Rewrite a dynamic index that is a
   constant as an `i64` constant instead. Preserve constant indices and GEP flags. Plain truncation may refine poison from a violated GEP no-wrap flag.
 -/
-private def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
+def normalizeGEPIndices : LocalRewritePattern OpCode := fun ctx op => do
   let some (ptr, indices, props) := matchGetelementptrIndices op ctx.raw | return (ctx, none)
   let mut ctx := ctx
   let mut ops := #[]
@@ -807,15 +807,11 @@ def convertLLVMOverflowIntrinsics (ctx : WfIRContext OpCode) :
 
 /-! ## Pass implementation -/
 
-/-!
-The steps and patterns main adds for the overflow intrinsics (`convertLLVMOverflowIntrinsics`),
-aggregates (`splitAggregates`), `llvm.mlir.undef` (`lowerUndef`), `llvm.mlir.addressof`
-(`lowerAddressof`), stores and switches are unproven, so not run.
--/
-
 /--
   The Puddle patterns of the pass, in the order it tries them. `g_bswap` and `g_bitreverse`
-  appear twice, as they always have.
+  appear twice, as they always have. Each has a validity theorem in
+  `Veir.Passes.LLVMToGMIR.Validity`; those of the three-way comparisons, the byte shifts,
+  `lowerUndef`, `lowerAddressof` and `lowerStore_pattern` are not proved yet (`sorry`).
 -/
 public def llvmToGMIRPatternList : List (Puddle.Pattern OpCode) := [
   lowerBinop .add .g_add, lowerBinop .sub .g_sub, lowerIcmp, lowerSelect,
@@ -828,6 +824,7 @@ public def llvmToGMIRPatternList : List (Puddle.Pattern OpCode) := [
   lowerUnop .intr__bswap .g_bswap id, lowerUnop .intr__bitreverse .g_bitreverse id,
   lowerBinop .intr__smax .g_smax, lowerBinop .intr__smin .g_smin,
   lowerBinop .intr__umax .g_umax, lowerBinop .intr__umin .g_umin,
+  lowerThreeWayCmp .intr__scmp .g_scmp, lowerThreeWayCmp .intr__ucmp .g_ucmp,
   lowerUnop .intr__abs .g_abs (fun _ => ()),
   lowerFunnelShiftIntrinsic .intr__fshl .g_fshl, lowerFunnelShiftIntrinsic .intr__fshr .g_fshr,
   lowerBinop .intr__sadd__sat .g_saddsat, lowerBinop .intr__uadd__sat .g_uaddsat,
@@ -838,27 +835,38 @@ public def llvmToGMIRPatternList : List (Puddle.Pattern OpCode) := [
   lowerCount .intr__ctlz .g_ctlz_zero_poison (fun _ => ()) (·.is_zero_poison),
   lowerCount .intr__cttz .g_cttz_zero_poison (fun _ => ()) (·.is_zero_poison),
   lowerCount .intr__ctpop .g_ctpop id,
-  lowerIntegerConstant, lowerZero, lowerPoison, lowerIntegerFreeze, lowerBytePoison,
+  lowerIntegerConstant, lowerZero, lowerPoison, lowerUndef, lowerBytePoison, lowerIntegerFreeze,
   lowerUnaryByteOp .trunc .g_trunc (fun _ => ⟨false, false⟩),
-  -- Not valid on an all-poison byte (see `Veir.Passes.LLVMToGMIR.Validity`), so not run:
-  -- lowerByteShift .shl .g_shl, lowerByteShift .lshr .g_lshr,
+  lowerByteShift .shl .g_shl, lowerByteShift .lshr .g_lshr,
   lowerByteIntBitcast,
   lowerStaticAlloca_pattern, lowerStaticAllocaGMIR_pattern, lowerStaticAllocaArith_pattern,
-  lowerStaticAllocaZero_pattern, lowerLoad_pattern, lowerPtrToInt, lowerIntToPtr,
+  lowerStaticAllocaZero_pattern, lowerAddressof, lowerLoad_pattern, lowerStore_pattern,
+  lowerPtrToInt, lowerIntToPtr,
   reconcilePairingCast isIntToByteRoundTrip]
 
-/-- The pass: the branch step (`LLVMToGMIRBranches.run`, which checks what its refinement proof
-assumes), then the patterns of `llvmToGMIRPatternList`, all proved valid
-(`Veir.Passes.LLVMToGMIR.Validity`), through the module-filtered driver, then the erasure by the
-driver of the dead casts a pattern leaves behind. `normalizeGEPIndices` and `eliminateDeadOp` are
-unproven, so not run. Its soundness is `LLVMToGMIRPass.run_sound`. -/
+/-- The rewrites of the main step: the patterns of `llvmToGMIRPatternList`, then the local rewrite
+`normalizeGEPIndices`, which is not a Puddle pattern. -/
+public def llvmToGMIRRewrites : Array (RewritePattern OpCode) :=
+  (llvmToGMIRPatternList.map fun rule => rule.compile.run).toArray ++
+    #[.fromLocalRewrite normalizeGEPIndices]
+
+/-- The pass, with the steps of main: switches become chains of gMIR tests
+(`convertLLVMSwitches`); the branch step (`LLVMToGMIRBranches.run`, which checks what its
+refinement proof assumes); the overflow intrinsics and the `extractvalue`s of their results
+(`convertLLVMOverflowIntrinsics`); aggregates get one value per element (`splitAggregates`); the
+rewrites of `llvmToGMIRRewrites` through the module-filtered driver; then the erasure of the dead
+casts a pattern leaves behind (`eliminateDeadOp`). Its soundness is `LLVMToGMIRPass.run_sound`;
+the switch, overflow, aggregate, GEP and dead-code steps are not proved yet. -/
 public def LLVMToGMIRPass.run : PurePass := fun ctx moduleOp => do
+  let ctx ← convertLLVMSwitches ctx
   let ctx ← LLVMToGMIRBranches.run true ctx moduleOp
+  let ctx ← convertLLVMOverflowIntrinsics ctx
+  let ctx ← splitAggregates ctx
   checkModuleRoot "llvm-to-gmir" ctx moduleOp
   let ctx ← applyToFunctionsChecked "llvm-to-gmir"
-    (RewritePattern.GreedyRewritePattern
-      (llvmToGMIRPatternList.map fun rule => rule.compile.run).toArray) ctx moduleOp
-  applyInContextChecked "llvm-to-gmir" (RewritePattern.GreedyRewritePattern #[]) ctx moduleOp
+    (RewritePattern.GreedyRewritePattern llvmToGMIRRewrites) ctx moduleOp
+  applyInContextChecked "llvm-to-gmir"
+    (RewritePattern.GreedyRewritePattern #[eliminateDeadOp]) ctx moduleOp
 
 public def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) :=

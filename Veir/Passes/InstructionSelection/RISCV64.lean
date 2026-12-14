@@ -243,6 +243,7 @@ private def isLaAddressable (ctx : IRContext OpCode) (op : OperationPtr) : Optio
 
 /-- `gmir.g_global_value` -> `riscv.la` and a cast back to the pointer type, except for TLS and
   external weak globals. -/
+@[isel_pattern]
 def gmirGlobalValue_pattern : Pattern OpCode :=
   Pattern.Builder
     (do
@@ -922,6 +923,7 @@ def memIntrinsicAccesses? (ctx : IRContext OpCode) (isMemset : Bool)
   return accesses
 
 /-- Lower a memory intrinsic that cannot be expanded inline to its C library call. -/
+@[isel_pattern]
 def memIntrinsicCallPattern (opType : Llvm) : Pattern OpCode :=
   let isMemset := opType = .intr__memset
   Pattern.Builder
@@ -1052,10 +1054,26 @@ def memIntrinsicInline_pattern (isMemset : Bool) (accesses : Array (Nat × Nat))
       return ())
     (fun () => ⟨#[]⟩)
 
+/-- `riscv.lb` / `riscv.lh` / `riscv.lw` / `riscv.ld`, for a `width`-byte load. -/
+def createLoadLocal (ctx : WfIRContext OpCode) (width : Nat) (addr : ValuePtr)
+    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+  match width with
+  | 1 => WfRewriter.createOp! ctx Riscv.lb #[RegisterType.mk] #[addr] #[] #[] props none
+  | 2 => WfRewriter.createOp! ctx Riscv.lh #[RegisterType.mk] #[addr] #[] #[] props none
+  | 4 => WfRewriter.createOp! ctx Riscv.lw #[RegisterType.mk] #[addr] #[] #[] props none
+  | _ => WfRewriter.createOp! ctx Riscv.ld #[RegisterType.mk] #[addr] #[] #[] props none
+
+/-- `riscv.sb` / `riscv.sh` / `riscv.sw` / `riscv.sd`, for a `width`-byte store. -/
+def createStoreLocal (ctx : WfIRContext OpCode) (width : Nat) (val addr : ValuePtr)
+    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+  match width with
+  | 1 => WfRewriter.createOp! ctx Riscv.sb #[] #[val, addr] #[] #[] props none
+  | 2 => WfRewriter.createOp! ctx Riscv.sh #[] #[val, addr] #[] #[] props none
+  | 4 => WfRewriter.createOp! ctx Riscv.sw #[] #[val, addr] #[] #[] props none
+  | _ => WfRewriter.createOp! ctx Riscv.sd #[] #[val, addr] #[] #[] props none
+
 /-- Expand a constant-length memcpy/memset into at most `memMaxStores` aligned accesses, with
   `memIntrinsicInline_pattern` at the accesses and fill of `op`. -/
-/-- Expand a constant-length memcpy/memmove/memset into at most memMaxStores aligned
-  accesses. A memmove does all its loads before any store, so overlap is harmless. -/
 def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
   let opType := op.getOpType! ctx.raw
@@ -1068,31 +1086,16 @@ def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
     else op.getProperties! ctx.raw Llvm.intr__memcpy
   let operands := op.getOperands! ctx.raw
   /- src is the source pointer of a memcpy/memmove and the fill byte of a memset. -/
-  let (dst, src, len) := (operands[0]!, operands[1]!, operands[2]!)
-  let some accesses := memIntrinsicAccesses? ctx.raw isMemset props len | return (ctx, none)
-  let (ctx, dstCast) ← castToRegLocal ctx dst
-  let dstReg := dstCast.getResult 0
-  let mut ctx := ctx
-  let mut ops := #[dstCast]
-  /- The source register of a `memcpy`/`memmove`; the value to store for a `memset`. Narrower stores
-     take the low bits of the 64-bit splat of the fill byte. -/
-  let mut srcReg := dstReg
-  if isMemset && !accesses.all (·.2 = 1) then
-    match matchGConstantIntVal src ctx.raw with
-    | some c =>
-      let (ctx', li) ← createRISCVImmLocal ctx .li rfl #[] ((c % 256) * 0x0101010101010101)
-      ctx := ctx'; ops := ops.push li; srcReg := li.getResult 0
-    | none =>
-      let (ctx', srcCast) ← castToRegLocal ctx src
-      let (ctx', ext) ← createRISCVUnitLocal ctx' .zextb rfl #[srcCast.getResult 0]
-      let (ctx', ones) ← createRISCVImmLocal ctx' .li rfl #[] 0x0101010101010101
-      let (ctx', splat) ← createRISCVUnitLocal ctx' .mul rfl
-          #[ext.getResult 0, ones.getResult 0]
-      ctx := ctx'; ops := ops ++ #[srcCast, ext, ones, splat]; srcReg := splat.getResult 0
-  else
-    let (ctx', srcCast) ← castToRegLocal ctx src
-    ctx := ctx'; ops := ops.push srcCast; srcReg := srcCast.getResult 0
+  let some accesses := memIntrinsicAccesses? ctx.raw isMemset props operands[2]! | return (ctx, none)
+  /- A memmove does all its loads before any store, so overlap is harmless. It is expanded
+     directly; a memcpy or memset through `memIntrinsicInline_pattern`. -/
   if isMemmove then
+    let (ctx, dstCast) ← castToRegLocal ctx operands[0]!
+    let (ctx, srcCast) ← castToRegLocal ctx operands[1]!
+    let dstReg := dstCast.getResult 0
+    let srcReg := srcCast.getResult 0
+    let mut ctx := ctx
+    let mut ops := #[dstCast, srcCast]
     let mut vals := #[]
     for (offset, width) in accesses do
       let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
@@ -1103,15 +1106,8 @@ def memIntrinsicInline_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
       let (ctx', st) ← createStoreLocal ctx width val dstReg memProps
       ctx := ctx'; ops := ops.push st
     return (ctx, some (ops, #[]))
-  for (offset, width) in accesses do
-    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.isVolatile
-    let mut val := srcReg
-    if !isMemset then
-      let (ctx', ld) ← createLoadLocal ctx width srcReg memProps
-      ctx := ctx'; ops := ops.push ld; val := ld.getResult 0
-    let (ctx', st) ← createStoreLocal ctx width val dstReg memProps
-    ctx := ctx'; ops := ops.push st
-  return (ctx, some (ops, #[]))
+  let fill := memFill ctx.raw isMemset accesses operands[1]!
+  (memIntrinsicInline_pattern isMemset accesses fill).interpret ctx op
 
 /-- llvm.intr.memcpy / llvm.intr.memmove / llvm.intr.memset -> loads and stores, or a
   libcall. -/
@@ -1767,22 +1763,6 @@ def gmirRiscvSrliw_pattern : Pattern OpCode :=
 def gmirRiscvSraiw_pattern : Pattern OpCode :=
   lowerBinaryImm (.gmir_riscv .g_sraw) .sraiw rfl 0 31
 
-def gmirAddi : Puddle.CompiledPattern OpCode := gmirAddi_pattern.compile
-def gmirPtrAdd : Puddle.CompiledPattern OpCode := gmirPtrAdd_pattern.compile
-def gmirPtrAddi : Puddle.CompiledPattern OpCode := gmirPtrAddi_pattern.compile
-def gmirAndi : Puddle.CompiledPattern OpCode := gmirAndi_pattern.compile
-def gmirZexth : Puddle.CompiledPattern OpCode := gmirZexth_pattern.compile
-def gmirZextw : Puddle.CompiledPattern OpCode := gmirZextw_pattern.compile
-def gmirOri : Puddle.CompiledPattern OpCode := gmirOri_pattern.compile
-def gmirXori : Puddle.CompiledPattern OpCode := gmirXori_pattern.compile
-def gmirSlli : Puddle.CompiledPattern OpCode := gmirSlli_pattern.compile
-def gmirSrli : Puddle.CompiledPattern OpCode := gmirSrli_pattern.compile
-def gmirSrai : Puddle.CompiledPattern OpCode := gmirSrai_pattern.compile
-def gmirRiscvAddiw : Puddle.CompiledPattern OpCode := gmirRiscvAddiw_pattern.compile
-def gmirRiscvSlliw : Puddle.CompiledPattern OpCode := gmirRiscvSlliw_pattern.compile
-def gmirRiscvSrliw : Puddle.CompiledPattern OpCode := gmirRiscvSrliw_pattern.compile
-def gmirRiscvSraiw : Puddle.CompiledPattern OpCode := gmirRiscvSraiw_pattern.compile
-
 /-! ## Zbs single-bit immediate selection
 
   These mirror the Zbs mask patterns in `RISCVInstrInfoZb.td`: `bseti`/`binvi`/`bclri`
@@ -2009,6 +1989,67 @@ def gmirPtrShAdd_pattern (k : Nat) (riscvOp : Riscv) (props : propertiesOf (OpCo
     (fun (ptrType, base, index) => createRegOp ptrType #[index, base] riscvOp (.inl props))
     (fun castBackOp => castBackOp)
 
+/-- The `(offset, width)` pieces of a load or store of a value of `type`, if it needs splitting. -/
+def splitAccesses? (type : TypeAttr) : Option (Array (Nat × Nat)) := do
+  let .integerType t := type.val | none
+  guard (t.bitwidth % 8 = 0 ∧ t.bitwidth / 8 ∈ [3, 5, 6, 7])
+  return memAccesses (t.bitwidth / 8) 8
+
+/-- `riscv.lbu` / `riscv.lhu` / `riscv.lwu`, for a `width`-byte zero-extending load. -/
+def createZextLoadLocal (ctx : WfIRContext OpCode) (width : Nat) (addr : ValuePtr)
+    (props : RISCVMemProperties) : Option (WfIRContext OpCode × OperationPtr) :=
+  match width with
+  | 1 => WfRewriter.createOp! ctx Riscv.lbu #[RegisterType.mk] #[addr] #[] #[] props none
+  | 2 => WfRewriter.createOp! ctx Riscv.lhu #[RegisterType.mk] #[addr] #[] #[] props none
+  | _ => WfRewriter.createOp! ctx Riscv.lwu #[RegisterType.mk] #[addr] #[] #[] props none
+
+/-- llvm.load -> zero-extending loads of the pieces, shifted into place and or-ed together. -/
+def splitLoad_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
+  if op.getOpType! ctx.raw ≠ Llvm.load then return (ctx, none)
+  let some accesses := splitAccesses? ((op.getResult 0).getType! ctx.raw) | return (ctx, none)
+  let props : LoadProperties := op.getProperties! ctx.raw Llvm.load
+  let (ctx, addrCast) ← castToRegLocal ctx (op.getOperand! ctx.raw 0)
+  let addr := addrCast.getResult 0
+  let mut ctx := ctx
+  let mut ops := #[addrCast]
+  /- Replaced by the piece at offset 0, which comes first. -/
+  let mut result := addr
+  for (offset, width) in accesses do
+    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.volatile_
+    let (ctx', ld) ← createZextLoadLocal ctx width addr memProps
+    ctx := ctx'; ops := ops.push ld
+    if offset = 0 then
+      result := ld.getResult 0
+    else
+      let (ctx', shifted) ← createRISCVImmLocal ctx .slli rfl #[ld.getResult 0] (8 * offset)
+      let (ctx', merged) ← createRISCVUnitLocal ctx' .or rfl #[result, shifted.getResult 0]
+      ctx := ctx'; ops := ops ++ #[shifted, merged]; result := merged.getResult 0
+  let (ctx', castBack) ← replaceWithRegLocal ctx op result
+  return (ctx', some (ops.push castBack, #[castBack.getResult 0]))
+
+/-- llvm.store -> a store of each piece, shifted down to the low bits of a register. -/
+def splitStore_local (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    Option (WfIRContext OpCode × Option (Array OperationPtr × Array ValuePtr)) := do
+  if op.getOpType! ctx.raw ≠ Llvm.store then return (ctx, none)
+  let operands := op.getOperands! ctx.raw
+  let some accesses := splitAccesses? (operands[0]!.getType! ctx.raw) | return (ctx, none)
+  let props : StoreProperties := op.getProperties! ctx.raw Llvm.store
+  let (ctx, valCast) ← castToRegLocal ctx operands[0]!
+  let (ctx, addrCast) ← castToRegLocal ctx operands[1]!
+  let addr := addrCast.getResult 0
+  let mut ctx := ctx
+  let mut ops := #[valCast, addrCast]
+  for (offset, width) in accesses do
+    let mut piece := valCast.getResult 0
+    if offset ≠ 0 then
+      let (ctx', shifted) ← createRISCVImmLocal ctx .srli rfl #[piece] (8 * offset)
+      ctx := ctx'; ops := ops.push shifted; piece := shifted.getResult 0
+    let memProps := RISCVMemProperties.mk (BitVec.ofNat 64 offset) props.volatile_
+    let (ctx', st) ← createStoreLocal ctx width piece addr memProps
+    ctx := ctx'; ops := ops.push st
+  return (ctx, some (ops, #[]))
+
 /-- The composed patterns, in the order they are tried. -/
 def gmirComposedPatterns : Array (Pattern OpCode) :=
   let binopNot := #[false, true].flatMap fun notLhs =>
@@ -2018,8 +2059,7 @@ def gmirComposedPatterns : Array (Pattern OpCode) :=
     #[gmirSlliuw_pattern masked, gmirCpopw_pattern masked]
   let shAdd := #[gmirPtrShAdd_pattern 1 .sh1add (), gmirPtrShAdd_pattern 2 .sh2add (),
     gmirPtrShAdd_pattern 3 .sh3add ()]
-  (binopNot ++ (List.range 8).toArray.map gmirOrcb_pattern ++ #[gmirBexti_pattern] ++
-    zext32 ++ shAdd).map (·.compile)
+  binopNot ++ (List.range 8).toArray.map gmirOrcb_pattern ++ #[gmirBexti_pattern] ++ zext32 ++ shAdd
 
 /-- `gmir.g_mul` (`i64`) -> `riscv.mul`. -/
 @[isel_pattern]
@@ -2390,55 +2430,84 @@ def gmirSltiPatterns : Array (Pattern OpCode) :=
 
 /-! # Pass implementation
 
-def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
-    ExceptT String IO (WfIRContext OpCode) := do
-  /- Composed loop: select expressions of several gMIR operations into one instruction, before
-     the later loops select their inner operations. -/
-  let composed := RewritePattern.GreedyRewritePattern <| gmirComposed.map (·.run)
-  let ctx ← match RewritePattern.applyToFunctions composed ctx op with
-  | none => throw "Error while applying composed instruction-selection patterns"
-  | some ctx => pure ctx
-  /- Early loop: fold composed intrinsics and inspect constants before the per-op
-     lowerings consume them. -/
-  let early := RewritePattern.GreedyRewritePattern <|
-    #[lifetimeStart.run, lifetimeEnd.run, memIntrinsic, .fromLocalRewrite splitLoad_local,
-    .fromLocalRewrite splitStore_local] ++ load.map (·.run) ++ gmirLoad.map (·.run) ++
-    store.map (·.run) ++ gmirStore.map (·.run) ++ gmirSelectZeroOfSetcc.map (·.run) ++
-    gmirSelectZero.map (·.run) ++ #[
-    fshlConst64.run, fshlConst32.run, fshrConst64.run, fshrConst32.run,
-    fshlConst32Trunc.run, fshrConst32Trunc.run,
-    gmirAddi.run, gmirAndi.run, gmirOri.run, gmirXori.run, gmirSlli.run, gmirSrli.run, gmirSrai.run,
-    gmirZexth.run, gmirZextw.run, gmirPtrAddi.run,
-    gmirRiscvAddiw.run, gmirRiscvSlliw.run, gmirRiscvSrliw.run, gmirRiscvSraiw.run,
-    gmirBseti.run, gmirBinvi.run, gmirBclri.run] ++ gmirSlti.map (·.run)
-  let ctx ← match RewritePattern.applyToFunctions early ctx op with
-  | none => throw "Error while applying early memory-lowering patterns"
-  | some ctx => pure ctx
-  /- Main loop: the existing per-op lowerings. -/
-  let pattern := RewritePattern.GreedyRewritePattern <|
-    #[gmirSelect.run,
-    constant.run, gmirGlobalValue.run] ++
-    #[
-    sext32.run, sext16.run, sextInReg8.run, sextInReg16.run, sextInReg32.run, sextInRegShift.run,
-    zext32.run, zext16.run, trunc.run,
-    bitcast.run] ++
-    load.map (·.run) ++ gmirLoad.map (·.run) ++ #[getelementptrGeneral] ++ store.map (·.run) ++
-    gmirStore.map (·.run) ++ #[
-    fshl64.run, fshl32.run, fshr64.run, fshr32.run, fshlGeneral64.run, fshlGeneral32.run, fshrGeneral64.run, fshrGeneral32.run,
-    gmirPoison.run, gmirFreeze.run,
-    gmirAdd.run, gmirPtrAdd.run, gmirSub.run, gmirTrunc.run, gmirAnyextOfReg.run, gmirAnyext.run, gmirPtrToInt.run, gmirIntToPtr.run, gmirShl.run, gmirLshr.run, gmirAshr.run,
-    gmirAnd.run, gmirOr.run, gmirXor.run,
-    gmirMul.run, gmirSmulh.run, gmirUmulh.run, gmirSdiv.run, gmirUdiv.run, gmirSrem.run, gmirUrem.run,
-    gmirRiscvAddw.run, gmirRiscvSubw.run, gmirRiscvMulw.run,
-    gmirRiscvDivw.run, gmirRiscvDivuw.run, gmirRiscvRemuw.run, gmirRiscvSllw.run, gmirRiscvSrlw.run,
-    gmirRiscvSraw.run, gmirRiscvClzw.run, gmirRiscvCtzw.run,
-    gmirConstant.run,
-    gmirCtlz.run, gmirCttz.run, gmirCtpop.run, gmirBswap.run, gmirBrev8.run, gmirBitreverse.run,
-    gmirSmax.run, gmirSmin.run, gmirUmax.run, gmirUmin.run] ++
-    gmirIcmp.map (·.run)
-  match RewritePattern.applyToFunctions pattern ctx op with
-  | none => throw "Error while applying main instruction-selection patterns"
-  | some ctx => pure ctx
+The pass runs, through the module-filtered driver, the three selection loops of main. The main
+loop chooses, per `llvm.getelementptr`, the instance of `getelementptr_pattern` that lowers it
+(`getelementptrRules`); its validity is proved in `getelementptr_valid`. The memory-intrinsic
+libcalls rely on `memIntrinsicCall_valid` because the call has no semantics. The local rewrites of
+the early loop (`iselEarlyLocalRewrites`: the inline memory-intrinsic expansion and the split loads
+and stores) have no refinement proof yet. -/
+
+/-- The composed loop: select expressions of several gMIR operations into one instruction, before
+the later loops select their inner operations. -/
+public def iselComposedPatterns : Array (Pattern OpCode) := gmirComposedPatterns
+
+/-- `gmir.g_store` -> `riscv.sd` / `riscv.sw` / `riscv.sh` / `riscv.sb`, per addressing mode. -/
+def gmirStorePatterns : Array (Pattern OpCode) :=
+  #[AddrMode.gepIndex, .gepConst, .reg].flatMap fun mode =>
+    #[gmirStore_pattern mode 1 .sb, gmirStore_pattern mode 2 .sh, gmirStore_pattern mode 4 .sw,
+      gmirStore_pattern mode 8 .sd]
+
+/-- The Puddle patterns of the early loop: fold composed intrinsics and inspect constants before
+the per-op lowerings consume them. -/
+public def iselEarlyPatterns : Array (Pattern OpCode) :=
+  #[lowerLifetime .intr__lifetime__start, lowerLifetime .intr__lifetime__end,
+    memIntrinsicCallPattern .intr__memcpy, memIntrinsicCallPattern .intr__memset,
+    memIntrinsicCallPattern .intr__memmove] ++
+  loadPatterns ++ gmirLoadPatterns ++ storePatterns ++ gmirStorePatterns ++
+  gmirSelectZeroOfSetccPatterns ++ gmirSelectZeroPatterns ++ #[
+    lowerFshConst true 64, lowerFshConst true 32, lowerFshConst false 64, lowerFshConst false 32,
+    lowerFshConst true 32 true, lowerFshConst false 32 true,
+    gmirAddi_pattern, gmirAndi_pattern, gmirOri_pattern, gmirXori_pattern, gmirSlli_pattern,
+    gmirSrli_pattern, gmirSrai_pattern, gmirZexth_pattern, gmirZextw_pattern, gmirPtrAddi_pattern,
+    gmirRiscvAddiw_pattern, gmirRiscvSlliw_pattern, gmirRiscvSrliw_pattern, gmirRiscvSraiw_pattern,
+    gmirBseti_pattern, gmirBinvi_pattern, gmirBclri_pattern] ++
+  gmirSltiPatterns
+
+/-- The local rewrites of the early loop, which are not Puddle patterns: the inline expansion of
+the memory intrinsics, tried after their libcall patterns, and the split loads and stores. -/
+public def iselEarlyLocalRewrites : Array (RewritePattern OpCode) :=
+  #[.fromLocalRewrite memIntrinsicInline_local, .fromLocalRewrite splitLoad_local,
+    .fromLocalRewrite splitStore_local]
+
+/-- The main loop: the per-op lowerings. -/
+public def iselMainPatterns : Array (Pattern OpCode) :=
+  #[gmirSelect_pattern, constant_pattern, gmirGlobalValue_pattern,
+    sext32_pattern, sext16_pattern, sextInRegExt_pattern 8 .sextb (),
+    sextInRegExt_pattern 16 .sexth (), sextInRegExt_pattern 32 .sextw (), sextInRegShift_pattern,
+    zext32_pattern, zext16_pattern, trunc_pattern, bitcast_pattern] ++
+  loadPatterns ++ gmirLoadPatterns ++ storePatterns ++ gmirStorePatterns ++ #[
+    fshl64_pattern, fshl32_pattern, fshr64_pattern, fshr32_pattern, lowerFshlGeneral 64,
+    lowerFshlGeneral 32, lowerFshrGeneral 64, lowerFshrGeneral 32,
+    gmirPoison_pattern, gmirFreeze_pattern,
+    gmirAdd_pattern, gmirPtrAdd_pattern, gmirSub_pattern, gmirTrunc_pattern,
+    gmirAnyextOfReg_pattern,
+    gmirAnyext_pattern, gmirPtrIntCast_pattern .g_ptrtoint, gmirPtrIntCast_pattern .g_inttoptr,
+    gmirShl_pattern, gmirLshr_pattern, gmirAshr_pattern,
+    gmirAnd_pattern, gmirOr_pattern, gmirXor_pattern,
+    gmirMul_pattern, gmirSmulh_pattern, gmirUmulh_pattern,
+    gmirSdiv_pattern, gmirUdiv_pattern, gmirSrem_pattern, gmirUrem_pattern,
+    gmirRiscvAddw_pattern, gmirRiscvSubw_pattern, gmirRiscvMulw_pattern,
+    gmirRiscvDivw_pattern, gmirRiscvDivuw_pattern, gmirRiscvRemuw_pattern, gmirRiscvSllw_pattern,
+    gmirRiscvSrlw_pattern, gmirRiscvSraw_pattern, gmirRiscvClzw_pattern, gmirRiscvCtzw_pattern,
+    gmirConstant_pattern,
+    gmirCtlz_pattern, gmirCttz_pattern, gmirCtpop_pattern, gmirBswap_pattern, gmirBrev8_pattern,
+    gmirBitreverse_pattern,
+    gmirSmax_pattern, gmirSmin_pattern, gmirUmax_pattern, gmirUmin_pattern] ++
+  gmirIcmpPatterns
+
+/-- The pass: the three loops, through the module-filtered driver. Its soundness is
+`ISelPass.run_sound`. -/
+public def ISelPass.run : PurePass :=
+  checkedFunctionsPasses "isel-riscv64" [
+    RewritePattern.GreedyRewritePattern (iselComposedPatterns.map fun rule => rule.compile.run),
+    RewritePattern.GreedyRewritePattern ((iselEarlyPatterns.map fun rule => rule.compile.run) ++
+      iselEarlyLocalRewrites),
+    RewritePattern.GreedyRewritePattern ((iselMainPatterns.map fun rule => rule.compile.run) ++
+      #[RewritePattern.ofRules getelementptrRules])]
+
+public def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
+    ExceptT String IO (WfIRContext OpCode) :=
+  ExceptT.mk (pure (ISelPass.run ctx op))
 
 public def IselRISCV64 : Pass OpCode :=
   { name := "isel-riscv64"

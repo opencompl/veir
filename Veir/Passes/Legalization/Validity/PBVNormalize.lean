@@ -5,6 +5,9 @@ import all Veir.Data.GMIR.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Data.LLVM.Int.Bitblast
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 /-!
 # Bitblasting the gMIR interpreter's helpers

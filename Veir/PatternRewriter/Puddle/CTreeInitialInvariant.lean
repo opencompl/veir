@@ -34,6 +34,7 @@ import all Veir.Dialects.Verif.OpInfo
 import all Veir.Dialects.PDL.OpInfo
 import all Veir.Dialects.IO.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Dialects.Test.OpInfo
 import all Veir.Dialects.LLZK.Felt.OpInfo

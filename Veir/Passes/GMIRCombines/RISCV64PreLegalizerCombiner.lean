@@ -30,12 +30,13 @@ def dropAssumeLocal (ctx : WfIRContext OpCode) (op : OperationPtr) :
 
 def dropAssume := RewritePattern.fromLocalRewrite dropAssumeLocal
 
-/-- The pass: the Puddle combines, all proved valid, through the module-filtered driver.
-`dropAssume` is unproven, so not run. Its soundness is
+/-- The pass: `dropAssume`, then the Puddle combines, through the module-filtered driver. The
+local rewrite `dropAssume` has no refinement proof yet. Its soundness is
 `PreLegalizerCombinerRISCV64Pass.run_sound`. -/
 def PreLegalizerCombinerRISCV64Pass.run : PurePass :=
   checkedFunctionsPass "prelegalizer-combiner-riscv64"
-    (RewritePattern.GreedyRewritePattern (preLegalizerPatterns.map fun rule => rule.compile.run))
+    (RewritePattern.GreedyRewritePattern
+      (#[dropAssume] ++ preLegalizerPatterns.map fun rule => rule.compile.run))
 
 def PreLegalizerCombinerRISCV64Pass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) :=

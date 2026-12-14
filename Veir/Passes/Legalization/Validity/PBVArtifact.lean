@@ -2,6 +2,7 @@ module
 
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
@@ -26,6 +27,8 @@ bound every integer width by 64, which discharges the side goals `w ≤ 64` of `
 fails.
 -/
 namespace Veir.Legalization.CTreeProofs.PBV
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 open Puddle
 open Puddle.CTree

@@ -29,12 +29,14 @@ theorem spurious_true (u v : Nat) (h : u + v ≤ 4) (hu : u = 4) (y z : BitVec v
 
 -- The values of `y` and `z` depend on the SAT model, so only the widths are matched.
 /--
-error: `pbv_decide` found a potentially spurious counterexample.
+error: `pbv_decide` found a spurious counterexample.
   The assignment does not falsify the original goal: it violates the hypothesis h : 4 + 4 ≤ 4.
 Consider the following assignment:
   u = 4  	(m_u = 0xf#4)
   u + v = 4  	(m_u_add_v = 0xf#4)
   v = 4  	(m_v = 0xf#4)
+  y = 0x7#4
+  z = 0xf#4
 -/
 #guard_msgs(error, substring := true) in
 example (u v : Nat) (h : u + v ≤ 4) (hu : u = 4) (y z : BitVec v) :

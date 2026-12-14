@@ -5,6 +5,8 @@ import all Veir.Dialects.RISCV.Interpreter
 import all Veir.Data.GMIR_RISCV.Basic
 meta import Veir.Meta.ProofKind
 
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
+
 /-! Instruction-selection validity proofs: Integer shifts, including word and immediate forms. -/
 
 namespace Veir

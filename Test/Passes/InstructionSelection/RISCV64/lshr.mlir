@@ -1,8 +1,5 @@
 // RUN: veir-opt %s -p=riscv | filecheck %s
 
-// XFAIL: *
-// Needs `lowerByteShift`, commented out of the pass as unproven.
-
 "builtin.module"() ({
     "llvm.func"()  <{function_type = !llvm.func<void (i64, i64)>, sym_name = "foo"}> ({
     ^bb0(%a: i64, %b: i64):

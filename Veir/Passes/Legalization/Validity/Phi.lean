@@ -4,8 +4,10 @@ public import Veir.Passes.Legalization.Validity.Common
 public import Veir.Passes.Legalization.LegalizerHelper
 public import Veir.Interpreter.CTreeRefinement.OpList
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Interpreter.CTreeInterpreter
 import all Veir.IR.Attribute
 

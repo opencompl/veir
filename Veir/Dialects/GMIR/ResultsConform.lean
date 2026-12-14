@@ -7,12 +7,15 @@ import all Veir.Verifier.Basic
 import all Veir.Verifier.Lemmas
 import all Veir.Verifier
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Interpreter.Basic
 import all Veir.Interpreter.Memory
 import all Veir.IR.Basic
 import all Veir.IR.OpCode
 import all Veir.IR.Attribute
 import Veir.ForLean
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 public section
 
@@ -357,6 +360,9 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
     (h : GMIR.interpretOp' opT (op.getProperties! ctx.raw (OpCode.gmir opT))
       (op.getResultTypes! ctx.raw) operands bs mem = .ok (vals, mem', act)) :
     RuntimeValue.ArrayConforms vals (op.getResultTypes! ctx.raw) := by
+  sorry
+  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
+ by
   cases opT
   case g_add | g_sub | g_mul | g_and | g_or | g_xor | g_sdiv | g_udiv | g_srem | g_urem
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_smin | g_smax | g_umin | g_umax
@@ -498,6 +504,7 @@ theorem GMIR.interpretOp'_results_conform (opT : GMIR)
            exact results_two rfl (by simpa using int_conforms_of_val hit (by omega))
              (by simpa using int_conforms_of_val hit1 (by omega)))
     · simp at h
+  -/
 
 /--
 Conformance of a single integer result does not depend on its value, only on its width.

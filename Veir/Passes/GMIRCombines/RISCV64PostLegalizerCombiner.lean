@@ -28,12 +28,13 @@ def postLegalizerPatterns : Array (Puddle.Pattern OpCode) :=
   combinePatterns ++ selectPatterns riscv64LegalizerInfo ++
     #[sub_to_add_pattern riscv64LegalizerInfo, redundant_and_pattern] ++ redundantAndSelectPatterns
 
-/-- The pass: the Puddle patterns, all proved valid, through the module-filtered driver.
-`commutativeConstantRHS` is unproven, so not run. Its soundness is
+/-- The pass: the Puddle patterns, then `commutativeConstantRHS`, through the module-filtered
+driver. The local rewrite `commutativeConstantRHS` has no refinement proof yet. Its soundness is
 `PostLegalizerCombinerRISCV64Pass.run_sound`. -/
 def PostLegalizerCombinerRISCV64Pass.run : PurePass :=
   checkedFunctionsPass "postlegalizer-combiner-riscv64"
-    (RewritePattern.GreedyRewritePattern (postLegalizerPatterns.map fun rule => rule.compile.run))
+    (RewritePattern.GreedyRewritePattern
+      ((postLegalizerPatterns.map fun rule => rule.compile.run) ++ #[commutativeConstantRHS]))
 
 def PostLegalizerCombinerRISCV64Pass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) :=

@@ -2,6 +2,7 @@ module
 
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
@@ -16,6 +17,8 @@ import Veir.Meta.Tactic.BVDecide
 meta import Veir.Meta.Tactic.BVDecide
 meta import Veir.Meta.Tactic.PBVDecide
 meta import Veir.Meta.ProofKind
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 /-!
 # CTree validity of the custom legalizations (`Validity/Custom`) by `pbv_decide`

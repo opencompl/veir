@@ -140,9 +140,11 @@ attribute [pbv_push low] BitVec.setWidth_eq
 
 -- Operations that unfold into supported ones. `x[i]` is rewritten to `x.getLsbD i`, which
 -- `getLsbD_eq_setWidth_ushiftRight` pushes.
-attribute [pbv_push] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def BitVec.rotateRight_def
-  Nat.mod_self
-attribute [pbv_push ←] BitVec.getLsbD_eq_getElem
+-- Restored from the branch (dropped in the merge with main): these are also applied before
+-- reification (`pbv_unfold`), exposing the widths and values of the derived operations.
+attribute [pbv_push, pbv_unfold] BitVec.abs_eq BitVec.fill_eq BitVec.rotateLeft_def
+  BitVec.rotateRight_def Nat.mod_self BitVec.extractLsb BitVec.shiftLeftZeroExtend_eq
+attribute [pbv_push ←, pbv_unfold ←] BitVec.getLsbD_eq_getElem
 
 /-- Introducing `setWidth o` at the root.
 `o` must be the first binder, since it should be bound to the concrete width
@@ -588,7 +590,7 @@ The signed overflows are unfolded into `msb`s, which `msb_eq_and_signBitOfMask_n
 Otherwise `bv_decide` would unfold them only after pushing, leaving `msb`s at the parametric width.
 -/
 
-attribute [pbv_push] BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
+attribute [pbv_push, pbv_unfold] BitVec.saddOverflow_eq BitVec.ssubOverflow_eq
 
 /-- Negation overflows iff `x` is `intMin`, for a non-zero width. -/
 @[pbv_push_bound]

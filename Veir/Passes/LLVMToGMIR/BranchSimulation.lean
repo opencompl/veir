@@ -181,8 +181,8 @@ theorem interpretOp_newBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     (hBranch : op.IsLLVMBranch ctx.raw) {state : InterpreterState ctx}
     {state' : InterpreterState ctx'} (hState : T.StateRel state state')
     {source : InterpreterState ctx} {action : Option ControlFlowAction}
-    (hsrc : Veir.interpretOp @Veir.CTree.interpretOp' op state opIn = .ok (source, action)) :
-    ∃ target action', Veir.interpretOp @Veir.CTree.interpretOp' (T.newBranch op) state' (T.newBranchSpec opIn hBranch).1 =
+    (hsrc : Veir.interpretOp op state opIn = .ok (source, action)) :
+    ∃ target action', Veir.interpretOp (T.newBranch op) state' (T.newBranchSpec opIn hBranch).1 =
       .ok (target, action') ∧ T.StateRel source target ∧
       ControlFlowAction.optionIsRefinedBy action action' := by
   obtain ⟨operands, results, mem, variables, hOperands, hInterp, hSet, rfl⟩ :=

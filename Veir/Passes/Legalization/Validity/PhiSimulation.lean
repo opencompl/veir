@@ -6,6 +6,7 @@ import all Veir.Interpreter.CTreeInterpreter
 import all Veir.IR.Attribute
 import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 
 public section
 

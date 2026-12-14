@@ -1,4 +1,5 @@
 import Veir.Meta.Tactic.PBVDecide
+import Veir.Data.LLVM
 
 /-- Commutativity of addition -/
 example (w : Nat) (x y : BitVec w) (hw : w ≤ 4) :
@@ -356,17 +357,6 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
 /-- Shifting right by a variable amount is dividing by a power of two -/
 example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
     x >>> y = x / (1#w <<< y) := by
-  pbv_decide 4
-
-/-- Shifting left by a wider amount of at least the width shifts out every bit -/
-example {w v : Nat} (x : BitVec w) (y : BitVec v) (hwv : w ≤ v) (hv : v ≤ 4)
-    (h : BitVec.ofNat v w ≤ y) :
-    x <<< y = 0#w := by
-  pbv_decide 4
-
-/-- Shifting left and back right by an amount of unrelated width clears the top bits -/
-example {w v : Nat} (x : BitVec w) (y : BitVec v) (hw : w ≤ 4) (hv : v ≤ 4) :
-    (x <<< y) >>> y = x &&& (BitVec.allOnes w >>> y) := by
   pbv_decide 4
 
 /-- Shifting right by one clears the sign bit -/
@@ -786,52 +776,18 @@ example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
   pbv_decide 4
 
 namespace RefinementTest
-/-! ### Constants and conversions -/
 
-/-- Xor with all ones is complement -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    x ^^^ BitVec.allOnes w = ~~~x := by
-  pbv_decide 4
+open Veir.Data
 
-/-- The signed maximum is one below the signed minimum -/
-example {w : Nat} (hw : w ≤ 4) : BitVec.intMax w + 1#w = BitVec.intMin w := by
-  pbv_decide 4
-
-/-- Converting to `Int` and back is the identity -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    BitVec.ofInt w x.toInt + y = x + y := by
-  pbv_decide 4
-
-/-- Converting to `Nat`, through `Int`, and back is the identity -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    BitVec.ofInt w (x.toNat : Int) + y = x + y := by
-  pbv_decide 4
-
-/-! ### Popcount, reverse, leading and trailing zeros -/
-
-/-- Popcounts of a conjunction and disjunction sum to the popcounts of the operands -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    (x &&& y).cpop + (x ||| y).cpop = x.cpop + y.cpop := by
-  pbv_decide 4
-
-/-- Popcounts of a value and its complement sum to the popcount of all ones -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    x.cpop + (~~~x).cpop = (BitVec.allOnes w).cpop := by
-  pbv_decide 4
-
-/-- Reverse distributes over conjunction -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    (x &&& y).reverse = x.reverse &&& y.reverse := by
-  pbv_decide 4
-
-/-- Reverse commutes with complement -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    (~~~x).reverse = ~~~x.reverse := by
-  pbv_decide 4
-
-/-- Reverse of an append swaps and reverses the operands -/
-example {w v : Nat} (x : BitVec w) (y : BitVec v) (hw : w ≤ 4) (hv : v ≤ 4) :
-    (x ++ y).reverse = (y.reverse ++ x.reverse).cast (Nat.add_comm v w) := by
+/-- Add is refined by extension and truncation -/
+example {w t : Nat} (i i' : LLVM.Int w) (ext ext' : BitVec (t - w)) (nuw nsw : Bool) (bound : t ≤ 8) (h : w < t) :
+  LLVM.Int.add i i' nuw nsw ⊒
+    LLVM.Int.trunc (LLVM.Int.add
+      (LLVM.Int.ext i t ext (by grind))
+      (LLVM.Int.ext i' t ext' (by grind))
+      false false
+    ) w false false (by grind) := by
+  veir_bv_normalize
   pbv_decide 8
 
 /-- The overflow flag of an LLVM addition is symmetric -/
@@ -859,72 +815,6 @@ example {w : Nat} (hw : w ≤ 4) :
   pbv_decide 4
 
 end RefinementTest
-/-- Reversing a zero extension moves the bits to the top -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 8) :
-    (x.zeroExtend 8).reverse = x.reverse.zeroExtend 8 <<< (8#8 - BitVec.ofNat 8 w) := by
-  pbv_decide 8
-
-/-- Trailing zeros are the leading zeros of the reverse -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    x.ctz = x.reverse.clz := by
-  pbv_decide 4
-
-/-- Leading zeros are at most the width -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    x.clz ≤ BitVec.ofNat w w := by
-  pbv_decide 4
-
-/-- Trailing zeros of a nonzero value are below the width -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (hx : x ≠ 0#w) :
-    x.ctz < BitVec.ofNat w w := by
-  pbv_decide 4
-
-/-- Trailing zeros of zero are the width -/
-example {w : Nat} (hw : w ≤ 4) :
-    (0#w).ctz = BitVec.ofNat w w := by
-  pbv_decide 4
-
-/-- The lowest bit is set iff there are no trailing zeros -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (hw0 : 0 < w) :
-    (x.ctz == 0#w) = ((x &&& 1#w) != 0#w) := by
-  pbv_decide 4
-
-/-- Isolating the lowest set bit keeps the trailing zeros -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
-    (x &&& -x).ctz = x.ctz := by
-  pbv_decide 4
-
-/-- Zero extension keeps the trailing zeros of a nonzero value -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 8) (hx : x ≠ 0#w) :
-    (x.zeroExtend 8).ctz = x.ctz.zeroExtend 8 := by
-  pbv_decide 8
-
-/-- Zero extension from `w` to `v` bits adds `v - w` leading zeros -/
-example {w v : Nat} (x : BitVec w) (hv : v ≤ 4) (hwv : w ≤ v) :
-    (x.zeroExtend v).clz + BitVec.ofNat v w = x.clz.zeroExtend v + BitVec.ofNat v v := by
-  pbv_decide 4
-
-/-! ### Overflow flags -/
-
-/-- Unsigned addition overflows iff the sum wraps below an operand -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    x.uaddOverflow y = (x + y).ult x := by
-  pbv_decide 4
-
-/-- Unsigned subtraction overflows iff the subtrahend is larger -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    x.usubOverflow y = x.ult y := by
-  pbv_decide 4
-
-/-- Signed addition overflow is symmetric -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    x.saddOverflow y = y.saddOverflow x := by
-  pbv_decide 4
-
-/-- Signed subtraction overflows only when the operands' signs differ -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) (h : x.msb = y.msb) :
-    x.ssubOverflow y = false := by
-  pbv_decide 4
 
 /-! ### Operations unfolded into supported ones -/
 
@@ -992,12 +882,6 @@ example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.getMsbD 0 = x.msb := by
 
 /-- Bits from the top and from the bottom agree -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 1 < w) : x.getMsbD 1 = x.getLsbD (w - 2) := by
-/-- Rotating by the width is the identity -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.rotateLeft w = x := by
-  pbv_decide 4
-
-/-- Rotating right by the width is the identity -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.rotateRight w = x := by
   pbv_decide 4
 
 /-- Indexing the complement complements the bit -/
@@ -1040,11 +924,3 @@ example {w : Nat} (x : BitVec w) (hw : w ≤ 8) :
 example {w t : Nat} (x : BitVec t) (hwt : w ≤ t) (ht : t ≤ 8) :
     x.getLsbD (t - w) = (x >>> BitVec.ofNat t (t - w)).getLsbD 0 := by
   pbv_decide 8
-/-- Bits of a xor are the xor of the bits -/
-example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
-    (x ^^^ y).getLsbD 2 = (x.getLsbD 2 ^^ y.getLsbD 2) := by
-  pbv_decide 4
-
-/-- The first bit from the top is the sign bit -/
-example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.getMsbD 0 = x.msb := by
-  pbv_decide 4

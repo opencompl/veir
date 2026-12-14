@@ -8,8 +8,10 @@ public import Veir.Passes.Legalization.Legalizer
 public import Veir.Passes.Legalization.LegalizerHelper
 
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.Legalizer
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.IR.Attribute
 import Veir.Interpreter.Lemmas
@@ -239,10 +241,10 @@ theorem interpretOp_widened {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     (hW : W.widened op = true) {state : InterpreterState ctx} {state' : InterpreterState ctx'}
     (hState : W.StateRel state state') {source : InterpreterState ctx}
     {action : Option ControlFlowAction}
-    (hsrc : Veir.interpretOp @Veir.CTree.interpretOp' op state opIn = .ok (source, action)) :
-    ∃ mid, Veir.interpretOp @Veir.CTree.interpretOp' (W.ext op) state' (W.spec opIn hW).extIn = .ok (mid, none) ∧
+    (hsrc : Veir.interpretOp op state opIn = .ok (source, action)) :
+    ∃ mid, Veir.interpretOp (W.ext op) state' (W.spec opIn hW).extIn = .ok (mid, none) ∧
       ∃ target action',
-        Veir.interpretOp @Veir.CTree.interpretOp' (W.newBranch op) mid (W.spec opIn hW).newIn = .ok (target, action') ∧
+        Veir.interpretOp (W.newBranch op) mid (W.spec opIn hW).newIn = .ok (target, action') ∧
         W.StateRel source target ∧ ControlFlowAction.optionIsRefinedBy action action' := by
   have S := W.spec opIn hW
   obtain ⟨operands, results, mem, variables, hOperands, hInterp, hSet, rfl⟩ :=

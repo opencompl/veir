@@ -396,7 +396,7 @@ theorem sim_gmirBranch {op : OperationPtr} (opIn : op.InBounds ctx.raw)
     {state' : InterpreterState ctx'} (hState : L.StateRel state state')
     (hConstants : ConstantsHold state)
     (hFact : ∀ c, L.compare op = some c → L.CompareFact op state) :
-    Sim (fun t s => L.BranchRelC s t ∧ interpretOp @Veir.CTree.interpretOp' op state opIn = .ok s)
+    Sim (fun t s => L.BranchRelC s t ∧ interpretOp op state opIn = .ok s)
       (opListTree (lowerOp ctx.raw L.compare L.regOp L.newBranch op) state'
         (L.lowerOp_inBounds opIn))
       (interpretOperationTree op state opIn) := by
@@ -480,7 +480,7 @@ theorem keptRel_of_interpretOp {op : OperationPtr} {ops : List OperationPtr}
     (hBranch : ¬ op.IsGmirBranch ctx.raw) {state : InterpreterState ctx}
     (hConstants : ConstantsHold state) (hAdjacent : L.ComparesAdjacent (op :: ops))
     {source : InterpreterState ctx × Option ControlFlowAction}
-    (hsrc : interpretOp @Veir.CTree.interpretOp' op state opIn = .ok source)
+    (hsrc : interpretOp op state opIn = .ok source)
     {target : InterpreterState ctx' × Option ControlFlowAction}
     (hRel : L.StateRel source.1 target.1)
     (hAction : ControlFlowAction.optionIsRefinedBy source.2 target.2) :
@@ -538,7 +538,7 @@ theorem sim_keptOp_of_treeMonotone {op : OperationPtr} {ops : List OperationPtr}
   rw [interpretOperationTree_eq_monadLift state opIn hLifted] at hOp ⊢
   refine sim_monadLift fun source hsrc => ?_
   rw [hsrc] at hOp
-  refine sim_mono (sim_pure_and hOp (P := fun s => interpretOp @Veir.CTree.interpretOp' op state opIn = .ok s) hsrc) ?_
+  refine sim_mono (sim_pure_and hOp (P := fun s => interpretOp op state opIn = .ok s) hsrc) ?_
   rintro target source₂ ⟨⟨hRel, hAction, -⟩, hsrc₂⟩
   exact L.keptRel_of_interpretOp opIn opsIn hBranch hConstants hAdjacent hsrc₂ hRel hAction
 

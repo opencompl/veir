@@ -273,7 +273,7 @@ theorem sim_interpretFunction_of_verified
     (targetValues sourceValues : Array RuntimeValue)
     (mem : MemoryState)
     (values : RuntimeValue.arrayIsRefinedBy sourceValues targetValues) :
-    _root_.CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source target)
+    _root_.CTree.Sim (fun target source => RuntimeValue.arrayIsRefinedBy source.2 target.2)
       (interpretFunction @Veir.CTree.interpretOp' op targetValues mem opIn) (interpretFunction @Veir.CTree.interpretOp' op sourceValues mem opIn) := by
   apply sim_interpretFunction opIn opIn targetValues sourceValues mem
   intro function functionEq oneRegion

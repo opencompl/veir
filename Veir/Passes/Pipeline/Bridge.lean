@@ -198,7 +198,7 @@ theorem run_sound {pipeline : PassPipeline OpCode} {core : PurePass} {cores : Li
     (pureList : PureList pipeline.passes.toList (core :: cores))
     (sound : ∀ core' ∈ core :: cores, core'.Sound)
     {ctx ctx' : WfIRContext OpCode} {moduleOp : OperationPtr} {disableVerifiers : Bool}
-    {s s' : Void IO.RealWorld}
+    {s s' : ST.Internal.Void IO.RealWorld}
     (run : (pipeline.run ctx moduleOp disableVerifiers false).run s = .ok (.ok ctx') s') :
     moduleOp.isModuleRefinedByCTree ctx moduleOp ctx' ∧ ctx'.Verified moduleOp := by
   unfold PassPipeline.run at run

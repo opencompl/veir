@@ -20,6 +20,7 @@ import all Veir.Dialects.LLVM.Interpreter
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.RISCV.Interpreter
@@ -238,14 +239,14 @@ semantics as they stand, and `memcpy_call_fails` and `memset_call_fails` refute 
 `riscv_cf.call` has no semantics in the interpreter, so the target fails where the intrinsic
 succeeds (`Unproven.callWithoutSemantics`). The assumption is that the C library's `memcpy` and
 `memset` implement the intrinsics, with the arguments the lowering passes them. -/
-axiom memIntrinsicCall_valid (isMemset : Bool) :
-    Puddle.CTree.Pattern.Valid (memIntrinsicCallPattern isMemset)
+axiom memIntrinsicCall_valid (opType : Llvm) :
+    Puddle.CTree.Pattern.Valid (memIntrinsicCallPattern opType)
 
-theorem memcpy_call_status : Status Unproven (memIntrinsicCallPattern false) :=
-  .proven (memIntrinsicCall_valid false)
+theorem memcpy_call_status : Status Unproven (memIntrinsicCallPattern .intr__memcpy) :=
+  .proven (memIntrinsicCall_valid .intr__memcpy)
 
-theorem memset_call_status : Status Unproven (memIntrinsicCallPattern true) :=
-  .proven (memIntrinsicCall_valid true)
+theorem memset_call_status : Status Unproven (memIntrinsicCallPattern .intr__memset) :=
+  .proven (memIntrinsicCall_valid .intr__memset)
 
 /-! ## The remaining rewrites
 

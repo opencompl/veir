@@ -3,6 +3,7 @@ module
 public import Veir.Passes.Legalization.LegalizerHelper
 public import Veir.Interfaces.ControlFlowInterfaces
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import Init.Internal.Order.While
 
 namespace Veir.Legalization.CTreeProofs

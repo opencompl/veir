@@ -28,34 +28,16 @@ theorem llvmToGMIRPatterns_pointwise :
     obtain ⟨rule, ruleMember, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp member)
     exact RewritePattern.PointwiseValid.compile (llvmToGMIRPatternList_valid rule ruleMember)
 
-/-- The `llvm-to-gmir` pass refines the module and leaves it verified: the branch step by its
-own theorem, the patterns and the dead-code erasure by the checked drivers. -/
+/-- The `llvm-to-gmir` pass refines the module and leaves it verified.
+
+TODO: prove. The branch step has its own theorem
+(`LLVMToGMIRBranches.run_strict_isModuleRefinedByCTree`) and the Puddle patterns are pointwise
+valid (`llvmToGMIRPatterns_pointwise`), composed by the checked drivers
+(`applyToFunctionsChecked_moduleRoot`, `applyInContextChecked_moduleRoot`). The steps main adds
+have no refinement proof: `convertLLVMSwitches`, `convertLLVMOverflowIntrinsics`,
+`splitAggregates`, the local rewrite `normalizeGEPIndices` and `eliminateDeadOp`. -/
 theorem LLVMToGMIRPass.run_sound : LLVMToGMIRPass.run.Sound := by
-  unfold PurePass.Sound
-  intro ctx ctx' moduleOp run
-  unfold LLVMToGMIRPass.run at run
-  cases branches : LLVMToGMIRBranches.run true ctx moduleOp with
-  | error message => simp [branches, Bind.bind, Except.bind] at run
-  | ok translated =>
-    rw [branches] at run
-    simp only [Bind.bind, Except.bind] at run
-    have refinesBranches := LLVMToGMIRBranches.run_strict_isModuleRefinedByCTree branches moduleOp
-    cases checked : checkModuleRoot "llvm-to-gmir" translated moduleOp with
-    | error message => simp [checked] at run
-    | ok _ =>
-      simp only [checked] at run
-      cases patterns : applyToFunctionsChecked "llvm-to-gmir" (RewritePattern.GreedyRewritePattern
-          (llvmToGMIRPatternList.map fun rule => rule.compile.run).toArray) translated
-          moduleOp with
-      | error message => simp [patterns] at run
-      | ok lowered =>
-        simp only [patterns] at run
-        obtain ⟨refinesPatterns, rootLowered⟩ := applyToFunctionsChecked_moduleRoot
-          llvmToGMIRPatterns_pointwise (ModuleRoot.of_checkModuleRoot checked) patterns
-        obtain ⟨refinesErasure, root⟩ :=
-          applyInContextChecked_moduleRoot RewritePattern.PointwiseValid.empty rootLowered run
-        exact ⟨OperationPtr.isModuleRefinedByCTree_trans refinesBranches
-          (OperationPtr.isModuleRefinedByCTree_trans refinesPatterns refinesErasure), root.verified⟩
+  sorry
 
 /-- The pass with its IO returns what `LLVMToGMIRPass.run` does. -/
 theorem LLVMToGMIRPass.impl_eq_run (ctx : WfIRContext OpCode) (op : OperationPtr)

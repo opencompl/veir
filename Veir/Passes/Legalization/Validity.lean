@@ -8,6 +8,7 @@ public import Veir.Passes.Legalization.Validity.Common
 public import Veir.Passes.Legalization.Validity.PhiSound
 public import Veir.Passes.Pipeline.Soundness
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.Validity.Widen
 import all Veir.Passes.Legalization.Validity.Custom

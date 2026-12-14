@@ -23,6 +23,7 @@ import all Veir.Dialects.HW.OpInfo
 import all Veir.Dialects.Func.OpInfo
 import all Veir.Dialects.Cir.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 
 public section
 

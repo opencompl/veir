@@ -146,8 +146,8 @@ theorem interp_embedRegion (ctx : WfIRContext OpCode) (σ : Type) (tree : Functi
       exact nomatch impossible
 
 private theorem error_vis_eq_fail (event : ErrorEIn)
-    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inl event) → FunctionTree α) :
-    .vis (.inl event) next = (fail : FunctionTree α) := by
+    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inr (.inl event)) → FunctionTree α) :
+    .vis (.inr (.inl event)) next = (fail : FunctionTree α) := by
   cases event
   simp only [fail, CTree.trigger, Bind.bind, CTree.CTree.bind_vis]
   congr 1
@@ -155,8 +155,8 @@ private theorem error_vis_eq_fail (event : ErrorEIn)
   exact nomatch impossible
 
 private theorem ub_vis_eq_ub (event : UBEIn)
-    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inr event) → FunctionTree α) :
-    .vis (.inr event) next = (ub : FunctionTree α) := by
+    (next : (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) (.inr (.inr event)) → FunctionTree α) :
+    .vis (.inr (.inr event)) next = (ub : FunctionTree α) := by
   cases event
   simp only [ub, CTree.trigger, Bind.bind, CTree.CTree.bind_vis]
   congr 1
@@ -229,7 +229,7 @@ theorem iter_mapState
 input is a structurally embedded closed tree. -/
 theorem interp_embedRegion_closed
     (sourceCtx targetCtx : WfIRContext OpCode) (sourceState targetState : Type)
-    (handler : (event : RunRegionEIn sourceCtx sourceState ⊕ (ErrorEIn ⊕ UBEIn)) →
+    (handler : (event : RunRegionEIn sourceCtx sourceState ⊕ (CallEIn ⊕ (ErrorEIn ⊕ UBEIn))) →
       RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) targetCtx targetState ((RunRegionE sourceCtx sourceState ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ UBE))) event))
     (herrors : ∀ event, handler (.inr event) =
       CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) event)

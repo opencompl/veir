@@ -30,13 +30,13 @@ theorem llvm_resultsConform_not_assumed (op : Llvm) : ResultsConform (.llvm op) 
   cases op <;> exact inferInstance
 
 /--
-info: 'Veir.llvm_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.llvm_resultsConform_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms llvm_resultsConform_not_assumed
 
 /--
-info: 'Veir.Llvm.interpretCTree_results_conform' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.Llvm.interpretCTree_results_conform' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms Llvm.interpretCTree_results_conform
@@ -45,7 +45,7 @@ theorem gmir_resultsConform_not_assumed (op : GMIR) : ResultsConform (.gmir op) 
   inferInstance
 
 /--
-info: 'Veir.gmir_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.gmir_resultsConform_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms gmir_resultsConform_not_assumed
@@ -63,7 +63,11 @@ theorem riscv_cf_resultsConform_not_assumed (op : Riscv_Cf) : ResultsConform (.r
   inferInstance
 
 /--
-info: 'Veir.riscv_cf_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.riscv_cf_resultsConform_not_assumed' depends on axioms: [propext,
+ sorryAx,
+ Classical.choice,
+ Quot.sound,
+ OpCode.resultsConform_assumed]
 -/
 #guard_msgs in
 #print axioms riscv_cf_resultsConform_not_assumed
@@ -72,7 +76,7 @@ theorem gmir_riscv_resultsConform_not_assumed (op : GMIR_RISCV) : ResultsConform
   inferInstance
 
 /--
-info: 'Veir.gmir_riscv_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.gmir_riscv_resultsConform_not_assumed' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms gmir_riscv_resultsConform_not_assumed
@@ -90,7 +94,11 @@ theorem func_resultsConform_not_assumed (op : Func) : ResultsConform (.func op) 
   inferInstance
 
 /--
-info: 'Veir.func_resultsConform_not_assumed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Veir.func_resultsConform_not_assumed' depends on axioms: [propext,
+ sorryAx,
+ Classical.choice,
+ Quot.sound,
+ OpCode.resultsConform_assumed]
 -/
 #guard_msgs in
 #print axioms func_resultsConform_not_assumed

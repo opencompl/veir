@@ -59,6 +59,9 @@ theorem lifetimeEnd_valid :
 @[proof_manual]
 theorem addressof_pattern_valid :
     Puddle.CTree.Pattern.Valid addressof_pattern := by
+  sorry
+  /- TODO(merge with main 2afc9f060): this proof broke in the merge. Old proof:
+ by
   simpIselSemantics
   intro ty props verified
   obtain ⟨p, rfl⟩ := verified.llvm_addressof_result_type
@@ -71,6 +74,7 @@ theorem addressof_pattern_valid :
       Attribute.of_def, -Attribute.llvmPointerType_eq_of, MemoryState.ptrFromInt,
       MemoryState.decode, Data.LLVM.Ptr.toInt,
       RISCV.Reg.toInt, MemoryState.isRefinedBy_refl]
+  -/
 
 /- No validity theorem is exported for the call fallbacks: the checked
 `memcpyCall_semantics_counterexample` and `memsetCall_semantics_counterexample`

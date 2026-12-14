@@ -12,6 +12,7 @@ import all Veir.Dialects.Cir.OpInfo
 import all Veir.Dialects.Cf.OpInfo
 import all Veir.Dialects.RISCV_Cf.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Interpreter.Basic
 import all Veir.GlobalOpInfo

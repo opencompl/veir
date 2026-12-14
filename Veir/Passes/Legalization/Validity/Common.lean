@@ -6,6 +6,7 @@ public import Veir.Data.GMIR.Basic
 public import Veir.IR.Attribute
 import all Veir.PatternRewriter.Puddle.CTreeProofs
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
@@ -21,6 +22,8 @@ import all Veir.Data.LLVM.Int.Basic
 import Veir.PatternRewriter.Puddle.Definitions
 import Veir.PatternRewriter.Puddle.Validity
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 /-! Shared imports and gMIR-specific tactics for the CTree validity proofs of the legalization
 rules and the gMIR combines (`Veir.Passes.GMIRCombines.Proofs`). Each proof file adds the interpreters to `ctree_semantics` and the gMIR

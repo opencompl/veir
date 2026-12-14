@@ -3,6 +3,7 @@ module
 public import Veir.Interpreter.Basic
 
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import Veir.Data.LLVM.Int.Lemmas
 
 public section

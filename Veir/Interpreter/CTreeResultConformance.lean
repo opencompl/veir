@@ -15,6 +15,7 @@ import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Interpreter.Memory
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Interpreter.RuntimeValue.Conforms
 import all Veir.Interpreter.RuntimeValue.ArrayConformsSimp
 

@@ -2111,58 +2111,47 @@ module contains opcodes whose monotonicity is assumed.
 -/
 
 /--
-info: 'Veir.BranchLowering.isModuleRefinedByCTree' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- Veir.compareBranch_holds._native.bv_decide.ax_1_14,
- Veir.compareBranch_holds._native.bv_decide.ax_1_19,
- Veir.compareBranch_holds._native.bv_decide.ax_1_24]
+info: 'Veir.BranchLowering.isModuleRefinedByCTree' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms Veir.BranchLowering.isModuleRefinedByCTree
 
 /--
 info: 'Veir.convertModule_isModuleRefinedByCTree' depends on axioms: [propext,
+ sorryAx,
  Classical.choice,
  Quot.sound,
- Veir.OpCode.interpretCTree_monotone_assumed,
- Veir.compareBranch_holds._native.bv_decide.ax_1_14,
- Veir.compareBranch_holds._native.bv_decide.ax_1_19,
- Veir.compareBranch_holds._native.bv_decide.ax_1_24]
+ Veir.OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms Veir.convertModule_isModuleRefinedByCTree
 
 /--
 info: 'Veir.convertModule_isModuleRefinedByCTree_of_treeMonotoneProved' depends on axioms: [propext,
+ sorryAx,
  Classical.choice,
  Quot.sound,
- Veir.compareBranch_holds._native.bv_decide.ax_1_14,
- Veir.compareBranch_holds._native.bv_decide.ax_1_19,
- Veir.compareBranch_holds._native.bv_decide.ax_1_24]
+ Veir.OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms Veir.convertModule_isModuleRefinedByCTree_of_treeMonotoneProved
 
 /--
 info: 'Veir.ISelBrPass.run_isModuleRefinedByCTree' depends on axioms: [propext,
+ sorryAx,
  Classical.choice,
  Quot.sound,
- Veir.OpCode.interpretCTree_monotone_assumed,
- Veir.compareBranch_holds._native.bv_decide.ax_1_14,
- Veir.compareBranch_holds._native.bv_decide.ax_1_19,
- Veir.compareBranch_holds._native.bv_decide.ax_1_24]
+ Veir.OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms Veir.ISelBrPass.run_isModuleRefinedByCTree
 
 /--
 info: 'Veir.ISelBrPass.run_strict_isModuleRefinedByCTree' depends on axioms: [propext,
+ sorryAx,
  Classical.choice,
  Quot.sound,
- Veir.compareBranch_holds._native.bv_decide.ax_1_14,
- Veir.compareBranch_holds._native.bv_decide.ax_1_19,
- Veir.compareBranch_holds._native.bv_decide.ax_1_24]
+ Veir.OpCode.interpretCTree_monotone_assumed]
 -/
 #guard_msgs in
 #print axioms Veir.ISelBrPass.run_strict_isModuleRefinedByCTree

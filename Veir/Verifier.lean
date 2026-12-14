@@ -17,6 +17,7 @@ import all Veir.IR.OpCode
 import all Veir.GlobalOpInfo
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.ModArith.OpInfo
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR_RISCV.OpInfo

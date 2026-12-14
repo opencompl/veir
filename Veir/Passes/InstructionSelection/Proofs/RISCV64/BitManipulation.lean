@@ -10,6 +10,8 @@ import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 meta import Veir.Meta.ProofKind
 
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
+
 /-! Instruction-selection validity proofs: Single-bit operations, byte combining, bit counting, and bit reversal. -/
 
 namespace Veir
@@ -356,7 +358,7 @@ theorem gmirBrev8_pattern_valid :
       simp [h] at legal
   rcases ty with ⟨w, s⟩
   cases width
-  unfold Veir.brev8
+  unfold Veir.Data.GMIR.brev8
   simp only [Nat.reduceEqDiff, ↓reduceIte]
   cases a <;> simp_all [RuntimeValue.isRefinedBy] <;> veir_bv_decide
 

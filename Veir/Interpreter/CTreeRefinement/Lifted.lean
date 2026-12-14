@@ -172,7 +172,7 @@ theorem _root_.Veir.OperationPtr.interpretCTree_eq {op : OperationPtr} {ctx : Wf
 theorem interpretOperationTree_eq_monadLift {op : OperationPtr} {ctx : WfIRContext OpCode}
     (state : InterpreterState ctx) (opIn : op.InBounds ctx.raw)
     (hLifted : (op.getOpType! ctx.raw).isLifted) :
-    interpretOperationTree op state opIn = monadLift (Veir.interpretOp @Veir.CTree.interpretOp' op state opIn) := by
+    interpretOperationTree op state opIn = monadLift (Veir.interpretOp op state opIn) := by
   have hOp : ∀ operands, interpretOp' (op.getOpType ctx.raw opIn)
       (op.getProperties ctx.raw (op.getOpType ctx.raw opIn)) (op.getResultTypes ctx.raw) operands
       (op.getSuccessors ctx.raw) state.memory (op.getRegions ctx.raw) =

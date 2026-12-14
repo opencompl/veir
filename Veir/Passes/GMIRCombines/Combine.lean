@@ -1217,9 +1217,10 @@ def urem_pow2_to_mask_pattern : Pattern OpCode :=
 
 /-! ### constant_fold_binops -/
 
-/-- `c₁ op c₂` → the constant `fold c₁ c₂`, with both constants read as signed integers. -/
+/-- `c₁ op c₂` → the constant `fold c₁ c₂`, at the width of the constants. -/
 @[gmir_pattern]
-def constant_fold_binop_pattern (opcode : GMIR) (fold : Int → Int → Int) : Pattern OpCode :=
+def constant_fold_binop_pattern (opcode : GMIR)
+    (fold : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) : Pattern OpCode :=
   Pattern.Builder
     (do
       let type ← matchLegalInt
@@ -1228,7 +1229,7 @@ def constant_fold_binop_pattern (opcode : GMIR) (fold : Int → Int → Int) : P
       let _ ← MatchProg.root (.gmir opcode) #[c₁.res[0]!, c₂.res[0]!] #[type]
       return (type, c₁.properties, c₂.properties))
     (fun (type, c₁, c₂) =>
-      createConstantWith type (c₁, c₂) fun (c₁, c₂) => fold c₁.bits.toInt c₂.bits.toInt)
+      createConstantWith type (c₁, c₂) fun (c₁, c₂) => (fold c₁.bits (c₂.bits.setWidth _)).toInt)
     (fun op => op)
 
 /-! ### select_combines
@@ -1518,11 +1519,12 @@ def combinePatterns : Array (Pattern OpCode) :=
       #[GMIR.g_and, .g_or, .g_xor].map (hoist_logic_op_pattern · hand)) ++
   #[sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
     sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
-    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext, mulo_by_2_pattern,
-    add_shift_pattern false, add_shift_pattern true] ++
-  /- Unproven, so not run: `ptr_add_immed_chain_pattern`, `reassoc_ptradd_inner_lhs_pattern` and
-     `reassoc_ptradd_inner_rhs_pattern` (in this order: on two constant offsets,
-     `reassoc_ptradd_inner_lhs` only swaps them and would loop). -/
+    xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
+    add_shift_pattern false, add_shift_pattern true,
+    /- `ptr_add_immed_chain` must come before `reassoc_ptradd_inner_lhs`: on two constant offsets,
+       the latter only swaps them and would loop. -/
+    ptr_add_immed_chain_pattern, reassoc_ptradd_inner_lhs_pattern,
+    reassoc_ptradd_inner_rhs_pattern] ++
   (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
       #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·)) ++
   #[not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,
@@ -1545,12 +1547,14 @@ def combinePatterns : Array (Pattern OpCode) :=
     sub_of_mul_const_pattern, canonicalize_icmp_pattern,
     bitreverse_shift_pattern .g_shl .g_lshr, bitreverse_shift_pattern .g_lshr .g_shl,
     udiv_by_pow2_pattern, mul_to_shl_pattern, urem_pow2_to_mask_pattern] ++
-  /- The `g_shl` fold of main is unproven, so not run. -/
-  #[(GMIR.g_add, fun a b => a + b), (.g_sub, (· - ·)), (.g_mul, (· * ·)),
-    (.g_smin, min), (.g_smax, max)].map (fun (opcode, fold) => constant_fold_binop_pattern opcode fold) ++
+  #[constant_fold_binop_pattern .g_add (· + ·), constant_fold_binop_pattern .g_sub (· - ·),
+    constant_fold_binop_pattern .g_mul (· * ·),
+    constant_fold_binop_pattern .g_smin fun a b => if a.sle b then a else b,
+    constant_fold_binop_pattern .g_smax fun a b => if a.sle b then b else a,
+    constant_fold_binop_pattern .g_shl (· <<< ·)] ++
   #[sub_minus_one_pattern] ++
-  /- `right_identity_zero_pattern .g_ptr_add` is unproven, so not run. -/
-  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr].map right_identity_zero_pattern ++
+  #[GMIR.g_sub, .g_add, .g_or, .g_xor, .g_shl, .g_ashr, .g_lshr, .g_ptr_add].map
+    right_identity_zero_pattern ++
   #[right_identity_one_int_pattern, binop_same_val_pattern .g_and, binop_same_val_pattern .g_or,
     same_val_zero_pattern .g_sub, same_val_zero_pattern .g_xor, binop_right_to_zero_pattern,
     mul_by_neg_one_pattern, or_and_xor_to_or_pattern .g_or .g_and,

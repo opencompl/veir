@@ -29,7 +29,7 @@ def llvmToRISCVPipeline : PassPipeline OpCode :=
 
 theorem llvmToRISCVPipeline_sound
     {ctx ctx' : WfIRContext OpCode} {moduleOp : OperationPtr} {disableVerifiers : Bool}
-    {s s' : Void IO.RealWorld}
+    {s s' : ST.Internal.Void IO.RealWorld}
     (run : (llvmToRISCVPipeline.run ctx moduleOp disableVerifiers false).run s = .ok (.ok ctx') s') :
     moduleOp.isModuleRefinedByCTree ctx moduleOp ctx' ∧ ctx'.Verified moduleOp := by
   have hPure : PassPipeline.PureList llvmToRISCVPipeline.passes.toList llvmToRISCVPipelinePure := by

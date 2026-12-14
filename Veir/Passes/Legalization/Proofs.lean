@@ -21,6 +21,7 @@ public import Veir.IR.Simp
 public import Veir.IR.Attribute
 import all Veir.PatternRewriter.Puddle.CTreeProofs
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.Interpreter
@@ -45,6 +46,8 @@ import all Veir.Data.GMIR.Basic
 import all Veir.Data.GMIR_RISCV.Basic
 import all Veir.Data.Pointer.Basic
 import all Veir.Interpreter.Memory
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 public section
 

@@ -2,6 +2,7 @@ module
 
 import all Veir.Passes.Legalization.Validity.Common
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
@@ -30,6 +31,8 @@ type group. The widenings of `g_mul` and of the funnel shift amounts are proven 
 only, as `pbv_decide` times out at 64 bits; their statuses use the proofs in `Validity/Widen`.
 -/
 namespace Veir.Legalization.CTreeProofs.PBV
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 open Puddle
 open Puddle.CTree

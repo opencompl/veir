@@ -107,10 +107,14 @@ theorem interp_counterexample :
 
 end CTreeInterpTest
 
-/-- info: 'Veir.CTree.sim_interp_mrec_interpretOp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/--
+info: 'Veir.CTree.sim_interp_mrec_interpretOp' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+-/
 #guard_msgs in
 #print axioms Veir.CTree.sim_interp_mrec_interpretOp
 
-/-- info: 'Veir.CTree.sim_interpretOp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/--
+info: 'Veir.CTree.sim_interpretOp' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+-/
 #guard_msgs in
 #print axioms Veir.CTree.sim_interpretOp

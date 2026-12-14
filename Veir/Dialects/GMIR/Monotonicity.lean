@@ -16,6 +16,8 @@ import all Veir.Interpreter.Interp
 
 import Veir.Interpreter.Refinement.Lemmas
 
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
+
 public section
 
 /-!

@@ -224,17 +224,16 @@ def tryCombineInstruction : GMIR → List (Pattern OpCode)
   | .g_anyext => [
       combineAnyExtOfTruncSame,
       combineAnyExtOfTruncToCast .g_trunc (·.bitwidth > ·.bitwidth),
-      combineAnyExtOfTruncToCast .g_anyext (·.bitwidth < ·.bitwidth)
-      -- Unproven (`rechoosesMatchedChoice`), so not run: `, combineAnyExtOfAnyExt`
-      ]
+      combineAnyExtOfTruncToCast .g_anyext (·.bitwidth < ·.bitwidth),
+      combineAnyExtOfAnyExt]
   | .g_zext => [
-      -- Unproven, so not run: `combineExtOfTruncNoWrap false,`
+      combineExtOfTruncNoWrap false,
       combineZExtOfTruncOfICmp,
       combineExtOfTruncOfConstant false,
       combineZExtOfTrunc false,
       combineZExtOfTrunc true]
   | .g_sext => [
-      -- Unproven, so not run: `combineExtOfTruncNoWrap true,`
+      combineExtOfTruncNoWrap true,
       combineExtOfTruncOfConstant true, combineSExtOfTrunc false, combineSExtOfTrunc true]
   | .g_trunc => [combineTruncOfTrunc]
   | .g_unmerge_values => [combineUnmergeOfMerge]

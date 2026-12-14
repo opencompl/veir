@@ -5,12 +5,15 @@ public import Veir.Interpreter.CTreeRefinement.Monotone
 
 import all Veir.Interpreter.Basic
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 import all Veir.Dialects.GMIR_RISCV.OpInfo
 import all Veir.Data.GMIR_RISCV.Basic
 import all Veir.Data.LLVM.Int.Basic
 import all Veir.Interpreter.Refinement.Basic
 import all Veir.Interpreter.Interp
 import all Veir.Interpreter.CTreeInterpreter
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 public section
 

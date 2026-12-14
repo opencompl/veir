@@ -4,6 +4,7 @@ public import Veir.Passes.Legalization.Validity.PhiCFG
 import all Veir.Passes.Legalization.Validity.PhiCFG
 import all Veir.GlobalOpInfo
 import all Veir.Dialects.GMIR.OpInfo
+import all Veir.Data.GMIR.Basic
 
 public section
 namespace Veir.Legalization.CTreeProofs

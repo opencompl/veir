@@ -140,7 +140,7 @@ theorem unmodifiedChunk {op : OperationPtr} (opIn : op.InBounds src.raw)
     apply sim_monadLift
     rintro ⟨s', act⟩ run
     rw [run] at sim
-    apply sim_mono (sim_pure_and sim (P := fun r => interpretOp @Veir.CTree.interpretOp' op s opIn = .ok r) run)
+    apply sim_mono (sim_pure_and sim (P := fun r => interpretOp op s opIn = .ok r) run)
     rintro t' ⟨s'', act'⟩ ⟨⟨states, actions, _⟩, step⟩
     refine ⟨states, W.actionRel_of_unmodified actions ?_⟩
     rintro vs rfl

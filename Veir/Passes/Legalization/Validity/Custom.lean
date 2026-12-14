@@ -3,6 +3,7 @@ module
 import all Veir.Passes.Legalization.Validity.Common
 import Veir.Passes.Legalization.Proofs
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Passes.Legalization.LegalizationArtifactCombiner
 import all Veir.Passes.Legalization.RISCV64LegalizerInfo
 import all Veir.Dialects.GMIR.OpInfo
@@ -14,6 +15,8 @@ import all Init.Data.Array.Basic
 import Veir.Meta.Tactic.BVDecide
 meta import Veir.Meta.Tactic.BVDecide
 meta import Veir.Meta.ProofKind
+
+open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 /-! CTree validity of the RISC-V custom legalizations of `riscv64LegalizerInfo.legalizeCustom`. The
 word rules work at the concrete widths 32 and 64, so their local lemmas are decided. -/

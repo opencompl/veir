@@ -4,6 +4,7 @@ public import Veir.Passes.Legalization.LegalizerHelper
 public import Veir.Passes.LLVMToGMIR.BranchPass
 public import Veir.Passes.Legalization.Validity.PhiAllocation
 import all Veir.Passes.Legalization.LegalizerHelper
+import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.Rewriter.WfRewriter.Basic
 import all Veir.IR.Basic
 import all Veir.IR.OpCode

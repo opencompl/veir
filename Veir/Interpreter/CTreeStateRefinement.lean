@@ -246,14 +246,14 @@ theorem sim_embedRaw_bind {ctx : WfIRContext OpCode} {σ α β : Type}
 
 /-- Forget unreachable region callbacks while retaining external error/UB events. -/
 def eraseRegionHandler {ctx : WfIRContext OpCode} {σ : Type} :
-    (event : RunRegionEIn ctx σ ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn)) →
-      FunctionTree ((RunRegionE ctx σ ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event)
+    (event : RunRegionEIn ctx σ ⊕ (CallEIn ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn))) →
+      FunctionTree ((RunRegionE ctx σ ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE))) event)
   | .inl _ => fail
   | .inr event => _root_.CTree.CTree.trigger
-      (SubE := ErrorE ⊕ₑ _root_.CTree.UBE) event
+      (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event
 
 private theorem eraseRegionHandler_preservesUB {ctx : WfIRContext OpCode} {σ : Type}
-    (event : RunRegionEIn ctx σ ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn))
+    (event : RunRegionEIn ctx σ ⊕ (CallEIn ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn)))
     (h : _root_.CTree.HasUB.isUB event) :
     (eraseRegionHandler event).UB := by
   cases event with
@@ -325,14 +325,14 @@ theorem sim_erase_embedRaw {ctx : WfIRContext OpCode} {σ α : Type}
 
 /-- The region handler used by actual operation interpretation. -/
 def operationRegionHandler {ctx : WfIRContext OpCode} (state : InterpreterState ctx) :
-    (event : RunRegionEIn ctx MemoryState ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn)) →
+    (event : RunRegionEIn ctx MemoryState ⊕ (CallEIn ⊕ (ErrorEIn ⊕ _root_.CTree.UBEIn))) →
       RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx (InterpreterState ctx)
-        ((RunRegionE ctx MemoryState ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event)
+        ((RunRegionE ctx MemoryState ⊕ₑ (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE))) event)
   | .inl ⟨region, values, memoryState, inBounds⟩ => do
     let (state, results) ← runRegion region values
       ({ variables := state.variables, memory := memoryState } : InterpreterState ctx) inBounds
     return (state.memory, results)
-  | .inr event => _root_.CTree.CTree.trigger (SubE := ErrorE ⊕ₑ _root_.CTree.UBE) event
+  | .inr event => _root_.CTree.CTree.trigger (SubE := CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) event
 
 theorem operationRegionHandler_pureOrErr {ctx : WfIRContext OpCode} {α : Type}
     (state : InterpreterState ctx) {tree : RegionTree (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)) ctx MemoryState α}
@@ -942,7 +942,7 @@ theorem sim_interpretOp
   have core := sim_interpretOpCore sourceIn targetIn states frame primitive
   have lifted := sim_interp_of_pureOrErr
     (_root_.CTree.CTree.trigger (E := RunRegionE ctx (InterpreterState ctx) ⊕ₑ
-      (ErrorE ⊕ₑ _root_.CTree.UBE))) (fun i _ => by
+      (CallE ⊕ₑ (ErrorE ⊕ₑ _root_.CTree.UBE)))) (fun i _ => by
         cases i <;> simp [_root_.CTree.CTree.trigger_def])
     (interpretOpCore_pureOrErr targetOp targetState targetIn) core
   have targetNorm := (sim_interpretOp_embedCore targetOp targetState targetIn).1
