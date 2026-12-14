@@ -37,14 +37,15 @@ A `Puddle.CTree.Pattern.Valid` theorem for each Puddle pattern of `llvm-to-gmir`
 pattern the pass compiles. The other steps of the pass (switches, branches, overflow intrinsics,
 aggregates, GEP indices) are not Puddle patterns and are not covered here.
 
-Most proofs are one call to `proveToGMIRValid`:
+As for the RISC-V combines, most proofs are one call to a single tactic, `proveToGMIRValid`:
 1. the pattern unfolds by `simp only [llvm_to_gmir_pattern]`,
 2. `simpPuddleValid` discharges the structural obligations,
-3. `simp [puddle, llvm_to_gmir]` unfolds the semantics of the matched and created operations,
-4. `normalizeToGMIRValid` splits the matched values, integer types and result types, so that the
-   goal is over `Data.LLVM.Int` at symbolic widths,
-5. a local lemma relating the two interpreters closes it. Most translations interpret the same
-   `Data.LLVM.Int` operation on both sides, and close with reflexivity.
+3. `simp [puddle, llvm_to_gmir]` unfolds the semantics, and turns the matched types and values
+   into integers and pointers at symbolic widths,
+4. `grind` splits the width checks of the interpreters and closes the goal with the local lemmas.
+
+The values are not registers of a fixed width, so the last step cannot bit-blast: where the two
+interpreters differ, a local lemma relates them at every width (`llvm_to_gmir`, `grind`).
 
 `llvm.icmp` and the bit counts also use the verification of the matched operation
 (`IsFromVerifiedOp`), which fixes their result type. `llvm.intr.scmp`, `llvm.intr.ucmp` and
@@ -70,103 +71,70 @@ attribute [local puddle]
 attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.getEffects
   Builtin.getEffects
 
-attribute [local implicit_reducible] TypeAttr
-
-/- The normalization unfolds `Attribute.of` to case on the result types of the builtin casts, which
-the lemmas folding each attribute constructor back would undo. -/
-attribute [-simp]
-  Attribute.floatType_eq_of Attribute.vectorType_eq_of Attribute.tensorType_eq_of Attribute.integerAttr_eq_of
-  Attribute.indexAttr_eq_of Attribute.floatAttr_eq_of Attribute.fastMathFlagsAttr_eq_of Attribute.arithIntegerOverflowFlagsAttr_eq_of
-  Attribute.cconvAttr_eq_of Attribute.linkageAttr_eq_of Attribute.framePointerKindAttr_eq_of Attribute.uwtableKindAttr_eq_of
-  Attribute.tailCallKindAttr_eq_of Attribute.moduleFlagAttr_eq_of Attribute.tbaaTagAttr_eq_of Attribute.constantRangeAttr_eq_of
-  Attribute.memoryEffectsAttr_eq_of Attribute.loopAnnotationAttr_eq_of Attribute.targetFeaturesAttr_eq_of Attribute.dlSpecAttr_eq_of
-  Attribute.registerType_eq_of Attribute.vectorKindAttr_eq_of Attribute.registerAttr_eq_of Attribute.stringAttr_eq_of Attribute.unitAttr_eq_of
-  Attribute.locationAttr_eq_of Attribute.arrayAttr_eq_of Attribute.denseArrayAttr_eq_of Attribute.denseElementsAttr_eq_of
-  Attribute.dictionaryAttr_eq_of Attribute.functionType_eq_of Attribute.unregisteredAttr_eq_of Attribute.flatSymbolRefAttr_eq_of
-  Attribute.symbolRefAttr_eq_of Attribute.modArithType_eq_of Attribute.feltType_eq_of Attribute.feltConstAttr_eq_of
-  Attribute.indexType_eq_of Attribute.cirIntType_eq_of Attribute.cirBoolType_eq_of Attribute.cirFuncType_eq_of
-  Attribute.cirIntAttr_eq_of Attribute.cirBoolAttr_eq_of Attribute.llvmVoidType_eq_of Attribute.byteType_eq_of
-  Attribute.llvmPointerType_eq_of Attribute.llvmArrayType_eq_of Attribute.llvmStructType_eq_of Attribute.llvmFunctionType_eq_of
-  Attribute.cudaTilePointerType_eq_of Attribute.ioAddressType_eq_of Attribute.hwModuleType_eq_of Attribute.pdlRangeType_eq_of
-  Attribute.pdlAttributeType_eq_of Attribute.pdlOperationType_eq_of Attribute.pdlValueType_eq_of Attribute.pdlTypeType_eq_of
-  Attribute.matchOptionalType_eq_of Attribute.seqClockType_eq_of Attribute.seqFirMemType_eq_of Attribute.smtSortType_eq_of
-
 /- `createConstant` is the builder of `Veir.Passes.GlobalISel.MachineIRBuilder` that `lowerZero`
-uses. -/
+uses, and `reconcilePairingCast` the pattern of `Veir.Passes.CastsReconciliation` that the
+int/byte round trip reuses. -/
 attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
 
-attribute [local llvm_to_gmir]
-  Attribute.of _root_.CTree.CTree.bind_tau
+/- The interpreters match on the attribute of a result type. -/
+attribute [local llvm_to_gmir] Attribute.of_def IsAttr.inject Data.LLVM.Int.isRefinedBy_refl
+  Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
 
-/-! ## Tactics -/
+/-- Unfold an `llvm-to-gmir` pattern, discharge the structural obligations, and normalize the
+semantics to integers and pointers at symbolic widths. The lemmas folding an attribute constructor
+back into `Attribute.of` would undo the normalization of the result types. -/
+macro "simpToGMIRValid" : tactic => `(tactic| (
+  simp only [llvm_to_gmir_pattern]
+  simpPuddleValid
+  simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of, -Attribute.llvmPointerType_eq_of,
+    -Attribute.byteType_eq_of, -Attribute.registerType_eq_of]))
 
-/-- Unfold an `llvm-to-gmir` pattern (`llvm_to_gmir_pattern`), resolving the choices it makes on
-its arguments, and discharge the structural obligations (`simpPuddleValid`). -/
-macro "simpToGMIRPattern" : tactic => `(tactic| (
-  simp +decide only [llvm_to_gmir_pattern, ↓reduceIte]
-  simpPuddleValid))
+/-- Prove the validity of an `llvm-to-gmir` pattern: unfold it, discharge the structural
+obligations, normalize the semantics to integers and pointers at symbolic widths, and close the
+goal with the local lemmas. The lemmas folding an attribute constructor back into `Attribute.of`
+would undo the normalization of the result types. -/
+macro "proveToGMIRValid" : tactic => `(tactic| (
+  simpToGMIRValid
+  all_goals grind))
 
-/-- `simpToGMIRPattern`, then unfold the semantics of the operations of the pattern. -/
-macro "simpToGMIRSemantics" : tactic => `(tactic| (
-  simpToGMIRPattern
-  simp only [puddle]
-  intros
-  clearVerified
-  simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of]))
+/-! ## Normalization -/
 
-/-- Normalize a validity goal after `simpToGMIRSemantics`: split the matched values and integer
-types, substitute the widths the matcher fixes, then repeatedly split the width and result-type
-checks of the interpreters and substitute the widths they equate. -/
-macro "normalizeToGMIRValid" : tactic => `(tactic| (
-  all_goals intros
-  casesConformingValues
-  all_goals casesIntegerTypes
-  all_goals (try dsimp only at *)
-  all_goals (try subst_vars)
-  iterate 4 (
-    all_goals intros
-    all_goals (try casesExistsAnd)
-    all_goals (try simp_all [RuntimeValue.isRefinedBy, le_eq_false_of_lt, lt_eq_false_of_le, Attribute.of,
-      IntegerType.signless, _root_.CTree.CTree.bind_tau, _root_.CTree.CTree.tau_def,
-      -Attribute.integerType_eq_of])
-    all_goals (try (exfalso; omega))
-    all_goals (try splitGuards)
-    all_goals (try casesResultTypes)
-    all_goals (try subst_vars))
-  all_goals (try simp_all [RuntimeValue.isRefinedBy, le_eq_false_of_lt, lt_eq_false_of_le, Attribute.of,
-    _root_.CTree.CTree.bind_tau, _root_.CTree.CTree.tau_def, -Attribute.integerType_eq_of])
-  all_goals (try (exfalso; omega))))
+/-- A type with an `LLT` is an integer or a pointer type. -/
+@[llvm_to_gmir]
+theorem forall_LLT_isSome_iff (P : TypeAttr → Prop) :
+    (∀ t, (LLT.ofType? t).isSome = true → P t) ↔
+      (∀ i : IntegerType, P (.of IntegerType i)) ∧
+        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) := by
+  constructor
+  · intro h
+    exact ⟨fun i => h _ rfl, fun p => h _ rfl⟩
+  · rintro ⟨hi, hp⟩ ⟨t, ht⟩ h
+    cases t <;> simp [LLT.ofType?] at h
+    · exact hi _
+    · exact hp _
 
-/-- Prove the validity of an `llvm-to-gmir` pattern, closing each value goal with the local
-correctness lemma `lemma`. -/
-macro "proveToGMIRValid" "using" lemma:term : tactic => `(tactic| (
-  simpToGMIRSemantics
-  normalizeToGMIRValid
-  all_goals intros
-  all_goals first
-    | (apply $lemma <;> simp_all)
-    | simp_all [$lemma:term]))
+/-- Integers of the same width refine each other as their values do. -/
+@[llvm_to_gmir, grind =]
+theorem int_isRefinedBy_int {w : Nat} (a b : Data.LLVM.Int w) :
+    RuntimeValue.int w a ⊒ RuntimeValue.int w b ↔ a ⊒ b := by
+  simp [RuntimeValue.isRefinedBy]
 
-/-- Prove the validity of an `llvm-to-gmir` pattern, closing the value goals with `closer`. -/
-macro "proveToGMIRValid" "with" closer:tacticSeq : tactic => `(tactic| (
-  simpToGMIRSemantics
-  normalizeToGMIRValid
-  all_goals intros
-  all_goals ($closer)))
-
-/-- Print what is left of a validity goal after normalization. -/
-macro "probeToGMIRValid" : tactic => `(tactic| (
-  simpToGMIRSemantics
-  normalizeToGMIRValid
-  trace_state
-  all_goals sorry))
+/-- `int_isRefinedBy_int`, for the results of an operation. -/
+@[llvm_to_gmir, grind =]
+theorem int_singleton_isRefinedBy {w : Nat} (a b : Data.LLVM.Int w) :
+    (#[RuntimeValue.int w a] : Array RuntimeValue) ⊒ #[RuntimeValue.int w b] ↔ a ⊒ b := by
+  simp [RuntimeValue.arrayIsRefinedBy_singleton, RuntimeValue.isRefinedBy]
 
 /-! ## Facts from the verifier
 
 `Pattern.Valid` gives, for each matched operation, that its opcode, types and properties come from
 a verified operation (`IsFromVerifiedOp`). The translations of `llvm.icmp` and of the bit counts
 need it: gMIR computes them at the width of the result type, which LLVM's verifier ties to `i1`
-and to the operand's type. -/
+and to the operand's type. The lemmas tagged `llvm_to_gmir` rewrite the hypothesis to that fact. -/
+
+/-- `IsFromVerifiedOp`, once the fact a proof needs has been extracted from it, so that the
+extraction does not apply again. -/
+def IsVerified := @IsFromVerifiedOp
 
 /-- The result of a verified `llvm.icmp` is an `i1`. -/
 theorem icmp_resultType_of_verified {operandTypes : Array TypeAttr} {resultType : TypeAttr}
@@ -217,47 +185,83 @@ theorem ctpop_types_of_verified {operandType resultType : TypeAttr}
   obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
   exact unop_types_of_verified (hverified.llvm_intr__ctpop hop) hops hres
 
-/-- `simpToGMIRSemantics`, keeping the fact `lemma` derives from the verification of the root. -/
-macro "simpToGMIRSemantics" "verified" lemma:term : tactic => `(tactic| (
-  simpToGMIRPattern
-  simp only [puddle]
-  intros
-  have hverified := $lemma ‹IsFromVerifiedOp _ _ _ _›
-  clearVerified
-  simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of] at hverified ⊢))
+@[llvm_to_gmir]
+theorem icmp_verified_int_iff {ops : Array TypeAttr} {i : IntegerType}
+    {props : propertiesOf (OpCode.llvm .icmp)} :
+    IsFromVerifiedOp (.llvm .icmp) ops #[.of IntegerType i] props ↔
+      i.bitwidth = 1 ∧ IsVerified (.llvm .icmp) ops #[.of IntegerType i] props := by
+  refine ⟨fun h => ⟨?_, h⟩, fun h => h.2⟩
+  obtain ⟨j, hj, hw⟩ := icmp_resultType_of_verified h
+  cases hj
+  exact hw
 
-/-- Prove the validity of an `llvm-to-gmir` pattern with the fact `lemma` derives from the
-verification of the root, closing the value goals with `closer`. -/
-macro "proveToGMIRValid" "verified" lemma:term "with" closer:tacticSeq : tactic => `(tactic| (
-  simpToGMIRSemantics verified $lemma
-  normalizeToGMIRValid
-  all_goals intros
-  all_goals ($closer)))
+@[llvm_to_gmir]
+theorem icmp_verified_ptr_iff {ops : Array TypeAttr} {p : LLVM.PointerType}
+    {props : propertiesOf (OpCode.llvm .icmp)} :
+    IsFromVerifiedOp (.llvm .icmp) ops #[.of LLVM.PointerType p] props ↔ False := by
+  refine ⟨fun h => ?_, False.elim⟩
+  obtain ⟨j, hj, -⟩ := icmp_resultType_of_verified h
+  cases hj
 
-/-- A count is refined by itself resized to the width it has. -/
-private theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
-  have : resizeCount w c = c := by
-    simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    split <;> rfl
-  rw [this]
-  exact Data.LLVM.Int.isRefinedBy_refl _
+/-- An integer type is not a pointer type. -/
+private theorem of_integerType_ne_of_pointerType (i : IntegerType) (p : LLVM.PointerType) :
+    TypeAttr.of IntegerType i ≠ TypeAttr.of LLVM.PointerType p := by
+  intro h
+  cases congrArg Subtype.val h
 
-/-- Close the goals of a bit count: the operand conforms to the result type, which fixes the
-width the count is resized to. -/
-local macro "countCloser" : tactic => `(tactic| (
-  simp_all [RuntimeValue.Conforms, LLT.ofType?]
-  try (subst_vars; simpa using isRefinedBy_resizeCount _)))
+private theorem of_integerType_inj {i j : IntegerType}
+    (h : TypeAttr.of IntegerType i = TypeAttr.of IntegerType j) : i = j := by
+  cases congrArg Subtype.val h
+  rfl
 
-/-- A type with an `LLT` is an integer or pointer type, so no byte conforms to it. -/
-@[local simp] theorem byte_conforms_of_LLT {bw : Nat} {v : Data.LLVM.Byte bw} {t : TypeAttr}
-    (h : (LLT.ofType? t).isSome = true) : (RuntimeValue.byte bw v).Conforms t ↔ False := by
-  rcases t with ⟨attr, ht⟩
-  cases attr <;> simp_all [LLT.ofType?, RuntimeValue.Conforms]
+@[llvm_to_gmir]
+theorem ctlz_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__ctlz)} :
+    IsFromVerifiedOp (.llvm .intr__ctlz) #[.of IntegerType i] #[.of IntegerType j] props ↔
+      i = j ∧ IsVerified (.llvm .intr__ctlz) #[.of IntegerType i] #[.of IntegerType j] props :=
+  ⟨fun h => ⟨of_integerType_inj (ctlz_types_of_verified h), h⟩, fun h => h.2⟩
 
-/-! ## Local lemmas -/
+@[llvm_to_gmir]
+theorem ctlz_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
+    {props : propertiesOf (OpCode.llvm .intr__ctlz)} :
+    IsFromVerifiedOp (.llvm .intr__ctlz) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
+      False :=
+  ⟨fun h => of_integerType_ne_of_pointerType i p (ctlz_types_of_verified h), False.elim⟩
+
+@[llvm_to_gmir]
+theorem cttz_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__cttz)} :
+    IsFromVerifiedOp (.llvm .intr__cttz) #[.of IntegerType i] #[.of IntegerType j] props ↔
+      i = j ∧ IsVerified (.llvm .intr__cttz) #[.of IntegerType i] #[.of IntegerType j] props :=
+  ⟨fun h => ⟨of_integerType_inj (cttz_types_of_verified h), h⟩, fun h => h.2⟩
+
+@[llvm_to_gmir]
+theorem cttz_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
+    {props : propertiesOf (OpCode.llvm .intr__cttz)} :
+    IsFromVerifiedOp (.llvm .intr__cttz) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
+      False :=
+  ⟨fun h => of_integerType_ne_of_pointerType i p (cttz_types_of_verified h), False.elim⟩
+
+@[llvm_to_gmir]
+theorem ctpop_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__ctpop)} :
+    IsFromVerifiedOp (.llvm .intr__ctpop) #[.of IntegerType i] #[.of IntegerType j] props ↔
+      i = j ∧ IsVerified (.llvm .intr__ctpop) #[.of IntegerType i] #[.of IntegerType j] props :=
+  ⟨fun h => ⟨of_integerType_inj (ctpop_types_of_verified h), h⟩, fun h => h.2⟩
+
+@[llvm_to_gmir]
+theorem ctpop_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
+    {props : propertiesOf (OpCode.llvm .intr__ctpop)} :
+    IsFromVerifiedOp (.llvm .intr__ctpop) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
+      False :=
+  ⟨fun h => of_integerType_ne_of_pointerType i p (ctpop_types_of_verified h), False.elim⟩
+
+/-! ## Local lemmas
+
+Where the gMIR interpreter does not run the `Data.LLVM.Int` operation of the LLVM one. The shift
+lemmas are stated with the cast by which the LLVM interpreter brings the amount to the width of
+the shifted value. -/
 
 /-- `llvm.select` on an `i1` condition is `g_select`. -/
-private theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
+@[llvm_to_gmir, grind .]
+theorem select_selectNonzero {w : Nat} (c : Data.LLVM.Int 1) (x y : Data.LLVM.Int w) :
     c.select x y ⊒ Data.GMIR.selectNonzero c x y := by
   rw [Data.GMIR.selectNonzero_one]
   exact Data.LLVM.Int.isRefinedBy_refl _
@@ -293,34 +297,51 @@ local macro "shift_tac" x:ident y:ident w:ident "[" op:Lean.Parser.Tactic.simpLe
         exact Data.LLVM.Int.isRefinedBy_refl _
       · simp [h, $op, Id.run, ge_of_not_lt h, allOnes_ge, Data.LLVM.Int.poison_isRefinedBy]))
 
-private theorem shl_shiftAmount {w : Nat} (x y : Data.LLVM.Int w) (n u : Bool) :
-    x.shl y n u ⊒ x.shl (shiftAmount w y) n u := by
-  shift_tac x y w [Data.LLVM.Int.shl]
+@[llvm_to_gmir, grind .]
+theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.shl]
 
-private theorem lshr_shiftAmount {w : Nat} (x y : Data.LLVM.Int w) (e : Bool) :
-    x.lshr y e ⊒ x.lshr (shiftAmount w y) e := by
-  shift_tac x y w [Data.LLVM.Int.lshr]
+@[llvm_to_gmir, grind .]
+theorem lshr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (e : Bool) : x.lshr (y.cast h) e ⊒ x.lshr (shiftAmount w y) e := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.lshr]
 
-private theorem ashr_shiftAmount {w : Nat} (x y : Data.LLVM.Int w) (e : Bool) :
-    x.ashr y e ⊒ x.ashr (shiftAmount w y) e := by
-  shift_tac x y w [Data.LLVM.Int.ashr]
+@[llvm_to_gmir, grind .]
+theorem ashr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
+    (e : Bool) : x.ashr (y.cast h) e ⊒ x.ashr (shiftAmount w y) e := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.ashr]
 
-private theorem sshlSat_shiftAmount {w : Nat} (x y : Data.LLVM.Int w) :
-    x.sshlSat y ⊒ x.sshlSat (shiftAmount w y) := by
-  shift_tac x y w [Data.LLVM.Int.sshlSat]
+@[llvm_to_gmir, grind .]
+theorem sshlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
+    x.sshlSat (y.cast h) ⊒ x.sshlSat (shiftAmount w y) := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.sshlSat]
 
-private theorem ushlSat_shiftAmount {w : Nat} (x y : Data.LLVM.Int w) :
-    x.ushlSat y ⊒ x.ushlSat (shiftAmount w y) := by
-  shift_tac x y w [Data.LLVM.Int.ushlSat]
+@[llvm_to_gmir, grind .]
+theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
+    x.ushlSat (y.cast h) ⊒ x.ushlSat (shiftAmount w y) := by
+  subst h
+  rw [Data.LLVM.Int.cast_self]
+  shift_tac x y w' [Data.LLVM.Int.ushlSat]
 
 /-- `g_abs` is `llvm.intr.abs` without `is_int_min_poison`, which only adds poison. -/
-private theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
+@[llvm_to_gmir, grind .]
+theorem abs_drop_int_min_poison {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
     x.abs b ⊒ x.abs false := by
   cases x <;> cases b <;> simp [Data.LLVM.Int.abs, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, pure]
   all_goals split <;> simp [Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
 
 /-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
-private theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
+@[llvm_to_gmir, grind .]
+theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshl b c ⊒ a.fshl b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
     simp [Data.LLVM.Int.fshl, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
@@ -331,7 +352,8 @@ private theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
       Nat.mod_mod]
     exact Data.LLVM.Int.isRefinedBy_refl _
 
-private theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
+@[llvm_to_gmir, grind .]
+theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     a.fshr b c ⊒ a.fshr b (Data.GMIR.funnelShiftAmount w c) := by
   cases a <;> cases b <;> cases c <;>
     simp [Data.LLVM.Int.fshr, Data.GMIR.funnelShiftAmount, Id.run, Data.LLVM.Int.poison_isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
@@ -342,191 +364,191 @@ private theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
       Nat.mod_mod]
     exact Data.LLVM.Int.isRefinedBy_refl _
 
-
+/-- A count is refined by itself resized to the width it has. -/
+@[llvm_to_gmir, grind .]
+theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
+  have : resizeCount w c = c := by
+    simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    split <;> rfl
+  rw [this]
+  exact Data.LLVM.Int.isRefinedBy_refl _
 
 /-! ## Integers and pointers -/
 
 theorem add_valid : Puddle.CTree.Pattern.Valid (lowerBinop .add .g_add) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem sub_valid : Puddle.CTree.Pattern.Valid (lowerBinop .sub .g_sub) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem icmp_valid : Puddle.CTree.Pattern.Valid (lowerBinop .icmp .g_icmp) := by
-  simpToGMIRSemantics verified icmp_resultType_of_verified
-  normalizeToGMIRValid
+  proveToGMIRValid
 
 theorem select_valid : Puddle.CTree.Pattern.Valid lowerSelect := by
-  proveToGMIRValid using select_selectNonzero
+  proveToGMIRValid
 
 theorem sext_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .sext .g_sext) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem zext_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .zext .g_zext) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem trunc_valid : Puddle.CTree.Pattern.Valid (lowerIntegerCast .trunc .g_trunc) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem and_valid : Puddle.CTree.Pattern.Valid (lowerBinop .and .g_and) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem or_valid : Puddle.CTree.Pattern.Valid (lowerBinop .or .g_or) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem xor_valid : Puddle.CTree.Pattern.Valid (lowerBinop .xor .g_xor) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem shl_valid : Puddle.CTree.Pattern.Valid (lowerBinop .shl .g_shl) := by
-  proveToGMIRValid using shl_shiftAmount
+  proveToGMIRValid
 
 theorem lshr_valid : Puddle.CTree.Pattern.Valid (lowerBinop .lshr .g_lshr) := by
-  proveToGMIRValid using lshr_shiftAmount
+  proveToGMIRValid
 
 theorem ashr_valid : Puddle.CTree.Pattern.Valid (lowerBinop .ashr .g_ashr) := by
-  proveToGMIRValid using ashr_shiftAmount
+  proveToGMIRValid
 
 theorem mul_valid : Puddle.CTree.Pattern.Valid (lowerBinop .mul .g_mul) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem sdiv_valid : Puddle.CTree.Pattern.Valid (lowerBinop .sdiv .g_sdiv) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem udiv_valid : Puddle.CTree.Pattern.Valid (lowerBinop .udiv .g_udiv) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem srem_valid : Puddle.CTree.Pattern.Valid (lowerBinop .srem .g_srem) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem urem_valid : Puddle.CTree.Pattern.Valid (lowerBinop .urem .g_urem) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem smulh_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smulh .g_smulh) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem umulh_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umulh .g_umulh) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem bswap_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__bswap .g_bswap id) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem bitreverse_valid :
     Puddle.CTree.Pattern.Valid (lowerUnop .intr__bitreverse .g_bitreverse id) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem smax_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smax .g_smax) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem smin_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__smin .g_smin) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem umax_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umax .g_umax) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem umin_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umin .g_umin) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 /-- Valid vacuously: `llvm.intr.scmp` has no semantics in the interpreter. -/
 theorem scmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__scmp .g_scmp) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 /-- Valid vacuously: `llvm.intr.ucmp` has no semantics in the interpreter. -/
 theorem ucmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__ucmp .g_ucmp) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem abs_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__abs .g_abs fun _ => ()) := by
-  proveToGMIRValid using abs_drop_int_min_poison
+  proveToGMIRValid
 
 theorem fshl_valid : Puddle.CTree.Pattern.Valid (lowerFunnelShift .intr__fshl .g_fshl) := by
-  proveToGMIRValid using fshl_funnelShiftAmount
+  proveToGMIRValid
 
 theorem fshr_valid : Puddle.CTree.Pattern.Valid (lowerFunnelShift .intr__fshr .g_fshr) := by
-  proveToGMIRValid using fshr_funnelShiftAmount
+  proveToGMIRValid
 
 theorem saddsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__sadd__sat .g_saddsat) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem uaddsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__uadd__sat .g_uaddsat) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem ssubsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__ssub__sat .g_ssubsat) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem usubsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__usub__sat .g_usubsat) := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem sshlsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__sshl__sat .g_sshlsat) := by
-  proveToGMIRValid using sshlSat_shiftAmount
+  proveToGMIRValid
 
 theorem ushlsat_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__ushl__sat .g_ushlsat) := by
-  proveToGMIRValid using ushlSat_shiftAmount
+  proveToGMIRValid
 
-theorem ctlz_valid : Puddle.CTree.Pattern.Valid
-    (lowerUnop .intr__ctlz .g_ctlz (fun _ => ()) (!·.is_zero_poison)) := by
-  proveToGMIRValid verified ctlz_types_of_verified with countCloser
+theorem ctlz_valid :
+    Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctlz .g_ctlz (fun _ => ()) (!·.is_zero_poison)) := by
+  proveToGMIRValid
 
-theorem cttz_valid : Puddle.CTree.Pattern.Valid
-    (lowerUnop .intr__cttz .g_cttz (fun _ => ()) (!·.is_zero_poison)) := by
-  proveToGMIRValid verified cttz_types_of_verified with countCloser
+theorem cttz_valid :
+    Puddle.CTree.Pattern.Valid (lowerUnop .intr__cttz .g_cttz (fun _ => ()) (!·.is_zero_poison)) := by
+  proveToGMIRValid
 
-theorem ctlz_zero_poison_valid : Puddle.CTree.Pattern.Valid
-    (lowerUnop .intr__ctlz .g_ctlz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
-  proveToGMIRValid verified ctlz_types_of_verified with countCloser
+theorem ctlz_zero_poison_valid :
+    Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctlz .g_ctlz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
+  proveToGMIRValid
 
-theorem cttz_zero_poison_valid : Puddle.CTree.Pattern.Valid
-    (lowerUnop .intr__cttz .g_cttz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
-  proveToGMIRValid verified cttz_types_of_verified with countCloser
+theorem cttz_zero_poison_valid :
+    Puddle.CTree.Pattern.Valid (lowerUnop .intr__cttz .g_cttz_zero_poison (fun _ => ()) (·.is_zero_poison)) := by
+  proveToGMIRValid
 
 theorem ctpop_valid : Puddle.CTree.Pattern.Valid (lowerUnop .intr__ctpop .g_ctpop id) := by
-  proveToGMIRValid verified ctpop_types_of_verified with countCloser
-
-theorem constant_valid : Puddle.CTree.Pattern.Valid lowerIntegerConstant := by
-  proveToGMIRValid with
-    cases h : (‹propertiesOf (OpCode.llvm Llvm.mlir__constant)›).value <;>
-      simp_all [puddle, RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
-
-theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
-  proveToGMIRValid with
-    simp [puddle, RuntimeValue.isRefinedBy]
-    first
-      | (simp only [IntegerAttr.ofInt, IntegerAttr.normalizeValue]; split <;> simp [Data.LLVM.Int.isRefinedBy_refl]; done)
-      | (simp [Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
-          IntegerAttr.ofInt, IntegerAttr.normalizeValue])
+  proveToGMIRValid
 
 theorem poison_valid : Puddle.CTree.Pattern.Valid lowerPoison := by
-  proveToGMIRValid with
-    first
-      | (simp [Data.LLVM.Int.mlir_poison]; done)
-      | (exact Data.LLVM.Int.poison_isRefinedBy _)
-      | (simp [LLT.ofType?] at *; done)
+  proveToGMIRValid
 
 /-- Valid vacuously: `llvm.mlir.undef` has no semantics in the interpreter. -/
 theorem undef_valid : Puddle.CTree.Pattern.Valid lowerUndef := by
-  simpToGMIRSemantics
-
-theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
-  simpToGMIRSemantics
-  normalizeToGMIRValid
-  all_goals intros
-  rename_i value
-  cases value
-  · simp [RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
-  · simp [CTree.choose_def, CTree.tau_def, Functor.map, _root_.CTree.CTree.bind_tau,
-      RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl]
-    exact fun bits => ⟨bits, Data.LLVM.Int.isRefinedBy_refl _⟩
+  proveToGMIRValid
 
 theorem ptrtoint_valid : Puddle.CTree.Pattern.Valid lowerPtrToInt := by
-  proveToGMIRValid using Data.LLVM.Int.isRefinedBy_refl
+  proveToGMIRValid
 
 theorem inttoptr_valid : Puddle.CTree.Pattern.Valid lowerIntToPtr := by
-  simpToGMIRSemantics
-  normalizeToGMIRValid
+  proveToGMIRValid
 
 theorem addressof_valid : Puddle.CTree.Pattern.Valid lowerAddressof := by
-  proveToGMIRValid with
-    generalize MemoryState.pointerToGlobal _ _ = global
-    cases global <;> simp [RuntimeValue.isRefinedBy, RuntimeValue.arrayIsRefinedBy_refl,
+  proveToGMIRValid
+
+theorem constant_valid : Puddle.CTree.Pattern.Valid lowerIntegerConstant := by
+  simpToGMIRValid
+  intro a property _ _ memory
+  cases h : property.value <;> simp_all [puddle]
+
+theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
+  simpToGMIRValid
+  rintro ⟨type, _⟩ hguard property _ memory
+  cases type <;> simp [LLT.ofType?] at hguard
+  all_goals simp [puddle, RuntimeValue.isRefinedBy]
+  · simp only [IntegerAttr.ofInt, IntegerAttr.normalizeValue]
+    split <;> simp [Data.LLVM.Int.isRefinedBy_refl]
+  · simp [Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
+      IntegerAttr.ofInt, IntegerAttr.normalizeValue]
+
+theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
+  simpToGMIRValid
+  intro a value _ _ memory
+  cases value
+  · simp [RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, RuntimeValue.arrayIsRefinedBy_refl,
       MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy]
+  · simp [CTree.choose_def, CTree.tau_def, Functor.map, _root_.CTree.CTree.bind_tau,
+      RuntimeValue.isRefinedBy, Data.LLVM.Int.isRefinedBy_refl, MemoryState.isRefinedBy_refl,
+      ControlFlowAction.optionIsRefinedBy]
+    exact fun bits => ⟨bits, Data.LLVM.Int.isRefinedBy_refl _⟩
 
 /-! ## Bytes
 
@@ -575,25 +597,31 @@ private theorem freezeByteWith_fromInt {w : Nat} (h : 0 < w) (x : Data.LLVM.Int 
         0 < i.bitwidth := by
   rcases a with ⟨a, _⟩
   rcases b with ⟨b, _⟩
-  cases a <;> cases b <;> simp [isIntToByteRoundTrip, -Attribute.integerType_eq_of]
-
-/-- Only an integer of its width conforms to a type whose attribute is an integer type. -/
-theorem conforms_of_val_integerType {v : RuntimeValue} {t : TypeAttr} {i : IntegerType}
-    (h : t.val = .integerType i) :
-    v.Conforms t ↔ (match v with | .int bw _ => i.bitwidth = bw | _ => False) := by
-  rcases t with ⟨attr, _⟩
-  subst h
-  cases v <;> simp [RuntimeValue.Conforms]
+  simp only [isIntToByteRoundTrip]
+  split
+  · simp [Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+  · rename_i h
+    refine ⟨fun hf => by simp at hf, ?_⟩
+    rintro ⟨i, hi, bt, hb, -⟩
+    exact absurd hb (h i bt hi)
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
-  simpToGMIRSemantics
-  normalizeToGMIRValid
+  simpToGMIRValid
+  intros
+  simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
+    ControlFlowAction.optionIsRefinedBy]
 
-attribute [local simp] conforms_of_val_integerType in
 theorem round_trip_valid :
     Puddle.CTree.Pattern.Valid (reconcilePairingCast isIntToByteRoundTrip) := by
-  proveToGMIRValid with
-    exact ⟨0, by rw [freezeByteWith_fromInt ‹0 < _›]; exact Data.LLVM.Int.isRefinedBy_refl _⟩
+  simpToGMIRValid
+  rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ value' x x' hcast _ _ i hi b hb hw hpos memory
+  dsimp only at hi hb
+  subst hi hb
+  cases value <;> simp [RuntimeValue.Conforms] at hconf
+  subst hconf
+  simp_all [RuntimeValue.isRefinedBy, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+    Attribute.of_def, IsAttr.inject, -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+  exact ⟨0, by rw [freezeByteWith_fromInt (hw ▸ hpos)]; exact Data.LLVM.Int.isRefinedBy_refl _⟩
 
 /-! ## Patterns whose validity is not proved
 
