@@ -167,49 +167,35 @@ private theorem ge_of_not_lt {w : Nat} {y : BitVec w} (h : ¬ y.toNat < w) : Bit
   simp [BitVec.le_def, Nat.mod_eq_of_lt this]
   omega
 
-/-- Closes the shift lemmas, by cases on whether the amount `y` is in range. -/
-local macro "shift_tac" x:ident y:ident w:ident "[" op:Lean.Parser.Tactic.simpLemma "]" : tactic => `(tactic| (
-  cases $x:ident with
-  | poison => cases $y:ident <;> simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
-  | val $x:ident =>
-    cases $y:ident with
-    | poison => simp [shiftAmount, $op, Id.run, Data.LLVM.Int.poison_isRefinedBy]
-    | val $y:ident =>
-      rw [shiftAmount_val]
-      by_cases h : ($y).toNat < $w
-      · simp only [h, ite_true]
-        exact Data.LLVM.Int.isRefinedBy_refl _
-      · simp [h, $op, Id.run, ge_of_not_lt h, allOnes_ge, Data.LLVM.Int.poison_isRefinedBy]))
-
 theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
     (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
   subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.shl]
+  simp [Data.LLVM.Int.cast_self, Int.shl, shiftAmount]
+  cases x <;> cases y <;> grind
 
 theorem lshr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
     (e : Bool) : x.lshr (y.cast h) e ⊒ x.lshr (shiftAmount w y) e := by
   subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.lshr]
+  simp [Data.LLVM.Int.cast_self, Int.lshr, shiftAmount]
+  cases x <;> cases y <;> grind
 
 theorem ashr_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
     (e : Bool) : x.ashr (y.cast h) e ⊒ x.ashr (shiftAmount w y) e := by
   subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.ashr]
+  simp [Data.LLVM.Int.cast_self, Int.ashr, shiftAmount]
+  cases x <;> cases y <;> grind
 
 theorem sshlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
     x.sshlSat (y.cast h) ⊒ x.sshlSat (shiftAmount w y) := by
   subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.sshlSat]
+  simp [Data.LLVM.Int.cast_self, Int.sshlSat, shiftAmount]
+  cases x <;> cases y <;> grind
 
 theorem ushlSat_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w) :
     x.ushlSat (y.cast h) ⊒ x.ushlSat (shiftAmount w y) := by
   subst h
-  rw [Data.LLVM.Int.cast_self]
-  shift_tac x y w' [Data.LLVM.Int.ushlSat]
+  simp [Data.LLVM.Int.cast_self, Int.ushlSat, shiftAmount]
+  cases x <;> cases y <;> grind
 
 /-- gMIR reduces the funnel shift amount modulo the width, as the funnel shift itself does. -/
 theorem fshl_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
