@@ -30,13 +30,9 @@ theorem query_icmp (q : LegalityQuery (GMIR.propertiesOf .g_icmp))
   change (([LegalizeRule.legalForTypePairs [(.scalar 64, .scalar 64), (.scalar 64, .pointer 0)],
     LegalizeRule.minScalar (.type 1) 64, LegalizeRule.minScalar (.type 0) 64]).findSome? (· q)).getD .unsupported = .legal at h
   simp only [List.findSome?_cons, LegalizeRule.legalForTypePairs, LegalizeRule.legalIf,
-    List.contains_cons, List.contains_nil, Bool.or_false] at h
-  split at h
-  · rename_i ht
-    simp_all only [Bool.or_eq_true, beq_iff_eq, Prod.mk.injEq]
-    grind
-  · simp only [LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
-    repeat' split at h <;> simp_all
+    List.contains_cons, List.contains_nil, Bool.or_false,
+    LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
+  split at h <;> grind
 
 theorem legal_icmp_llt (dst src : TypeAttr) (props : GMIR.propertiesOf .g_icmp)
     (h : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] props = true) :
@@ -71,13 +67,9 @@ theorem query_select (q : LegalityQuery (GMIR.propertiesOf .g_select))
   change (([LegalizeRule.legalForTypePairs [(.scalar 64, .scalar 64), (.pointer 0, .scalar 64)],
     LegalizeRule.minScalar (.type 0) 64, LegalizeRule.minScalar (.type 1) 64]).findSome? (· q)).getD .unsupported = .legal at h
   simp only [List.findSome?_cons, LegalizeRule.legalForTypePairs, LegalizeRule.legalIf,
-    List.contains_cons, List.contains_nil, Bool.or_false] at h
-  split at h
-  · rename_i ht
-    simp_all only [Bool.or_eq_true, beq_iff_eq, Prod.mk.injEq]
-    grind
-  · simp only [LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
-    repeat' split at h <;> simp_all
+    List.contains_cons, List.contains_nil, Bool.or_false,
+    LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
+  split at h <;> grind
 
 theorem legal_select_llt (dst src : TypeAttr) (props : GMIR.propertiesOf .g_select)
     (h : riscv64LegalizerInfo.isLegal .g_select #[dst, src] props = true) :
@@ -111,12 +103,9 @@ theorem query_freeze (q : LegalityQuery (GMIR.propertiesOf .g_freeze))
   change (([LegalizeRule.legalFor [LLT.scalar 64],
     LegalizeRule.minScalar (.type 0) 64]).findSome? (· q)).getD .unsupported = .legal at h
   simp only [List.findSome?_cons, LegalizeRule.legalFor, LegalizeRule.legalIf,
-    List.contains_cons, List.contains_nil, Bool.or_false] at h
-  split at h
-  · rename_i ht
-    simp_all
-  · simp only [LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
-    repeat' split at h <;> simp_all
+    List.contains_cons, List.contains_nil, Bool.or_false,
+    LegalizeRule.minScalar, LegalizeRule.widenScalarIf] at h
+  split at h <;> grind
 
 theorem legal_freeze_llt (dst : TypeAttr) (props : GMIR.propertiesOf .g_freeze)
     (h : riscv64LegalizerInfo.isLegal .g_freeze #[dst] props = true) :
