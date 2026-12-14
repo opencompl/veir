@@ -396,9 +396,7 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
         -Attribute.llvmPointerType_eq_of] at h ⊢
       split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
     · split at h
-      · rename_i heq
-        cases heq
-        exact absurd rfl h1
+      · grind
       · simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
           DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
           Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
@@ -415,7 +413,7 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
       -Attribute.llvmPointerType_eq_of] at h ⊢
     obtain ⟨a, b, ⟨-, rfl, rfl⟩, -, h⟩ := h
     split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
-  all_goals (simp at h)
+  all_goals grind
 
 /-- The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
   `memOperand?`). -/
