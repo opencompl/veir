@@ -2472,15 +2472,9 @@ theorem isIntToByteRoundTrip_iff (a b : TypeAttr) :
     isIntToByteRoundTrip a b = true ↔
       ∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ i.bitwidth = bt.bitwidth ∧
         0 < i.bitwidth := by
-  rcases a with ⟨a, _⟩
-  rcases b with ⟨b, _⟩
   simp only [isIntToByteRoundTrip]
-  split
-  · simp [-Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-  · rename_i h
-    refine ⟨fun hf => by simp at hf, ?_⟩
-    rintro ⟨i, hi, bt, hb, -⟩
-    exact absurd hb (h i bt hi)
+  rcases a with ⟨a, _⟩ <;> rcases b with ⟨b, _⟩
+  grind
 
 end
 
