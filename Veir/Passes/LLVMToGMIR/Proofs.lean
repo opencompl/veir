@@ -60,8 +60,11 @@ attribute [local llvm_to_gmir]
   Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
   Data.LLVM.Int.isRefinedBy_refl Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
   RuntimeValue.int_isRefinedBy_int
-  selectNonzero_one shl_shiftAmount lshr_shiftAmount ashr_shiftAmount sshlSat_shiftAmount
-  ushlSat_shiftAmount fshl_funnelShiftAmount fshr_funnelShiftAmount isRefinedBy_resizeCount
+  selectNonzero_one
+  Data.LLVM.Int.shl_shiftAmount Data.LLVM.Int.lshr_shiftAmount Data.LLVM.Int.ashr_shiftAmount
+  Data.LLVM.Int.sshlSat_shiftAmount Data.LLVM.Int.ushlSat_shiftAmount
+  Data.LLVM.Int.fshl_funnelShiftAmount Data.LLVM.Int.fshr_funnelShiftAmount
+  Data.LLVM.Int.isRefinedBy_resizeCount
   Data.LLVM.Int.abs_isRefinedBy_abs_false
 
 attribute [local grind =] RuntimeValue.int_isRefinedBy_int
@@ -69,8 +72,10 @@ attribute [local grind =] RuntimeValue.int_isRefinedBy_int
 attribute [local grind inj] IsTypeAttr.of_injective
 
 attribute [local grind .]
-  shl_shiftAmount lshr_shiftAmount ashr_shiftAmount sshlSat_shiftAmount
-  ushlSat_shiftAmount fshl_funnelShiftAmount fshr_funnelShiftAmount isRefinedBy_resizeCount
+  Data.LLVM.Int.shl_shiftAmount Data.LLVM.Int.lshr_shiftAmount Data.LLVM.Int.ashr_shiftAmount
+  Data.LLVM.Int.sshlSat_shiftAmount Data.LLVM.Int.ushlSat_shiftAmount
+  Data.LLVM.Int.fshl_funnelShiftAmount Data.LLVM.Int.fshr_funnelShiftAmount
+  Data.LLVM.Int.isRefinedBy_resizeCount
   Data.LLVM.Int.abs_isRefinedBy_abs_false
 
 attribute [local grind →]
