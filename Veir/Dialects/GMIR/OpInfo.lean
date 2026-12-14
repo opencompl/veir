@@ -12,6 +12,7 @@ public import Veir.Interpreter.Memory
 public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.GMIR.Basic
 import Veir.Dialects.Builtin.Properties
+import all Veir.IR.Attribute
 meta import Veir.Meta.OpCode
 
 open Veir.Data.GMIR
@@ -200,6 +201,19 @@ def LLT.ofType? (type : TypeAttr) : Option LLT :=
   | .integerType type => some (.scalar type.bitwidth)
   | .llvmPointerType type => some (.pointer type.addressSpace)
   | _ => none
+
+/-- A type with an `LLT` is an integer or a pointer type. -/
+theorem LLT.forall_isSome_ofType?_iff (P : TypeAttr → Prop) :
+    (∀ t, (LLT.ofType? t).isSome = true → P t) ↔
+      (∀ i : IntegerType, P (.of IntegerType i)) ∧
+        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) := by
+  constructor
+  · intro h
+    exact ⟨fun i => h _ rfl, fun p => h _ rfl⟩
+  · rintro ⟨hi, hp⟩ ⟨t, ht⟩ h
+    cases t <;> simp [LLT.ofType?] at h
+    · exact hi _
+    · exact hp _
 
 /--
 This replicates the type-group information in LLVM's `GenericOpcodes.td`

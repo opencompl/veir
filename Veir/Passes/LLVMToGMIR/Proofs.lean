@@ -81,7 +81,8 @@ macro "proveToGMIRValid" : tactic => `(tactic| (
 
 /-! ## Normalization -/
 
-attribute [local llvm_to_gmir] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
+attribute [local llvm_to_gmir] LLT.forall_isSome_ofType?_iff RuntimeValue.int_isRefinedBy_int
+  RuntimeValue.int_singleton_isRefinedBy
 attribute [local grind =] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_singleton_isRefinedBy
 
 /-! ## Facts from the verifier
@@ -89,128 +90,40 @@ attribute [local grind =] RuntimeValue.int_isRefinedBy_int RuntimeValue.int_sing
 `Pattern.Valid` gives, for each matched operation, that its opcode, types and properties come from
 a verified operation (`IsFromVerifiedOp`). The translations of `llvm.icmp` and of the bit counts
 need it: gMIR computes them at the width of the result type, which LLVM's verifier ties to `i1`
-and to the operand's type. The lemmas tagged `llvm_to_gmir` rewrite the hypothesis to that fact. -/
+and to the operand's type. `grind` derives that fact from the hypothesis with the lemmas below. -/
 
-/-- `IsFromVerifiedOp`, once the fact a proof needs has been extracted from it, so that the
-extraction does not apply again. -/
-def IsVerified := @IsFromVerifiedOp
+attribute [local grind →] IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
+  IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
+  IsFromVerifiedOp.llvm_intr__ctpop_operandType_eq_resultType
 
 /-- The result of a verified `llvm.icmp` is an `i1`. -/
-theorem icmp_resultType_of_verified {operandTypes : Array TypeAttr} {resultType : TypeAttr}
+@[local grind →]
+theorem icmp_bitwidth_of_verified {ops : Array TypeAttr} {i : IntegerType}
     {props : propertiesOf (OpCode.llvm .icmp)}
-    (h : IsFromVerifiedOp (.llvm .icmp) operandTypes #[resultType] props) :
-    ∃ i : IntegerType, resultType.val = .integerType i ∧ i.bitwidth = 1 := by
-  obtain ⟨ctx, op, hin, hverified, hop, -, hres, -⟩ := h
-  obtain ⟨hn, -, -, -, ⟨i, hi, hw⟩, -⟩ := hverified.llvm_icmp hop
-  have hget := OperationPtr.getResultTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
-    (by omega)
-  rw [hres] at hget
-  simp at hget
-  exact ⟨i, by rw [hget, hi]; rfl, hw⟩
-
-/-- The result of a verified integer unary operation has the type of its operand. -/
-theorem unop_types_of_verified {ctx : WfIRContext OpCode} {op : OperationPtr}
-    {operandType resultType : TypeAttr} (h : op.IsVerifiedIntegerUnop ctx)
-    (hops : op.getOperandTypes! ctx.raw = #[operandType])
-    (hres : op.getResultTypes! ctx.raw = #[resultType]) : operandType = resultType := by
-  obtain ⟨hn, hm, -, -, heq, -⟩ := h
-  have hget := OperationPtr.getResultTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
-    (by omega)
-  have hget' := OperationPtr.getOperandTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
-    (by omega)
-  rw [hres] at hget
-  rw [hops] at hget'
-  simp at hget hget'
-  rw [hget, hget', heq]
-
-theorem ctlz_types_of_verified {operandType resultType : TypeAttr}
-    {props : propertiesOf (OpCode.llvm .intr__ctlz)}
-    (h : IsFromVerifiedOp (.llvm .intr__ctlz) #[operandType] #[resultType] props) :
-    operandType = resultType := by
-  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
-  exact unop_types_of_verified (hverified.llvm_intr__ctlz hop) hops hres
-
-theorem cttz_types_of_verified {operandType resultType : TypeAttr}
-    {props : propertiesOf (OpCode.llvm .intr__cttz)}
-    (h : IsFromVerifiedOp (.llvm .intr__cttz) #[operandType] #[resultType] props) :
-    operandType = resultType := by
-  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
-  exact unop_types_of_verified (hverified.llvm_intr__cttz hop) hops hres
-
-theorem ctpop_types_of_verified {operandType resultType : TypeAttr}
-    {props : propertiesOf (OpCode.llvm .intr__ctpop)}
-    (h : IsFromVerifiedOp (.llvm .intr__ctpop) #[operandType] #[resultType] props) :
-    operandType = resultType := by
-  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
-  exact unop_types_of_verified (hverified.llvm_intr__ctpop hop) hops hres
-
-@[llvm_to_gmir]
-theorem icmp_verified_int_iff {ops : Array TypeAttr} {i : IntegerType}
-    {props : propertiesOf (OpCode.llvm .icmp)} :
-    IsFromVerifiedOp (.llvm .icmp) ops #[.of IntegerType i] props ↔
-      i.bitwidth = 1 ∧ IsVerified (.llvm .icmp) ops #[.of IntegerType i] props := by
-  refine ⟨fun h => ⟨?_, h⟩, fun h => h.2⟩
-  obtain ⟨j, hj, hw⟩ := icmp_resultType_of_verified h
+    (h : IsFromVerifiedOp (.llvm .icmp) ops #[.of IntegerType i] props) : i.bitwidth = 1 := by
+  obtain ⟨j, hj, hw⟩ := h.llvm_icmp_resultType
   cases hj
   exact hw
 
-@[llvm_to_gmir]
-theorem icmp_verified_ptr_iff {ops : Array TypeAttr} {p : LLVM.PointerType}
-    {props : propertiesOf (OpCode.llvm .icmp)} :
-    IsFromVerifiedOp (.llvm .icmp) ops #[.of LLVM.PointerType p] props ↔ False := by
-  refine ⟨fun h => ?_, False.elim⟩
-  obtain ⟨j, hj, -⟩ := icmp_resultType_of_verified h
+/-- The result of a verified `llvm.icmp` is not a pointer. -/
+@[local grind →]
+theorem icmp_not_pointer_of_verified {ops : Array TypeAttr} {p : LLVM.PointerType}
+    {props : propertiesOf (OpCode.llvm .icmp)}
+    (h : IsFromVerifiedOp (.llvm .icmp) ops #[.of LLVM.PointerType p] props) : False := by
+  obtain ⟨j, hj, -⟩ := h.llvm_icmp_resultType
   cases hj
 
 /-- An integer type is not a pointer type. -/
-private theorem of_integerType_ne_of_pointerType (i : IntegerType) (p : LLVM.PointerType) :
-    TypeAttr.of IntegerType i ≠ TypeAttr.of LLVM.PointerType p := by
-  intro h
+@[local grind →]
+theorem of_integerType_ne_of_pointerType {i : IntegerType} {p : LLVM.PointerType}
+    (h : TypeAttr.of IntegerType i = TypeAttr.of LLVM.PointerType p) : False := by
   cases congrArg Subtype.val h
 
-private theorem of_integerType_inj {i j : IntegerType}
+@[local grind →]
+theorem of_integerType_inj {i j : IntegerType}
     (h : TypeAttr.of IntegerType i = TypeAttr.of IntegerType j) : i = j := by
   cases congrArg Subtype.val h
   rfl
-
-@[llvm_to_gmir]
-theorem ctlz_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__ctlz)} :
-    IsFromVerifiedOp (.llvm .intr__ctlz) #[.of IntegerType i] #[.of IntegerType j] props ↔
-      i = j ∧ IsVerified (.llvm .intr__ctlz) #[.of IntegerType i] #[.of IntegerType j] props :=
-  ⟨fun h => ⟨of_integerType_inj (ctlz_types_of_verified h), h⟩, fun h => h.2⟩
-
-@[llvm_to_gmir]
-theorem ctlz_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
-    {props : propertiesOf (OpCode.llvm .intr__ctlz)} :
-    IsFromVerifiedOp (.llvm .intr__ctlz) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
-      False :=
-  ⟨fun h => of_integerType_ne_of_pointerType i p (ctlz_types_of_verified h), False.elim⟩
-
-@[llvm_to_gmir]
-theorem cttz_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__cttz)} :
-    IsFromVerifiedOp (.llvm .intr__cttz) #[.of IntegerType i] #[.of IntegerType j] props ↔
-      i = j ∧ IsVerified (.llvm .intr__cttz) #[.of IntegerType i] #[.of IntegerType j] props :=
-  ⟨fun h => ⟨of_integerType_inj (cttz_types_of_verified h), h⟩, fun h => h.2⟩
-
-@[llvm_to_gmir]
-theorem cttz_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
-    {props : propertiesOf (OpCode.llvm .intr__cttz)} :
-    IsFromVerifiedOp (.llvm .intr__cttz) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
-      False :=
-  ⟨fun h => of_integerType_ne_of_pointerType i p (cttz_types_of_verified h), False.elim⟩
-
-@[llvm_to_gmir]
-theorem ctpop_verified_int_iff {i j : IntegerType} {props : propertiesOf (OpCode.llvm .intr__ctpop)} :
-    IsFromVerifiedOp (.llvm .intr__ctpop) #[.of IntegerType i] #[.of IntegerType j] props ↔
-      i = j ∧ IsVerified (.llvm .intr__ctpop) #[.of IntegerType i] #[.of IntegerType j] props :=
-  ⟨fun h => ⟨of_integerType_inj (ctpop_types_of_verified h), h⟩, fun h => h.2⟩
-
-@[llvm_to_gmir]
-theorem ctpop_verified_ptr_iff {i : IntegerType} {p : LLVM.PointerType}
-    {props : propertiesOf (OpCode.llvm .intr__ctpop)} :
-    IsFromVerifiedOp (.llvm .intr__ctpop) #[.of IntegerType i] #[.of LLVM.PointerType p] props ↔
-      False :=
-  ⟨fun h => of_integerType_ne_of_pointerType i p (ctpop_types_of_verified h), False.elim⟩
 
 /-! ## Local lemmas
 
