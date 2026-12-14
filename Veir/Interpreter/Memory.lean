@@ -185,25 +185,43 @@ def MemoryState.storeByte64 (mem : MemoryState) (p : Pointer) (v : Data.LLVM.Byt
   mem.store p (UInt64.ofBitVec v.val).toByteArrayLE (UInt64.ofBitVec v.poison).toByteArrayLE (by simp)
 
 /--
+  Store the integer `v` at `p`, in the fewest whole bytes that hold it. A defined
+  value has zero padding; storing poison poisons the padding too, as a zero
+  extension followed by a byte-sized store.
+  Yields UB if the access is out of bounds.
+-/
+def MemoryState.storeInt {n : Nat} (mem : MemoryState) (p : Pointer) (v : Data.LLVM.Int n)
+    : Interp MemoryState :=
+  let w := 8 * ((n + 7) / 8)
+  match v with
+  | .val v => mem.storeBits p (v.setWidth w) 0
+  | .poison => mem.empoison p (w / 8)
+
+/-- The address of lane `i` of a vector at `p` whose lanes take `laneBytes` bytes each. -/
+def Data.Pointer.lane (p : Pointer) (laneBytes i : Nat) : Pointer :=
+  ⟨p.address + (i * laneBytes).toUInt64⟩
+
+/--
   Store an LLVM value to memory.
   Yields UB if the access is out of bounds or the address is 0.
+
+  The lanes of a vector are stored one after the other, lowest lane first. Only
+  vectors whose lanes are whole bytes are supported: LLVM packs the lanes of
+  other vectors bit by bit.
 -/
 def MemoryState.llvmStore (mem : MemoryState) (p : Pointer) (val : RuntimeValue)
     : Interp MemoryState :=
   if p = .null then Interp.ub none else
   match val with
-  | .int n v =>
-      -- An integer takes the fewest whole bytes that hold it. Defined values have zero padding;
-      -- storing poison poisons the padding too, as a zero extension followed by a byte-sized store.
-      let w := 8 * ((n + 7) / 8)
-      match v with
-      | .val v => mem.storeBits p (v.setWidth w) 0
-      | .poison => mem.empoison p (w / 8)
+  | .int _ v => mem.storeInt p v
   | .byte 8 v =>
       mem.store p (ByteArray.empty.push (UInt8.ofBitVec v.val))
         (ByteArray.empty.push (UInt8.ofBitVec v.poison)) (by simp)
   | .byte 64 v => mem.storeByte64 p v
   | .addr q => mem.storeByte64 p q.toByte
+  | .vec n lanes =>
+      if n = 0 ∨ n % 8 ≠ 0 then none else
+      lanes.zipIdx.foldlM (fun mem (lane, i) => mem.storeInt (p.lane (n / 8) i) lane) mem
   | _ => none
 
 /--
@@ -264,8 +282,8 @@ def MemoryState.intLoad (mem : MemoryState) (p : Pointer) (w : Nat)
   Load an LLVM value from the given memory address.
   Yields UB if access is out of bounds or the address is 0.
 
-  An integer or pointer load with any poison bit is poison as a whole, and a
-  `byte` load keeps poison per bit.
+  An integer or pointer load with any poison bit is poison as a whole, a
+  `byte` load keeps poison per bit, and a vector load is poison per lane.
 
   Together with fresh memory being poison, this is the semantics proposed in
   "Towards Removing Undef Values from LLVM IR" (Lobo et al., PLDI 2026), not
@@ -303,6 +321,14 @@ def MemoryState.llvmLoad (mem : MemoryState) (p : Pointer) (type : TypeAttr)
       return .byte 64 (← mem.loadByte p 64)
   | Attribute.llvmPointerType _ =>
       return .addr (mem.ptrOfByte (← mem.loadByte p 64))
+  | Attribute.vectorType vecType =>
+      /- Each lane is loaded as an integer, so poison is per lane. A scalable
+         vector has no lane count here, and lanes that are not whole bytes are
+         packed bit by bit in LLVM, which is not modelled. -/
+      if vecType.isScalable then none else
+      let some (w, lanes) := RuntimeValue.vectorLanes? vecType 1 | none
+      if w = 0 ∨ w % 8 ≠ 0 then none else
+      return .vec w (← (Array.range lanes).mapM fun i => mem.intLoad (p.lane (w / 8) i) w)
   | _ => none
 
 /-- The type `b8`, which keeps the poison bits of a byte loaded from memory. -/

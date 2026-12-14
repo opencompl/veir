@@ -47,6 +47,9 @@ def RuntimeValue.isRefinedBy (source target : RuntimeValue) : Prop :=
         s ⊒ h ▸ t
       else
         False
+  | .vec bw s, .vec bw' t =>
+      ∃ h : bw = bw', s.size = t.size ∧
+        ∀ (i : Nat) (hs : i < s.size) (ht : i < t.size), (s[i]).cast h ⊒ t[i]
   | _, _ => False
 
 @[inherit_doc] infix:50 " ⊒ " => RuntimeValue.isRefinedBy
