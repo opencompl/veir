@@ -2,6 +2,13 @@ import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
 open Veir Veir.Puddle
 
+/-!
+# CTree Validity for Puddle Flat
+
+This file contains a few examples of proofs for `CTree.Pattern.Valid`.
+These are proofs of soundness of Puddle Flat patterns.
+-/
+
 namespace CTreePuddleTest
 
 /-- Recreate an XOR with symbolic choices of operands, result type and properties. -/
