@@ -115,7 +115,7 @@ def memorySize (n : Nat) : Interp UInt64 :=
   The memory model (this section) says which placements are legal (`CanPlace`), when an
   allocation may fail (`MayRunOut`), and how a chosen placement is recorded (`place`).
 
-  The CTree semantics leaves the pick to a nondeterministic choice (`FreezeCIn.alloc`),
+  The CTree semantics leaves the pick to a nondeterministic choice (`AllocC`),
   so a proof must hold for every legal placement. The `Interp` interpreter and the CTree
   runner use the bump allocator in the next section.
 -/

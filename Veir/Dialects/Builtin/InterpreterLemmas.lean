@@ -24,7 +24,7 @@ variable {C'In : Type} {C' : C'In → Type}
 variable (f : Array RuntimeValue × MemoryState × Option ControlFlowAction →
   Array RuntimeValue × MemoryState × Option ControlFlowAction → Prop)
 variable (after : (Array RuntimeValue × MemoryState × Option ControlFlowAction) →
-    CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction))
+    CTree E ChoiceC (Array RuntimeValue × MemoryState × Option ControlFlowAction))
 variable (other : CTree E C' (Array RuntimeValue × MemoryState × Option ControlFlowAction))
 
 /-!
@@ -112,7 +112,7 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_int_iff
   | val bits =>
     simp <;> grind [cases Data.RISCV.Reg]
   | poison =>
-    simp only [CTree.choose_def, Subeffect.mapEff_eq_self, Subeffect.mapCont, Subeffect.map_eq_self,
+    simp only [CTree.choose_def, Subeffect.map_eq_inl, Subeffect.mapCont, Subeffect.map_eq_self,
       id_eq, CTree.ret_pure, CTree.tau_def, bind_pure_comp, Functor.map, CTree.CTree.bind_tau,
       SumE.eq_inr, CTree.bind_pure, Function.comp_apply, Sim.tau_l, reduceCtorEq, false_implies,
       implies_true, forall_const]
@@ -122,13 +122,13 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_int_iff
 @[puddle]
 theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_byte_iff
   (a : Data.LLVM.Byte bitwidth) (memory : MemoryState) :
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (CTree.bind
       (Builtin.interpretUnrealizedConversionCastCTree (E := E) #[TypeAttr.of RegisterType { }]
         #[RuntimeValue.byte bitwidth a] memory) after)
     other ↔
   ∀ (x : BitVec bitwidth),
-    CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+    CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
       (after (#[.reg ⟨
         BitVec.setWidth 64 a.val ||| BitVec.setWidth 64 a.poison &&& BitVec.setWidth 64 x
       ⟩], memory, none)) other := by
@@ -142,12 +142,12 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_byte_iff
 @[puddle]
 theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_int_reg_iff
   (type : IntegerType) (a : Data.RISCV.Reg) (memory : MemoryState) :
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (CTree.bind
       (Builtin.interpretUnrealizedConversionCastCTree (E := E) #[TypeAttr.of IntegerType type]
         #[RuntimeValue.reg a] memory) after)
     other ↔
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (after (#[.int type.bitwidth (.val (a.val.setWidth type.bitwidth))], memory, none))
     other := by
   simp [RISCV.Reg.toInt]
@@ -156,12 +156,12 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_int_reg_iff
 @[puddle]
 theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_byte_reg_iff
   (type : LLVM.ByteType) (a : Data.RISCV.Reg) (memory : MemoryState) :
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (CTree.bind
       (Builtin.interpretUnrealizedConversionCastCTree (E := E) #[TypeAttr.of LLVM.ByteType type]
         #[RuntimeValue.reg a] memory) after)
     other ↔
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (after (#[.byte type.bitwidth ⟨a.val.setWidth type.bitwidth, 0, by simp⟩], memory, none))
     other := by
   simp [RISCV.Reg.toByte]
@@ -170,14 +170,14 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_byte_reg_iff
 @[puddle]
 theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_addr_iff
   (a : Data.LLVM.Ptr) (memory : MemoryState) :
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (CTree.bind
       (Builtin.interpretUnrealizedConversionCastCTree (E := E) #[TypeAttr.of RegisterType { }]
         #[RuntimeValue.addr a] memory) after)
     other ↔
   ∀ (value : Data.RISCV.Reg),
     (∀ bits, a.toInt = .val bits → value.val = bits) →
-    CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+    CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
       (after (#[.reg value], memory, none)) other := by
   simpa using CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_int_iff
     f after other a.toInt memory
@@ -186,12 +186,12 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_reg_addr_iff
 @[puddle]
 theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_addr_reg_iff
   (type : LLVM.PointerType) (a : Data.RISCV.Reg) (memory : MemoryState) :
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (CTree.bind
       (Builtin.interpretUnrealizedConversionCastCTree (E := E) #[TypeAttr.of LLVM.PointerType type]
         #[RuntimeValue.reg a] memory) after)
     other ↔
-  CTree.Sim (E := E) (C := FreezeC) (C' := C') f
+  CTree.Sim (E := E) (C := ChoiceC) (C' := C') f
     (after (#[.addr (memory.ptrFromInt (.val a.val))], memory, none)) other := by
   simp
 

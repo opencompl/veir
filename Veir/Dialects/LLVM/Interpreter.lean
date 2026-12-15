@@ -28,7 +28,7 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout := .riscv64)
-    : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
+    : CTree E ChoiceC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .freeze => do
     let [val] := operands.toList | fail
@@ -54,7 +54,7 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     let some size := layout.getTypeAllocSize properties.elem_type.val | fail
     let size ← monadLift (memorySize (size * count.toNat))
     /- Any legal placement may be chosen; `none` means out of memory, as in `MemoryState.alloc`. -/
-    let choice : FreezeC (.alloc mem size) ← CTree.choose (FreezeCIn.alloc mem size)
+    let choice : AllocC ⟨mem, size⟩ ← CTree.choose (AllocCIn.mk mem size)
     let some ⟨base, _⟩ := choice.1 | fail
     let (mem, addr) := mem.place base size
     return (#[.addr (.val addr)], mem, none)
