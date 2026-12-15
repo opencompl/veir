@@ -1,5 +1,7 @@
 # RISC-V combine migration
 
+> **Later work.** The pass now compiles all 193 alternatives into a shared decision graph. See the [multi-rule implementation and measurements](BenchScopedMany.md) for the current execution path, proof boundary and benchmarks. The material below records the preceding single-rule design.
+
 The comparison uses Puddle at `f9902484f` as the baseline and the scoped Lean
 `do` frontend with direct execution as the candidate. Both register the same
 166 entries in the same order. Each run uses Lean 4.37.0-rc1 on an AMD EPYC

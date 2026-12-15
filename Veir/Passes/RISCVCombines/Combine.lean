@@ -2,7 +2,7 @@ module
 
 public import Veir.Pass
 public import Veir.PatternRewriter.Basic
-import Veir.PatternRewriter.Puddle.ScopedExecution
+import Veir.PatternRewriter.Puddle.ScopedMany
 import all Veir.PatternRewriter.Puddle.ScopedBuilders
 import all Veir.OpCode
 meta import Veir.Meta.Tactic.BVDecide
@@ -38,23 +38,17 @@ abbrev CombineRule := MatchM Rewrite
 
 abbrev Ready (q : CombineRule) := checked (reify q) = true
 
-@[noinline] def compile (q : CombineRule) (h : Ready q := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
-  ⟨(pattern q h).compileDirect.run⟩
+/-- Keep the closed rules visible until the entire pass has been assembled. -/
+abbrev Group := List PatternDef
 
-/-- The rule proofs establish validity of the lowering on the right. -/
-theorem compile_eq (q : CombineRule) (h : Ready q) :
-    (compile q h).run = (pattern q h).lower.compile.run :=
-  (pattern q h).compileDirect_eq
+@[noinline] def compile (q : CombineRule) (h : Ready q := by decide +kernel +revert) :
+    Group :=
+  [pattern q h]
 
 abbrev AllReady (qs : List CombineRule) := qs.all (fun q => checked (reify q)) = true
 
-/-- Preserve the order of alternatives, including the single-rule fast path. -/
-def compileGroup (qs : List CombineRule) (ok : AllReady qs) : Puddle.CompiledPattern OpCode :=
-  let ps := qs.attach.map fun q => compile q.val (List.all_eq_true.mp ok q.val q.property)
-  match ps with
-  | [p] => p
-  | _ => ⟨RewritePattern.GreedyRewritePattern (ps.map (·.run)).toArray⟩
+def compileGroup (qs : List CombineRule) (ok : AllReady qs) : Group :=
+  qs.attach.map fun q => pattern q.val (List.all_eq_true.mp ok q.val q.property)
 
 def register : MatchM Value := do
   value (← attr RegisterType)
@@ -83,7 +77,7 @@ def right_identity_zero_add_pattern : CombineRule := do
   let add := root (.riscv .add) [x, zero.res 0] [ty]
   rewriteRoot add do replace [x]
 
-def right_identity_zero_add : Puddle.CompiledPattern OpCode :=
+def right_identity_zero_add : Group :=
   compile right_identity_zero_add_pattern
 
 /-- `srlDst (width - 1) (sraDst _ x) -> srlDst (width - 1) x`, where `(srlDst,
@@ -113,7 +107,7 @@ def srl_sra_signbitGen_pattern (srlDst : Riscv)
 def srl_sra_signbitGen (srlDst : Riscv)
     (hSrl : Riscv.propertiesOf srlDst = RISCVImmediateProperties) (sraDst : Riscv) (width : Nat)
     (ok : Ready (srl_sra_signbitGen_pattern srlDst hSrl sraDst width) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (srl_sra_signbitGen_pattern srlDst hSrl sraDst width) ok
 
 def srl_sra_signbit := srl_sra_signbitGen .srli rfl .srai 64
@@ -145,7 +139,7 @@ def drop_slli_srli_boolGen_pattern (boolDst : Riscv) (arity : Nat) : CombineRule
 
 def drop_slli_srli_boolGen (boolDst : Riscv) (arity : Nat)
     (ok : Ready (drop_slli_srli_boolGen_pattern boolDst arity) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (drop_slli_srli_boolGen_pattern boolDst arity) ok
 
 /-- Drop `riscv.andi 1 (riscv.srli 63 X)`: the `srli 63` already leaves only bit 0, which the mask
@@ -161,7 +155,7 @@ def drop_andi_one_srli_pattern : CombineRule := do
   let mask := root (.riscv .andi) [shr.res 0] [ty] (fun p => p.value == 1)
   rewriteRoot mask do replace [shr.res 0]
 
-def drop_andi_one_srli : Puddle.CompiledPattern OpCode :=
+def drop_andi_one_srli : Group :=
   compile drop_andi_one_srli_pattern
 
 /-- `riscv.slt` produces exactly 0 or 1. -/
@@ -206,7 +200,7 @@ def drop_redundant_ext_pattern (ext : Riscv) : CombineRule := do
 
 def drop_redundant_ext (ext : Riscv)
     (ok : Ready (drop_redundant_ext_pattern ext) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (drop_redundant_ext_pattern ext) ok
 
 /-- `riscv.zextw (riscv.zextw x) -> riscv.zextw x`. -/
@@ -236,7 +230,7 @@ def zextw_zextb_pattern : CombineRule := do
   let word := root (.riscv .zextw) [byte.res 0] [ty]
   rewriteRoot word do replace [byte.res 0]
 
-def zextw_zextb : Puddle.CompiledPattern OpCode :=
+def zextw_zextb : Group :=
   compile zextw_zextb_pattern
 
 /-- `riscv.zextb (riscv.lbu addr) -> riscv.lbu addr`.  An `lbu` has already
@@ -252,7 +246,7 @@ def zextb_lbu_pattern : CombineRule := do
   let ext := root (.riscv .zextb) [byte.fst] [byte.snd]
   rewriteRoot ext do replace [byte.fst]
 
-def zextb_lbu : Puddle.CompiledPattern OpCode :=
+def zextb_lbu : Group :=
   compile zextb_lbu_pattern
 
 /-- `riscv.andi 255 (riscv.lbu addr) -> riscv.lbu addr`: the `andi` form of
@@ -268,7 +262,7 @@ def andi_255_lbu_pattern : CombineRule := do
   let mask := root (.riscv .andi) [byte.fst] [byte.snd] (fun p => p.value == 255)
   rewriteRoot mask do replace [byte.fst]
 
-def andi_255_lbu : Puddle.CompiledPattern OpCode :=
+def andi_255_lbu : Group :=
   compile andi_255_lbu_pattern
 
 /-- `li c` whose value fits the signed 12-bit immediate of `addi`. `0` is left to
@@ -295,10 +289,10 @@ def add_li_to_addi_pattern (liFirst : Bool) : CombineRule := do
     let sum ← createOp (.riscv .addi) [x] [ty] props
     replace [sum.get 0]
 
-def add_li_to_addi : Puddle.CompiledPattern OpCode :=
+def add_li_to_addi : Group :=
   compile (add_li_to_addi_pattern false)
 
-def add_li_to_addi_commuted : Puddle.CompiledPattern OpCode :=
+def add_li_to_addi_commuted : Group :=
   compile (add_li_to_addi_pattern true)
 
 /-- `and x (li 0xffffffff) -> zextw x`, in either operand order. Preserve the
@@ -316,10 +310,10 @@ def and_li_to_zextw_pattern (liFirst : Bool) : CombineRule := do
     let ext ← createOp (.riscv .zextw) [x] [ty]
     replace [ext.get 0]
 
-def and_li_to_zextw : Puddle.CompiledPattern OpCode :=
+def and_li_to_zextw : Group :=
   compile (and_li_to_zextw_pattern false)
 
-def and_li_to_zextw_commuted : Puddle.CompiledPattern OpCode :=
+def and_li_to_zextw_commuted : Group :=
   compile (and_li_to_zextw_pattern true)
 
 /-- Apply `riscv.sextw` to the register results of an interpreted operation. -/
@@ -373,14 +367,16 @@ def sextw_signExtendingOpW_pattern (producer : Riscv) (arity : Nat)
   let ext := root (.riscv .sextw) [inner.res 0] [ty]
   rewriteRoot ext do replace [inner.res 0]
 
+-- Use the defining equation for both registration checks. Generating a
+-- splitter for the entire interpreter here is expensive even in native code.
 def sextw_signExtendingOpW (producer : Riscv) (arity : Nat)
     (property : Puddle.PropertyMatcher (OpCode.riscv producer) := fun _ => true)
     (_signExtending : IsSignExtendingOpW producer arity property := by
-      simp only [IsSignExtendingOpW, Riscv.interpretOp', riscvLoad, sextwResults_reg_eq_self_iff,
+      simp only [IsSignExtendingOpW, Riscv.interpretOp'.eq_def, riscvLoad, sextwResults_reg_eq_self_iff,
         Interp.pure_eq, Interp.bind_ok, bind_assoc, map_bind,
         Interp.bind_eq_bind_iff] <;> veir_bv_decide)
     (ok : Ready (sextw_signExtendingOpW_pattern producer arity property) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (sextw_signExtendingOpW_pattern producer arity property) ok
 
 /-- Loads. `lw`, `lh` and `lb` sign-extend the loaded word, half or byte, and
@@ -483,7 +479,7 @@ def zextw_slliw_lbu_pattern (shamt : BitVec 64) : CombineRule := do
 
 def zextw_slliw_lbu (shamt : BitVec 64)
     (ok : Ready (zextw_slliw_lbu_pattern shamt) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (zextw_slliw_lbu_pattern shamt) ok
 
 /-- `or (lbu lo) (slli (lbu hi), 8) -> packh lo hi`.
@@ -533,7 +529,7 @@ def packh_high_bytes_pattern (commuted : Bool) :
 
     LLVM instruction-selection rewrite:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L636-L638 -/
-def packh_low_bytes : Puddle.CompiledPattern OpCode :=
+def packh_low_bytes : Group :=
   compile (packh_low_bytes_pattern false)
 
 /-- `or (slli (lbu hi), 8) (lbu lo) -> packh lo hi`.
@@ -543,7 +539,7 @@ def packh_low_bytes : Puddle.CompiledPattern OpCode :=
 
     LLVM instruction-selection rewrite:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L636-L638 -/
-def packh_low_bytes_commuted : Puddle.CompiledPattern OpCode :=
+def packh_low_bytes_commuted : Group :=
   compile (packh_low_bytes_pattern true)
 
 /-- `or (slli (lbu b2), 16) (slli (lbu b3), 24) ->
@@ -555,7 +551,7 @@ def packh_low_bytes_commuted : Puddle.CompiledPattern OpCode :=
     LLVM instruction-selection rewrites for RV32 and RV64:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L656-L658
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L676-L681 -/
-def packh_high_bytes : Puddle.CompiledPattern OpCode :=
+def packh_high_bytes : Group :=
   compile (packh_high_bytes_pattern false)
 
 /-- `or (slli (lbu b3), 24) (slli (lbu b2), 16) ->
@@ -567,7 +563,7 @@ def packh_high_bytes : Puddle.CompiledPattern OpCode :=
     LLVM instruction-selection rewrites for RV32 and RV64:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L656-L658
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L676-L681 -/
-def packh_high_bytes_commuted : Puddle.CompiledPattern OpCode :=
+def packh_high_bytes_commuted : Group :=
   compile (packh_high_bytes_pattern true)
 
 /-- `op`, with `arity` register operands, reads only bits 31:0 of each operand.
@@ -623,11 +619,11 @@ def lowWordRules (ext dst : Riscv) (arity : Nat) :=
 
 def drop_ext_low_word (ext dst : Riscv) (arity : Nat)
     (_readsLowWord : ReadsLowWord dst arity := by
-      simp only [ReadsLowWord, Riscv.interpretOp', Interp.pure_eq, Interp.bind_ok,
+      simp only [ReadsLowWord, Riscv.interpretOp'.eq_def, Interp.pure_eq, Interp.bind_ok,
         Interp.ok.injEq, Prod.mk.injEq, Array.mk.injEq, List.cons.injEq, RuntimeValue.reg.injEq] <;>
         veir_bv_decide)
     (ok : AllReady (lowWordRules ext dst arity) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compileGroup (lowWordRules ext dst arity) ok
 
 /-- Remove an `andi` from a register shift's amount when it preserves all the
@@ -647,7 +643,7 @@ def drop_shift_amount_mask_pattern (dst : Riscv) (lowMask : BitVec 64) :
 
 def drop_shift_amount_mask (dst : Riscv) (lowMask : BitVec 64)
     (ok : Ready (drop_shift_amount_mask_pattern dst lowMask) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (drop_shift_amount_mask_pattern dst lowMask) ok
 
 /-- Full-width shifts ignore bits 63:6 of the amount, so `zextw` is redundant
@@ -660,7 +656,7 @@ def drop_zextw_shift_amount_pattern (dst : Riscv) : CombineRule :=
 
 def drop_zextw_shift_amount (dst : Riscv)
     (ok : Ready (drop_zextw_shift_amount_pattern dst) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (drop_zextw_shift_amount_pattern dst) ok
 
 /-- `riscv.addw (riscv.zextw x), y -> riscv.addw x, y`, and symmetrically for
@@ -864,7 +860,7 @@ def bitwiseRules (ext dst : Riscv) (oneOperandSuffices : Bool) : List CombineRul
 
 def drop_ext_of_bitwise (ext dst : Riscv) (oneOperandSuffices : Bool)
     (ok : AllReady (bitwiseRules ext dst oneOperandSuffices) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compileGroup (bitwiseRules ext dst oneOperandSuffices) ok
 
 /-- `riscv.zextw (riscv.and a b) -> riscv.and a b` when *at least one* of `a`, `b`
@@ -942,7 +938,7 @@ def drop_ext_store_pattern (ext store : Riscv) : CombineRule := do
 
 def drop_ext_store (ext store : Riscv)
     (ok : Ready (drop_ext_store_pattern ext store) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (drop_ext_store_pattern ext store) ok
 
 /-- `riscv.sw (riscv.zextw val), addr -> riscv.sw val, addr`. -/
@@ -991,7 +987,7 @@ def li_zero_to_x0_pattern : CombineRule := do
     let zero ← createOp (.rv64 .get_register) [] [ty]
     replace [zero.get 0]
 
-def li_zero_to_x0 : Puddle.CompiledPattern OpCode := compile li_zero_to_x0_pattern
+def li_zero_to_x0 : Group := compile li_zero_to_x0_pattern
 
 /-- `riscv.<ext>` (`zextw`/`sextw`) of the hard-wired zero register `x0` is a
     no-op: `x0` reads as 0 in any source position (see `li_zero_to_x0`), and 0 is
@@ -1007,7 +1003,7 @@ def ext_x0_pattern (ext : Riscv) : CombineRule := do
 
 def ext_x0 (ext : Riscv)
     (ok : Ready (ext_x0_pattern ext) := by decide +kernel +revert) :
-    Puddle.CompiledPattern OpCode :=
+    Group :=
   compile (ext_x0_pattern ext) ok
 
 /-- `riscv.zextw x0 -> x0`. -/
@@ -1037,7 +1033,7 @@ def ext_of_li_pattern (ext : Riscv) (redundant : RISCVImmediateProperties → Bo
     LLVM: DAGCombiner constant-folds bitwise `and`, eliminating the `zext.w`
     mask for a constant whose high 32 bits are already clear.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L7507-L7519 -/
-def zextw_li_low32 : Puddle.CompiledPattern OpCode :=
+def zextw_li_low32 : Group :=
   compile (ext_of_li_pattern .zextw fun cst => !decide (cst.value ≥ 4294967296#64))
 
 /-- `riscv.sextw (riscv.li v) -> riscv.li v` when `-2^31 ≤ v < 2^31`: in that
@@ -1050,7 +1046,7 @@ def zextw_li_low32 : Puddle.CompiledPattern OpCode :=
     LLVM: constant folding / known-bits on `sext.w` of an already-sign-extended
     32-bit constant.
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L120 -/
-def sextw_li_low32 : Puddle.CompiledPattern OpCode :=
+def sextw_li_low32 : Group :=
   compile (ext_of_li_pattern .sextw fun cst =>
     !decide (cst.value.toInt < -2147483648 ∨ cst.value.toInt ≥ 2147483648))
 
@@ -1078,7 +1074,7 @@ def sexth_li_low16 := compile <| ext_li_range .sexth (-32768) 32768
 /-- Compile each rule once and reuse it for every operation. See
 `Veir.Passes.RISCVCombines.Proofs` for individual CTree validity statements.
 The six extensions of `x0` still assume the zero-register invariant. -/
-def combinePatterns : Array (Puddle.CompiledPattern OpCode) :=
+def combinePatterns : Array Group :=
     #[ packh_low_bytes
      , packh_low_bytes_commuted
      , packh_high_bytes
@@ -1247,12 +1243,29 @@ def combinePatterns : Array (Puddle.CompiledPattern OpCode) :=
      , li_zero_to_x0
      ]
 
+def combineRules : List PatternDef := combinePatterns.toList.flatten
+
+/-- Keep small groups such as the pack alternatives in a linear scan. -/
+def combineConfig : Many.Config := { minRows := 5 }
+
+def combineIndex := Many.compileMany combineRules combineConfig
+
+/-- Transfer the local semantics of the entire ordered rule list. -/
+theorem compile_eq :
+    combineIndex.run = RewritePattern.GreedyRewritePattern
+      #[RewritePattern.fromLocalRewrite (Many.ordered (combineRules.map PatternDef.lower))] :=
+  Many.run_eq combineRules combineConfig
+
 /-- The pass as a pure function: the greedy combination of the combines, applied everywhere
 below `op`. `none` reports a failed rewrite. -/
 def Combine.run (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode) :=
-  RewritePattern.applyInContext
-    (RewritePattern.GreedyRewritePattern (combinePatterns.map (·.run))) ctx op
+  combineIndex.applyInContext ctx op
+
+theorem Combine.run_eq (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    Combine.run ctx op = RewritePattern.applyInContext (RewritePattern.GreedyRewritePattern
+      #[RewritePattern.fromLocalRewrite (Many.ordered (combineRules.map PatternDef.lower))]) ctx op :=
+  Many.apply_eq combineRules combineConfig ctx op 10
 
 public def Combine.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBounds ctx.raw) :
     ExceptT String IO (WfIRContext OpCode) := do

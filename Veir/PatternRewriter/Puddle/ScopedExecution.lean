@@ -804,18 +804,24 @@ theorem prepareBuild_eq {t : Fast.Table OpCode σ} {x : σ} (h : Fast.Agrees t x
   | nil => exact h.build ctx r []
   | cons d ds => exact (snapshot_agrees h).build ctx r (d :: ds)
 
-def Recipe.compile (r : Recipe) : Executable :=
-  let steps := (optimize r.prefix.steps.toList 1).toArray
-  let count := r.prefix.count
+/-- Keep the optimized instructions available for multi-rule discrimination
+without lowering the same graph twice. The executable retains only the array. -/
+def Recipe.compileWithSteps (r : Recipe) : Executable × List Step :=
+  let plan := r.prefix
+  let instructions := optimize plan.steps.toList 1
+  let steps := instructions.toArray
+  let count := plan.count
   let post := r.post
   let build := prepareBuild post.table r.replacement r.creation.decls
   let test := r.test
   let n := r.types.size
   let m := r.inputs.size
-  ⟨r.code, post.Output, (fun ctx o data h => do
+  (⟨r.code, post.Output, (fun ctx o data h => do
     guard (data.results.size == n && data.operands.size == m && test (h ▸ data.properties))
     let ops ← visit steps ctx (start o data count)
-    post.run (ctx, ops)), build.apply⟩
+    post.run (ctx, ops)), build.apply⟩, instructions)
+
+def Recipe.compile (r : Recipe) : Executable := r.compileWithSteps.1
 
 theorem Correct.post (ok : Correct p ctx seed res) (checks : List (MatchDecl OpCode)) :
     let w := Fast.walk p.table .fst checks
@@ -842,7 +848,7 @@ theorem Recipe.match_ok (r : Recipe) (hg : r.graph.all structural = true)
     Fast.Related r.post.table (r.compile.matchRoot ctx o) (r.pattern.matcher.run ctx o) := by
   have h := root_ok ctx o r.handles r.code r.inputs r.types r.test r.prop r.root r.results
     r.arity r.graph hg
-  simp only [Executable.matchRoot, compile, pattern, MatchProg.run, OperationPtr.getOpType!]
+  simp only [Executable.matchRoot, compile, compileWithSteps, pattern, MatchProg.run, OperationPtr.getOpType!]
   by_cases code : (o.get! ctx).opType = r.code
   · simp only [code, ↓reduceDIte, guard, ↓reduceIte, Option.pure_def, Option.bind_eq_bind, Option.bind_some]
     simp only [Fast.accepts, code, ↓reduceDIte] at h
@@ -868,7 +874,7 @@ theorem Recipe.interpret_eq (r : Recipe) (hg : r.graph.all structural = true) :
   cases h with
   | miss => rfl
   | hit x a ok =>
-    simp only [Recipe.compile, Fast.Build.apply, Recipe.pattern, CreateProg.run]
+    simp only [Recipe.compile, Recipe.compileWithSteps, Fast.Build.apply, Recipe.pattern, CreateProg.run]
     erw [prepareBuild_eq ok ctx r.replacement r.creation.decls]
     cases CreateProg.runDecls r.creation.decls ctx a with
     | none => rfl

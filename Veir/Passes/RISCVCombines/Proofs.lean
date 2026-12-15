@@ -25,7 +25,7 @@ open _root_.CTree
 
 attribute [local puddle]
   OperationResult.isRefinedBy Veir.interpretOp' Veir.CTree.interpretOp' CTree.CanInterpretTo
-  Riscv.interpretOp' Riscv.interpretOpCTree
+  Riscv.interpretOp'.eq_def Riscv.interpretOpCTree.eq_def
 
 attribute [local riscv_combine]
   RuntimeValue.isRefinedBy
@@ -34,7 +34,7 @@ attribute [local riscv_combine]
   rv64_interpretOp'_get_register
 
 /-- This is the same CTree obligation used by the reference interpreter.
-`Veir.RISCV.compile_eq` relates it to the pass's direct executor. -/
+`Veir.RISCV.compile_eq` relates it to the pass's indexed executor. -/
 abbrev Valid (q : CombineRule) (h : Ready q := by decide +kernel +revert) :=
   Puddle.CTree.Pattern.Valid (pattern q h).lower
 

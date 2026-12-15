@@ -1,5 +1,7 @@
 # Scoped Puddle in VeIR — handoff for a future Astra session
 
+> **Later work.** The pass now compiles all 193 alternatives into a shared decision graph. See the [multi-rule implementation and measurements](Tools/BenchScopedMany.md) for the current execution path, proof boundary and benchmarks. The material below records the preceding single-rule design.
+
 **Snapshot of 15 December 2026.** This is a record of the design, implementation, experiments, and proof status in the shared VeIR checkout. It describes the state at handoff. Check the current tree before assuming that a later branch has the same files or theorems.
 
 ## Start here
