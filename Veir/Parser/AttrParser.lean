@@ -19,6 +19,8 @@ structure AttrParserState where
   allowUnregisteredDialect : Bool := false
   /-- Type aliases in scope, keyed by name without the `!`. -/
   typeAliases : Std.HashMap ByteArray TypeAttr := {}
+  /-- Attribute aliases in scope, keyed by name without the `#`. -/
+  attrAliases : Std.HashMap ByteArray Attribute := {}
   /--
     Keep integer literals exactly as written instead of range-checking them and
     normalizing them to their width the way MLIR does. Set only for `mod_arith`
@@ -637,16 +639,35 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
     ("vector.kind".toByteArray, fun body => (VectorKindAttr.mk body : Attribute)) ]
 
 /--
-  Parse a dialect attribute, if present.
-  A dialect attribute has the form `#dialect.name` or `#dialect.name<body>`. Attributes VeIR
-  understands are decoded; any other one is kept as an `UnregisteredAttr` when unregistered
-  dialects are allowed. Its optional trailing `: type` is parsed by `parseOptionalAttribute`,
-  since the type parser is defined further down.
+  Resolve a just-consumed `#name` as an attribute alias. Returns `none` when the name denotes a
+  dialect attribute instead, i.e. it contains a `.` or is directly followed by `<body>`.
+-/
+def resolveOptionalAttrAlias (startPos : Location) (name : ByteArray) :
+    AttrParserM (Option Attribute) := do
+  let next ← peekToken
+  -- `startPos + 1 + name.size` is the end of the `#name` token, so this `<` has no space before it.
+  let hasBody := next.kind == .less
+    && next.slice.start.byteOffset == startPos.byteOffset + 1 + name.size
+  if hasBody || name.toList.contains '.'.toUInt8 then
+    return none
+  let some attr := (← getThe AttrParserState).attrAliases[name]?
+    | throwAt startPos s!"undefined attribute alias id '{String.fromUTF8! name}'"
+  return some attr
+
+/--
+  Parse a dialect attribute or an attribute alias, if present.
+  A dialect attribute has the form `#dialect.name` or `#dialect.name<body>`; a bare `#name` is an
+  alias. Attributes VeIR understands are decoded; any other one is kept as an `UnregisteredAttr`
+  when unregistered dialects are allowed. Its optional trailing `: type` is parsed by
+  `parseOptionalAttribute`, since the type parser is defined further down.
 -/
 partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
   let startPos ← getPos
   let dialectName ← parseOptionalPrefixedKeyword .hashIdent
   let some dialectName := dialectName | return none
+
+  if let some attr ← resolveOptionalAttrAlias startPos dialectName then
+    return some attr
 
   if dialectName = "llvm.fastmath".toByteArray then do
     return ← parseFloatFastMathFlagsAttr
@@ -1118,12 +1139,29 @@ mutual
   `allowZero` is set, and the element type must satisfy `isValidElementType`.
 -/
 partial def parseShapedTypeBody (kind : String) (allowZero : Bool)
-    (isValidElementType : Attribute → Bool) : AttrParserM (Array Nat × TypeAttr) := do
+    (isValidElementType : Attribute → Bool) (allowScalable := false) :
+    AttrParserM (Array Nat × Array Bool × TypeAttr) := do
   parsePunctuation "<"
   let mut shape := #[]
-  while let some dim ← parseOptionalShapeDimension allowZero do
-    shape := shape.push dim
+  let mut scalableDims := #[]
+  repeat
+    /- Only look for the bracket when scalable dimensions are allowed: a
+       nested `←` in the condition would consume it unconditionally. -/
+    let isScalable ← if allowScalable then parseOptionalPunctuation "[" else pure false
+    if isScalable then
+      let some dim ← parseOptionalShapeDimension allowZero
+        | throwAtCurrentPos "expected a scalable dimension size"
+      parsePunctuation "]"
+      shape := shape.push dim
+      scalableDims := scalableDims.push true
+    else
+      let some dim ← parseOptionalShapeDimension allowZero | break
+      shape := shape.push dim
+      scalableDims := scalableDims.push false
     parseShapeSeparator
+  /- Fixed-size shapes are represented by an empty `scalableDims`. -/
+  if !scalableDims.any id then
+    scalableDims := #[]
   if (← peekToken).kind matches .question | .star then
     throwAtCurrentPos s!"dynamic and unranked {kind} types are not supported"
   let elementTypePos := (← peekToken).slice.start
@@ -1131,18 +1169,20 @@ partial def parseShapedTypeBody (kind : String) (allowZero : Bool)
   if !isValidElementType elementType.val then
     throwAt elementTypePos s!"invalid {kind} element type"
   parsePunctuation ">"
-  return (shape, elementType)
+  return (shape, scalableDims, elementType)
 
 /--
-  Parse a builtin fixed-size vector type, if present.
+  Parse a builtin vector type, if present.
   Its syntax is `vector<dimension-list x element-type>`, e.g. `vector<2x4xi32>`;
-  the dimension list may be empty, as in `vector<i32>`.
+  the dimension list may be empty, as in `vector<i32>`. A dimension in brackets
+  is scalable, as in `vector<[4]xi32>`.
 -/
 partial def parseOptionalVectorType : AttrParserM (Option TypeAttr) := do
   if !(← parseOptionalKeyword "vector".toByteArray) then
     return none
-  let (shape, elementType) ← parseShapedTypeBody "vector" false VectorType.isValidElementType
-  return some (VectorType.mk shape elementType)
+  let (shape, scalableDims, elementType) ←
+    parseShapedTypeBody "vector" false VectorType.isValidElementType (allowScalable := true)
+  return some (VectorType.mk shape elementType scalableDims)
 
 /--
   Parse a ranked tensor type with a static shape, if present.
@@ -1151,7 +1191,7 @@ partial def parseOptionalVectorType : AttrParserM (Option TypeAttr) := do
 partial def parseOptionalTensorType : AttrParserM (Option TypeAttr) := do
   if !(← parseOptionalKeyword "tensor".toByteArray) then
     return none
-  let (shape, elementType) ← parseShapedTypeBody "tensor" true TensorType.isValidElementType
+  let (shape, _, elementType) ← parseShapedTypeBody "tensor" true TensorType.isValidElementType
   return some (TensorType.mk shape elementType)
 
 /--
@@ -1250,7 +1290,7 @@ partial def parseOptionalLLVMStructType (short := false) : AttrParserM (Option T
     /- A nested opaque struct must not be hidden by the fallback below. -/
     if err.msg == opaqueStructError then throw err
     /- Preserve the old opaque parsing for fields VeIR cannot yet model, such
-       as address-space pointers and scalable vectors. -/
+       as address-space pointers. -/
     set bodyState
     let _ ← parseUnregisteredAttrBody
     let endPos := (← peekToken).slice.stop

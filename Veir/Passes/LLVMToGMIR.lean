@@ -6,6 +6,7 @@ import Veir.DataLayout.RISCV64
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.LLVMToGMIR.Aggregates
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
 import Veir.Passes.Matching
@@ -27,6 +28,7 @@ namespace Veir
   This lowering differs from the upstream implementation in the following ways:
   - Upstream converts all poison values to undef values; we only have poison but no undef, and
     translate `llvm.mlir.poison` to `g_poison`, which LLVM is introducing to replace undef.
+    `llvm.mlir.undef` becomes `g_freeze` of `g_poison`, which refines it.
   - Some information represented as operation properties (e.g. the icmp condition code) is
     represented as special operands in upstream gMIR. This includes all operands with type `immediate`
     or `unknown` in upstream's llvm/include/llvm/Target/GenericOpcodes.td.
@@ -37,6 +39,8 @@ namespace Veir
     support misaligned loads and stores. As in LLVM, an `i1` access has a 1-bit memory size.
     TODO: Translate odd-sized ones once the legalizer can split them, as LLVM's `lowerLoad` and
     `lowerStore`.
+  - Only arrays of integers or pointers are split into their elements, and only in the cases
+    clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
     using the RISC-V 64 data layout; this is the one target-specific lowering here.
 -/
@@ -202,6 +206,10 @@ def g_fshl := (lowerFunnelShift .intr__fshl .g_fshl).compile
 
 def g_fshr := (lowerFunnelShift .intr__fshr .g_fshr).compile
 
+/-- Whether `type` is an integer or a pointer type. -/
+private def isIntegerOrPointer (type : TypeAttr) : Bool :=
+  type.val matches .integerType _ | .llvmPointerType _
+
 /--
   `llvm.select` -> `g_select`, as in LLVM's `IRTranslator::translateSelect`. The `i1` condition
   selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
@@ -211,7 +219,7 @@ def lowerSelect : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let condType ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth = 1)
-      let type ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
+      let type ← Puddle.MatchProg.type (Attr := TypeAttr) isIntegerOrPointer
       let cond ← Puddle.MatchProg.value condType
       let tval ← Puddle.MatchProg.value type
       let fval ← Puddle.MatchProg.value type
@@ -440,7 +448,7 @@ def lowerZero : Puddle.Pattern OpCode :=
         match LLT.ofType? t with
         | some (.scalar width) => width ≤ 64
         | some (.pointer _) => true
-        | none => false
+        | some (.float _) | none => false
       let _ ← Puddle.MatchProg.root (.llvm .mlir__zero) #[] #[resultType]
       return resultType)
     (fun resultType => createConstant resultType 0)
@@ -455,13 +463,31 @@ def g_zero := lowerZero.compile
 def lowerPoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isIntegerOrPointer
       let _ ← Puddle.MatchProg.root (.llvm .mlir__poison) #[] #[resultType]
       return resultType)
     (fun resultType => Puddle.CreateProg.operation (.gmir .g_poison) #[] #[resultType])
     (fun newOp => newOp)
 
 def g_poison := lowerPoison.compile
+
+/--
+  `llvm.mlir.undef` (integer) -> `gmir.g_freeze` of a `gmir.g_poison`. gMIR has no undef: a frozen
+  poison is one arbitrary but fixed value, which refines undef's fresh arbitrary value at every use.
+  LLVM's IRTranslator instead turns undef into `G_IMPLICIT_DEF`, like poison.
+-/
+def lowerUndef : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let type ← Puddle.MatchProg.type (Attr := IntegerType)
+      let _ ← Puddle.MatchProg.root (.llvm .mlir__undef) #[] #[type]
+      return type)
+    (fun type => do
+      let poison ← Puddle.CreateProg.operation (.gmir .g_poison) #[] #[type]
+      Puddle.CreateProg.operation (.gmir .g_freeze) #[poison.res[0]!] #[type])
+    (fun freezeOp => freezeOp)
+
+def g_undef := lowerUndef.compile
 
 /-- `llvm.mlir.addressof` -> `gmir.g_global_value`. -/
 def lowerAddressof : Puddle.Pattern OpCode :=
@@ -781,6 +807,8 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
   -- The overflow intrinsics and the `extractvalue`s of their results are unfolded by a step of
   -- their own, which is not proved: the LLVM operations have no semantics yet.
   let ctx ← ExceptT.mk (pure (convertLLVMOverflowIntrinsics ctx))
+  -- Aggregates get one value per element, so that later steps only see scalars.
+  let ctx ← ExceptT.mk (pure (splitAggregates ctx))
   let pattern := RewritePattern.GreedyRewritePattern #[
     g_add.run, g_sub.run, g_icmp.run, g_select.run, g_sext.run, g_zext.run, g_trunc.run,
     g_and.run, g_or.run, g_xor.run, g_shl.run, g_lshr.run, g_ashr.run,
@@ -789,7 +817,7 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run, g_fshr.run,
     g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
     g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
-    g_constant.run, g_zero.run, g_poison.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
+    g_constant.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
     .fromLocalRewrite normalizeGEPIndices,
     lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
     g_ptrtoint.run, g_inttoptr.run,

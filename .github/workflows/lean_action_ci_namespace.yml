@@ -63,7 +63,7 @@ jobs:
           use-github-cache: false
 
       # `lit` and `filecheck` come from the image, so there is nothing to
-      # install and no virtualenv to activate.
-      # `-Dctree=1` -- also enable the ctree tests (which take a bit of time)
+      # install and no virtualenv to activate. The CTree interpreter runs in
+      # `lean_action_ci_llvm_latest.yml` instead, since it is slow.
       - name: Run filecheck tests
-        run: lit Test/ -v -Dctree=1
+        run: lit Test/ -v
