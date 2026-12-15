@@ -377,11 +377,8 @@ def loadMemOperand? (type : TypeAttr) (props : LoadProperties) : Option MachineM
 theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
     (h : loadMemOperand? type props = some mmo) :
     mmo.alignment.toNat = Llvm.accessAlignment .riscv64 props.alignment type.val % 2 ^ 64 ∧
-    ((∃ s, type.val = .integerType ⟨1, s⟩ ∧ mmo.size.toNat = 1) ∨
-     (∃ s, type.val = .integerType ⟨8, s⟩ ∧ mmo.size.toNat = 8) ∨
-     (∃ s, type.val = .integerType ⟨16, s⟩ ∧ mmo.size.toNat = 16) ∨
-     (∃ s, type.val = .integerType ⟨32, s⟩ ∧ mmo.size.toNat = 32) ∨
-     (∃ s, type.val = .integerType ⟨64, s⟩ ∧ mmo.size.toNat = 64) ∨
+    ((∃ w s, (w = 1 ∨ w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64) ∧
+        type.val = .integerType ⟨w, s⟩ ∧ mmo.size.toNat = w) ∨
      (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
   obtain ⟨t, ht⟩ := type
   simp only [loadMemOperand?, memOperand?, memAccessWidth?] at h
