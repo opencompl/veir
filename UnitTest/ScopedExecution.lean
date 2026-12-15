@@ -7,6 +7,13 @@ import UnitTest.ScopedPuddleIR
 open Veir Veir.Puddle Veir.Puddle.Scoped.Program
 namespace ScopedExecutionTest
 
+-- Transfer an arbitrary property of the standard rewrite without reducing
+-- the rule, constructing a new proof about captures, or rerunning the compiler.
+example (p : PatternDef) (P : RewritePattern OpCode → Prop) (h : P p.lower.compile.run) :
+    P p.compileDirect.run := by
+  rw [p.compileDirect_eq]
+  exact h
+
 -- Compare rejected matches, fatal failures and successful replacements separately.
 def agree (a b : LocalRewritePattern OpCode) (ctx : WfIRContext OpCode) (op : OperationPtr) : Bool :=
   match a ctx op, b ctx op with
@@ -141,4 +148,44 @@ def checkResults : Option Unit := do
   guard (siblings.compileDirect.matchRoot ctx.raw (user.next! ctx.raw)).isNone
 
 #guard checkResults.isSome
+
+-- The private producer is inspected after matching. Both branches must
+-- use the same SSA value even when two producers have identical properties.
+private def diamond : Matcher .value := matcher do
+  let ty ← attr RegisterType
+  let leaf ← operation (.riscv .li) [] [ty]
+  inspectOperation (O := Unit) leaf.op (ScopedMatchers.inspectLi false)
+  let x := leaf.res 0
+  let a ← operation (.riscv .add) [x, x] [ty]
+  let b ← operation (.riscv .xor) [x, x] [ty]
+  let y ← operation (.riscv .or) [a.res 0, b.res 0] [ty]
+  return y.res 0
+
+private def copyDiamond := pattern do
+  let v ← useMatcher diamond
+  let user := root (.test .test) [v] []
+  rewriteRoot user do
+    let _ ← createOp (.test .test) [v] [] user.properties
+    replace []
+
+private def checkDiamond : Option Unit := do
+  let source := r#""builtin.module"() ({
+    %x = "riscv.li"() <{value = 42 : i64}> : () -> !riscv.reg
+    %y = "riscv.li"() <{value = 42 : i64}> : () -> !riscv.reg
+    %a = "riscv.add"(%x, %x) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+    %b = "riscv.xor"(%x, %x) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+    %c = "riscv.xor"(%y, %y) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+    %good = "riscv.or"(%a, %b) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+    %bad = "riscv.or"(%a, %c) : (!riscv.reg, !riscv.reg) -> !riscv.reg
+    "test.test"(%good) : (!riscv.reg) -> ()
+    "test.test"(%bad) : (!riscv.reg) -> ()
+  }) : () -> ()"#
+  let (ctx, mod, _) ← (Input.parseSourceString source.toUTF8).toOption
+  let user := Nat.repeat (fun op : OperationPtr => op.next! ctx.raw) 7 (mod.body! ctx.raw)
+  guard (compareRule ctx user 2 copyDiamond.rule)
+  let direct := copyDiamond.compileDirect
+  guard (direct.matchRoot ctx.raw user).isSome
+  guard (direct.matchRoot ctx.raw (user.next! ctx.raw)).isNone
+
+#guard checkDiamond.isSome
 end ScopedExecutionTest

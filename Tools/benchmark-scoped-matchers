@@ -13,6 +13,9 @@ Use --frontend Ordinary for Pattern.Builder and simpPuddleValid. By default its
 helper unfolds, while Monadic and Direct use the default matcher relations.
 --inline writes out the li matcher. --block-size N groups N independent matches
 behind one exact relation. The copy proof never has to open that relation.
+With --dag, one opaque helper returns just the last value of a shared DAG.
+Each size counts diamonds of add, xor and or after one li. Combine with --inline
+to expand the same DAG instead. Helper definition times are separate.
 Imported helpers are excluded. A block needs no custom lemma and its definition is timed separately.
 The generated files raise recursion, heartbeat and simp step limits for large trials.
 """
@@ -71,6 +74,31 @@ def grouped(count, width, paths):
     groups = [f"  let b{i} ← useMatcher block{width}" for i in range(count // width)]
     inputs = ", ".join(f"b{i}{path}" for i in range(len(groups)) for path in paths)
     return scoped_rule("Monadic", count, groups, inputs, False)
+
+
+def dag_trial(n, inline):
+    """The same single-export diamond graph as BenchScoped.Backends.Dag."""
+    body = ["  let leaf ← operation (.riscv .li) [] [← attr RegisterType] (fun p => p.value == 42)",
+            "  let v0 := leaf.res 0"]
+    for i in range(n):
+        body.extend([
+            f"  let a{i} ← operation (.riscv .add) [v{i}, v0] [← attr RegisterType]",
+            f"  let b{i} ← operation (.riscv .xor) [v{i}, v0] [← attr RegisterType]",
+            f"  let y{i} ← operation (.riscv .or) [a{i}.res 0, b{i}.res 0] [← attr RegisterType]",
+            f"  let v{i+1} := y{i}.res 0"])
+    if inline:
+        return scoped_rule("Monadic", n, body, f"v{n}", True)
+    bindings = "\n".join(body)
+    helper = f"""
+#eval IO.println "helper={n}"
+#time open Monadic in
+def dag{n} : Matcher .value := matcher do
+{bindings}
+  return v{n}
+
+attribute [local irreducible] dag{n}
+"""
+    return helper + scoped_rule("Monadic", n, [f"  let v ← useMatcher dag{n}"], "v", True)
 
 
 def trial(frontend, count, structural, chain=False, inline=False):
@@ -207,11 +235,17 @@ def measure(path, sizes, with_size):
         raise ValueError("unexpected Lean timing output")
     nodes = dict(re.findall(r"nodes=(\d+) (\d+)", result.stdout))
     setup = re.search(r"block=\d+\ntime: (\d+)ms", result.stdout)
-    rows = [(int(d), int(p), int(nodes[n]) if with_size else 0) for n, d, p in times]
+    helpers = dict(re.findall(r"helper=(\d+)\ntime: (\d+)ms", result.stdout))
+    if "helper=" in result.stdout and len(helpers) != len(sizes):
+        raise ValueError("missing DAG helper definition time")
+    rows = [(int(d), int(p), int(nodes[n]) if with_size else 0, int(helpers.get(n, 0)))
+            for n, d, p in times]
     return rows, int(setup[1]) if setup else None
 
 
 def generate(frontend, args):
+    if args.dag:
+        return "", [dag_trial(n, args.inline) for n in args.sizes]
     if frontend == "Ordinary":
         helper = "" if args.inline else ordinary_helper(args.structural)
         return helper, [ordinary(n, args.structural, args.chain, args.inline) for n in args.sizes]
@@ -226,6 +260,8 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--sizes", type=int, nargs="+", default=[1, 2, 4, 8, 16])
     parser.add_argument("--structural", action="store_true", help="use structural helpers as a control")
+    parser.add_argument("--dag", action="store_true",
+                        help="one shared DAG returning one value, sizes count diamonds")
     parser.add_argument("--chain", action="store_true", help="only feed the latest result to the next group")
     parser.add_argument("--frontend", choices=("Monadic", "Direct", "Ordinary"), help="measure one frontend")
     mode = parser.add_mutually_exclusive_group()
@@ -236,6 +272,10 @@ def main():
     args = parser.parse_args()
     if min(args.runs, *args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes):
         parser.error("use positive counts and distinct sizes")
+    if args.dag:
+        if args.frontend not in (None, "Monadic") or args.chain or args.structural or args.block_size:
+            parser.error("--dag uses the structural Monadic benchmark with one helper or --inline")
+        args.frontend = "Monadic"
     if args.inline and args.frontend == "Direct":
         parser.error("--inline requires Monadic or Ordinary")
     if args.block_size is not None:
@@ -267,20 +307,25 @@ def main():
                 if cost is not None:
                     setup.append(cost)
             files.reverse()
-    print("Structural helpers" if args.structural else "Mixed helpers")
-    print("Chain" if args.chain else "All inputs live")
+    if args.dag:
+        print("Single-result DAG, each group adds three ops to one initial li")
+    else:
+        print("Structural helpers" if args.structural else "Mixed helpers")
+        print("Chain" if args.chain else "All inputs live")
     if args.block_size:
         if len(setup) != args.runs:
             raise ValueError("unexpected block timing output")
         print(f"Block of {args.block_size}, one-time definition {median(setup):g} ms")
     elif args.inline:
-        print("Inline li matchers")
-    print("Median ms     groups    definition    proof" + ("    proof nodes" if args.proof_size else ""))
+        print("Inline matchers")
+    extra = "    helper def" if args.dag and not args.inline else ""
+    print("Median ms     groups    definition    proof" + extra + ("    proof nodes" if args.proof_size else ""))
     for frontend, runs in samples.items():
         for n, row in zip(args.sizes, zip(*runs)):
-            defs, proofs, nodes = zip(*row)
+            defs, proofs, nodes, helpers = zip(*row)
+            cost = f"{median(helpers):14g}" if extra else ""
             size = f"{median(nodes):15,.0f}" if args.proof_size else ""
-            print(f"{frontend:12} {n:7} {median(defs):13g} {median(proofs):8g}{size}")
+            print(f"{frontend:12} {n:7} {median(defs):13g} {median(proofs):8g}{cost}{size}")
 
 
 if __name__ == "__main__":
