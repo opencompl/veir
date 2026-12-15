@@ -217,8 +217,9 @@ theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     all_goals grind
   · grind [show w = 0 by omega]
 
-/-- A count is refined by itself resized to the width it has. -/
-theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) : c ⊒ resizeCount w c := by
+/-- A count is refined by itself, resized to the width it has. -/
+theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) :
+    c ⊒ resizeCount w c := by
   have : resizeCount w c = c := by
     simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
     split <;> rfl
