@@ -2452,6 +2452,7 @@ def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
   return IntegerType.signless type.bitwidth
 
 /-- The integer type of a byte type. -/
+@[simp, grind =]
 theorem TypeAttr.intOfByte?_of (b : LLVM.ByteType) :
     (TypeAttr.of LLVM.ByteType b).intOfByte? = some (IntegerType.signless b.bitwidth) := by
   simp [TypeAttr.intOfByte?, TypeAttr.cast?, Attribute.cast?, TypeAttr.of, Attribute.of, IsAttr.inject,

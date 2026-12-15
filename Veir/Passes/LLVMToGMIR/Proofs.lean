@@ -176,11 +176,9 @@ theorem umax_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umax .g_umax)
 theorem umin_valid : Puddle.CTree.Pattern.Valid (lowerBinop .intr__umin .g_umin) := by
   proveToGMIRValid
 
-/-- Valid vacuously: `llvm.intr.scmp` has no semantics in the interpreter. -/
 theorem scmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__scmp .g_scmp) := by
   proveToGMIRValid
 
-/-- Valid vacuously: `llvm.intr.ucmp` has no semantics in the interpreter. -/
 theorem ucmp_valid : Puddle.CTree.Pattern.Valid (lowerThreeWayCmp .intr__ucmp .g_ucmp) := by
   proveToGMIRValid
 
@@ -305,9 +303,8 @@ theorem round_trip_valid :
   subst hi hb
   cases value <;> simp [RuntimeValue.Conforms] at hconf
   subst hconf
-  simp_all [RuntimeValue.isRefinedBy, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+  simp_all [MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
     -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-  exact ⟨0, by rw [Data.LLVM.Byte.freezeWith_fromInt (hw ▸ hpos)]; exact Data.LLVM.Int.isRefinedBy_refl _⟩
 
 /-! ## Loads
 
