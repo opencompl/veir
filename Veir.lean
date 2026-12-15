@@ -25,6 +25,7 @@ import Veir.Benchmarks
 import Veir.Input
 import Veir.Parser.Lexer
 import Veir.Interpreter
+import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.Builtin.InterpreterLemmas
 import Veir.Dialects.RISCV_RegAlloc.InterpreterLemmas
 import Veir.Dominance
