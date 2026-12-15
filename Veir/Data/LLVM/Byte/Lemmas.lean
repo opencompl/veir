@@ -300,8 +300,7 @@ theorem Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w'
     BitVec.ofNat_eq_ofNat]
   grind
 
-/-- `llvm.bitcast` of a byte to an integer, at a nonzero width: freezing the poison bits, to any
-`bits`, refines the integer, which is poison if any bit is. -/
+/-- An `Byte` converted to `Int` is refined by the frozen byte itself -/
 theorem toInt_isRefinedBy_freezeWith {w : Nat} (hw : 0 < w) (b : Byte w) (bits : BitVec w) :
     Int.isRefinedBy b.toInt (b.freezeWith bits) := by
   simp only [Byte.toInt, freezeWith, fillPoison]
