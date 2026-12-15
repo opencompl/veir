@@ -91,7 +91,7 @@ structure DataLayout where
   query : Attribute → Option DataLayoutTypeInfo
   /--
     The factor by which the length of a scalable vector such as `vector<[4]xi32>` is multiplied.
-    In LLVM defines it is a power of two, constant throughout the execution of a program,
+    In LLVM defines it as a power of two, constant throughout the execution of a program,
     and unknown at compile-time.
   -/
   vscale : Nat
