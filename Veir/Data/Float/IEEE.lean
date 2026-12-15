@@ -37,6 +37,11 @@ The IEEE order of `a` and `b`, or `none` if either is a NaN. Negative and positi
 def compare (h : format.IsIEEE) (a b : FloatValue format) : Option Ordering :=
   (a.toEDyadic h).compare (b.toEDyadic h)
 
+/-- Swapping the arguments swaps the order. -/
+theorem compare_swap (h : format.IsIEEE) (a b : FloatValue format) :
+    b.compare h a = (a.compare h b).map Ordering.swap :=
+  EDyadic.compare_swap _ _
+
 end FloatValue
 
 end
