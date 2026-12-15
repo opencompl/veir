@@ -103,6 +103,7 @@ private def s16 : LLT := .scalar 16
 private def s32 : LLT := .scalar 32
 private def s64 : LLT := .scalar 64
 private def p0 : LLT := .pointer 0
+private def f32 : LLT := .float .f32
 private def f64 : LLT := .float .f64
 
 public section
@@ -140,7 +141,7 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .minScalar (.type 0) 64,
     ]
     | .g_fcmp => [
-      .legalForTypePairs [(s64, f64)],
+      .legalForTypePairs [(s64, f32), (s64, f64)],
       .minScalar (.type 0) 64,
     ]
     -- As in LLVM's RISCVLegalizerInfo, lower to comparisons and boolean arithmetic.
@@ -287,10 +288,10 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .minScalar (.type 0) 64,
     ]
     | .g_fconstant => [
-      .legalFor [f64],
+      .legalFor [f32, f64],
     ]
     | .g_sitofp => [
-      .legalForTypePairs [(f64, s64)],
+      .legalForTypePairs [(f32, s64), (f64, s64)],
       .minScalar (.type 1) 64,
     ]
     | .g_poison => [

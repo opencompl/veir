@@ -43,8 +43,8 @@ namespace Veir
     clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
     using the RISC-V 64 data layout; this is the one target-specific lowering here.
-  - Only `f64` constants, `sitofp` and `fcmp` are translated; other float operations stay in the
-    LLVM dialect.
+  - Only `f32` and `f64` constants, `sitofp` and `fcmp` are translated; other float operations
+    stay in the LLVM dialect.
 -/
 
 /-! ## Lowering Patterns -/
@@ -442,16 +442,16 @@ def lowerIntegerConstant : Puddle.Pattern OpCode :=
 
 def g_constant := lowerIntegerConstant.compile
 
-private def isF64 (t : TypeAttr) : Bool :=
+private def isF32OrF64 (t : TypeAttr) : Bool :=
   match t.val with
-  | .floatType t => t.format = .f64
+  | .floatType t => t.format = .f32 || t.format = .f64
   | _ => false
 
-/-- `llvm.mlir.constant` (`f64`) -> `gmir.g_fconstant`. -/
+/-- `llvm.mlir.constant` (`f32`, `f64`) -> `gmir.g_fconstant`. -/
 def lowerFloatConstant : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF32OrF64
       let root ← Puddle.MatchProg.root (.llvm .mlir__constant) #[] #[resultType]
           (fun props => props.value matches .float _)
       return (resultType, root))
@@ -465,12 +465,12 @@ def lowerFloatConstant : Puddle.Pattern OpCode :=
 
 def g_fconstant := lowerFloatConstant.compile
 
-/-- `llvm.sitofp` (up to `i64`, to `f64`) -> `gmir.g_sitofp`. -/
+/-- `llvm.sitofp` (up to `i64`, to `f32` or `f64`) -> `gmir.g_sitofp`. -/
 def lowerSitofp : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth ≤ 64)
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF32OrF64
       let operand ← Puddle.MatchProg.value operandType
       let _ ← Puddle.MatchProg.root (.llvm .sitofp) #[operand] #[resultType]
       return (resultType, operand))
@@ -480,11 +480,11 @@ def lowerSitofp : Puddle.Pattern OpCode :=
 
 def g_sitofp := lowerSitofp.compile
 
-/-- `llvm.fcmp` (`f64`) -> `gmir.g_fcmp`. -/
+/-- `llvm.fcmp` (`f32`, `f64`) -> `gmir.g_fcmp`. -/
 def lowerFcmp : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let operandType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let operandType ← Puddle.MatchProg.type (Attr := TypeAttr) isF32OrF64
       let resultType ← Puddle.MatchProg.type (Attr := IntegerType)
       let lhs ← Puddle.MatchProg.value operandType
       let rhs ← Puddle.MatchProg.value operandType
