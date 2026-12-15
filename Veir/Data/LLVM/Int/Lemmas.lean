@@ -156,8 +156,9 @@ theorem abs_isRefinedBy_abs_false {w : Nat} (x : Data.LLVM.Int w) (is_int_min_po
 
 /-! ## Refinement by the gMIR operations
 
-Where gMIR does not run the `Data.LLVM.Int` operation that LLVM does. The shift lemmas are stated
-with the cast by which LLVM brings the amount to the width of the shifted value. -/
+Cases where, after the lowering from LLVM to gMIR, gMIR not run the same `Data.LLVM.Int` operation
+as LLVM. In particular, for shift operations, we need to convert the shifting value to a suitably-wide
+integer, if possible, or create a poison value, which anyways maintains the refinement. -/
 
 theorem shl_shiftAmount {w w' : Nat} (x : Data.LLVM.Int w) (y : Data.LLVM.Int w') (h : w' = w)
     (n u : Bool) : x.shl (y.cast h) n u ⊒ x.shl (shiftAmount w y) n u := by
