@@ -194,6 +194,12 @@ theorem Sim.monadLift_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [Erro
     (monadLift (Interp.fail location) : CTree E C α) = fail := by
   rfl
 
+/-- Lifting a successful outcome returns its value. -/
+theorem Sim.monadLift_ok {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (value : α) :
+    (monadLift (Interp.ok value) : CTree E C α) = pure value := by
+  rfl
+
 theorem Sim.bind_monadLift_left_iff {EIn CIn C'In} {E : EIn → Type}
     {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [ErrorE -< E] [UBE -< E]
     (relation : α → γ → Prop) (source : CTree E C' γ)
@@ -486,7 +492,7 @@ theorem Sim.match_bind_monadLift {α β γ : Type} {R : γ → α → Prop} (S :
     ∀ v, S = .ok v →
       Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α) := by
   rintro v rfl
-  rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
+  rw [Sim.monadLift_ok]
   simpa using hk v rfl
 
 /-- Mapping transforms successful outcomes and propagates failure or UB. -/

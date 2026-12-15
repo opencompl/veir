@@ -16,6 +16,8 @@ import all Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.Data.LLVM.Byte.Lemmas
 import Veir.Interpreter.MemoryLemmas
+import Veir.Dialects.LLVM.Lemmas
+import Veir.Dialects.GMIR.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
 
 open Veir.Data.GMIR
@@ -308,70 +310,47 @@ theorem round_trip_valid :
 
 /-! ## Loads
 
-`llvm.load` of an `i8`, `i16`, `i32` or `i64` reads the same value as `g_load`: both are poison
-when any loaded bit is, and read the bytes little-endian (`MemoryState.llvmLoad` vs
-`MemoryState.intLoad`). The proofs unfold both loads to the memory bytes at the address, with
-`ByteArray.toBitVecLE_eq_foldr` (see `Veir.Interpreter.MemoryLemmas`). -/
+`llvm.load` of an `i1`, `i8`, `i16`, `i32`, `i64` or pointer reads the same value as the `g_load`
+it is translated to. The memory operand has the size of the loaded type, so the `g_load` extends
+nothing and reads the memory as `llvm.load` does (`GMIR.interpretOp'_g_load_val_of_size_eq`, on
+top of `MemoryState.llvmLoad_integerType`). Its alignment is the one of the `llvm.load` truncated
+to 64 bits, which accepts every address the `llvm.load` accepts. -/
+
+/-- Whenever an `llvm.load` succeeds, the `g_load` it is translated to has the same outcome. -/
+theorem g_load_eq_ok_of_load_eq_ok {type : TypeAttr} {props : LoadProperties}
+    {mmo : MachineMemOperand} (h : loadMemOperand? type props = some mmo) (a : Data.LLVM.Ptr)
+    (successors successors' : Array BlockPtr) (mem : MemoryState)
+    {r : Array RuntimeValue × MemoryState × Option ControlFlowAction}
+    (hok : Llvm.interpretOp' .load props #[type] #[.addr a] successors mem .riscv64 = .ok r) :
+    GMIR.interpretOp' .g_load mmo #[type] #[.addr a] successors' mem = .ok r := by
+  cases a
+  case poison => simp [Llvm.interpretOp'_load_poison] at hok
+  case val p =>
+    rw [Llvm.interpretOp'_load_val] at hok
+    rw [GMIR.interpretOp'_g_load_val_of_size_eq _ _ _ _ _ (loadMemOperand?_size h),
+      (loadMemOperand?_some h).1]
+    rcases p.checkAlignment_cases (Llvm.accessAlignment .riscv64 props.alignment type.val)
+      with hal | hal
+    · rw [Data.Pointer.checkAlignment_mod_of_ok hal]
+      rwa [hal] at hok
+    · simp [hal] at hok
 
 theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
   simp only [llvm_to_gmir_pattern]
   simpPuddleValid
-  intro addrType type value hconf props _ hsome mem
-  simp only [TypeAttr.of_typeAttr] at hsome hconf ⊢
+  intro _ type value _ props _ hsome mem
+  simp only [TypeAttr.of_typeAttr] at hsome ⊢
   obtain ⟨mmo, hmmo⟩ := Option.isSome_iff_exists.mp hsome
-  obtain ⟨halign, htype⟩ := loadMemOperand?_some hmmo
-  simp only [hmmo]
-  simp [puddle]
-  /- Only a defined address runs the load: otherwise the source fails or is undefined. -/
   cases value
-  case addr addr =>
-    cases addr
-    case poison => simp
-    case val p =>
-      dsimp only
-      rw [halign]
-      by_cases hA : Llvm.accessAlignment DataLayout.riscv64 props.alignment type.val < 2 ^ 64
-      · rw [Nat.mod_eq_of_lt hA]
-        rcases htype with ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨s, ht, hs⟩ | ⟨pt, ht, hs⟩
-        case inr.inr.inr.inr.inr =>
-          /- A pointer: both sides run `llvmLoad`. -/
-          rw [MemoryState.llvmLoad_ptr mem p type pt ht]
-          simp only [ht]
-          split <;> try trivial
-          rename_i heq
-          refine Veir.PureOrErr.CanInterpretTo.Sim.match_bind_monadLift _ _ _ ?_ _ heq
-          intro v hv
-          simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
-          obtain ⟨_, _, w, hw, rfl⟩ := hv
-          by_cases hp : p = .null
-          · simp [hp] at hw
-          · simp only [hp, ite_false, Interp.bind_eq_ok_iff, Interp.pure_eq, Interp.ok.injEq] at hw
-            obtain ⟨b, _, rfl⟩ := hw
-            simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
-              ControlFlowAction.optionIsRefinedBy]
-        /- An integer: `llvmLoad` is the `intLoad` of the operand's size, which is the width. -/
-        all_goals
-          first
-            | rw [MemoryState.llvmLoad_i1 mem p s type ht]
-            | rw [MemoryState.llvmLoad_i8 mem p s type ht] | rw [MemoryState.llvmLoad_i16 mem p s type ht]
-            | rw [MemoryState.llvmLoad_i32 mem p s type ht] | rw [MemoryState.llvmLoad_i64 mem p s type ht]
-          generalize mmo.size.toNat = sz at hs ⊢
-          subst hs
-          simp only [ht, Nat.lt_irrefl, dite_false, dite_true, Data.LLVM.Int.cast_self,
-            LawfulMonad.bind_assoc, Interp.pure_eq, Interp.bind_ok]
-          split <;> try trivial
-          rename_i heq
-          refine Veir.PureOrErr.CanInterpretTo.Sim.match_bind_monadLift _ _ _ ?_ _ heq
-          intro v hv
-          simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
-          obtain ⟨_, _, val, _, rfl⟩ := hv
-          simp [RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
-            ControlFlowAction.optionIsRefinedBy]
-      · rw [Data.Pointer.checkAlignment_of_le (Nat.le_of_not_lt hA)]
-        by_cases hp : p = .null
-        · subst hp
-          simp [MemoryState.llvmLoad_null]
-        · simp [hp]
-  all_goals simp
+  case addr a =>
+    simp only [hmmo, CTree.interpretOp', Llvm.interpretOpCTree, Sim.monadLift_right_iff,
+      GMIR.interpretOpCTree_g_load_of_size_eq _ _ _ _ _ (loadMemOperand?_size hmmo)]
+    split
+    next r hok =>
+      rw [g_load_eq_ok_of_load_eq_ok hmmo _ _ _ mem hok]
+      obtain ⟨_, _, _, _, _, rfl⟩ := Llvm.interpretOp'_load_eq_ok_iff.mp hok
+      simp [puddle, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl]
+    all_goals simp
+  all_goals simp [puddle, hmmo]
 
 end Veir.LLVMToGMIR.CTreeProofs

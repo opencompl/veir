@@ -415,6 +415,12 @@ theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : M
     split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
   all_goals grind
 
+/-- The `g_load` of an integer reads as many bits as the integer has. -/
+theorem loadMemOperand?_size {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
+    (h : loadMemOperand? type props = some mmo) (w : Nat) (s : IntegerType.Signedness)
+    (ht : type.val = .integerType ⟨w, s⟩) : mmo.size.toNat = w := by
+  grind [loadMemOperand?_some h]
+
 /-- The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
   `memOperand?`). -/
 def storeMemOperand? (type : TypeAttr) (props : StoreProperties) : Option MachineMemOperand :=

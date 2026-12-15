@@ -119,6 +119,36 @@ theorem MemoryState.llvmLoad_i64 (mem : MemoryState) (p : Data.Pointer) (s : Int
   have key := ByteArray.foldr_eq_zero_iff_8 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   grind
 
+/-- `llvm.load` of an integer of any width is the `g_load` of that many bits. -/
+theorem MemoryState.llvmLoad_integerType (mem : MemoryState) (p : Data.Pointer) (type : TypeAttr)
+    (w : Nat) (s : IntegerType.Signedness) (h : type.val = .integerType ⟨w, s⟩) :
+    mem.llvmLoad p type = (mem.intLoad p w >>= fun v => pure (RuntimeValue.int w v)) := by
+  by_cases h8 : w = 8
+  · subst h8; exact mem.llvmLoad_i8 p s type h
+  by_cases h16 : w = 16
+  · subst h16; exact mem.llvmLoad_i16 p s type h
+  by_cases h32 : w = 32
+  · subst h32; exact mem.llvmLoad_i32 p s type h
+  by_cases h64 : w = 64
+  · subst h64; exact mem.llvmLoad_i64 p s type h
+  simp only [MemoryState.llvmLoad, h]
+  by_cases hp : p = Data.Pointer.null
+  · simp [hp, MemoryState.intLoad]
+  · simp [hp]
+
+/-- Only a load of an integer type of `w` bits reads an integer of `w` bits. -/
+theorem MemoryState.llvmLoad_eq_ok_int {mem : MemoryState} {p : Data.Pointer} {type : TypeAttr}
+    {w : Nat} {x : Data.LLVM.Int w} (h : mem.llvmLoad p type = .ok (.int w x)) :
+    ∃ s, type.val = .integerType ⟨w, s⟩ := by
+  cases ht : type.val
+  case integerType it =>
+    obtain ⟨w', s⟩ := it
+    rw [mem.llvmLoad_integerType p type w' s ht] at h
+    grind
+  all_goals
+    simp only [MemoryState.llvmLoad, ht] at h
+    grind
+
 /-- `llvm.load` of a pointer, which `g_load` reads the same way. -/
 theorem MemoryState.llvmLoad_ptr (mem : MemoryState) (p : Data.Pointer) (type : TypeAttr)
     (pt : LLVM.PointerType) (h : type.val = .llvmPointerType pt) :
@@ -132,6 +162,12 @@ theorem MemoryState.llvmLoad_null (mem : MemoryState) (type : TypeAttr) :
     mem.llvmLoad .null type = .ub none := by
   simp [MemoryState.llvmLoad]
 
+/-- An alignment check succeeds or is undefined behavior. -/
+theorem Data.Pointer.checkAlignment_cases (p : Data.Pointer) (A : Nat) :
+    p.checkAlignment A = .ok () ∨ p.checkAlignment A = .ub none := by
+  simp only [Data.Pointer.checkAlignment]
+  grind
+
 /-- An alignment of `2 ^ 64` or more only accepts the null pointer. -/
 theorem Data.Pointer.checkAlignment_of_le {p : Data.Pointer} {A : Nat} (hA : 2 ^ 64 ≤ A) :
     p.checkAlignment A = if p = .null then .ok () else .ub none := by
@@ -143,6 +179,17 @@ theorem Data.Pointer.checkAlignment_of_le {p : Data.Pointer} {A : Nat} (hA : 2 ^
   rw [Nat.mod_eq_of_lt hlt]
   rcases p with ⟨a⟩
   grind [Data.Pointer.null]
+
+/-- A pointer aligned to `A` is aligned to `A` truncated to 64 bits. A memory operand stores its
+  alignment in 64 bits, so its check accepts every pointer the check of the full alignment does. -/
+theorem Data.Pointer.checkAlignment_mod_of_ok {p : Data.Pointer} {A : Nat}
+    (h : p.checkAlignment A = .ok ()) : p.checkAlignment (A % 2 ^ 64) = .ok () := by
+  by_cases hA : A < 2 ^ 64
+  · rwa [Nat.mod_eq_of_lt hA]
+  · rw [Data.Pointer.checkAlignment_of_le (Nat.le_of_not_lt hA)] at h
+    have hp : p = .null := by grind
+    subst hp
+    simp [Data.Pointer.checkAlignment, Data.Pointer.null]
 
 end
 
