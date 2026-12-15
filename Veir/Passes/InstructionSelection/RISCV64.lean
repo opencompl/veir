@@ -1944,12 +1944,12 @@ def gmirConstant_pattern : Pattern OpCode :=
 
 def gmirConstant : Puddle.CompiledPattern OpCode := gmirConstant_pattern.compile
 
-/-- `gmir.g_fconstant` (`f64`) -> `riscv.li` of its bits and `riscv.fmvdx`, as in LLVM's
-`RISCVInstructionSelector`. -/
-def gmirFconstant_pattern : Pattern OpCode :=
+/-- `gmir.g_fconstant` (`format`) -> `riscv.li` of its bits, sign-extended, and `riscvOp`, as in
+LLVM's `RISCVInstructionSelector`. -/
+def gmirFconstant_pattern (format : Data.Float.FloatFormat) (riscvOp : Riscv) : Pattern OpCode :=
   Pattern.Builder
     (do
-      let type ← MatchProg.type (Attr := TypeAttr)
+      let type ← MatchProg.type (Attr := FloatType) (·.format = format)
       let root ← MatchProg.root (.gmir .g_fconstant) #[] #[type]
       matchLegal .g_fconstant type root.properties
       return (type, root.properties))
@@ -1957,22 +1957,22 @@ def gmirFconstant_pattern : Pattern OpCode :=
       let regType ← CreateProg.type (RegisterType.mk .int none)
       let fregType ← CreateProg.type (RegisterType.mk .float none)
       let liProps ← CreateProg.applyNative constProps fun ⟨const⟩ =>
-        if h : const.type.format = .f64 then
-          some (RISCVImmediateProperties.mk (h ▸ const.value).toBits)
-        else none
+        some (RISCVImmediateProperties.mk (const.value.toBits.signExtend 64))
       let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] (.inr liProps)
-      let fmvOp ← CreateProg.operation (.riscv .fmvdx) #[liOp.res[0]!] #[fregType]
+      let fmvOp ← CreateProg.operation (.riscv riscvOp) #[liOp.res[0]!] #[fregType]
       CreateProg.operation (.builtin .unrealized_conversion_cast) #[fmvOp.res[0]!] #[type])
     (fun castBackOp => castBackOp)
 
-def gmirFconstant : Puddle.CompiledPattern OpCode := gmirFconstant_pattern.compile
+/-- `gmir.g_fconstant` -> `riscv.li` + `riscv.fmvdx` (`f64`) / `riscv.fmvwx` (`f32`). -/
+def gmirFconstant : Array (Puddle.CompiledPattern OpCode) :=
+  #[gmirFconstant_pattern .f64 .fmvdx, gmirFconstant_pattern .f32 .fmvwx].map (·.compile)
 
-/-- `gmir.g_sitofp` (`i64` to `f64`) -> `riscv.fcvtdl`. -/
-def gmirSitofp_pattern : Pattern OpCode :=
+/-- `gmir.g_sitofp` (`i64` to `format`) -> `riscvOp`. -/
+def gmirSitofp_pattern (format : Data.Float.FloatFormat) (riscvOp : Riscv) : Pattern OpCode :=
   Pattern.Builder
     (do
       let srcType ← MatchProg.type (Attr := TypeAttr)
-      let resType ← MatchProg.type (Attr := FloatType) (·.format = .f64)
+      let resType ← MatchProg.type (Attr := FloatType) (·.format = format)
       let x ← MatchProg.value srcType
       let root ← MatchProg.root (.gmir .g_sitofp) #[x] #[resType]
       matchLegal .g_sitofp resType root.properties (type₁ := srcType)
@@ -1981,21 +1981,23 @@ def gmirSitofp_pattern : Pattern OpCode :=
       let regType ← CreateProg.type (RegisterType.mk .int none)
       let fregType ← CreateProg.type (RegisterType.mk .float none)
       let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[x] #[regType]
-      let cvtOp ← CreateProg.operation (.riscv .fcvtdl) #[castOp.res[0]!] #[fregType]
+      let cvtOp ← CreateProg.operation (.riscv riscvOp) #[castOp.res[0]!] #[fregType]
       CreateProg.operation (.builtin .unrealized_conversion_cast) #[cvtOp.res[0]!] #[resType])
     (fun castBackOp => castBackOp)
 
-def gmirSitofp : Puddle.CompiledPattern OpCode := gmirSitofp_pattern.compile
+/-- `gmir.g_sitofp` -> `riscv.fcvtdl` (`f64`) / `riscv.fcvtsl` (`f32`). -/
+def gmirSitofp : Array (Puddle.CompiledPattern OpCode) :=
+  #[gmirSitofp_pattern .f64 .fcvtdl, gmirSitofp_pattern .f32 .fcvtsl].map (·.compile)
 
 /--
-  `gmir.g_fcmp pred` (`f64`) -> `riscvOp` on the operands, swapped when `swap` is set. `flt.d` and
-  `fle.d` give 0 when an operand is NaN, as the ordered predicates require.
+  `gmir.g_fcmp pred` (`format`) -> `riscvOp` on the operands, swapped when `swap` is set. `flt` and
+  `fle` give 0 when an operand is NaN, as the ordered predicates require.
 -/
-def gmirFcmp_pattern (pred : Data.LLVM.FloatPred) (riscvOp : Riscv) (swap : Bool) :
-    Pattern OpCode :=
+def gmirFcmp_pattern (format : Data.Float.FloatFormat) (pred : Data.LLVM.FloatPred)
+    (riscvOp : Riscv) (swap : Bool) : Pattern OpCode :=
   Pattern.Builder
     (do
-      let opType ← MatchProg.type (Attr := FloatType) (·.format = .f64)
+      let opType ← MatchProg.type (Attr := FloatType) (·.format = format)
       let resType ← MatchProg.type (Attr := TypeAttr)
       let lhs ← MatchProg.value opType
       let rhs ← MatchProg.value opType
@@ -2014,10 +2016,11 @@ def gmirFcmp_pattern (pred : Data.LLVM.FloatPred) (riscvOp : Riscv) (swap : Bool
       CreateProg.operation (.builtin .unrealized_conversion_cast) #[cmpOp.res[0]!] #[resType])
     (fun castBackOp => castBackOp)
 
-/-- `gmir.g_fcmp` -> `flt.d` for `olt`, and `flt.d`/`fle.d` with swapped operands for `ogt`/`oge`. -/
+/-- `gmir.g_fcmp` -> `flt` for `olt`, and `flt`/`fle` with swapped operands for `ogt`/`oge`. -/
 def gmirFcmp : Array (Puddle.CompiledPattern OpCode) :=
-  #[gmirFcmp_pattern .olt .fltd false, gmirFcmp_pattern .ogt .fltd true,
-    gmirFcmp_pattern .oge .fled true].map (·.compile)
+  #[gmirFcmp_pattern .f64 .olt .fltd false, gmirFcmp_pattern .f64 .ogt .fltd true,
+    gmirFcmp_pattern .f64 .oge .fled true, gmirFcmp_pattern .f32 .olt .flts false,
+    gmirFcmp_pattern .f32 .ogt .flts true, gmirFcmp_pattern .f32 .oge .fles true].map (·.compile)
 
 /-- `gmir.g_ctlz` (`i64`) -> `riscv.clz`. -/
 def gmirCtlz_pattern : Pattern OpCode :=
@@ -2309,10 +2312,11 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     gmirRiscvAddw.run, gmirRiscvSubw.run, gmirRiscvMulw.run,
     gmirRiscvDivw.run, gmirRiscvDivuw.run, gmirRiscvRemuw.run, gmirRiscvSllw.run, gmirRiscvSrlw.run,
     gmirRiscvSraw.run, gmirRiscvClzw.run, gmirRiscvCtzw.run,
-    gmirConstant.run, gmirFconstant.run, gmirSitofp.run,
+    gmirConstant.run,
     gmirCtlz.run, gmirCttz.run, gmirCtpop.run, gmirBswap.run, gmirBrev8.run, gmirBitreverse.run,
     gmirSmax.run, gmirSmin.run, gmirUmax.run, gmirUmin.run] ++
-    gmirIcmp.map (·.run) ++ gmirFcmp.map (·.run)
+    gmirIcmp.map (·.run) ++ gmirFconstant.map (·.run) ++ gmirSitofp.map (·.run) ++
+    gmirFcmp.map (·.run)
   match RewritePattern.applyToFunctions pattern ctx op with
   | none => throw "Error while applying main instruction-selection patterns"
   | some ctx => pure ctx
