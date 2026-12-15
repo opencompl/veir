@@ -1794,6 +1794,19 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     let .integerType resBw := resType.val | none
     if h: resBw.bitwidth <= w then none else
     return (#[.int resBw.bitwidth (LLVM.Int.sext val resBw.bitwidth (by omega))], mem, none)
+  | .sitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if h : ty.format.IsIEEE then return (#[.float ty (LLVM.Float.sitofp h val)], mem, none)
+    else none
+  | .uitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if h : ty.format.IsIEEE then
+      return (#[.float ty (LLVM.Float.uitofp h val properties.nneg)], mem, none)
+    else none
   | .icmp => do
     let [.int bw lhs, .int bw' rhs] := operands.toList | none
     if h: bw' ≠ bw then none else
@@ -1804,6 +1817,15 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     if h: bw' ≠ bw then none else
     let rhs := rhs.cast (by simpa using h)
     return (#[.int bw (LLVM.Int.select cond lhs rhs)], mem, none)
+  | .fcmp => do
+    let [.float ty lhs, .float ty' rhs] := operands.toList | none
+    if hty : ty' = ty then
+      if h : ty.format.IsIEEE then
+        let flags := properties.fastmathFlags
+        let result := LLVM.Float.fcmp h properties.predicate lhs (hty ▸ rhs) flags.nnan flags.ninf
+        return (#[.int 1 result], mem, none)
+      else none
+    else none
   | .return => do
     return (#[], mem, some (.return operands))
   | .unreachable =>
