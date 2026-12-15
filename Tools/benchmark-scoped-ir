@@ -5,9 +5,11 @@
 scoped file includes its own matchLi definition and helper proof. Combine
 --frontends with --runtime for compiled execution on the same four rules.
 
---backends times production Puddle, the scoped frontend lowered to Puddle,
-and the direct executor. Measure matching and full rewrites independently.
-Compilation and output comparisons run outside the timed loops.
+--backends compares the two interpreters on production patterns (puddle and
+fast) and on scoped patterns lowered to Puddle (lowered and loweredFast).
+It also measures the scoped direct executor. Match and rewrite times are separate.
+The prepare rows measure construction and disposal of compiled Puddle patterns
+separately. Execution timings exclude preparation and output comparisons.
 
 Use the original proofs from the source files. SameRules.lean uses ordinary
 simpPuddleValid on precisely the same lowered patterns as the scoped proofs.
@@ -134,7 +136,7 @@ def runtime_summary(samples):
                 times[rule, hits][label].append(int(ns))
             else:
                 rule = line
-    print("Median ns/op by rule and hit count")
+    print("Median ns/op by rule and hit count or preparation count")
     for (rule, hits), labels in times.items():
         print(rule, hits, *(f"{name}={median(values):g}" for name, values in labels.items()))
 
@@ -163,7 +165,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--runtime", action="store_true")
-    mode.add_argument("--backends", action="store_true", help="benchmark the three native execution paths")
+    mode.add_argument("--backends", action="store_true", help="benchmark the five native execution paths")
     mode.add_argument("--addi", action="store_true",
                       help="compare production, original scoped, and staged scoped addi proofs")
     parser.add_argument("--frontends", action="store_true",

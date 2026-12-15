@@ -1,4 +1,5 @@
 import Veir.PatternRewriter.Puddle.ScopedExecution
+import Veir.PatternRewriter.Puddle.FastExecution
 import UnitTest.ScopedCreation
 import UnitTest.ScopedMatchers
 import UnitTest.ScopedPuddleIR
@@ -57,10 +58,14 @@ def compareRule (ctx : WfIRContext OpCode) (first : OperationPtr) (count : Nat)
     (r : Rule Γ Δ) : Bool := Id.run do
   let direct := r.compileDirect
   let old := r.lower
+  let fast := old.compileLocal
+  let probe := old.matcher.compileTest
   let mut op := first
   for i in [:count] do
-    unless (direct.matchRoot ctx.raw op).isSome == (old.matcher.run ctx.raw op).isSome &&
-        agree direct.interpret old.interpret ctx op do return false
+    let accepted := (old.matcher.run ctx.raw op).isSome
+    unless (direct.matchRoot ctx.raw op).isSome == accepted && probe.run ctx.raw op == accepted &&
+        agree direct.interpret old.interpret ctx op && agree fast.run old.interpret ctx op do
+      return false
     if i+1 < count then op := op.next! ctx.raw
   return true
 

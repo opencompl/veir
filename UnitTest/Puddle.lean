@@ -1,5 +1,7 @@
+import UnitTest.Helpers
 import Veir.PatternRewriter.Puddle.Builders
 import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.FastExecution
 import Veir.PatternRewriter.Puddle.Validity
 import Veir.Input
 import Veir.Printer
@@ -258,12 +260,44 @@ private def mulTwoProgram := r#""builtin.module"() ({
   "test.test"(%root) : (i32) -> ()
 }) : () -> ()"#
 
-/-- Parse a program, apply a compiled Puddle pattern, and print the resulting module. -/
+/-- Exercise the distinction between an ordinary miss and a fatal rewrite error. -/
+private def checkFastOutcomes : Bool := Id.run do
+  let some program := parseBinaryProgram addZeroProgram | return false
+  let ctx := program.ctx
+  let first := program.moduleOp.body! ctx.raw
+  let root := (first.next! ctx.raw).next! ctx.raw
+  let m := addZero.matcher
+  -- Binding a handle beyond the initial allocation grows the reference assignment.
+  let sparse := { m with numHandles := 0 }
+  unless sparse.compileTest.run ctx.raw root && (sparse.run ctx.raw root).isSome do return false
+  -- Only fuse the opcode check when the first instruction describes the root.
+  let prefixed := { m with decls := .applyNative () (fun _ => true) :: m.decls }
+  unless prefixed.compileTest.run ctx.raw root && (prefixed.run ctx.raw root).isSome do return false
+  let unrelated := { m with rootHandle := ⟨m.numHandles⟩ }
+  if unrelated.compileTest.run ctx.raw root || (unrelated.run ctx.raw root).isSome then return false
+  -- An operation handle cannot also be read as a type.
+  let invalid := { m with decls := m.decls ++ [.type (fun _ => true) ⟨m.rootHandle.id⟩] }
+  let miss := { addZero with matcher := invalid }
+  let some (_, none) := miss.compileLocal.run ctx root | return false
+  let missing := { addZero with replacement := ⟨#[⟨m.numHandles⟩]⟩ }
+  let failed := { addZero with creation := { addZero.creation with
+    decls := [.applyNative () (fun _ => none) ()] } }
+  return [missing, failed].all fun p =>
+    (p.compileLocal.run ctx root).isNone && (p.interpret ctx root).isNone
+
+#guard checkFastOutcomes
+
+/-- Compare whole-module rewrites before checking the expected printed form. -/
 private def rewriteAndPrint (source : String) (rule : Pattern OpCode) : IO Unit := do
   let some program := parseBinaryProgram source | IO.println "parse failed"
-  let pattern := Pattern.compile rule
-  let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp | IO.println "rewrite failed"
-  Printer.printModule ctx.raw program.moduleOp
+  let render := fun (pattern : CompiledPattern OpCode) => IO.FS.withIsolatedStreams do
+    let some ctx := RewritePattern.applyInContext pattern.run program.ctx program.moduleOp
+      | throw (IO.userError "rewrite failed")
+    Printer.printModule ctx.raw program.moduleOp
+  let (expected, _) ← render rule.compile
+  let (actual, _) ← render rule.compileFast
+  unless actual == expected do throw (IO.userError s!"fast rewrite disagrees with reference\n{actual}")
+  IO.print actual
 
 /--
 info: "builtin.module"() ({

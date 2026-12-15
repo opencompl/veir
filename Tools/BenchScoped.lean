@@ -3,6 +3,7 @@ import UnitTest.ScopedPuddleProgram
 import UnitTest.ScopedFrontends
 import UnitTest.ScopedExecution
 import BenchScoped.Baseline
+import Veir.PatternRewriter.Puddle.FastExecution
 
 open Veir Veir.Puddle ScopedPuddleIRTest
 
@@ -74,6 +75,17 @@ end Frontends
 namespace Backends
 open Veir.Puddle.Scoped.Program ScopedExecutionTest
 
+/-- Force fresh preparation each iteration. Get the input through an opaque function
+to prevent loop hoisting and retain the last closure to keep the work observable. -/
+@[noinline, nospecialize] def timeCompile (label : String)
+    (compile : Pattern OpCode → CompiledPattern OpCode) (input : Nat → Pattern OpCode) : IO Unit := do
+  let output ← IO.mkRef (compile (input 0))
+  let start ← IO.monoNanosNow
+  for i in [:3000] do
+    output.set (compile (input i))
+  let elapsed := (← IO.monoNanosNow) - start
+  IO.println s!"{label} 3000 preparations, {elapsed / 3000} ns/op"
+
 @[noinline] def timeMatch (label : String) (test : IRContext OpCode → OperationPtr → Bool)
     (ctx : IRContext OpCode) (op : OperationPtr) (expected : Nat) : IO Unit := do
   let mut hits := 0
@@ -94,14 +106,22 @@ def compare (name input : String) (offset : Nat) (prod : Pattern OpCode)
   let direct := p.compileDirect
   let probes : List (String × (IRContext OpCode → OperationPtr → Bool)) := [
     ("puddle", fun ctx op => (prod.matcher.run ctx op).isSome),
+    ("fast", prod.matcher.compileTest.run),
     ("lowered", fun ctx op => (lowered.matcher.run ctx op).isSome),
+    ("loweredFast", lowered.matcher.compileTest.run),
     ("direct", fun ctx op => (direct.matchRoot ctx op).isSome)]
   let patterns : List (String × CompiledPattern OpCode) := [
-    ("puddle", prod.compile), ("lowered", lowered.compile), ("direct", ⟨direct.run⟩)]
+    ("puddle", prod.compile), ("fast", prod.compileFast),
+    ("lowered", lowered.compile), ("loweredFast", lowered.compileFast), ("direct", ⟨direct.run⟩)]
+  IO.println s!"{name}/prepare"
+  let compilers := [("puddle", Pattern.compile (OpInfo := OpCode)), ("fast", Pattern.compileFast)]
+  for (label, compile) in compilers ++ compilers.reverse do timeCompile label compile (fun _ => prod)
   let scenarios := [("hit", nth offset, 30000), ("opcode", first, 0)] ++
     late.toList.map (fun i => ("late", nth i, 0))
   for (kind, op, hits) in scenarios do
-    unless agree direct.interpret lowered.interpret ctx op && agree direct.interpret prod.interpret ctx op do
+    unless agree prod.compileLocal.run prod.interpret ctx op &&
+        agree lowered.compileLocal.run lowered.interpret ctx op &&
+        agree direct.interpret lowered.interpret ctx op && agree direct.interpret prod.interpret ctx op do
       throw (IO.userError s!"{name} {kind}: inconsistent replacements")
     IO.println s!"{name}/{kind}/match"
     for (label, test) in probes ++ probes.reverse do timeMatch label test ctx.raw op hits
