@@ -287,6 +287,7 @@ theorem eq_of_isRefinedBy_of_poison_eq_zero {w : Nat} {b b' : Byte w} (h : b ⊒
 
 /-- An integer cast to a byte and back is unchanged, at a nonzero width, whatever bits the cast
 back chooses. -/
+@[simp, grind ., grind =]
 theorem freezeWith_fromInt {w : Nat} {x : Int w} {bits : BitVec w} (h : 0 < w) :
     (Byte.fromInt x).freezeWith bits = x := by
   cases x <;> simp [freezeWith, fillPoison, Byte.fromInt, Int.isPoison, show ¬ w = 0 by omega]
@@ -301,6 +302,7 @@ theorem Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w'
   grind
 
 /-- An `Byte` converted to `Int` is refined by the frozen byte itself -/
+@[grind .]
 theorem toInt_isRefinedBy_freezeWith {w : Nat} (hw : 0 < w) (b : Byte w) (bits : BitVec w) :
     Int.isRefinedBy b.toInt (b.freezeWith bits) := by
   simp only [Byte.toInt, freezeWith, fillPoison]
