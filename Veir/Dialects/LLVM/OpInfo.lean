@@ -280,12 +280,7 @@ def Llvm.toAttrDict
   | .fadd | .fsub | .fmul | .fdiv | .frem | .fneg | .intr__fmuladd | .intr__fabs =>
     (Std.HashMap.emptyWithCapacity 1).insert
       "fastmathFlags".toUTF8 (Attribute.fastMathFlagsAttr props.attr)
-  | .fcmp => Id.run do
-    let mut dict := Std.HashMap.emptyWithCapacity 2
-    dict := dict.insert "fastmathFlags".toUTF8 (Attribute.fastMathFlagsAttr props.fastmathFlags)
-    let value := IntegerAttr.mk (Int.ofNat props.predicate.toNat) (IntegerType.signless 64)
-    dict := dict.insert "predicate".toUTF8 (Attribute.integerAttr value)
-    dict
+  | .fcmp => props.toAttrDict
   | .icmp => props.toAttrDict
   | .br => Id.run do
     let mut dict := Std.HashMap.emptyWithCapacity 1

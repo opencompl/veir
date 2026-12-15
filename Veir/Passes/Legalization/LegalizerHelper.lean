@@ -771,6 +771,7 @@ def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
   | .g_sub, .type 0, width => widenTypeGroup .g_sub (.type 0) .g_anyext width clearNswNuwProperties
   -- The result has no operands in its group, so `g_anyext` is not used.
   | .g_icmp, .type 0, width => widenTypeGroup .g_icmp (.type 0) .g_anyext width
+  | .g_fcmp, .type 0, width => widenTypeGroup .g_fcmp (.type 0) .g_anyext width
   -- The high bits matter for the comparison, and sign extension preserves both the signed and
   -- the unsigned order.
   | .g_icmp, .type 1, width => widenTypeGroup .g_icmp (.type 1) .g_sext width

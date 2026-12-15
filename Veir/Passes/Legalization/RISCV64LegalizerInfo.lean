@@ -139,6 +139,10 @@ def riscv64LegalizerInfo : LegalizerInfo where
       .minScalar (.type 1) 64,
       .minScalar (.type 0) 64,
     ]
+    | .g_fcmp => [
+      .legalForTypePairs [(s64, f64)],
+      .minScalar (.type 0) 64,
+    ]
     -- As in LLVM's RISCVLegalizerInfo, lower to comparisons and boolean arithmetic.
     | .g_scmp | .g_ucmp => [
       .lower,
