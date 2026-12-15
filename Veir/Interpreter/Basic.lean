@@ -106,6 +106,12 @@ def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
       return (#[.byte resBw.bitwidth (RISCV.Reg.toByte val resBw.bitwidth)], mem, none)
     | .llvmPointerType _, [.reg val] =>
       return (#[.addr (mem.ptrFromInt (.val val.val))], mem, none)
+    | .registerType { cls := .float, .. }, [.float ty val] =>
+      if h : ty.format = .f64 then return (#[.reg (LLVM.Float.toReg (h ▸ val))], mem, none)
+      else none
+    | .floatType ty, [.reg val] =>
+      if h : ty.format = .f64 then return (#[.float ty (h ▸ RISCV.Reg.toFloat val)], mem, none)
+      else none
     | .integerType resBw, [.byte bw val] =>
       if resBw.bitwidth ≠ bw then none
       return (#[.int bw (LLVM.Byte.toFrozenInt val)], mem, none)

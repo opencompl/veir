@@ -118,10 +118,12 @@ end FloatType
   There are different types of registers:
   int: integer registers (x0 to x31)
   stack: virtual type of register that represents a slot on the stack, eventually lowered to actual memory operations
+  float: floating point registers (f0 to f31)
 -/
 inductive RegisterClass where
   | int
   | stack
+  | float
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /-- Registers hold 64 bit values.
@@ -130,7 +132,7 @@ deriving Inhabited, Repr, DecidableEq, Hashable
 -/
 structure RegisterType where
   /--
-  Currently, we chose int as default RegisterType, since VeIR only supports integer registers.
+  Currently, we chose int as default RegisterType, since VeIR mostly uses integer registers.
   TODO: update when more registers are available.
  -/
   cls   : RegisterClass := .int
@@ -1095,14 +1097,15 @@ instance : ToString FloatAttr where
 
 instance : ToString RegisterType where
   toString type :=
-    let name := match type.cls with
-      | .int => "riscv.reg"
-      | .stack => "riscv.stack"
+    let (name, physPrefix) := match type.cls with
+      | .int => ("riscv.reg", "x")
+      | .stack => ("riscv.stack", "x")
+      | .float => ("riscv.freg", "f")
     match type.index with
     -- unallocated
     | none => s!"!{name}"
-    -- RV64 architectural (x<?>) or virtual register (j<?>)
-    | some i => if i >= 0 then s!"!{name}<x{i}>" else s!"!{name}<j{-(i + 1)}>"
+    -- RV64 architectural (x<?> or f<?>) or virtual register (j<?>)
+    | some i => if i >= 0 then s!"!{name}<{physPrefix}{i}>" else s!"!{name}<j{-(i + 1)}>"
 
 instance : ToString RegisterAttr where
   toString attr := s!"{attr.value} : !riscv.reg"

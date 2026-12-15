@@ -3,6 +3,7 @@ module
 public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.LLVM.Int.Bitblast
 public import Veir.Data.LLVM.Byte.Basic
+public import Veir.Data.LLVM.Float.Basic
 public import Veir.Data.RISCV.Reg.Basic
 
 import all Veir.Data.LLVM.Int.Bitblast
@@ -145,3 +146,21 @@ theorem LLVM.Byte.toFrozenInt_fromInt {w : Nat} (h : 0 < w) (x : Veir.Data.LLVM.
     LLVM.Byte.toFrozenInt (Veir.Data.LLVM.Byte.fromInt x) = x := by
   cases x <;> simp [LLVM.Byte.toFrozenInt, Veir.Data.LLVM.Byte.fromInt,
     Veir.Data.LLVM.Int.isPoison] <;> grind
+
+/--
+  Cast an `LLVM.Float` double to `RISCV.Reg`.
+-/
+def LLVM.Float.toReg (f : Veir.Data.LLVM.Float .f64) : Veir.Data.RISCV.Reg :=
+  match f with
+  | .poison => .mk 0#64
+  | .val v => .mk v.toBits
+
+/--
+  Cast `RISCV.Reg` to an `LLVM.Float` double.
+-/
+def RISCV.Reg.toFloat (r : Veir.Data.RISCV.Reg) : Veir.Data.LLVM.Float .f64 :=
+  .val (.ofBits r.val)
+
+@[simp]
+theorem toReg_toFloat {r : Veir.Data.RISCV.Reg} : LLVM.Float.toReg (RISCV.Reg.toFloat r) = r := by
+  simp [LLVM.Float.toReg, RISCV.Reg.toFloat]

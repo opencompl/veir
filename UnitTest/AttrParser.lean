@@ -877,6 +877,16 @@ macro "#assert " e:term : command =>
 #assert expectErrorType "!riscv.stack<y3>" "expected stack register of the form jID" (some 13)
 #assert ToString.toString (RegisterType.mk .stack (some (-1))) = "!riscv.stack<j0>"
 
+/-! ### RISCV Float Register type -/
+#assert expectSuccessType "!riscv.freg" (RegisterType.mk .float none)
+#assert expectSuccessType "!riscv.freg<f0>" (RegisterType.mk .float (some 0))
+#assert expectSuccessType "!riscv.freg<f31>" (RegisterType.mk .float (some 31))
+#assert expectSuccessType "!riscv.freg<j0>" (RegisterType.mk .float (some (-1)))
+#assert expectErrorType "!riscv.freg<f32>" "RV64 registers range from f0 to f31" (some 12)
+#assert expectErrorType "!riscv.freg<x1>" "expected RV64 float register of the form fID or jID" (some 12)
+#assert ToString.toString (RegisterType.mk .float (some 1)) = "!riscv.freg<f1>"
+#assert ToString.toString (RegisterType.mk .float (some (-1))) = "!riscv.freg<j0>"
+
 /-! ### The register class is part of the type -/
 #assert (RegisterType.mk .int none : TypeAttr) ≠ (RegisterType.mk .stack none : TypeAttr)
 

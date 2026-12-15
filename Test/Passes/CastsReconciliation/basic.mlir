@@ -288,4 +288,15 @@
         "func.return"() : () -> ()
     }) : () -> ()
 
+    "func.func"()  <{function_type = (!riscv.freg) -> (), sym_name = "f22"}> ({
+      ^1(%0 : !riscv.freg):
+        // `freg -> f64 -> freg` is the identity.
+        %1 = "builtin.unrealized_conversion_cast"(%0) : (!riscv.freg) -> f64
+        %2 = "builtin.unrealized_conversion_cast"(%1) : (f64) -> !riscv.freg
+        "test.test"(%2) : (!riscv.freg) -> ()
+        // CHECK:        func.func @f22([[ARG:%.*]]: !riscv.freg) {
+        // CHECK-NEXT:   "test.test"([[ARG]]) : (!riscv.freg) -> ()
+        "func.return"() : () -> ()
+    }) : () -> ()
+
 }) : () -> ()

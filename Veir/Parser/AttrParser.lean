@@ -173,10 +173,12 @@ def parseOptionalByteType (short := false) : AttrParserM (Option LLVM.ByteType) 
 
 /--
   Parse an optional register type, which is fundamentally a wrapper for `i64`.
-  An unallocated register type is represented as `!riscv.reg` or `!riscv.stack`.
+  An unallocated register type is represented as `!riscv.reg`, `!riscv.freg` or `!riscv.stack`.
   Allocated registers can have the form:
   !riscv.reg<xID> (with 0 <= ID <= 31) for architectural integer registers,
   !riscv.reg<jID> (with 0 <= ID) for virtual integer registers,
+  !riscv.freg<fID> (with 0 <= ID <= 31) for architectural floating point registers,
+  !riscv.freg<jID> (with 0 <= ID) for virtual floating point registers,
   !riscv.stack<jID> (with 0 <= ID ) for virtual stack registers.
   As stack registers are inherently virtual, parsing !riscv.stack<xID> throws an error.
 -/
@@ -185,11 +187,13 @@ def parseOptionalRegisterType : AttrParserM (Option RegisterType) := do
   let .exclamationIdent := token.kind | return none
   let input := (← getThe ParserState).input
   let typeName := { token.slice with start := token.slice.start + 1 }.of input
-  let (cls, expectedForm) ←
+  let (cls, physPrefix, expectedForm) ←
     if typeName = "riscv.reg".toByteArray then
-      pure (RegisterClass.int, "expected RV64 register of the form xID or jID")
+      pure (RegisterClass.int, some 'x', "expected RV64 register of the form xID or jID")
+    else if typeName = "riscv.freg".toByteArray then
+      pure (RegisterClass.float, some 'f', "expected RV64 float register of the form fID or jID")
     else if typeName = "riscv.stack".toByteArray then
-      pure (RegisterClass.stack, "expected stack register of the form jID")
+      pure (RegisterClass.stack, none, "expected stack register of the form jID")
     else return none
   let _ ← consumeToken
   if ← parseOptionalPunctuation "<" then
@@ -199,11 +203,12 @@ def parseOptionalRegisterType : AttrParserM (Option RegisterType) := do
         throwAtCurrentPos expectedForm
       let registerPrefix := (← (getThe ParserState)).input.getD slice.start.byteOffset 0
       let isVirtual := registerPrefix == 'j'.toUInt8
-      if isVirtual || (cls == .int && registerPrefix == 'x'.toUInt8) then
+      if isVirtual || physPrefix.any (·.toUInt8 == registerPrefix) then
         let bitwidthSlice : Slice := {start := slice.start + 1, stop := slice.stop}
         let identifier := bitwidthSlice.of (← (getThe ParserState)).input
         let some reg := (String.fromUTF8? identifier).bind String.toInt? | return none
-        if !isVirtual && reg > 31 then throwAtCurrentPos "RV64 registers range from x0 to x31"
+        if let some p := physPrefix then
+          if !isVirtual && reg > 31 then throwAtCurrentPos s!"RV64 registers range from {p}0 to {p}31"
         let _ ← consumeToken
         parsePunctuation ">"
         -- `j<n>` is the virtual register with index `-(n + 1)`, as the printer writes it.
