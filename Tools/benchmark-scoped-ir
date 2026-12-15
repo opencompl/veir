@@ -5,6 +5,10 @@
 scoped file includes its own matchLi definition and helper proof. Combine
 --frontends with --runtime for compiled execution on the same four rules.
 
+--backends times production Puddle, the scoped frontend lowered to Puddle,
+and the direct executor. Measure matching and full rewrites independently.
+Compilation and output comparisons run outside the timed loops.
+
 Use the original proofs from the source files. SameRules.lean uses ordinary
 simpPuddleValid on precisely the same lowered patterns as the scoped proofs.
 #time includes kernel checking and excludes imports. Report helper costs separately.
@@ -159,15 +163,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--runtime", action="store_true")
+    mode.add_argument("--backends", action="store_true", help="benchmark the three native execution paths")
     mode.add_argument("--addi", action="store_true",
                       help="compare production, original scoped, and staged scoped addi proofs")
     parser.add_argument("--frontends", action="store_true",
                         help="compare ordinary Puddle, standard do, and direct syntax")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
-    if args.frontends and args.addi:
-        parser.error("--frontends and --addi select different comparisons")
-    if args.runtime:
+    if args.frontends and (args.addi or args.backends):
+        parser.error("--frontends cannot be combined with --addi or --backends")
+    if args.runtime or args.backends:
         with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as lakefile:
             lakefile.write((ROOT / "lakefile.toml").read_text())
             lakefile.write("""
@@ -182,8 +187,9 @@ srcDir = "Tools"
 """)
             lakefile.flush()
             run("lake", "-f", lakefile.name, "build", "bench-scoped")
-        if args.frontends:
-            runtime_summary(measure(".lake/build/bin/bench-scoped", "--frontends")
+        if args.frontends or args.backends:
+            flag = "--backends" if args.backends else "--frontends"
+            runtime_summary(measure(".lake/build/bin/bench-scoped", flag)
                             for _ in range(args.runs))
         else:
             for _ in range(args.runs):

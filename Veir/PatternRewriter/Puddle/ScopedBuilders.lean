@@ -12,6 +12,8 @@ Open `Veir.Puddle.Scoped.Program.Monadic` for ordinary `pattern do` blocks.
 For the macro, import `ScopedSyntax` and open `Veir.Puddle.Scoped.Program.Direct`.
 In a Lean `module`, add `import all Veir.OpCode` so the kernel can compare
 property types when resolving variables. For proofs import `ScopedPrepare`.
+For the experimental direct backend, import `ScopedExecution` and use
+`p.compileDirect.run`. The reference interpreter remains `p.lower.compile.run`.
 
 Guards and contextual inspections are scheduled in source order after the
 graph walk. Inspection results can feed later checks and creation, but cannot

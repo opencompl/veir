@@ -1,6 +1,7 @@
 import UnitTest.ScopedPuddleIR
 import UnitTest.ScopedPuddleProgram
 import UnitTest.ScopedFrontends
+import UnitTest.ScopedExecution
 import BenchScoped.Baseline
 
 open Veir Veir.Puddle ScopedPuddleIRTest
@@ -70,7 +71,60 @@ def run : IO Unit := do
 
 end Frontends
 
+namespace Backends
+open Veir.Puddle.Scoped.Program ScopedExecutionTest
+
+@[noinline] def timeMatch (label : String) (test : IRContext OpCode → OperationPtr → Bool)
+    (ctx : IRContext OpCode) (op : OperationPtr) (expected : Nat) : IO Unit := do
+  let mut hits := 0
+  let start ← IO.monoNanosNow
+  for _ in [:30000] do
+    if test ctx op then hits := hits + 1
+  let elapsed := (← IO.monoNanosNow) - start
+  unless hits == expected do throw (IO.userError s!"{label} expected {expected} hits, got {hits}")
+  IO.println s!"{label} {hits}/30000 hits, {elapsed / 30000} ns/op"
+
+def compare (name input : String) (offset : Nat) (prod : Pattern OpCode)
+    (p : PatternDef) (late : Option Nat := none) : IO Unit := do
+  let some (ctx, mod, _) := (Input.parseSourceString input.toUTF8).toOption
+    | throw (IO.userError "parse failed")
+  let first := mod.body! ctx.raw
+  let nth := fun (i : Nat) => Nat.repeat (fun op : OperationPtr => op.next! ctx.raw) i first
+  let lowered := p.lower
+  let direct := p.compileDirect
+  let probes : List (String × (IRContext OpCode → OperationPtr → Bool)) := [
+    ("puddle", fun ctx op => (prod.matcher.run ctx op).isSome),
+    ("lowered", fun ctx op => (lowered.matcher.run ctx op).isSome),
+    ("direct", fun ctx op => (direct.matchRoot ctx op).isSome)]
+  let patterns : List (String × CompiledPattern OpCode) := [
+    ("puddle", prod.compile), ("lowered", lowered.compile), ("direct", ⟨direct.run⟩)]
+  let scenarios := [("hit", nth offset, 30000), ("opcode", first, 0)] ++
+    late.toList.map (fun i => ("late", nth i, 0))
+  for (kind, op, hits) in scenarios do
+    unless agree direct.interpret lowered.interpret ctx op && agree direct.interpret prod.interpret ctx op do
+      throw (IO.userError s!"{name} {kind}: inconsistent replacements")
+    IO.println s!"{name}/{kind}/match"
+    for (label, test) in probes ++ probes.reverse do timeMatch label test ctx.raw op hits
+    IO.println s!"{name}/{kind}/rewrite"
+    for (label, pat) in patterns ++ patterns.reverse do timeRule label pat ctx #[op] 30000 (some hits)
+
+  -- One hit, a same-opcode rejection when available, and two cheap misses.
+  IO.println s!"{name}/mixed/rewrite"
+  let mixed := #[nth offset, (late.map nth).getD first, first, first]
+  for (label, pat) in patterns ++ patterns.reverse do timeRule label pat ctx mixed 30000 (some 7500)
+
+def run : IO Unit := do
+  compare "addZero" Frontends.sample 2 RISCV.matchAdd ScopedFrontends.Do.addZero (some 3)
+  compare "addi" Frontends.sample 3 RISCV.matchAddi ScopedFrontends.Do.addi (some 2)
+  compare "mask" Frontends.sample 5 RISCV.matchMask ScopedFrontends.Do.mask
+  compare "extend" Frontends.sample 7 RISCV.matchExtend ScopedFrontends.Do.extend (some 6)
+  compare "packLow" packSample 4 RISCV.matchLow packLow
+  compare "packHigh" highSample 5 RISCV.matchHigh packHigh
+
+end Backends
+
 def main (args : List String) : IO Unit := do
+  if args.contains "--backends" then return ← Backends.run
   if args.contains "--frontends" then return ← Frontends.run
   compareRules "add" sample 2 RISCV.benchmarkAdd addZero.forward.compile
   compareRules "addi" ScopedProgramTest.sample 4 RISCV.benchmarkAddi

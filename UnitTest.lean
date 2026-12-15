@@ -33,6 +33,7 @@ import UnitTest.ScopedFrontends
 import UnitTest.ScopedChecks
 import UnitTest.ScopedCreation
 import UnitTest.ScopedMatchers
+import UnitTest.ScopedExecution
 import UnitTest.CTreePuddle
 import UnitTest.BoundedBitblasting.BoundedBitblasting
 import UnitTest.BoundedBitblasting.Elab

@@ -39,26 +39,30 @@ inductive Slot where
 inductive Mode where
   | handles
   | symbolic
+  | runtime
 
 @[expose, reducible]
 def Slot.Env (m : Mode) : Slot → Type
   | .unit => Unit
   | .type => match m with
     | .handles => Handle OpCode .type
-    | .symbolic => TypeAttr
+    | .symbolic | .runtime => TypeAttr
   | .prop c => match m with
     | .handles => Handle OpCode (.prop c)
-    | .symbolic => propertiesOf c
+    | .symbolic | .runtime => propertiesOf c
   | .op => match m with
     | .handles => Handle OpCode .op
     | .symbolic => Unit
+    | .runtime => OperationPtr
   | .value => match m with
     | .handles => Handle OpCode .value
     | .symbolic => RuntimeValue × TypeAttr
+    | .runtime => ValuePtr
   | .pair a b => a.Env m × b.Env m
 
 abbrev Slot.H (s : Slot) := s.Env .handles
 abbrev Slot.V (s : Slot) := s.Env .symbolic
+abbrev Slot.R (s : Slot) := s.Env .runtime
 
 inductive Ref : Slot → Slot → Type where
   | input : Ref Γ Γ
