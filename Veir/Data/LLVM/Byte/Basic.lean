@@ -132,8 +132,9 @@ def fromUInt64 (x : UInt64) : Byte 64 :=
 def fillPoison {w : Nat} (b : Byte w) (chosen : BitVec w) : BitVec w :=
   b.val ||| (b.poison &&& chosen)
 
-/-- The integer `b` casts to when its poison bits are frozen to `chosen`: poison if every bit of
-`b` is. -/
+/-- If all the bitmask is poison, then cast the byte to a poison,
+  otherwise fill all poison bits with `chosen`.
+-/
 def freezeWith {w : Nat} (b : Byte w) (chosen : BitVec w) : Int w :=
   if b.poison = BitVec.allOnes w then .poison else .val (b.fillPoison chosen)
 
