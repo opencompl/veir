@@ -287,7 +287,7 @@ Two byte translations are not proven, because they are not refinements as the pa
   `g_trunc`, which LLVM ignores on bytes: the `g_trunc` is poison where the byte `trunc` is not.
 - `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) also matches at width 0,
   where the cast of the byte to an integer is poison and the `bitcast` is not.
-`Data.LLVM.Byte.trunc_isRefinedBy_fromInt_trunc_freezeWith` and
+`Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` and
 `Data.LLVM.Byte.toInt_isRefinedBy_freezeWith` are the facts that prove them once the pass drops
 the flags and excludes width 0. -/
 
