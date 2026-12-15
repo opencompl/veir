@@ -43,6 +43,8 @@ namespace Veir
     clang's coercion of small structs passed by value needs (see `splitAggregates`).
   - A static alloca is lowered directly to `riscv_stack.alloca` rather than to a frame index,
     using the RISC-V 64 data layout; this is the one target-specific lowering here.
+  - Only `f64` constants, `sitofp` and `fcmp` are translated; other float operations stay in the
+    LLVM dialect.
 -/
 
 /-! ## Lowering Patterns -/
@@ -440,6 +442,62 @@ def lowerIntegerConstant : Puddle.Pattern OpCode :=
 
 def g_constant := lowerIntegerConstant.compile
 
+private def isF64 (t : TypeAttr) : Bool :=
+  match t.val with
+  | .floatType t => t.format = .f64
+  | _ => false
+
+/-- `llvm.mlir.constant` (`f64`) -> `gmir.g_fconstant`. -/
+def lowerFloatConstant : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let root ← Puddle.MatchProg.root (.llvm .mlir__constant) #[] #[resultType]
+          (fun props => props.value matches .float _)
+      return (resultType, root))
+    (fun (resultType, root) => do
+      let props ← Puddle.CreateProg.applyNative root.properties fun props =>
+        match props.value with
+        | .float value => some (GMIRFConstantProperties.mk value)
+        | _ => none
+      Puddle.CreateProg.operation (.gmir .g_fconstant) #[] #[resultType] (.inr props))
+    (fun newOp => newOp)
+
+def g_fconstant := lowerFloatConstant.compile
+
+/-- `llvm.sitofp` (up to `i64`, to `f64`) -> `gmir.g_sitofp`. -/
+def lowerSitofp : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let operandType ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth ≤ 64)
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let operand ← Puddle.MatchProg.value operandType
+      let _ ← Puddle.MatchProg.root (.llvm .sitofp) #[operand] #[resultType]
+      return (resultType, operand))
+    (fun (resultType, operand) =>
+      Puddle.CreateProg.operation (.gmir .g_sitofp) #[operand] #[resultType])
+    (fun newOp => newOp)
+
+def g_sitofp := lowerSitofp.compile
+
+/-- `llvm.fcmp` (`f64`) -> `gmir.g_fcmp`. -/
+def lowerFcmp : Puddle.Pattern OpCode :=
+  Puddle.Pattern.Builder
+    (do
+      let operandType ← Puddle.MatchProg.type (Attr := TypeAttr) isF64
+      let resultType ← Puddle.MatchProg.type (Attr := IntegerType)
+      let lhs ← Puddle.MatchProg.value operandType
+      let rhs ← Puddle.MatchProg.value operandType
+      let root ← Puddle.MatchProg.root (.llvm .fcmp) #[lhs, rhs] #[resultType]
+      return (resultType, lhs, rhs, root))
+    (fun (resultType, lhs, rhs, root) => do
+      let props ← Puddle.CreateProg.applyNative
+        (Outputs := Puddle.Handle OpCode (.prop (.gmir .g_fcmp))) root.properties some
+      Puddle.CreateProg.operation (.gmir .g_fcmp) #[lhs, rhs] #[resultType] (.inr props))
+    (fun newOp => newOp)
+
+def g_fcmp := lowerFcmp.compile
+
 /-- `llvm.mlir.zero` (integer up to `i64` or pointer) -> `gmir.g_constant 0`. -/
 def lowerZero : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
@@ -817,7 +875,7 @@ def LLVMToGMIRPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     g_smax.run, g_smin.run, g_umax.run, g_umin.run, g_scmp.run, g_ucmp.run, g_abs.run, g_fshl.run, g_fshr.run,
     g_saddsat.run, g_uaddsat.run, g_ssubsat.run, g_usubsat.run, g_sshlsat.run, g_ushlsat.run,
     g_ctlz.run, g_cttz.run, g_ctlz_zero_poison.run, g_cttz_zero_poison.run, g_ctpop.run,
-    g_constant.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
+    g_constant.run, g_fconstant.run, g_sitofp.run, g_fcmp.run, g_zero.run, g_poison.run, g_undef.run, g_bytePoison.run, g_freeze.run, g_truncByte.run, g_shlByte.run, g_lshrByte.run, byteIntBitcast.run,
     .fromLocalRewrite normalizeGEPIndices,
     lowerStaticAlloca.run, g_global_value.run, g_load.run, g_store.run,
     g_ptrtoint.run, g_inttoptr.run,
