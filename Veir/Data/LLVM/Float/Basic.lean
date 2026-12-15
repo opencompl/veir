@@ -1,6 +1,9 @@
 module
 
 public import Veir.Data.Float.Basic
+public import Veir.Data.Float.IEEE
+public import Veir.Data.LLVM.Int.Basic
+public import Veir.Data.LLVM.FloatPred
 
 namespace Veir.Data.LLVM
 
@@ -76,6 +79,34 @@ theorem glb?_isRefinedBy {f g m : Float format} (h : f.glb? g = some m) : f ⊒ 
 theorem glb?_greatest {f g e : Float format} (hf : f ⊒ e) (hg : g ⊒ e) :
     ∃ m, f.glb? g = some m ∧ m ⊒ e := by
   grind [glb?, isRefinedBy, cases Float]
+
+/-!
+  ## Conversions and comparisons
+-/
+
+/-- `sitofp`: the signed integer `x`, rounded to the nearest value of `format`, ties to even. -/
+def sitofp {w : Nat} (h : format.IsIEEE) (x : Int w) : Float format := Id.run do
+  let .val x := x | .poison
+  .val (.ofInt h x.toInt)
+
+/--
+`uitofp`: the unsigned integer `x`, rounded to the nearest value of `format`, ties to even. With
+`nneg`, a negative `x` is poison.
+-/
+def uitofp {w : Nat} (h : format.IsIEEE) (x : Int w) (nneg : Bool) : Float format := Id.run do
+  let .val x := x | .poison
+  if nneg && x.msb then .poison else .val (.ofInt h x.toNat)
+
+/--
+`fcmp`: whether `p` holds for `x` and `y`. With `nnan` or `ninf`, a NaN or an infinite operand
+makes the result poison.
+-/
+def fcmp (h : format.IsIEEE) (p : FloatPred) (x y : Float format) (nnan ninf : Bool) : Int 1 :=
+    Id.run do
+  let .val x := x | .poison
+  let .val y := y | .poison
+  if nnan && (x.isNaN h || y.isNaN h) || ninf && (x.isInfinite h || y.isInfinite h) then .poison
+  else .val (BitVec.ofBool (p.eval (x.compare h y)))
 
 end Float
 end
