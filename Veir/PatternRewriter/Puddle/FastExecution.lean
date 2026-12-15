@@ -928,9 +928,13 @@ structure Build (I : Type) [HasOpInfo I] (σ : Type) where
   run : WfIRContext I → σ → Option (ReplacementResult I)
 
 @[noinline] def Build.cons (w : Write I σ) (tail : Build I (w.Data × σ)) : Build I σ :=
+  -- Keep only the executable projections. Capturing the whole write would
+  -- keep its compile-time lookup table alive across a context mutation.
+  let load := w.load
+  let check := w.plan.check
   ⟨fun ctx x => do
-    let (ctx, ops, y) ← w.load ctx x
-    guard (w.plan.check.run (y, x))
+    let (ctx, ops, y) ← load ctx x
+    guard (check.run (y, x))
     let (ctx, rest, vals) ← tail.run ctx (y, x)
     return (ctx, ops ++ rest, vals)⟩
 

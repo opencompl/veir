@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare production Puddle and scoped proofs, or pass --runtime for native rewrites.
+"""Compare production and example scoped proofs, or pass --runtime for native rewrites.
 
---frontends compares the two authoring APIs with production Puddle. Each
-scoped file includes its own matchLi definition and helper proof. Combine
+--frontends compares production rules with the two frontend examples.
+Each file includes its own matchLi definition and helper proof. Combine
 --frontends with --runtime for compiled execution on the same four rules.
 
 --backends compares the two interpreters on production patterns (puddle and
@@ -100,15 +100,23 @@ def frontend_proofs(tmp):
         ("drop_andi_one_srli", "drop_andi_one_srli"),
         ("drop_redundant_ext", "zextw_zextw"),
     ]
+    helpers = ""
+    for name in ("register", "matchLi"):
+        decl = defs[defs.index("def " + name + " "):].split("\n\n", 1)[0]
+        helpers += f'#eval IO.println "{name}"\n#time {decl}\n'
+    baseline = baseline[:baseline.index("theorem matchLbu_byte")] + helpers + baseline[
+        baseline.index("theorem matchLi_facts"):]
+    baseline = baseline.replace("theorem matchLi_facts", '#eval IO.println "matchLi_facts"\n#time theorem matchLi_facts')
+    baseline = baseline.replace("[local irreducible] matchLbu matchLi", "[local irreducible] matchLi")
     for name, _ in rules:
         decl = defs[defs.index("def " + name + "_pattern "):].split("\n\n", 1)[0]
-        baseline += f'#eval IO.println "{name}"\n#time @[riscv_pattern]\n{decl}\n'
+        baseline += f'#eval IO.println "{name}"\n#time {decl}\n'
     for _, name in rules:
         decl = lemmas[lemmas.index("theorem " + name + "_valid "):].split("\n\n", 1)[0]
         baseline += f'#eval IO.println "{name}_valid"\n#time {decl}\n'
-    ordinary = tmp / "Ordinary.lean"
-    ordinary.write_text(baseline)
-    files = [ordinary]
+    production = tmp / "Production.lean"
+    production.write_text(baseline)
+    files = [production]
     source = (ROOT / "UnitTest/ScopedFrontends.lean").read_text()
     prelude = source[:source.index("namespace Do")].replace(
         "namespace ScopedFrontends", "set_option Elab.async false\nnamespace ScopedFrontends"
@@ -176,7 +184,7 @@ def main():
     mode.add_argument("--addi", action="store_true",
                       help="compare production, original scoped, and staged scoped addi proofs")
     parser.add_argument("--frontends", action="store_true",
-                        help="compare ordinary Puddle, standard do, and direct syntax")
+                        help="compare production, standard do, and direct syntax")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
     if args.frontends and (args.addi or args.backends or args.dag):

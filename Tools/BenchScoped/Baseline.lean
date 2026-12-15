@@ -2,20 +2,25 @@ module
 
 public import Veir.PatternRewriter.Puddle.Execution
 import all Veir.Passes.RISCVCombines.Combine
+import all Veir.PatternRewriter.Puddle.ScopedBuilders
+import all Veir.OpCode
 
 namespace Veir.RISCV
-public def benchmarkAdd : Puddle.CompiledPattern OpCode := right_identity_zero_add
-public def benchmarkAddi : Puddle.CompiledPattern OpCode := add_li_to_addi
-public def benchmarkMask : Puddle.CompiledPattern OpCode := drop_andi_one_srli
-public def benchmarkExtend : Puddle.CompiledPattern OpCode := zextw_zextw
-public def benchmarkLow : Puddle.CompiledPattern OpCode := packh_low_bytes
-public def benchmarkHigh : Puddle.CompiledPattern OpCode := packh_high_bytes
+open Puddle.Scoped.Program.Monadic
 
--- Uncompiled versions for timing the production matcher in isolation.
-public def matchAdd := right_identity_zero_add_pattern
-public def matchAddi := add_li_to_addi_pattern false
-public def matchMask := drop_andi_one_srli_pattern
-public def matchExtend := drop_redundant_ext_pattern .zextw
-public def matchLow := packh_low_bytes_pattern false
-public def matchHigh := packh_high_bytes_pattern false
+-- Keep the reference interpreter as the benchmark baseline even though
+-- production now executes these rules directly.
+public def matchAdd := (pattern right_identity_zero_add_pattern).lower
+public def matchAddi := (pattern (add_li_to_addi_pattern false)).lower
+public def matchMask := (pattern drop_andi_one_srli_pattern).lower
+public def matchExtend := (pattern (drop_redundant_ext_pattern .zextw)).lower
+public def matchLow := (pattern (packh_low_bytes_pattern false)).lower
+public def matchHigh := (pattern (packh_high_bytes_pattern false)).lower
+
+public def benchmarkAdd := matchAdd.compile
+public def benchmarkAddi := matchAddi.compile
+public def benchmarkMask := matchMask.compile
+public def benchmarkExtend := matchExtend.compile
+public def benchmarkLow := matchLow.compile
+public def benchmarkHigh := matchHigh.compile
 end Veir.RISCV

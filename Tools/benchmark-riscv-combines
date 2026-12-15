@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Benchmark the complete RISC-V combine pass, or time rebuilding its two modules.
+
+Use --save DIR on the reference revision, then --baseline DIR on the candidate.
+The latter checks printed IR before timing both binaries in ABBA order.
+--compile measures Lean and native compilation separately with cached dependencies.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+MODULE = Path("Veir/Passes/RISCVCombines")
+BENCH = "bench-riscv-combines"
+
+
+def word_proofs():
+    """Time the same statements with and without the shared simulation."""
+    subprocess.run(["lake", "build", "+Veir.Passes.RISCVCombines.Proofs:deps"], check=True)
+    source = (MODULE / "Proofs.lean").read_text()
+    prefix = source[:source.index("/-! ## Identities")] + "\nset_option Elab.async false\n"
+    family = source[source.index("/-! ## Removing extensions from low-word operands"):].split("\nend ", 1)[0]
+    facts, rules = family.split("/-! ## Applications to individual operands")
+    # Lean requires doc comments to be directly adjacent to a declaration.
+    facts = facts.replace("/--", "/-")
+    rules = rules[rules.index("theorem "):]
+    separate, count = re.subn(r"(?m)^  dropWord \w+ \w+$", "  proveCombineValid", rules)
+    if not count or count != rules.count("_valid :"):
+        raise ValueError("Update the benchmark to match the low-word proof group")
+    print(f"Comparing {count} low-word proofs", flush=True)
+    with TemporaryDirectory() as tmp:
+        for version, body in [("Separate", separate), ("Shared", facts + rules)]:
+            path = Path(tmp) / f"{version}.lean"
+            # Time all declarations, including the shared simulation, tactics and opcode facts.
+            timed, declarations = re.subn(r"(?m)^(theorem|def|macro) ", r"#time \1 ", body)
+            path.write_text(prefix + timed)
+            output = subprocess.run(["lake", "env", "lean", "-j1", "--tstack=400000", path],
+                                    text=True, stdout=subprocess.PIPE)
+            if output.returncode:
+                print(output.stdout)
+                output.check_returncode()
+            times = [int(ms) for ms in re.findall(r"(?m)^time: (\d+)ms$", output.stdout)]
+            if len(times) != declarations:
+                raise ValueError(f"Unexpected timing output in {version}")
+            print(f"{version} {sum(times) / 1000:.3f} s", flush=True)
+
+
+def compile_modules():
+    subprocess.run(["lake", "build", "+Veir.Passes.RISCVCombines.Proofs:deps"], check=True)
+    env = os.environ.copy()
+    env["LEAN_PATH"] = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], text=True).strip()
+    with TemporaryDirectory() as tmp:
+        # Make Proofs import the freshly compiled Combine while sharing all dependencies.
+        out = Path(tmp)
+        (out / MODULE).mkdir(parents=True)
+        lib = ROOT / ".lake/build/lib/lean"
+        for folder in [MODULE.parent.parent, MODULE.parent, MODULE]:
+            for entry in (lib / folder).iterdir():
+                target = out / folder / entry.name
+                if not target.exists() and (folder != MODULE or entry.name.startswith("Simp.")):
+                    target.symlink_to(entry)
+        env["LEAN_PATH"] = tmp + os.pathsep + env["LEAN_PATH"]
+        total = 0
+        peak = 0
+        for name in ["Combine", "Proofs"]:
+            dest = out / MODULE / name
+            lean = ["lean", "-j1", "--tstack=400000", MODULE / f"{name}.lean",
+                    "-o", dest.with_suffix(".olean"), "-i", dest.with_suffix(".ilean"),
+                    "-c", dest.with_suffix(".c")]
+            native = ["leanc", "-O3", "-DNDEBUG", "-c", dest.with_suffix(".c"),
+                      "-o", dest.with_suffix(".o")]
+            for phase, command in [("Lean", lean), ("native", native)]:
+                start = time.perf_counter()
+                with subprocess.Popen(command, env=env) as proc:
+                    _, status, usage = os.wait4(proc.pid, 0)
+                    proc.returncode = os.waitstatus_to_exitcode(status)
+                    if proc.returncode:
+                        raise subprocess.CalledProcessError(proc.returncode, command)
+                elapsed = time.perf_counter() - start
+                rss = usage.ru_maxrss / (1024**2 if sys.platform == "darwin" else 1024)
+                total += elapsed
+                peak = max(peak, rss)
+                print(f"{name} {phase} {elapsed:.3f} s, peak {rss:.1f} MiB", flush=True)
+        print(f"Total {total:.3f} s, peak {peak:.1f} MiB")
+
+
+def pack_chain(n):
+    """Chain the result of each two-load pack into the next pair of addresses."""
+    lines = ['"builtin.module"() ({',
+             '  "func.func"() <{function_type = (!riscv.reg) -> !riscv.reg, sym_name = "pack_chain"}> ({',
+             '  ^bb0(%p0: !riscv.reg):']
+    for i in range(n):
+        for k in (2, 3):
+            lines.append(f'    %b{k}_{i} = "riscv.lbu"(%p{i}) <{{value = {k} : i64}}> : (!riscv.reg) -> !riscv.reg')
+            lines.append(f'    %s{k}_{i} = "riscv.slli"(%b{k}_{i}) <{{value = {k*8} : i64}}> : (!riscv.reg) -> !riscv.reg')
+        lines.append(f'    %p{i+1} = "riscv.or"(%s2_{i}, %s3_{i}) : (!riscv.reg, !riscv.reg) -> !riscv.reg')
+    lines.extend([f'    "func.return"(%p{n}) : (!riscv.reg) -> ()', '  }) : () -> ()', '}) : () -> ()'])
+    return "\n".join(lines) + "\n"
+
+
+def runtime(args, tmp):
+    with NamedTemporaryFile(mode="w", dir=ROOT, suffix=".toml") as config:
+        config.write((ROOT / "lakefile.toml").read_text())
+        config.write(f"""
+[[lean_exe]]
+name = "{BENCH}"
+root = "BenchRISCVCombines"
+srcDir = "Tools"
+""")
+        config.flush()
+        subprocess.run(["lake", "-f", config.name, "build", BENCH, "veir-opt"], check=True)
+    current = ROOT / ".lake/build/bin"
+    if args.save:
+        args.save.mkdir(parents=True, exist_ok=False)
+        for exe in [BENCH, "veir-opt"]:
+            shutil.copy2(current / exe, args.save / exe)
+
+    if args.pack_chain:
+        path = tmp / "pack_chain.mlir"
+        path.write_text(pack_chain(args.pack_chain))
+        inputs = [path]
+    else:
+        inputs = sorted(p for p in Path("Test/Passes/RISCVCombines").glob("*.mlir")
+                        if "p=riscv-combine" in p.read_text())
+    print(f"Timing {len(inputs)} input(s)", flush=True)
+    os.environ["LEAN_ABORT_ON_NONLINEAR"] = "1"
+    order = [current, current]
+
+    def rewrite(folder, path):
+        return subprocess.check_output([folder / "veir-opt", path, "-p=riscv-combine"])
+
+    for path in inputs:
+        result = rewrite(current, path)
+        if args.pack_chain and result.count(b"riscv.packh") != args.pack_chain:
+            raise SystemExit("Unexpected number of packh rewrites")
+        if args.baseline and rewrite(args.baseline, path) != result:
+            raise SystemExit(f"Different output on {path}")
+    if args.baseline:
+        print("Identical IR on all inputs", flush=True)
+        order = [args.baseline, current, current, args.baseline]
+
+    samples = {folder: [] for folder in order}
+    for folder in order * args.rounds:
+        output = subprocess.check_output([folder / BENCH, "5", *inputs], text=True)
+        samples[folder].extend(int(ns) / 1e6 for ns in output.splitlines())
+    for folder, times in samples.items():
+        q1, median, q3 = statistics.quantiles(times, n=4)
+        name = "current" if folder == current else "baseline"
+        print(f"{name} {len(times)} trials, median {median:.3f} ms, IQR {q1:.3f}–{q3:.3f} ms")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compile", action="store_true")
+    mode.add_argument("--word-proofs", action="store_true", help="compare individual and shared low-word proofs")
+    mode.add_argument("--save", type=Path, help="copy reference executables into a new directory")
+    mode.add_argument("--baseline", type=Path, help="directory of saved reference executables")
+    parser.add_argument("--rounds", type=int, default=3, help="ten trials per version per round")
+    parser.add_argument("--pack-chain", type=int, metavar="N", help="use a chain of N high-byte pack rewrites")
+    args = parser.parse_args()
+    if args.pack_chain is not None and (args.compile or args.word_proofs or args.pack_chain < 1):
+        parser.error("--pack-chain needs a positive size and runtime mode")
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
+    if args.word_proofs:
+        word_proofs()
+    elif args.compile:
+        compile_modules()
+    else:
+        with TemporaryDirectory() as tmp:
+            runtime(args, Path(tmp))
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    main()

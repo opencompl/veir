@@ -2,8 +2,9 @@ module
 
 public import Veir.Pass
 public import Veir.PatternRewriter.Basic
-import Veir.PatternRewriter.Puddle.Builders
-import Veir.PatternRewriter.Puddle.Execution
+import Veir.PatternRewriter.Puddle.ScopedExecution
+import all Veir.PatternRewriter.Puddle.ScopedBuilders
+import all Veir.OpCode
 meta import Veir.Meta.Tactic.BVDecide
 import all Veir.Data.RISCV.Reg.Basic
 import all Veir.Data.RISCV.Reg.Lemmas
@@ -15,6 +16,8 @@ import Veir.Passes.RISCVCombines.Simp
 
 namespace Veir.RISCV
 
+open Puddle.Scoped.Program Monadic
+
 /-!
   RISC-V GlobalISel-style combines.
 
@@ -23,28 +26,65 @@ namespace Veir.RISCV
   instruction selection in `isel-riscv64`, matching the gMIR op directly —
   mirroring LLVM's `PatGprImm` TableGen patterns. What remains here are algebraic
   simplifications over already-selected RISC-V ops. New RISC-V combines can be
-  added to the pattern list in `Combine.impl`.
+  added to `combinePatterns`.
 
   The generic GlobalISel combines run on gMIR in `postlegalizer-combiner-riscv64` (see
   `Veir.Passes.Legalization.CombinerHelper`).
 -/
 
+/-- Families can have a variable number of operands. Close and check each
+concrete instance once, before the greedy driver starts visiting roots. -/
+abbrev CombineRule := MatchM Rewrite
+
+abbrev Ready (q : CombineRule) := checked (reify q) = true
+
+@[noinline] def compile (q : CombineRule) (h : Ready q := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  ⟨(pattern q h).compileDirect.run⟩
+
+/-- The rule proofs establish validity of the lowering on the right. -/
+theorem compile_eq (q : CombineRule) (h : Ready q) :
+    (compile q h).run = (pattern q h).lower.compile.run :=
+  (pattern q h).compileDirect_eq
+
+abbrev AllReady (qs : List CombineRule) := qs.all (fun q => checked (reify q)) = true
+
+/-- Preserve the order of alternatives, including the single-rule fast path. -/
+def compileGroup (qs : List CombineRule) (ok : AllReady qs) : Puddle.CompiledPattern OpCode :=
+  let ps := qs.attach.map fun q => compile q.val (List.all_eq_true.mp ok q.val q.property)
+  match ps with
+  | [p] => p
+  | _ => ⟨RewritePattern.GreedyRewritePattern (ps.map (·.run)).toArray⟩
+
+def register : MatchM Value := do
+  value (← attr RegisterType)
+
+/-- Export the matched value and its type so a consumer can require the
+same result type without matching the load a second time. -/
+def matchLbu : Matcher (.pair .value .type) := matcher do
+  let addr ← register
+  let ty ← attr RegisterType
+  let load ← operation (.riscv .lbu) [addr] [ty]
+  return (load.res 0).pair ty
+
+def matchLi (test : RISCVImmediateProperties → Bool) :
+    Matcher (.pair .value (.prop (.riscv .li))) := matcher do
+  let li ← operation (.riscv .li) [] [← attr RegisterType] test
+  return (li.res 0).pair li.properties
+
+def ordered (commuted : Bool) (x y : Value) :=
+  if commuted then [y, x] else [x, y]
+
 /-- riscv.add x 0 -> x -/
-@[riscv_pattern]
-def right_identity_zero_add_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let unallocatedRegType ← Puddle.MatchProg.type (Attr := RegisterType)
-        (fun ty => ty.index.isNone)
-      let x ← Puddle.MatchProg.value unallocatedRegType
-      let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[unallocatedRegType] (fun props => props.value == 0#64)
-      let li_res := li.res[0]!
-      let _ ← Puddle.MatchProg.root (.riscv .add) #[x, li_res] #[unallocatedRegType]
-      return x
-  ) pure (fun x => x)
+def right_identity_zero_add_pattern : CombineRule := do
+  let ty ← attr RegisterType (·.index.isNone)
+  let x ← value ty
+  let zero ← operation (.riscv .li) [] [ty] (fun p => p.value == 0)
+  let add := root (.riscv .add) [x, zero.res 0] [ty]
+  rewriteRoot add do replace [x]
 
 def right_identity_zero_add : Puddle.CompiledPattern OpCode :=
-  right_identity_zero_add_pattern.compile
+  compile right_identity_zero_add_pattern
 
 /-- `srlDst (width - 1) (sraDst _ x) -> srlDst (width - 1) x`, where `(srlDst,
     sraDst)` is `(riscv.srli, riscv.srai)` at `width = 64` and `(riscv.srliw,
@@ -58,29 +98,23 @@ def right_identity_zero_add : Puddle.CompiledPattern OpCode :=
     `sdiv x, 2^k` sequence: the correction shift's amount `W - k` only happens to
     coincide with `W - 1` when `k = 1`.
     https://github.com/llvm/llvm-project/blob/2e87cf8c2b8ec6453ccfa7e448d5b33f1d71a2ca/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L11628-L11633 -/
-@[riscv_pattern]
 def srl_sra_signbitGen_pattern (srlDst : Riscv)
     (hSrl : Riscv.propertiesOf srlDst = RISCVImmediateProperties) (sraDst : Riscv) (width : Nat) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let xType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let x ← Puddle.MatchProg.value xType
-      let sraType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let sra ← Puddle.MatchProg.operation (.riscv sraDst) #[x] #[sraType]
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let root ← Puddle.MatchProg.root (.riscv srlDst) #[sra.res[0]!] #[resultType]
-        (fun props => (cast hSrl props : RISCVImmediateProperties).value.toInt = (width : Int) - 1)
-      return (x, root.properties))
-    (fun (x, props) => do
-      let regType ← Puddle.CreateProg.type (RegisterType.mk .int none)
-      Puddle.CreateProg.operation (.riscv srlDst) #[x] #[regType] (.inr props))
-    (fun op => op)
+    CombineRule := do
+  let x ← register
+  let sra ← operation (.riscv sraDst) [x] [← attr RegisterType]
+  let shift := root (.riscv srlDst) [sra.res 0] [← attr RegisterType]
+    (fun props => (cast hSrl props : RISCVImmediateProperties).value.toInt = (width : Int) - 1)
+  rewriteRoot shift do
+    let ty ← createType (RegisterType.mk .int none)
+    let result ← createOp (.riscv srlDst) [x] [ty] shift.properties
+    replace [result.get 0]
 
 def srl_sra_signbitGen (srlDst : Riscv)
-    (hSrl : Riscv.propertiesOf srlDst = RISCVImmediateProperties) (sraDst : Riscv) (width : Nat) :
+    (hSrl : Riscv.propertiesOf srlDst = RISCVImmediateProperties) (sraDst : Riscv) (width : Nat)
+    (ok : Ready (srl_sra_signbitGen_pattern srlDst hSrl sraDst width) := by decide +kernel +revert) :
     Puddle.CompiledPattern OpCode :=
-  (srl_sra_signbitGen_pattern srlDst hSrl sraDst width).compile
+  compile (srl_sra_signbitGen_pattern srlDst hSrl sraDst width) ok
 
 def srl_sra_signbit := srl_sra_signbitGen .srli rfl .srai 64
 
@@ -102,26 +136,17 @@ def srlw_sraw_signbit := srl_sra_signbitGen .srliw rfl .sraiw 32
     DAGCombiner folds the `(srl (shl X, XLen-1), XLen-1)` round trip away through
     known/demanded bits -- there is no RISC-V-specific peephole for it.
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVISelLowering.cpp#L919 -/
-@[riscv_pattern]
-def drop_slli_srli_boolGen_pattern (boolDst : Riscv) (arity : Nat) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let operands ← (Array.range arity).mapM fun _ => do
-        Puddle.MatchProg.value (← Puddle.MatchProg.type (Attr := RegisterType))
-      let boolType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let boolOp ← Puddle.MatchProg.operation (.riscv boolDst) operands #[boolType]
-      let slliType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let slli ← Puddle.MatchProg.operation (.riscv .slli) #[boolOp.res[0]!] #[slliType]
-        (fun props => props.value = 63#64)
-      let srliType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv .srli) #[slli.res[0]!] #[srliType]
-        (fun props => props.value = 63#64)
-      return boolOp.res[0]!)
-    pure
-    (fun boolResult => boolResult)
+def drop_slli_srli_boolGen_pattern (boolDst : Riscv) (arity : Nat) : CombineRule := do
+  let operands ← (List.range arity).mapM fun _ => register
+  let b ← operation (.riscv boolDst) operands [← attr RegisterType]
+  let shl ← operation (.riscv .slli) [b.res 0] [← attr RegisterType] (fun p => p.value == 63)
+  let shr := root (.riscv .srli) [shl.res 0] [← attr RegisterType] (fun p => p.value == 63)
+  rewriteRoot shr do replace [b.res 0]
 
-def drop_slli_srli_boolGen (boolDst : Riscv) (arity : Nat) : Puddle.CompiledPattern OpCode :=
-  (drop_slli_srli_boolGen_pattern boolDst arity).compile
+def drop_slli_srli_boolGen (boolDst : Riscv) (arity : Nat)
+    (ok : Ready (drop_slli_srli_boolGen_pattern boolDst arity) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (drop_slli_srli_boolGen_pattern boolDst arity) ok
 
 /-- Drop `riscv.andi 1 (riscv.srli 63 X)`: the `srli 63` already leaves only bit 0, which the mask
     keeps. Legalizing a `g_brcond` on an `i1` masks it with a `g_and` of 1, and a cast of that
@@ -129,23 +154,15 @@ def drop_slli_srli_boolGen (boolDst : Riscv) (arity : Nat) : Puddle.CompiledPatt
 
     LLVM: the generic DAGCombiner and the GlobalISel `redundant_and` combine drop the mask through
     known bits. -/
-@[riscv_pattern]
-def drop_andi_one_srli_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let xType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let x ← Puddle.MatchProg.value xType
-      let srliType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let srli ← Puddle.MatchProg.operation (.riscv .srli) #[x] #[srliType]
-        (fun props => props.value = 63#64)
-      let _ ← Puddle.MatchProg.root (.riscv .andi) #[srli.res[0]!] #[srliType]
-        (fun props => props.value = 1#64)
-      return srli.res[0]!)
-    pure
-    (fun srli => srli)
+def drop_andi_one_srli_pattern : CombineRule := do
+  let x ← register
+  let ty ← attr RegisterType
+  let shr ← operation (.riscv .srli) [x] [ty] (fun p => p.value == 63)
+  let mask := root (.riscv .andi) [shr.res 0] [ty] (fun p => p.value == 1)
+  rewriteRoot mask do replace [shr.res 0]
 
 def drop_andi_one_srli : Puddle.CompiledPattern OpCode :=
-  drop_andi_one_srli_pattern.compile
+  compile drop_andi_one_srli_pattern
 
 /-- `riscv.slt` produces exactly 0 or 1. -/
 def drop_slli_srli_slt := drop_slli_srli_boolGen .slt 2
@@ -181,22 +198,16 @@ def drop_slli_srli_sgtz := drop_slli_srli_boolGen .sgtz 1
     away generically (by `SimplifyDemandedBits`, or by sext.w removal --
     `hasAllNBitUsers` treats an outer `sext.w` as a low-32-bit user).
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L120 -/
-@[riscv_pattern]
-def drop_redundant_ext_pattern (ext : Riscv) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let xType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let x ← Puddle.MatchProg.value xType
-      let innerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let inner ← Puddle.MatchProg.operation (.riscv ext) #[x] #[innerType]
-      let outerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[inner.res[0]!] #[outerType]
-      return inner.res[0]!)
-    pure
-    (fun inner => inner)
+def drop_redundant_ext_pattern (ext : Riscv) : CombineRule := do
+  let x ← register
+  let inner ← operation (.riscv ext) [x] [← attr RegisterType]
+  let outer := root (.riscv ext) [inner.res 0] [← attr RegisterType]
+  rewriteRoot outer do replace [inner.res 0]
 
-def drop_redundant_ext (ext : Riscv) : Puddle.CompiledPattern OpCode :=
-  (drop_redundant_ext_pattern ext).compile
+def drop_redundant_ext (ext : Riscv)
+    (ok : Ready (drop_redundant_ext_pattern ext) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (drop_redundant_ext_pattern ext) ok
 
 /-- `riscv.zextw (riscv.zextw x) -> riscv.zextw x`. -/
 def zextw_zextw := drop_redundant_ext .zextw
@@ -218,21 +229,15 @@ def sexth_sexth := drop_redundant_ext .sexth
     LLVM: InstCombine's common cast rewrite eliminates a cast-of-cast when
     `isEliminableCastPair` selects a replacement opcode.
     https://github.com/llvm/llvm-project/blob/c536b0aa030474672e293dccdb27b97c36c4e1af/llvm/lib/Transforms/InstCombine/InstCombineCasts.cpp#L222-L241 -/
-@[riscv_pattern]
-def zextw_zextb_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let xType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let x ← Puddle.MatchProg.value xType
-      let zextbType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let zextb ← Puddle.MatchProg.operation (.riscv .zextb) #[x] #[zextbType]
-      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[zextb.res[0]!] #[zextbType]
-      return zextb.res[0]!)
-    pure
-    (fun zextb => zextb)
+def zextw_zextb_pattern : CombineRule := do
+  let x ← register
+  let ty ← attr RegisterType
+  let byte ← operation (.riscv .zextb) [x] [ty]
+  let word := root (.riscv .zextw) [byte.res 0] [ty]
+  rewriteRoot word do replace [byte.res 0]
 
 def zextw_zextb : Puddle.CompiledPattern OpCode :=
-  zextw_zextb_pattern.compile
+  compile zextw_zextb_pattern
 
 /-- `riscv.zextb (riscv.lbu addr) -> riscv.lbu addr`.  An `lbu` has already
     cleared bits 63:8, so the additional byte extension is redundant.
@@ -242,21 +247,13 @@ def zextw_zextb : Puddle.CompiledPattern OpCode :=
     LLVM: DAGCombiner removes the redundant mask through demanded-bits
     simplification before folding extended loads.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L7872-L7897 -/
-@[riscv_pattern]
-def zextb_lbu_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let addr ← Puddle.MatchProg.value addrType
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-      let _ ← Puddle.MatchProg.root (.riscv .zextb) #[lbu.res[0]!] #[resultType]
-      return lbu.res[0]!)
-    pure
-    (fun lbu => lbu)
+def zextb_lbu_pattern : CombineRule := do
+  let byte ← useMatcher matchLbu
+  let ext := root (.riscv .zextb) [byte.fst] [byte.snd]
+  rewriteRoot ext do replace [byte.fst]
 
 def zextb_lbu : Puddle.CompiledPattern OpCode :=
-  zextb_lbu_pattern.compile
+  compile zextb_lbu_pattern
 
 /-- `riscv.andi 255 (riscv.lbu addr) -> riscv.lbu addr`: the `andi` form of
     `zextb_lbu`. Legalizing a `g_zext` of an `i8` load gives
@@ -266,22 +263,13 @@ def zextb_lbu : Puddle.CompiledPattern OpCode :=
     LLVM: as for `zextb_lbu`, the mask is dropped by demanded/known bits, and
     `zextloadi8` selects to `LBU`.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L7872-L7897 -/
-@[riscv_pattern]
-def andi_255_lbu_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let addr ← Puddle.MatchProg.value addrType
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-      let _ ← Puddle.MatchProg.root (.riscv .andi) #[lbu.res[0]!] #[resultType]
-        (fun props => props.value = 255#64)
-      return lbu.res[0]!)
-    pure
-    (fun lbu => lbu)
+def andi_255_lbu_pattern : CombineRule := do
+  let byte ← useMatcher matchLbu
+  let mask := root (.riscv .andi) [byte.fst] [byte.snd] (fun p => p.value == 255)
+  rewriteRoot mask do replace [byte.fst]
 
 def andi_255_lbu : Puddle.CompiledPattern OpCode :=
-  andi_255_lbu_pattern.compile
+  compile andi_255_lbu_pattern
 
 /-- `li c` whose value fits the signed 12-bit immediate of `addi`. `0` is left to
     `right_identity_zero_add`. -/
@@ -296,30 +284,22 @@ def liFitsSImm12 (props : RISCVImmediateProperties) : Bool :=
 
     LLVM: `PatGprSimm12<add, ADDI>`.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfo.td#L1557 -/
-@[riscv_pattern]
-def add_li_to_addi_pattern (liFirst : Bool) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let regType ← Puddle.MatchProg.type (Attr := RegisterType)
-        (fun ty => ty.index.isNone)
-      let x ← Puddle.MatchProg.value regType
-      let liType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[liType] liFitsSImm12
-      let _ ← Puddle.MatchProg.root (.riscv .add)
-        (if liFirst then #[li.res[0]!, x] else #[x, li.res[0]!]) #[regType]
-      return (x, regType, li.properties))
-    (fun (x, regType, liProps) => do
-      let addiProps ← Puddle.CreateProg.applyNative
-          (Outputs := Puddle.Handle OpCode (.prop (.riscv .addi))) liProps
-          fun (props : RISCVImmediateProperties) => some props
-      Puddle.CreateProg.operation (.riscv .addi) #[x] #[regType] (.inr addiProps))
-    (fun op => op.res[0]!)
+def add_li_to_addi_pattern (liFirst : Bool) : CombineRule := do
+  let ty ← attr RegisterType (·.index.isNone)
+  let x ← value ty
+  let c ← useMatcher (matchLi liFitsSImm12)
+  let add := root (.riscv .add) (ordered liFirst x c.fst) [ty]
+  rewriteRoot add do
+    let props ← native (I := Puddle.Handle OpCode (.prop (.riscv .li)))
+      (O := Puddle.Handle OpCode (.prop (.riscv .addi))) c.snd (fun p => some p)
+    let sum ← createOp (.riscv .addi) [x] [ty] props
+    replace [sum.get 0]
 
 def add_li_to_addi : Puddle.CompiledPattern OpCode :=
-  (add_li_to_addi_pattern false).compile
+  compile (add_li_to_addi_pattern false)
 
 def add_li_to_addi_commuted : Puddle.CompiledPattern OpCode :=
-  (add_li_to_addi_pattern true).compile
+  compile (add_li_to_addi_pattern true)
 
 /-- `and x (li 0xffffffff) -> zextw x`, in either operand order. Preserve the
     root's result type; existing DCE handles the mask when it becomes unused.
@@ -327,28 +307,20 @@ def add_li_to_addi_commuted : Puddle.CompiledPattern OpCode :=
     LLVM GlobalISel imports `ADD_UWPat`'s RV64+Zba rule, selecting
     `and GPR, 0xFFFFFFFF` as `ADD_UW GPR, X0` (the `zext.w` alias).
     https://github.com/llvm/llvm-project/blob/99a148b807da7942d629fd8e807d12026fcb5e20/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L758-L764 -/
-@[riscv_pattern]
-def and_li_to_zextw_pattern (liFirst : Bool) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let xType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let x ← Puddle.MatchProg.value xType
-      let liType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[liType]
-        (fun props => props.value == 0xffffffff#64)
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv .and)
-        (if liFirst then #[li.res[0]!, x] else #[x, li.res[0]!]) #[resultType]
-      return (x, resultType))
-    (fun (x, resultType) =>
-      Puddle.CreateProg.operation (.riscv .zextw) #[x] #[resultType] (.inl ()))
-    (fun op => op)
+def and_li_to_zextw_pattern (liFirst : Bool) : CombineRule := do
+  let x ← register
+  let c ← useMatcher (matchLi fun p => p.value == 0xffffffff#64)
+  let ty ← attr RegisterType
+  let mask := root (.riscv .and) (ordered liFirst x c.fst) [ty]
+  rewriteRoot mask do
+    let ext ← createOp (.riscv .zextw) [x] [ty]
+    replace [ext.get 0]
 
 def and_li_to_zextw : Puddle.CompiledPattern OpCode :=
-  (and_li_to_zextw_pattern false).compile
+  compile (and_li_to_zextw_pattern false)
 
 def and_li_to_zextw_commuted : Puddle.CompiledPattern OpCode :=
-  (and_li_to_zextw_pattern true).compile
+  compile (and_li_to_zextw_pattern true)
 
 /-- Apply `riscv.sextw` to the register results of an interpreted operation. -/
 abbrev sextwResults : Interp (Array RuntimeValue × MemoryState × Option ControlFlowAction) →
@@ -391,33 +363,25 @@ def IsSignExtendingOpW (op : Riscv) (arity : Nat)
     Deletion:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L701-L751
 
-    `_signExtending` proves the combine correct on the semantics of `producer`.
-    Currently, the rewrite does not use it. -/
-@[riscv_pattern]
+    The registration wrapper checks `IsSignExtendingOpW` for each producer. -/
 def sextw_signExtendingOpW_pattern (producer : Riscv) (arity : Nat)
-    (property : Puddle.PropertyMatcher (OpCode.riscv producer) := fun _ => true)
-    (_signExtending : IsSignExtendingOpW producer arity property) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let operands ← (Array.range arity).mapM fun _ => do
-        let operandType ← Puddle.MatchProg.type (Attr := RegisterType)
-        Puddle.MatchProg.value operandType
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let inner ← Puddle.MatchProg.operation (.riscv producer) operands #[resultType] property
-      let _ ← Puddle.MatchProg.root (.riscv .sextw) #[inner.res[0]!] #[resultType]
-      return inner.res[0]!)
-    pure
-    (fun inner => inner)
+    (property : Puddle.PropertyMatcher (OpCode.riscv producer) := fun _ => true) :
+    CombineRule := do
+  let operands ← (List.range arity).mapM fun _ => register
+  let ty ← attr RegisterType
+  let inner ← operation (.riscv producer) operands [ty] property
+  let ext := root (.riscv .sextw) [inner.res 0] [ty]
+  rewriteRoot ext do replace [inner.res 0]
 
 def sextw_signExtendingOpW (producer : Riscv) (arity : Nat)
     (property : Puddle.PropertyMatcher (OpCode.riscv producer) := fun _ => true)
-    (signExtending : IsSignExtendingOpW producer arity property := by
+    (_signExtending : IsSignExtendingOpW producer arity property := by
       simp only [IsSignExtendingOpW, Riscv.interpretOp', riscvLoad, sextwResults_reg_eq_self_iff,
         Interp.pure_eq, Interp.bind_ok, bind_assoc, map_bind,
-        Interp.bind_eq_bind_iff] <;> veir_bv_decide) :
+        Interp.bind_eq_bind_iff] <;> veir_bv_decide)
+    (ok : Ready (sextw_signExtendingOpW_pattern producer arity property) := by decide +kernel +revert) :
     Puddle.CompiledPattern OpCode :=
-  (sextw_signExtendingOpW_pattern producer arity property signExtending).compile
+  compile (sextw_signExtendingOpW_pattern producer arity property) ok
 
 /-- Loads. `lw`, `lh` and `lb` sign-extend the loaded word, half or byte, and
     `lhu` and `lbu` zero-extend a value of at most 16 bits.
@@ -508,35 +472,19 @@ def sextw_ori := sextw_signExtendingOpW .ori 1 (fun p => (p.immField 12).msb)
     LLVM: DAGCombiner rewrites `zext (shl (zext x), cst)` to the wider `shl`
     when the shift does not discard set bits.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L15353-L15382 -/
-@[riscv_pattern]
-def zextw_slliw_lbu_pattern (shamt : BitVec 64) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let addr ← Puddle.MatchProg.value addrType
-      let lbuType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[lbuType]
-      let slliwType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let slliw ← Puddle.MatchProg.operation (.riscv .slliw) #[lbu.res[0]!] #[slliwType]
-        (fun properties => properties.value == shamt)
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv .zextw) #[slliw.res[0]!] #[resultType]
-      return (lbu.res[0]!, resultType))
-    (fun (lbu, resultType) => do
-      let slli ← Puddle.CreateProg.operation (.riscv .slli) #[lbu] #[resultType] (.inl $ .mk shamt)
-      return slli)
-    (fun slli => slli)
+def zextw_slliw_lbu_pattern (shamt : BitVec 64) : CombineRule := do
+  let byte ← useMatcher matchLbu
+  let word ← operation (.riscv .slliw) [byte.fst] [← attr RegisterType] (fun p => p.value == shamt)
+  let ty ← attr RegisterType
+  let ext := root (.riscv .zextw) [word.res 0] [ty]
+  rewriteRoot ext do
+    let shift ← createOp (.riscv .slli) [byte.fst] [ty] (.literal (.mk shamt))
+    replace [shift.get 0]
 
-def zextw_slliw_lbu (shamt : BitVec 64) : Puddle.CompiledPattern OpCode :=
-  (zextw_slliw_lbu_pattern shamt).compile
-
-@[riscv_pattern]
-def matchLbu : Puddle.MatchProg.Builder (Puddle.Handle OpCode .value) := do
-  let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
-  let addr ← Puddle.MatchProg.value addrType
-  let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-  let lbu ← Puddle.MatchProg.operation (.riscv .lbu) #[addr] #[resultType]
-  return lbu.res[0]!
+def zextw_slliw_lbu (shamt : BitVec 64)
+    (ok : Ready (zextw_slliw_lbu_pattern shamt) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (zextw_slliw_lbu_pattern shamt) ok
 
 /-- `or (lbu lo) (slli (lbu hi), 8) -> packh lo hi`.
 
@@ -545,26 +493,16 @@ def matchLbu : Puddle.MatchProg.Builder (Puddle.Handle OpCode .value) := do
 
     LLVM instruction-selection rewrite:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L636-L638 -/
-@[riscv_pattern]
 def packh_low_bytes_pattern (commuted : Bool) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let lo ← matchLbu
-      let hi ← matchLbu
-      let shiftedType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let shifted ← Puddle.MatchProg.operation (.riscv .slli) #[hi] #[shiftedType]
-        (fun properties => properties.value == 8#64)
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← if commuted then
-        Puddle.MatchProg.root (.riscv .or) #[shifted.res[0]!, lo] #[resultType]
-      else
-        Puddle.MatchProg.root (.riscv .or) #[lo, shifted.res[0]!] #[resultType]
-      return (lo, hi, resultType))
-    (fun (lo, hi, resultType) => do
-      let packh ← Puddle.CreateProg.operation (.riscv .packh) #[lo, hi] #[resultType]
-      return packh)
-    (fun packh => packh)
+    CombineRule := do
+  let lo ← useMatcher matchLbu
+  let hi ← useMatcher matchLbu
+  let shift ← operation (.riscv .slli) [hi.fst] [← attr RegisterType] (fun p => p.value == 8)
+  let ty ← attr RegisterType
+  let combine := root (.riscv .or) (ordered commuted lo.fst (shift.res 0)) [ty]
+  rewriteRoot combine do
+    let pack ← createOp (.riscv .packh) [lo.fst, hi.fst] [ty]
+    replace [pack.get 0]
 
 /-- `or (slli (lbu b2), 16) (slli (lbu b3), 24) ->
     slli (packh b2 b3), 16`.  Both operand orders are matched.
@@ -575,31 +513,18 @@ def packh_low_bytes_pattern (commuted : Bool) :
     LLVM instruction-selection rewrites for RV32 and RV64:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L656-L658
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L676-L681 -/
-@[riscv_pattern]
 def packh_high_bytes_pattern (commuted : Bool) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let b2 ← matchLbu
-      let b3 ← matchLbu
-      let b2ShiftedType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let b2Shifted ← Puddle.MatchProg.operation (.riscv .slli) #[b2] #[b2ShiftedType]
-        (fun properties => properties.value == 16#64)
-      let b3ShiftedType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let b3Shifted ← Puddle.MatchProg.operation (.riscv .slli) #[b3] #[b3ShiftedType]
-        (fun properties => properties.value == 24#64)
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← if commuted then
-        Puddle.MatchProg.root (.riscv .or) #[b3Shifted.res[0]!, b2Shifted.res[0]!] #[resultType]
-      else
-        Puddle.MatchProg.root (.riscv .or) #[b2Shifted.res[0]!, b3Shifted.res[0]!] #[resultType]
-      return (b2, b3, resultType))
-    (fun (b2, b3, resultType) => do
-      let packh ← Puddle.CreateProg.operation (.riscv .packh) #[b2, b3] #[resultType]
-      let shifted ← Puddle.CreateProg.operation (.riscv .slli) #[packh.res[0]!] #[resultType]
-        (.inl $ .mk 16#64)
-      return shifted)
-    (fun shifted => shifted)
+    CombineRule := do
+  let b2 ← useMatcher matchLbu
+  let b3 ← useMatcher matchLbu
+  let lo ← operation (.riscv .slli) [b2.fst] [← attr RegisterType] (fun p => p.value == 16)
+  let hi ← operation (.riscv .slli) [b3.fst] [← attr RegisterType] (fun p => p.value == 24)
+  let ty ← attr RegisterType
+  let combine := root (.riscv .or) (ordered commuted (lo.res 0) (hi.res 0)) [ty]
+  rewriteRoot combine do
+    let pack ← createOp (.riscv .packh) [b2.fst, b3.fst] [ty]
+    let shifted ← createOp (.riscv .slli) [pack.get 0] [ty] (.literal (.mk 16))
+    replace [shifted.get 0]
 
 /-- `or (lbu lo) (slli (lbu hi), 8) -> packh lo hi`.
 
@@ -609,7 +534,7 @@ def packh_high_bytes_pattern (commuted : Bool) :
     LLVM instruction-selection rewrite:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L636-L638 -/
 def packh_low_bytes : Puddle.CompiledPattern OpCode :=
-  (packh_low_bytes_pattern false).compile
+  compile (packh_low_bytes_pattern false)
 
 /-- `or (slli (lbu hi), 8) (lbu lo) -> packh lo hi`.
 
@@ -619,7 +544,7 @@ def packh_low_bytes : Puddle.CompiledPattern OpCode :=
     LLVM instruction-selection rewrite:
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L636-L638 -/
 def packh_low_bytes_commuted : Puddle.CompiledPattern OpCode :=
-  (packh_low_bytes_pattern true).compile
+  compile (packh_low_bytes_pattern true)
 
 /-- `or (slli (lbu b2), 16) (slli (lbu b3), 24) ->
     slli (packh b2 b3), 16`.
@@ -631,7 +556,7 @@ def packh_low_bytes_commuted : Puddle.CompiledPattern OpCode :=
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L656-L658
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L676-L681 -/
 def packh_high_bytes : Puddle.CompiledPattern OpCode :=
-  (packh_high_bytes_pattern false).compile
+  compile (packh_high_bytes_pattern false)
 
 /-- `or (slli (lbu b3), 24) (slli (lbu b2), 16) ->
     slli (packh b2 b3), 16`.
@@ -643,7 +568,7 @@ def packh_high_bytes : Puddle.CompiledPattern OpCode :=
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L656-L658
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/Target/RISCV/RISCVInstrInfoZb.td#L676-L681 -/
 def packh_high_bytes_commuted : Puddle.CompiledPattern OpCode :=
-  (packh_high_bytes_pattern true).compile
+  compile (packh_high_bytes_pattern true)
 
 /-- `op`, with `arity` register operands, reads only bits 31:0 of each operand.
     Applying `riscv.zextw` to one of its operands has no effect. -/
@@ -664,26 +589,19 @@ def ReadsLowWord (op : Riscv) (arity : Nat) : Prop :=
 /-- Bypass a unary producer at one operand of a consumer, preserving the consumer's
     result type and properties. The caller must establish that the consumer ignores
     the producer's changes. -/
-@[riscv_pattern]
 def drop_unary_operand_pattern (srcOp dst : Riscv) (arity index : Nat)
     (matchProperties : Riscv.propertiesOf srcOp → Bool := fun _ => true) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let srcType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let src ← Puddle.MatchProg.value srcType
-      let producer ← Puddle.MatchProg.operation (.riscv srcOp) #[src] #[srcType] matchProperties
-      let operands ← (Array.range arity).mapM fun i => do
-        if i = index then
-          return producer.res[0]!
-        let operandType ← Puddle.MatchProg.type (Attr := RegisterType)
-        Puddle.MatchProg.value operandType
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let root ← Puddle.MatchProg.root (.riscv dst) operands #[resultType]
-      return (operands.set! index src, resultType, root.properties))
-    (fun (operands, resultType, properties) =>
-      Puddle.CreateProg.operation (.riscv dst) operands #[resultType] properties)
-    (fun op => op)
+    CombineRule := do
+  let ty ← attr RegisterType
+  let src ← value ty
+  let producer ← operation (.riscv srcOp) [src] [ty] matchProperties
+  let operands ← (List.range arity).mapM fun i =>
+    if i = index then pure (producer.res 0) else register
+  let result ← attr RegisterType
+  let user := root (.riscv dst) operands [result]
+  rewriteRoot user do
+    let op ← createOp (.riscv dst) (operands.set index src) [result] user.properties
+    replace [op.get 0]
 
 /-- Drop `riscv.<ext>` operands (`ext` = `zextw`/`sextw`) feeding an op
     whose semantics use only operand bits 31:0. For these consumers the high 32
@@ -696,21 +614,21 @@ def drop_unary_operand_pattern (srcOp dst : Riscv) (arity index : Nat)
     sext.w removal.
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L120
 
-    `_readsLowWord` proves the combine correct on the semantics of `dst`.
-    Currently, the rewrite does not use it. -/
-@[riscv_pattern]
-def drop_ext_low_word_pattern (ext dst : Riscv) (arity index : Nat)
-    (_readsLowWord : ReadsLowWord dst arity) : Puddle.Pattern OpCode :=
+    The registration wrapper checks `ReadsLowWord` for each consumer. -/
+def drop_ext_low_word_pattern (ext dst : Riscv) (arity index : Nat) : CombineRule :=
   drop_unary_operand_pattern ext dst arity index
 
+def lowWordRules (ext dst : Riscv) (arity : Nat) :=
+  (List.range arity).map fun i => drop_ext_low_word_pattern ext dst arity i
+
 def drop_ext_low_word (ext dst : Riscv) (arity : Nat)
-    (readsLowWord : ReadsLowWord dst arity := by
+    (_readsLowWord : ReadsLowWord dst arity := by
       simp only [ReadsLowWord, Riscv.interpretOp', Interp.pure_eq, Interp.bind_ok,
         Interp.ok.injEq, Prod.mk.injEq, Array.mk.injEq, List.cons.injEq, RuntimeValue.reg.injEq] <;>
-        veir_bv_decide) :
+        veir_bv_decide)
+    (ok : AllReady (lowWordRules ext dst arity) := by decide +kernel +revert) :
     Puddle.CompiledPattern OpCode :=
-  ⟨RewritePattern.GreedyRewritePattern <| ((Array.range arity).map fun index =>
-    (drop_ext_low_word_pattern ext dst arity index readsLowWord).compile).map (·.run)⟩
+  compileGroup (lowWordRules ext dst arity) ok
 
 /-- Remove an `andi` from a register shift's amount when it preserves all the
     amount bits: `lowMask = 63` for RV64 shifts and `31` for word shifts.
@@ -722,27 +640,28 @@ def drop_ext_low_word (ext dst : Riscv) (arity : Nat)
 
     The guard tests the low bits of the immediate property. Truncating it to
     12 bits and sign-extending it for ANDI preserves those five or six bits. -/
-@[riscv_pattern]
 def drop_shift_amount_mask_pattern (dst : Riscv) (lowMask : BitVec 64) :
-    Puddle.Pattern OpCode :=
+    CombineRule :=
   drop_unary_operand_pattern .andi dst 2 1
     (fun props => props.value &&& lowMask == lowMask)
 
-def drop_shift_amount_mask (dst : Riscv) (lowMask : BitVec 64) :
+def drop_shift_amount_mask (dst : Riscv) (lowMask : BitVec 64)
+    (ok : Ready (drop_shift_amount_mask_pattern dst lowMask) := by decide +kernel +revert) :
     Puddle.CompiledPattern OpCode :=
-  (drop_shift_amount_mask_pattern dst lowMask).compile
+  compile (drop_shift_amount_mask_pattern dst lowMask) ok
 
 /-- Full-width shifts ignore bits 63:6 of the amount, so `zextw` is redundant
     there even though it is not redundant on the data operand. Word shifts
     already use `drop_ext_low_word` for both operands; do not register a second
     zero-extension rule for them. LLVM provenance is the same `selectShiftMask`
     rule cited above. -/
-@[riscv_pattern]
-def drop_zextw_shift_amount_pattern (dst : Riscv) : Puddle.Pattern OpCode :=
+def drop_zextw_shift_amount_pattern (dst : Riscv) : CombineRule :=
   drop_unary_operand_pattern .zextw dst 2 1
 
-def drop_zextw_shift_amount (dst : Riscv) : Puddle.CompiledPattern OpCode :=
-  (drop_zextw_shift_amount_pattern dst).compile
+def drop_zextw_shift_amount (dst : Riscv)
+    (ok : Ready (drop_zextw_shift_amount_pattern dst) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (drop_zextw_shift_amount_pattern dst) ok
 
 /-- `riscv.addw (riscv.zextw x), y -> riscv.addw x, y`, and symmetrically for
     the right operand. `addw` reads only the low 32 bits of each source.
@@ -896,32 +815,22 @@ def drop_sextw_zextw := drop_ext_low_word .sextw .zextw 1
 
 /-- An operand of the inner op of `drop_ext_of_bitwise_pattern`: the result of a `riscv.<ext>`
     when `guarded` is set, and any value otherwise. -/
-@[riscv_pattern]
-def matchBitwiseOperand (ext : Riscv) (guarded : Bool) :
-    Puddle.MatchProg.Builder (Puddle.Handle OpCode .value) := do
-  let type ← Puddle.MatchProg.type (Attr := RegisterType)
-  if !guarded then return ← Puddle.MatchProg.value type
-  let srcType ← Puddle.MatchProg.type (Attr := RegisterType)
-  let src ← Puddle.MatchProg.value srcType
-  let extOp ← Puddle.MatchProg.operation (.riscv ext) #[src] #[type]
-  return extOp.res[0]!
+def matchBitwiseOperand (ext : Riscv) (guarded : Bool) : MatchM Value := do
+  let ty ← attr RegisterType
+  if !guarded then return ← value ty
+  let x ← register
+  let inner ← operation (.riscv ext) [x] [ty]
+  return inner.res 0
 
 /-- `riscv.<ext> (riscv.<dst> a b) -> riscv.<dst> a b`, where `a` (if `lhsGuarded`) and `b` (if
     `rhsGuarded`) are results of a `riscv.<ext>`. -/
-@[riscv_pattern]
 def drop_ext_of_bitwise_pattern (ext dst : Riscv) (lhsGuarded rhsGuarded : Bool) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let lhs ← matchBitwiseOperand ext lhsGuarded
-      let rhs ← matchBitwiseOperand ext rhsGuarded
-      let innerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let inner ← Puddle.MatchProg.operation (.riscv dst) #[lhs, rhs] #[innerType]
-      let outerType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[inner.res[0]!] #[outerType]
-      return inner.res[0]!)
-    pure
-    (fun inner => inner)
+    CombineRule := do
+  let lhs ← matchBitwiseOperand ext lhsGuarded
+  let rhs ← matchBitwiseOperand ext rhsGuarded
+  let inner ← operation (.riscv dst) [lhs, rhs] [← attr RegisterType]
+  let outer := root (.riscv ext) [inner.res 0] [← attr RegisterType]
+  rewriteRoot outer do replace [inner.res 0]
 
 /-- Drop a `riscv.<ext>` wrapping the result of a bitwise op (`and`/`or`/`xor`)
     when its operands already establish the extension's high-bit pattern (bits
@@ -948,13 +857,15 @@ def drop_ext_of_bitwise_pattern (ext dst : Riscv) (lhsGuarded rhsGuarded : Bool)
 
     With `oneOperandSuffices`, either guarded operand suffices, so the pattern for a guarded
     `lhs` is tried before the one for a guarded `rhs`; both forward the same inner result. -/
-def drop_ext_of_bitwise (ext dst : Riscv) (oneOperandSuffices : Bool) : Puddle.CompiledPattern OpCode :=
+def bitwiseRules (ext dst : Riscv) (oneOperandSuffices : Bool) : List CombineRule :=
   if oneOperandSuffices then
-    ⟨RewritePattern.GreedyRewritePattern <| #[
-      (drop_ext_of_bitwise_pattern ext dst true false).compile,
-      (drop_ext_of_bitwise_pattern ext dst false true).compile].map (·.run)⟩
-  else
-    (drop_ext_of_bitwise_pattern ext dst true true).compile
+    [drop_ext_of_bitwise_pattern ext dst true false, drop_ext_of_bitwise_pattern ext dst false true]
+  else [drop_ext_of_bitwise_pattern ext dst true true]
+
+def drop_ext_of_bitwise (ext dst : Riscv) (oneOperandSuffices : Bool)
+    (ok : AllReady (bitwiseRules ext dst oneOperandSuffices) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compileGroup (bitwiseRules ext dst oneOperandSuffices) ok
 
 /-- `riscv.zextw (riscv.and a b) -> riscv.and a b` when *at least one* of `a`, `b`
     is `riscv.zextw`-guarded: `and` forces a result bit to zero whenever either
@@ -1020,25 +931,19 @@ def sexth_xor := drop_ext_of_bitwise .sexth .xor false
     LLVM: the `SW`/`SH`/`SB` cases of `hasAllNBitUsers` demand only the low 32/16/8
     bits of the store's value operand (operand index 0), and nothing of the address.
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L304-L311 -/
-@[riscv_pattern]
-def drop_ext_store_pattern (ext store : Riscv) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let valType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let val ← Puddle.MatchProg.value valType
-      let extType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let extOp ← Puddle.MatchProg.operation (.riscv ext) #[val] #[extType]
-      let addrType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let addr ← Puddle.MatchProg.value addrType
-      let root ← Puddle.MatchProg.root (.riscv store) #[extOp.res[0]!, addr] #[]
-      return (val, addr, root.properties))
-    (fun (val, addr, props) => do
-      let _ ← Puddle.CreateProg.operation (.riscv store) #[val, addr] #[] (.inr props)
-      return ())
-    (fun () => ⟨#[]⟩)
+def drop_ext_store_pattern (ext store : Riscv) : CombineRule := do
+  let val ← register
+  let extended ← operation (.riscv ext) [val] [← attr RegisterType]
+  let addr ← register
+  let user := root (.riscv store) [extended.res 0, addr] []
+  rewriteRoot user do
+    let _ ← createOp (.riscv store) [val, addr] [] user.properties
+    replace []
 
-def drop_ext_store (ext store : Riscv) : Puddle.CompiledPattern OpCode :=
-  (drop_ext_store_pattern ext store).compile
+def drop_ext_store (ext store : Riscv)
+    (ok : Ready (drop_ext_store_pattern ext store) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (drop_ext_store_pattern ext store) ok
 
 /-- `riscv.sw (riscv.zextw val), addr -> riscv.sw val, addr`. -/
 def drop_zextw_sw := drop_ext_store .zextw .sw
@@ -1077,23 +982,16 @@ def drop_sextw_sb := drop_ext_store .sextw .sb
     LLVM does this during isel: an `ISD::Constant` of 0 selects to a copy from
     the `X0` register rather than being materialized (commit d9906882fc61).
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVISelDAGToDAG.cpp#L1119-L1126 -/
-@[riscv_pattern]
-def li_zero_to_x0_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let root ← Puddle.MatchProg.root (.riscv .li) #[] #[resultType]
-        (fun props => props.value = 0#64)
-      /- Nothing to do for a dead `li 0`; leave it for DCE and avoid creating a dead x0. -/
-      let () ← Puddle.MatchProg.inspectOperation (Outputs := Unit) root.op fun ctx op =>
-        guard (op.hasUses! ctx)
-      return ())
-    (fun () => do
-      let x0Type ← Puddle.CreateProg.type (RegisterType.mk .int (some 0))
-      Puddle.CreateProg.operation (.rv64 .get_register) #[] #[x0Type])
-    (fun x0Op => x0Op)
+def li_zero_to_x0_pattern : CombineRule := do
+  let li := root (.riscv .li) [] [← attr RegisterType] (fun p => p.value == 0)
+  -- Leave dead constants to DCE.
+  inspectOperation (O := Unit) li.op (fun ctx op => guard (op.hasUses! ctx))
+  rewriteRoot li do
+    let ty ← createType (RegisterType.mk .int (some 0))
+    let zero ← createOp (.rv64 .get_register) [] [ty]
+    replace [zero.get 0]
 
-def li_zero_to_x0 : Puddle.CompiledPattern OpCode := li_zero_to_x0_pattern.compile
+def li_zero_to_x0 : Puddle.CompiledPattern OpCode := compile li_zero_to_x0_pattern
 
 /-- `riscv.<ext>` (`zextw`/`sextw`) of the hard-wired zero register `x0` is a
     no-op: `x0` reads as 0 in any source position (see `li_zero_to_x0`), and 0 is
@@ -1102,19 +1000,15 @@ def li_zero_to_x0 : Puddle.CompiledPattern OpCode := li_zero_to_x0_pattern.compi
     LLVM: DAGCombiner folds extensions of constants, so extending zero remains
     zero.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L14097-L14117 -/
-@[riscv_pattern]
-def ext_x0_pattern (ext : Riscv) : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let srcType ← Puddle.MatchProg.type (Attr := RegisterType) (·.index = some 0)
-      let src ← Puddle.MatchProg.value srcType
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[src] #[resultType]
-      return src)
-    pure
-    (fun src => src)
+def ext_x0_pattern (ext : Riscv) : CombineRule := do
+  let x ← value (← attr RegisterType (·.index = some 0))
+  let user := root (.riscv ext) [x] [← attr RegisterType]
+  rewriteRoot user do replace [x]
 
-def ext_x0 (ext : Riscv) : Puddle.CompiledPattern OpCode := (ext_x0_pattern ext).compile
+def ext_x0 (ext : Riscv)
+    (ok : Ready (ext_x0_pattern ext) := by decide +kernel +revert) :
+    Puddle.CompiledPattern OpCode :=
+  compile (ext_x0_pattern ext) ok
 
 /-- `riscv.zextw x0 -> x0`. -/
 def zextw_x0 := ext_x0 .zextw
@@ -1130,18 +1024,11 @@ def sextb_x0 := ext_x0 .sextb
 def sexth_x0 := ext_x0 .sexth
 
 /-- `riscv.<ext> (riscv.li v) -> riscv.li v` when `redundant v` holds. -/
-@[riscv_pattern]
 def ext_of_li_pattern (ext : Riscv) (redundant : RISCVImmediateProperties → Bool) :
-    Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let liType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let li ← Puddle.MatchProg.operation (.riscv .li) #[] #[liType] redundant
-      let resultType ← Puddle.MatchProg.type (Attr := RegisterType)
-      let _ ← Puddle.MatchProg.root (.riscv ext) #[li.res[0]!] #[resultType]
-      return li.res[0]!)
-    pure
-    (fun li => li)
+    CombineRule := do
+  let c ← useMatcher (matchLi redundant)
+  let ext := root (.riscv ext) [c.fst] [← attr RegisterType]
+  rewriteRoot ext do replace [c.fst]
 
 /-- `riscv.zextw (riscv.li v) -> riscv.li v` when `0 ≤ v < 2^32`: `li`'s
     materialized 64-bit value (`BitVec.ofInt 64 v`) already has bits 63:32
@@ -1151,7 +1038,7 @@ def ext_of_li_pattern (ext : Riscv) (redundant : RISCVImmediateProperties → Bo
     mask for a constant whose high 32 bits are already clear.
     https://github.com/llvm/llvm-project/blob/ca7933e47d3a3451d81e72ac174dcb5aa28b59d1/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L7507-L7519 -/
 def zextw_li_low32 : Puddle.CompiledPattern OpCode :=
-  (ext_of_li_pattern .zextw fun cst => !decide (cst.value ≥ 4294967296#64)).compile
+  compile (ext_of_li_pattern .zextw fun cst => !decide (cst.value ≥ 4294967296#64))
 
 /-- `riscv.sextw (riscv.li v) -> riscv.li v` when `-2^31 ≤ v < 2^31`: in that
     (signed 32-bit) range `li`'s materialized value (`BitVec.ofInt 64 v`) is
@@ -1164,8 +1051,8 @@ def zextw_li_low32 : Puddle.CompiledPattern OpCode :=
     32-bit constant.
     https://github.com/llvm/llvm-project/blob/d9906882fc613471ab51e7185094efae893066de/llvm/lib/Target/RISCV/RISCVOptWInstrs.cpp#L120 -/
 def sextw_li_low32 : Puddle.CompiledPattern OpCode :=
-  (ext_of_li_pattern .sextw fun cst =>
-    !decide (cst.value.toInt < -2147483648 ∨ cst.value.toInt ≥ 2147483648)).compile
+  compile (ext_of_li_pattern .sextw fun cst =>
+    !decide (cst.value.toInt < -2147483648 ∨ cst.value.toInt ≥ 2147483648))
 
 /-- Byte- and half-word mirrors of `zextw_li_low32`/`sextw_li_low32`: a `riscv.<ext>`
     of a `riscv.li v` is redundant when `v`'s materialized value already carries
@@ -1173,25 +1060,24 @@ def sextw_li_low32 : Puddle.CompiledPattern OpCode :=
     range below `2^width` (bits above `width` clear); for a sign-extension the
     *signed* range `[-2^(width-1), 2^(width-1))` (bits above `width` all equal the
     sign bit). `ext`/`width` picks the op and its bit width. -/
-def ext_li_range (ext : Riscv) (lo hi : Int) : Puddle.CompiledPattern OpCode :=
-  (ext_of_li_pattern ext fun cst => !decide (cst.value.toInt < lo ∨ cst.value.toInt ≥ hi)).compile
+def ext_li_range (ext : Riscv) (lo hi : Int) : CombineRule :=
+  (ext_of_li_pattern ext fun cst => !decide (cst.value.toInt < lo ∨ cst.value.toInt ≥ hi))
 
 /-- `riscv.zextb (riscv.li v) -> riscv.li v` when `0 ≤ v < 2^8`. -/
-def zextb_li_low8 := ext_li_range .zextb 0 256
+def zextb_li_low8 := compile <| ext_li_range .zextb 0 256
 
 /-- `riscv.zexth (riscv.li v) -> riscv.li v` when `0 ≤ v < 2^16`. -/
-def zexth_li_low16 := ext_li_range .zexth 0 65536
+def zexth_li_low16 := compile <| ext_li_range .zexth 0 65536
 
 /-- `riscv.sextb (riscv.li v) -> riscv.li v` when `-2^7 ≤ v < 2^7`. -/
-def sextb_li_low8 := ext_li_range .sextb (-128) 128
+def sextb_li_low8 := compile <| ext_li_range .sextb (-128) 128
 
 /-- `riscv.sexth (riscv.li v) -> riscv.li v` when `-2^15 ≤ v < 2^15`. -/
-def sexth_li_low16 := ext_li_range .sexth (-32768) 32768
+def sexth_li_low16 := compile <| ext_li_range .sexth (-32768) 32768
 
-/-- The combines of the pass, kept as compiled patterns: closed data whose matchers and rewrite
-closures are initialized once and reused for every operation. Each has a CTree validity
-certificate in `Veir.Passes.RISCVCombines.Proofs`; the soundness of the pass is
-`Combine.run_sound` (`Veir.Passes.RISCVCombines.Validity.Pass`). -/
+/-- Compile each rule once and reuse it for every operation. See
+`Veir.Passes.RISCVCombines.Proofs` for individual CTree validity statements.
+The six extensions of `x0` still assume the zero-register invariant. -/
 def combinePatterns : Array (Puddle.CompiledPattern OpCode) :=
     #[ packh_low_bytes
      , packh_low_bytes_commuted
@@ -1362,7 +1248,7 @@ def combinePatterns : Array (Puddle.CompiledPattern OpCode) :=
      ]
 
 /-- The pass as a pure function: the greedy combination of the combines, applied everywhere
-below `op`. `none` reports a failed rewrite. Its soundness is `Combine.run_sound`. -/
+below `op`. `none` reports a failed rewrite. -/
 def Combine.run (ctx : WfIRContext OpCode) (op : OperationPtr) :
     Option (WfIRContext OpCode) :=
   RewritePattern.applyInContext

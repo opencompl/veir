@@ -767,11 +767,48 @@ def Recipe.prefix (r : Recipe) := plan r.code r.inputs r.types r.prop r.root r.r
 
 @[inline] def Recipe.post (r : Recipe) := Fast.walk r.prefix.table .fst r.checks
 
+/-- A match retains the original context for reading types and properties.
+Before a write, resolve the projections used by creation so that the rewriter
+can take exclusive ownership of the context. Only requested bindings are read. -/
+@[noinline] def snapshot (x : σ) (e : Fast.Entry OpCode σ) : Fast.Entry OpCode Unit :=
+  match e.eval x with
+  | .op o => .op (.base fun _ => o)
+  | .value v => .value (.base fun _ => v)
+  | .type t => .type (.base fun _ => t)
+  | .property c p => .property c (.base fun _ => p)
+
+def snapshotTable (t : Fast.Table OpCode σ) (x : σ) : Fast.Table OpCode Unit :=
+  fun i => (t i).map (snapshot x)
+
+theorem snapshot_agrees {t : Fast.Table OpCode σ} {x : σ} (h : Fast.Agrees t x a) :
+    Fast.Agrees (snapshotTable t x) () a := by
+  intro i
+  rw [← h]
+  unfold snapshotTable
+  cases t i with
+  | none => rfl
+  | some e => cases e <;> rfl
+
+/-- Forwarding has no writes and needs no snapshot. Keep the call boundary
+between resolving the creation inputs and performing the first mutation. -/
+@[noinline] def prepareBuild (t : Fast.Table OpCode σ) (r : Replacement OpCode)
+    (ds : List (CreateDecl OpCode)) : Fast.Build OpCode σ :=
+  match ds with
+  | [] => Fast.build t r []
+  | _ :: _ => ⟨fun ctx x => (Fast.build (snapshotTable t x) r ds).apply ctx ()⟩
+
+theorem prepareBuild_eq {t : Fast.Table OpCode σ} {x : σ} (h : Fast.Agrees t x a)
+    (ctx : WfIRContext OpCode) (r : Replacement OpCode) (ds : List (CreateDecl OpCode)) :
+    (prepareBuild t r ds).run ctx x = (CreateProg.runDecls ds ctx a).bind (Fast.replace r) := by
+  cases ds with
+  | nil => exact h.build ctx r []
+  | cons d ds => exact (snapshot_agrees h).build ctx r (d :: ds)
+
 def Recipe.compile (r : Recipe) : Executable :=
   let steps := (optimize r.prefix.steps.toList 1).toArray
   let count := r.prefix.count
   let post := r.post
-  let build := Fast.build post.table r.replacement r.creation.decls
+  let build := prepareBuild post.table r.replacement r.creation.decls
   let test := r.test
   let n := r.types.size
   let m := r.inputs.size
@@ -832,7 +869,7 @@ theorem Recipe.interpret_eq (r : Recipe) (hg : r.graph.all structural = true) :
   | miss => rfl
   | hit x a ok =>
     simp only [Recipe.compile, Fast.Build.apply, Recipe.pattern, CreateProg.run]
-    erw [ok.build ctx r.replacement r.creation.decls]
+    erw [prepareBuild_eq ok ctx r.replacement r.creation.decls]
     cases CreateProg.runDecls r.creation.decls ctx a with
     | none => rfl
     | some v =>
