@@ -239,7 +239,6 @@ inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Typ
   | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R} :
       MayReturn (k x) r → MayReturn (CTree.vis e k) r
 
-
 namespace CTree.MayReturn
 
 variable {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Type}
