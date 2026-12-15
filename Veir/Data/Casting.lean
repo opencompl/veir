@@ -5,6 +5,7 @@ public import Veir.Data.LLVM.Int.Bitblast
 public import Veir.Data.LLVM.Byte.Basic
 public import Veir.Data.LLVM.Float.Basic
 public import Veir.Data.RISCV.Reg.Basic
+public import Veir.Data.RISCV.Reg.Float
 
 import all Veir.Data.LLVM.Int.Bitblast
 import all Veir.Data.LLVM.Byte.Basic
@@ -164,3 +165,24 @@ def RISCV.Reg.toFloat (r : Veir.Data.RISCV.Reg) : Veir.Data.LLVM.Float .f64 :=
 @[simp]
 theorem toReg_toFloat {r : Veir.Data.RISCV.Reg} : LLVM.Float.toReg (RISCV.Reg.toFloat r) = r := by
   simp [LLVM.Float.toReg, RISCV.Reg.toFloat]
+
+/--
+  Cast an `LLVM.Float` single to `RISCV.Reg`, NaN-boxing a value.
+-/
+def LLVM.Float.toRegSingle (f : Veir.Data.LLVM.Float .f32) : Veir.Data.RISCV.Reg :=
+  match f with
+  | .poison => .mk 0#64
+  | .val v => Veir.Data.RISCV.boxSingle v
+
+/--
+  Cast `RISCV.Reg` to an `LLVM.Float` single. A register that is not NaN-boxed holds no single, so
+  it is cast to poison.
+-/
+def RISCV.Reg.toFloatSingle (r : Veir.Data.RISCV.Reg) : Veir.Data.LLVM.Float .f32 :=
+  if Veir.Data.RISCV.isBoxedSingle r then .val (Veir.Data.RISCV.toSingle r) else .poison
+
+@[simp]
+theorem toFloatSingle_boxSingle {v : Veir.Data.Float.FloatValue .f32} :
+    RISCV.Reg.toFloatSingle (Veir.Data.RISCV.boxSingle v) = .val v := by
+  rw [RISCV.Reg.toFloatSingle, ite_eq_left (Veir.Data.RISCV.isBoxedSingle_boxSingle v),
+    Veir.Data.RISCV.toSingle_boxSingle]

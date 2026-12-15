@@ -118,6 +118,11 @@ inductive Riscv where
 | fcvtdl
 | fltd
 | fled
+/- single-precision floating point -/
+| fmvwx
+| fcvtsl
+| flts
+| fles
 /- memory -/
 | ld
 | lw
@@ -257,6 +262,7 @@ def Riscv.getEffects (op : Riscv) (props : Riscv.propertiesOf op) : MemoryEffect
   | .pack, _ | .packh, _ | .packw, _
   | .czeroeqz, _ | .czeronez, _
   | .fmvdx, _ | .fcvtdl, _ | .fltd, _ | .fled, _
+  | .fmvwx, _ | .fcvtsl, _ | .flts, _ | .fles, _
   | .mv, _ | .not, _ | .neg, _ | .negw, _
   | .sextw, _ | .zextb, _ | .zextw, _
   | .seqz, _ | .snez, _ | .sltz, _ | .sgtz, _
@@ -374,8 +380,8 @@ def OperationPtr.verifyRISCVRegisterTypes {OpInfo : Type} [IsOpCode OpInfo]
 
 /-- The register classes of an operation's operands and of its results. -/
 def Riscv.registerClasses : Riscv → RegisterClass × RegisterClass
-  | .fmvdx | .fcvtdl => (.int, .float)
-  | .fltd | .fled => (.float, .int)
+  | .fmvdx | .fcvtdl | .fmvwx | .fcvtsl => (.int, .float)
+  | .fltd | .fled | .flts | .fles => (.float, .int)
   | _ => (.int, .int)
 
 /--
@@ -484,10 +490,10 @@ def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .pack | .packh | .packw
   | .czeroeqz | .czeronez
-  | .fltd | .fled => do
+  | .fltd | .fled | .flts | .fles => do
     op.verifyPlainOpCounts ctx opIn 2 1
     pure ()
-  | .fmvdx | .fcvtdl => do
+  | .fmvdx | .fcvtdl | .fmvwx | .fcvtsl => do
     op.verifyPlainOpCounts ctx opIn 1 1
     pure ()
   | .ld => do
@@ -864,6 +870,18 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
   | .fled => do
     let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.fled op2 op1)], mem, none)
+  | .fmvwx => do
+    let [.reg op] := operands.toList | none
+    return (#[.reg (RISCV.fmvwx op)], mem, none)
+  | .fcvtsl => do
+    let [.reg op] := operands.toList | none
+    return (#[.reg (RISCV.fcvtsl op)], mem, none)
+  | .flts => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.flts op2 op1)], mem, none)
+  | .fles => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.fles op2 op1)], mem, none)
   | .mv => do
     let [.reg op] := operands.toList | none
     return (#[.reg (RISCV.mv op)], mem, none)

@@ -37,11 +37,14 @@ def Builtin.byteToRegCTree {EIn : Type} {E : EIn → Type} {width : Nat}
     let bits : FreezeC (.mk width) ← CTree.choose (FreezeCIn.mk width)
     return ⟨(value.fillPoison bits).setWidth 64⟩
 
-/-- Cast a double to a register. Poison is cast to a non-deterministic register value. -/
-def Builtin.floatToRegCTree {EIn : Type} {E : EIn → Type}
-    (value : Data.LLVM.Float .f64) : CTree E FreezeC (Data.RISCV.Reg) :=
+/--
+Cast a float to a register with `toReg`. Poison is cast to a non-deterministic register value.
+-/
+def Builtin.floatToRegCTree {EIn : Type} {E : EIn → Type} {format : Data.Float.FloatFormat}
+    (value : Data.LLVM.Float format) (toReg : Data.Float.FloatValue format → Data.RISCV.Reg) :
+    CTree E FreezeC (Data.RISCV.Reg) :=
   match value with
-  | .val v => return ⟨v.toBits⟩
+  | .val v => return toReg v
   | .poison => do
     let bits : FreezeC (.mk 64) ← CTree.choose (FreezeCIn.mk 64)
     return ⟨bits⟩
@@ -71,10 +74,16 @@ def Builtin.interpretUnrealizedConversionCastCTree {EIn : Type} {E : EIn → Typ
   | .llvmPointerType _, [.reg value] =>
     return (#[.addr (mem.ptrFromInt (.val value.val))], mem, none)
   | .registerType { cls := .float, .. }, [.float ty value] =>
-    if h : ty.format = .f64 then return (#[.reg (← Builtin.floatToRegCTree (h ▸ value))], mem, none)
+    if h : ty.format = .f64 then
+      let toReg (v : Data.Float.FloatValue .f64) : Data.RISCV.Reg := ⟨v.toBits⟩
+      return (#[.reg (← Builtin.floatToRegCTree (h ▸ value) toReg)], mem, none)
+    else if h : ty.format = .f32 then
+      return (#[.reg (← Builtin.floatToRegCTree (h ▸ value) Data.RISCV.boxSingle)], mem, none)
     else fail
   | .floatType ty, [.reg value] =>
     if h : ty.format = .f64 then return (#[.float ty (h ▸ RISCV.Reg.toFloat value)], mem, none)
+    else if h : ty.format = .f32 then
+      return (#[.float ty (h ▸ RISCV.Reg.toFloatSingle value)], mem, none)
     else fail
   | .integerType resWidth, [.byte width value] =>
     if resWidth.bitwidth ≠ width then fail

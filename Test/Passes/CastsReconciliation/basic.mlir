@@ -299,4 +299,15 @@
         "func.return"() : () -> ()
     }) : () -> ()
 
+    "func.func"()  <{function_type = (!riscv.freg) -> (), sym_name = "f23"}> ({
+      ^1(%0 : !riscv.freg):
+        // `freg -> f32 -> freg` is refined by the identity: an unboxed register becomes poison.
+        %1 = "builtin.unrealized_conversion_cast"(%0) : (!riscv.freg) -> f32
+        %2 = "builtin.unrealized_conversion_cast"(%1) : (f32) -> !riscv.freg
+        "test.test"(%2) : (!riscv.freg) -> ()
+        // CHECK:        func.func @f23([[ARG:%.*]]: !riscv.freg) {
+        // CHECK-NEXT:   "test.test"([[ARG]]) : (!riscv.freg) -> ()
+        "func.return"() : () -> ()
+    }) : () -> ()
+
 }) : () -> ()

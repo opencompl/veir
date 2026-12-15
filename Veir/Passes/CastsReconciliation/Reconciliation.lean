@@ -29,6 +29,16 @@ def isRegToF64RoundTrip (inputType interType : TypeAttr) : Bool :=
   | .registerType { cls := .float, .. }, .floatType type => type.format = .f64
   | _, _ => false
 
+/--
+  We reconcile casts in `builtin.unrealized_conversion_cast` operations for `!riscv.freg` and `f32`
+  types, in the `freg -> f32 -> freg` direction. `Reg.toFloatSingle` is poison for a register that
+  is not NaN-boxed, and poison may be cast to any register, so the identity refines the round trip.
+-/
+def isRegToF32RoundTrip (inputType interType : TypeAttr) : Bool :=
+  match inputType.val, interType.val with
+  | .registerType { cls := .float, .. }, .floatType type => type.format = .f32
+  | _, _ => false
+
 /-!
  We reconcile casts in `builtin.unrealized_conversion_cast` operations for `!llvm.ptr` and `!riscv.reg` types.
  This cast assumes that the `.llvmPointerType` is bit-wide.
@@ -84,6 +94,7 @@ public def reconcilePairingCast (legal : TypeAttr → TypeAttr → Bool) : Patte
 
 def reconcileRegToI64 := (reconcilePairingCast isRegToI64RoundTrip).compile
 def reconcileRegToF64 := (reconcilePairingCast isRegToF64RoundTrip).compile
+def reconcileRegToF32 := (reconcilePairingCast isRegToF32RoundTrip).compile
 def reconcileRegToPtr := (reconcilePairingCast isRiscvRegToPtrCast).compile
 def reconcileModArithToInt := (reconcilePairingCast isPreservingModArithToIntCast).compile
 def reconcileCirToInt := (reconcilePairingCast isCirToIntRoundTrip).compile
@@ -135,6 +146,7 @@ def CastReconcilePass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : o
   let pattern := RewritePattern.GreedyRewritePattern <| #[
     reconcileRegToI64.run,
     reconcileRegToF64.run,
+    reconcileRegToF32.run,
     reconcileRegToPtr.run,
     reconcileModArithToInt.run,
     reconcileCirToInt.run] ++ reconcileRegIntCasts.map (·.run)
