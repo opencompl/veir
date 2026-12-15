@@ -17,7 +17,7 @@ Registers the allocator never hands out:
 -/
 def reserved : RegisterClass → Array Nat
   | .int => #[0, 2, 3, 4, 8]
-  | .stack => #[]
+  | .stack | .float => #[]
 
 /--
 The registers the allocator hands out. In the order of:
@@ -28,17 +28,17 @@ The registers the allocator hands out. In the order of:
 def allocOrder : RegisterClass → Array Nat
   | .int => #[5, 6, 7, 28, 29, 30, 31, 10, 11, 12, 13, 14, 15, 16, 17,
               9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 1]
-  | .stack => #[]
+  | .stack | .float => #[]
 
 /-- The registers that pass function arguments, in order: `a0`–`a7` (`x10`–`x17`). -/
 def argRegisters : RegisterClass → Array Nat
   | .int => #[10, 11, 12, 13, 14, 15, 16, 17]
-  | .stack => #[]
+  | .stack | .float => #[]
 
 /-- The registers that return function results, in order: `a0`, `a1` (`x10`, `x11`). -/
 def retRegisters : RegisterClass → Array Nat
   | .int => #[10, 11]
-  | .stack => #[]
+  | .stack | .float => #[]
 
 /--
 The registers that precolouring pins values to, including the argument and return registers
@@ -50,7 +50,7 @@ def precolouredRegisters (cls : RegisterClass) : Array Nat :=
 /-- The registers a callee must preserve: `s0`–`s11` (`x8`, `x9`, `x18`–`x27`). -/
 def calleeSaved : RegisterClass → Array Nat
   | .int => #[8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
-  | .stack => #[]
+  | .stack | .float => #[]
 
 /-! The register sets are consistent with each other. -/
 

@@ -192,6 +192,7 @@ partial def lastUsesFrom (ctx : WfIRContext OpCode) (op : Option OperationPtr)
 Spiller supports integer registers that are unallocated or allocated to a physical register.
 Spiller rejects blocks that contain:
 - `riscv.stack` type registers
+- `riscv.freg` type registers
 - virtual registers (such as `riscv.reg<j0>`)
 -/
 def checkSpillable (ctx : WfIRContext OpCode) (block : BlockPtr) : Except String Unit := do
@@ -199,6 +200,7 @@ def checkSpillable (ctx : WfIRContext OpCode) (block : BlockPtr) : Except String
     let .registerType reg := (value.getType! ctx.raw).val | return
     match reg.cls with
     | .stack => throw s!"register spilling does not support stack registers, got {reg}"
+    | .float => throw s!"register spilling does not support float registers, got {reg}"
     | .int =>
       if reg.index.any (· < 0) then
         throw s!"register spilling does not support virtual registers, got {reg}"

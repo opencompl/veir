@@ -25,6 +25,7 @@ def allocateRegister (ctx : WfIRContext OpCode) (value : ValuePtr)
   | .stack =>
     let (reg, slotStack) := slotStack.pop
     return (WfRewriter.setType! ctx value reg, intStack, slotStack, reg)
+  | .float => throw "register allocation does not support float registers"
 
 /--
 Allocate virtual registers for an operation and all preceding operations by traversing backward.
@@ -57,6 +58,8 @@ partial def allocateOps (ctx: WfIRContext OpCode) (op: Option OperationPtr)
             match reg.cls with
             | .int => intStack := intStack.push index
             | .stack => slotStack := slotStack.push index
+            -- Float registers are never allocated, so none is released.
+            | .float => pure ()
 
     for operand in op.getOperands! ctx.raw do
         let (newCtx, newIntStack, newSlotStack, _) ← allocateRegister ctx operand intStack slotStack
