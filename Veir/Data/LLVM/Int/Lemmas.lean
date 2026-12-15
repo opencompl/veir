@@ -149,9 +149,9 @@ theorem poison_zext {w₁ w₂ : Nat} {nneg : Bool} (h : w₁ < w₂) :
 
 /- # abs -/
 
-/-- `is_int_min_poison` only adds poison to `abs`. -/
-theorem abs_isRefinedBy_abs_false {w : Nat} (x : Data.LLVM.Int w) (b : Bool) :
-    x.abs b ⊒ x.abs false := by
+/-- `is_int_min_poison` can only add poison to `abs`, at best refining the operation -/
+theorem abs_isRefinedBy_abs_false {w : Nat} (x : Data.LLVM.Int w) (is_int_min_poison : Bool) :
+    x.abs is_int_min_poison ⊒ x.abs false := by
   grind
 
 /-! ## Refinement by the gMIR operations
