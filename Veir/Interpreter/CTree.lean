@@ -483,16 +483,11 @@ theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R)
 simulates the source when the continuation simulates each successful outcome. -/
 theorem Sim.match_bind_monadLift {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
     (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
-    (match (generalizing := false) S with
-      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α)
-      | .ub _ => True
-      | .fail _ => True) := by
-  cases S with
-  | ok v =>
-    rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
-    simpa using hk v rfl
-  | ub _ => trivial
-  | fail _ => trivial
+    ∀ v, S = .ok v →
+      Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α) := by
+  rintro v rfl
+  rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
+  simpa using hk v rfl
 
 /-- Mapping transforms successful outcomes and propagates failure or UB. -/
 @[grind =]

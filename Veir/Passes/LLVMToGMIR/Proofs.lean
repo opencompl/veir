@@ -340,7 +340,9 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
           /- A pointer: both sides run `llvmLoad`. -/
           rw [MemoryState.llvmLoad_ptr mem p type pt ht]
           simp only [ht]
-          refine Sim.match_bind_monadLift _ _ _ ?_
+          split <;> try trivial
+          rename_i heq
+          refine Veir.PureOrErr.CanInterpretTo.Sim.match_bind_monadLift _ _ _ ?_ _ heq
           intro v hv
           simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
           obtain ⟨_, _, w, hw, rfl⟩ := hv
@@ -360,7 +362,9 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
           subst hs
           simp only [ht, Nat.lt_irrefl, dite_false, dite_true, Data.LLVM.Int.cast_self,
             LawfulMonad.bind_assoc, Interp.pure_eq, Interp.bind_ok]
-          refine Sim.match_bind_monadLift _ _ _ ?_
+          split <;> try trivial
+          rename_i heq
+          refine Veir.PureOrErr.CanInterpretTo.Sim.match_bind_monadLift _ _ _ ?_ _ heq
           intro v hv
           simp only [Interp.bind_eq_ok_iff, Interp.ok.injEq] at hv
           obtain ⟨_, _, val, _, rfl⟩ := hv
