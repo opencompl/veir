@@ -1944,6 +1944,81 @@ def gmirConstant_pattern : Pattern OpCode :=
 
 def gmirConstant : Puddle.CompiledPattern OpCode := gmirConstant_pattern.compile
 
+/-- `gmir.g_fconstant` (`f64`) -> `riscv.li` of its bits and `riscv.fmvdx`, as in LLVM's
+`RISCVInstructionSelector`. -/
+def gmirFconstant_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let type ← MatchProg.type (Attr := TypeAttr)
+      let root ← MatchProg.root (.gmir .g_fconstant) #[] #[type]
+      matchLegal .g_fconstant type root.properties
+      return (type, root.properties))
+    (fun (type, constProps) => do
+      let regType ← CreateProg.type (RegisterType.mk .int none)
+      let fregType ← CreateProg.type (RegisterType.mk .float none)
+      let liProps ← CreateProg.applyNative constProps fun ⟨const⟩ =>
+        if h : const.type.format = .f64 then
+          some (RISCVImmediateProperties.mk (h ▸ const.value).toBits)
+        else none
+      let liOp ← CreateProg.operation (.riscv .li) #[] #[regType] (.inr liProps)
+      let fmvOp ← CreateProg.operation (.riscv .fmvdx) #[liOp.res[0]!] #[fregType]
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[fmvOp.res[0]!] #[type])
+    (fun castBackOp => castBackOp)
+
+def gmirFconstant : Puddle.CompiledPattern OpCode := gmirFconstant_pattern.compile
+
+/-- `gmir.g_sitofp` (`i64` to `f64`) -> `riscv.fcvtdl`. -/
+def gmirSitofp_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let srcType ← MatchProg.type (Attr := TypeAttr)
+      let resType ← MatchProg.type (Attr := FloatType) (·.format = .f64)
+      let x ← MatchProg.value srcType
+      let root ← MatchProg.root (.gmir .g_sitofp) #[x] #[resType]
+      matchLegal .g_sitofp resType root.properties (type₁ := srcType)
+      return (resType, x))
+    (fun (resType, x) => do
+      let regType ← CreateProg.type (RegisterType.mk .int none)
+      let fregType ← CreateProg.type (RegisterType.mk .float none)
+      let castOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[x] #[regType]
+      let cvtOp ← CreateProg.operation (.riscv .fcvtdl) #[castOp.res[0]!] #[fregType]
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[cvtOp.res[0]!] #[resType])
+    (fun castBackOp => castBackOp)
+
+def gmirSitofp : Puddle.CompiledPattern OpCode := gmirSitofp_pattern.compile
+
+/--
+  `gmir.g_fcmp pred` (`f64`) -> `riscvOp` on the operands, swapped when `swap` is set. `flt.d` and
+  `fle.d` give 0 when an operand is NaN, as the ordered predicates require.
+-/
+def gmirFcmp_pattern (pred : Data.LLVM.FloatPred) (riscvOp : Riscv) (swap : Bool) :
+    Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let opType ← MatchProg.type (Attr := FloatType) (·.format = .f64)
+      let resType ← MatchProg.type (Attr := TypeAttr)
+      let lhs ← MatchProg.value opType
+      let rhs ← MatchProg.value opType
+      let root ← MatchProg.root (.gmir .g_fcmp) #[lhs, rhs] #[resType]
+          (fun props => props.predicate = pred)
+      matchLegal .g_fcmp resType root.properties (type₁ := opType)
+      return (resType, lhs, rhs))
+    (fun (resType, lhs, rhs) => do
+      let regType ← CreateProg.type (RegisterType.mk .int none)
+      let fregType ← CreateProg.type (RegisterType.mk .float none)
+      let lcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[lhs] #[fregType]
+      let rcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[rhs] #[fregType]
+      let (a, b) := if swap then (rcastOp.res[0]!, lcastOp.res[0]!)
+        else (lcastOp.res[0]!, rcastOp.res[0]!)
+      let cmpOp ← CreateProg.operation (.riscv riscvOp) #[a, b] #[regType]
+      CreateProg.operation (.builtin .unrealized_conversion_cast) #[cmpOp.res[0]!] #[resType])
+    (fun castBackOp => castBackOp)
+
+/-- `gmir.g_fcmp` -> `flt.d` for `olt`, and `flt.d`/`fle.d` with swapped operands for `ogt`/`oge`. -/
+def gmirFcmp : Array (Puddle.CompiledPattern OpCode) :=
+  #[gmirFcmp_pattern .olt .fltd false, gmirFcmp_pattern .ogt .fltd true,
+    gmirFcmp_pattern .oge .fled true].map (·.compile)
+
 /-- `gmir.g_ctlz` (`i64`) -> `riscv.clz`. -/
 def gmirCtlz_pattern : Pattern OpCode :=
   lowerUnary (.gmir .g_ctlz) 64 .clz () fun opType resType props =>
@@ -2234,10 +2309,10 @@ def ISelPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr) (_ : op.InBound
     gmirRiscvAddw.run, gmirRiscvSubw.run, gmirRiscvMulw.run,
     gmirRiscvDivw.run, gmirRiscvDivuw.run, gmirRiscvRemuw.run, gmirRiscvSllw.run, gmirRiscvSrlw.run,
     gmirRiscvSraw.run, gmirRiscvClzw.run, gmirRiscvCtzw.run,
-    gmirConstant.run,
+    gmirConstant.run, gmirFconstant.run, gmirSitofp.run,
     gmirCtlz.run, gmirCttz.run, gmirCtpop.run, gmirBswap.run, gmirBrev8.run, gmirBitreverse.run,
     gmirSmax.run, gmirSmin.run, gmirUmax.run, gmirUmin.run] ++
-    gmirIcmp.map (·.run)
+    gmirIcmp.map (·.run) ++ gmirFcmp.map (·.run)
   match RewritePattern.applyToFunctions pattern ctx op with
   | none => throw "Error while applying main instruction-selection patterns"
   | some ctx => pure ctx
