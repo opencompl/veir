@@ -285,6 +285,10 @@ def riscv64LegalizerInfo : LegalizerInfo where
     | .g_fconstant => [
       .legalFor [f64],
     ]
+    | .g_sitofp => [
+      .legalForTypePairs [(f64, s64)],
+      .minScalar (.type 1) 64,
+    ]
     | .g_poison => [
       .legalFor [s64, p0],
       .minScalar (.type 0) 64,
