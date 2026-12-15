@@ -233,20 +233,6 @@ inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Typ
   | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R} :
       MayReturn (k x) r → MayReturn (CTree.vis e k) r
 
-/-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
-simulates the source when the continuation simulates each successful outcome. -/
-theorem Sim.match_bind_monadLift {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
-    (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
-    (match (generalizing := false) S with
-      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α)
-      | .ub _ => True
-      | .fail _ => True) := by
-  cases S with
-  | ok v =>
-    rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
-    simpa using hk v rfl
-  | ub _ => trivial
-  | fail _ => trivial
 
 namespace CTree.MayReturn
 
@@ -453,8 +439,6 @@ theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : Interp R) :
     · exact .fail
     · exact .ub
 
-
-
 /-- Lifting an `Interp` computation preserves its successful outcome. -/
 @[simp, grind =]
 theorem monadLift_interp_ok_iff (outcome : Interp R) (v : R) :
@@ -494,6 +478,21 @@ theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R)
       induction ht <;> grind
     · generalize hs : Interp.ub (α := X) none = s at ht
       induction ht <;> grind
+
+/-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
+simulates the source when the continuation simulates each successful outcome. -/
+theorem Sim.match_bind_monadLift {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
+    (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
+    (match (generalizing := false) S with
+      | .ok v => Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α)
+      | .ub _ => True
+      | .fail _ => True) := by
+  cases S with
+  | ok v =>
+    rw [show (monadLift (Interp.ok v) : FunctionTree α) = pure v from rfl]
+    simpa using hk v rfl
+  | ub _ => trivial
+  | fail _ => trivial
 
 /-- Mapping transforms successful outcomes and propagates failure or UB. -/
 @[grind =]
