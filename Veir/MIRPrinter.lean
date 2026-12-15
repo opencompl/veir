@@ -301,9 +301,11 @@ def operandOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
     else (physReg? ctx fr v).getD (vreg ctx v)
   | _ => (physReg? ctx fr v).getD (vreg ctx v)
 
-/-- Definition text for a value: its physical register, or a `gpr` virtual register. -/
+/-- Definition text for a value: its physical register, or a virtual register of its class. -/
 def defOf (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : String :=
-  (physReg? ctx fr v).getD s!"{vreg ctx v}:gpr"
+  let cls := if (v.getType! ctx).val matches .registerType { cls := .float, .. } then "fpr64"
+    else "gpr"
+  (physReg? ctx fr v).getD s!"{vreg ctx v}:{cls}"
 
 /-- The frame object of the spill slot `v`. -/
 def spillObject (ctx : IRContext OpCode) (fr : Frame) (v : ValuePtr) : IO String :=
@@ -585,6 +587,12 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
     | .sw  => IO.println s!"    SW {v 0}, {v 1}, {imm}{volatileMemOperandSuffix false 32 volatile_}"
     | .sh  => IO.println s!"    SH {v 0}, {v 1}, {imm}{volatileMemOperandSuffix false 16 volatile_}"
     | .sb  => IO.println s!"    SB {v 0}, {v 1}, {imm}{volatileMemOperandSuffix false 8 volatile_}"
+    -- LLVM IR's default floating point environment ignores exception flags, hence `nofpexcept`.
+    -- Rounding mode `0` is round to nearest even, as `riscv.fcvtdl` specifies.
+    | .fmvdx => IO.println s!"    {res} = FMV_D_X {v 0}"
+    | .fcvtdl => IO.println s!"    {res} = nofpexcept FCVT_D_L {v 0}, 0"
+    | .fltd => IO.println s!"    {res} = nofpexcept FLT_D {v 0}, {v 1}"
+    | .fled => IO.println s!"    {res} = nofpexcept FLE_D {v 0}, {v 1}"
     | _ =>
       match unaryMnem rop with
       | some m => IO.println s!"    {res} = {m} {v 0}"
