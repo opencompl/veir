@@ -17,7 +17,7 @@ inductive Builtin where
 | unrealized_conversion_cast
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Builtin.propertiesOf (op : Builtin) : Type :=
 match op with
 | .unregistered => UnregisteredProperties
@@ -32,6 +32,7 @@ def Builtin.fromAttrDict
   case module => exact ModuleProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Builtin.toAttrDict
     (op : Builtin) (props : Builtin.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -44,7 +45,7 @@ def Builtin.toAttrDict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Builtin.getEffects
     (op : Builtin) (_props : Builtin.propertiesOf op) : MemoryEffects :=
   match op with
@@ -54,22 +55,26 @@ def Builtin.getEffects
 def Builtin.isConstantLike (_op : Builtin) : Bool :=
   false
 
+@[single_eq]
 def Builtin.isIsolatedFromAbove (op : Builtin) : Bool :=
   match op with
   | .module => true
   | _ => false
 
 /-- As in MLIR, `builtin.module` is the only builtin operation with the `SymbolTable` trait. -/
+@[single_eq]
 def Builtin.isSymbolTable (op : Builtin) : Bool :=
   match op with
   | .module => true
   | _ => false
 
+@[single_eq]
 def Builtin.getRegionKind (op : Builtin) (_index : Nat) : RegionKind :=
   match op with
   | .module | .unregistered => .Graph
   | _ => .SSACFG
 
+@[single_eq]
 def Builtin.hasSSADominance (op : Builtin) (_index : Nat) : Bool :=
   match op with
   | .module | .unregistered => false
@@ -77,6 +82,7 @@ def Builtin.hasSSADominance (op : Builtin) (_index : Nat) : Bool :=
 
 /-- A `builtin.module` body holds no terminator, and an unregistered operation
     makes no promise about its regions. -/
+@[single_eq]
 def Builtin.hasNoTerminator (op : Builtin) (_index : Nat) : Bool :=
   match op with
   | .module | .unregistered => true
@@ -95,7 +101,7 @@ instance : IsOpCode Builtin where
 Verify the local invariants of a `builtin` operation in any operation-info type
 containing the `builtin` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Builtin.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Builtin] (opType : Builtin) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -109,6 +115,7 @@ def Builtin.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
 
 /-- A `builtin.module` is an optional symbol. -/
+@[single_eq]
 def Builtin.symbolInterface? (op : Builtin) :
     Option (SymbolOpInterface (Builtin.propertiesOf op)) :=
   match op with

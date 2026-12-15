@@ -208,6 +208,7 @@ private def WfIRContext.verifyLLVMAliasInitializers (ctx : WfIRContext OpCode) :
     | none => pure ()
 
 /-- The decoded bytes of a symbol reference, with nested references joined by `::`. -/
+@[single_eq]
 private def symbolRefAttrBytes : Attribute → Option ByteArray
   | .flatSymbolRefAttr f => symbolRefBytes f.value
   | .symbolRefAttr s => do

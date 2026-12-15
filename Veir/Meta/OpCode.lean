@@ -3,6 +3,7 @@ module
 public import Lean
 public import Lean.EnvExtension
 public meta import Veir.Meta.Attrs
+public meta import Veir.Meta.SingleEq
 
 open Std
 open Lean Elab Command Meta
@@ -97,7 +98,7 @@ meta def emitDialectName (d : Dialect) : TermElabM Command := do
     alts := alts.push <| ←
       `(Lean.Parser.Term.matchAltExpr |
          | $(mkIdent (.str d.leanName op)) => $(Syntax.mkStrLit (d.mkOpName op)).toByteArray)
-  `(def $(mkIdent (.str d.leanName "name"))
+  `(@[single_eq] def $(mkIdent (.str d.leanName "name"))
       (op : $(mkIdent d.mkDialectCodeSimple)) : ByteArray := match op with $alts:matchAlt* )
 
 /-- Generate `OpCode.fromName : ByteArray → Option OpCode` from a given array of dialects. -/
@@ -118,7 +119,7 @@ meta def emitGlobalName (ds : Array Dialect) : TermElabM Command := do
     alts := alts.push <| ←
       `(Lean.Parser.Term.matchAltExpr |
          | $(mkIdent d.mkDialectCode) op => $(mkIdent (.str d.leanName "name")) op)
-  `(def $(mkIdent `OpCode.name)
+  `(@[single_eq] def $(mkIdent `OpCode.name)
       (op : $(mkIdent `OpCode)) : ByteArray := match op with $alts:matchAlt* )
 
 /--

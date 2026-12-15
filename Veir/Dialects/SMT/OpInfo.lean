@@ -19,7 +19,7 @@ inductive SMT where
 | eq
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def SMT.propertiesOf (op : SMT) : Type :=
 match op with
 | .bv__add | .bv__neg | .eq => Unit
@@ -29,6 +29,7 @@ def SMT.fromAttrDict
     Except String (SMT.propertiesOf op) := by
   cases op <;> exact .ok ()
 
+@[single_eq]
 def SMT.toAttrDict
     (op : SMT) (_props : SMT.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=

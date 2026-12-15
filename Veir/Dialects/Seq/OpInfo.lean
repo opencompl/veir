@@ -21,7 +21,7 @@ inductive Seq where
 | firmem__read_write_port
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Seq.propertiesOf (op : Seq) : Type :=
 match op with
 | .to_clock => Unit
@@ -45,6 +45,7 @@ def Seq.fromAttrDict
   case firmem__read_write_port =>
     exact SeqFirMemPortProperties.fromAttrDict "seq.firmem.read_write_port" attrDict
 
+@[single_eq]
 def Seq.toAttrDict
     (op : Seq) (props : Seq.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -76,6 +77,7 @@ def Seq.toAttrDict
     (Std.HashMap.emptyWithCapacity 1).insert
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
 
+@[single_eq]
 def Seq.propagatesPoison (op : Seq) : Bool :=
   match op with
   | .to_clock | .firreg => true
@@ -85,7 +87,7 @@ def Seq.propagatesPoison (op : Seq) : Bool :=
 def Seq.isTerminator (_op : Seq) : Bool :=
   false
 
-@[get_effects]
+@[single_eq, get_effects]
 def Seq.getEffects
     (op : Seq) (_props : Seq.propertiesOf op) : MemoryEffects :=
   match op with
@@ -197,6 +199,7 @@ private def Seq.verifyFirMemMask {OpInfo : Type} [IsOpCode OpInfo] (opName : Str
 Verify the local invariants of a `seq` operation in any operation-info type
 containing the `seq` dialect.
 -/
+@[single_eq]
 def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Seq] (opType : Seq) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

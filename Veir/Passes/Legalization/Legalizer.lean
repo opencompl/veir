@@ -24,6 +24,7 @@ public section
 namespace LegalizerInfo
 
 /-- Whether `opcode` is an artifact, as in LLVM's `Legalizer.cpp`. -/
+@[single_eq]
 private def isArtifact : GMIR → Bool
   | .g_trunc | .g_zext | .g_anyext | .g_sext | .g_merge_values | .g_unmerge_values => true
   | _ => false
