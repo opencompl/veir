@@ -12,6 +12,7 @@ public import Veir.Interpreter.Interp
 public import Veir.Interpreter.Memory
 public import Veir.Data.Casting
 import Veir.Data.RISCV.Reg.Basic
+public import Veir.Data.RISCV.Reg.Float
 import Veir.Data.Casting
 
 open Veir.Data
@@ -112,6 +113,11 @@ inductive Riscv where
 | packw
 | czeroeqz
 | czeronez
+/- double-precision floating point -/
+| fmvdx
+| fcvtdl
+| fltd
+| fled
 /- memory -/
 | ld
 | lw
@@ -250,6 +256,7 @@ def Riscv.getEffects (op : Riscv) (props : Riscv.propertiesOf op) : MemoryEffect
   | .bclri, _ | .bexti, _ | .binvi, _ | .bseti, _
   | .pack, _ | .packh, _ | .packw, _
   | .czeroeqz, _ | .czeronez, _
+  | .fmvdx, _ | .fcvtdl, _ | .fltd, _ | .fled, _
   | .mv, _ | .not, _ | .neg, _ | .negw, _
   | .sextw, _ | .zextb, _ | .zextw, _
   | .seqz, _ | .snez, _ | .sltz, _ | .sgtz, _
@@ -347,20 +354,29 @@ def OperationPtr.verifyRISCVneg {OpInfo : Type} [IsOpCode OpInfo]
   else
     pure ()
 
-/-- Ensure that every operand and result has type `!riscv.reg`. -/
+/-- Ensure that every operand is a register of class `operandCls` and every result one of class
+`resultCls`. -/
 def OperationPtr.verifyRISCVRegisterTypes {OpInfo : Type} [IsOpCode OpInfo]
-    (op : OperationPtr) (ctx : WfIRContext OpInfo)
-    (opIn : op.InBounds ctx.raw) : Except String PUnit := do
+    (op : OperationPtr) (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw)
+    (operandCls resultCls : RegisterClass := .int) : Except String PUnit := do
   let instrName := String.fromUTF8! (IsOpCode.name (op.getOpType ctx.raw opIn))
+  let hasClass (type : TypeAttr) (cls : RegisterClass) : Bool :=
+    match type.val with
+    | .registerType reg => reg.cls == cls
+    | _ => false
   let opTypes := op.getOperandTypes! ctx.raw
   for i in [0:opTypes.size] do
-    match (opTypes[i]!).val with
-    | .registerType { cls := .int, .. } => pure ()
-    | _ => throw s!"{instrName}: Expected operand {i} to have !riscv.reg type"
+    unless hasClass opTypes[i]! operandCls do
+      throw s!"{instrName}: Expected operand {i} to have {({ cls := operandCls } : RegisterType)} type"
   for i in [0:op.getNumResults ctx.raw opIn] do
-    match ((op.getResult i).getType! ctx.raw).val with
-    | .registerType { cls := .int, .. } => pure ()
-    | _ => throw s!"{instrName}: Expected result {i} to have !riscv.reg type"
+    unless hasClass ((op.getResult i).getType! ctx.raw) resultCls do
+      throw s!"{instrName}: Expected result {i} to have {({ cls := resultCls } : RegisterType)} type"
+
+/-- The register classes of an operation's operands and of its results. -/
+def Riscv.registerClasses : Riscv → RegisterClass × RegisterClass
+  | .fmvdx | .fcvtdl => (.int, .float)
+  | .fltd | .fled => (.float, .int)
+  | _ => (.int, .int)
 
 /--
 Verify the local invariants of a `riscv` operation in any operation-info type
@@ -369,7 +385,8 @@ containing the `riscv` dialect.
 def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv] (opType : Riscv) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
-  op.verifyRISCVRegisterTypes ctx opIn
+  let (operandCls, resultCls) := opType.registerClasses
+  op.verifyRISCVRegisterTypes ctx opIn operandCls resultCls
   match opType with
   | .li => do
     op.verifyPlainOpCounts ctx opIn 0 1
@@ -466,8 +483,12 @@ def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyRISCVuimm6 ctx opIn (op.getProperties! ctx.raw Riscv.bseti).value
     pure ()
   | .pack | .packh | .packw
-  | .czeroeqz | .czeronez => do
+  | .czeroeqz | .czeronez
+  | .fltd | .fled => do
     op.verifyPlainOpCounts ctx opIn 2 1
+    pure ()
+  | .fmvdx | .fcvtdl => do
+    op.verifyPlainOpCounts ctx opIn 1 1
     pure ()
   | .ld => do
     op.verifyRISCVimm12 ctx opIn 1 1 (op.getProperties! ctx.raw Riscv.ld).value
@@ -831,6 +852,18 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
   | .czeronez => do
     let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.czeronez op2 op1)], mem, none)
+  | .fmvdx => do
+    let [.reg op] := operands.toList | none
+    return (#[.reg (RISCV.fmvdx op)], mem, none)
+  | .fcvtdl => do
+    let [.reg op] := operands.toList | none
+    return (#[.reg (RISCV.fcvtdl op)], mem, none)
+  | .fltd => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.fltd op2 op1)], mem, none)
+  | .fled => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.fled op2 op1)], mem, none)
   | .mv => do
     let [.reg op] := operands.toList | none
     return (#[.reg (RISCV.mv op)], mem, none)
