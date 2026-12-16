@@ -11,6 +11,7 @@ import UnitTest.Verifier
 import UnitTest.FP
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
+import UnitTest.DataFlowFramework.DominanceFrontier
 import UnitTest.DataFlowFramework.DeadCodeAnalysis
 import UnitTest.DataFlowFramework.EntryState
 import UnitTest.DataFlowFramework.ModArithRangeAnalysis
@@ -28,6 +29,7 @@ import UnitTest.Puddle
 import UnitTest.CTreePuddle
 import UnitTest.BoundedBitblasting.BoundedBitblasting
 import UnitTest.BoundedBitblasting.Elab
+import UnitTest.BoundedBitblasting.Refinement
 import UnitTest.BoundedBitblasting.CounterExamples
 import UnitTest.DataFlowFramework.SparseConstantPropagation
 import UnitTest.MemoryLayout

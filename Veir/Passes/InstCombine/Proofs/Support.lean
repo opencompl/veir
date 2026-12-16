@@ -336,7 +336,7 @@ macro "rewriteCommutedOperands" : tactic => `(tactic|
 /-- Normalize a rule, keeping any commutative orientations selected by `swaps` bits symbolic. -/
 macro "normalizeInstructionSimplify" : tactic => `(tactic| (
   generalizeSwapBits
-  simpPuddleValid
+  simpPuddleValid (split := *)
   rewriteCommutedOperands
   simp [puddle, OperationResult.isRefinedBy, Veir.CTree.interpretOp',
     Llvm.interpretOpCTree, Llvm.interpretOp', CTree.CanInterpretTo,
@@ -442,7 +442,7 @@ private theorem bitwidth_of_integer (t : IntegerType) :
 
 macro "normalizeConstantRule" : tactic => `(tactic| (
   generalizeSwapBits
-  simpPuddleValid
+  simpPuddleValid (split := *)
   rewriteCommutedOperands
   simp [puddle, RuntimeValue.Conforms.integerType]
   repeat' first

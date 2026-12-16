@@ -59,6 +59,17 @@
       "func.return"(%sum) : (i32) -> ()
   }) : () -> ()
 
+  // Float poison propagates in the same way.
+  "func.func"() <{function_type = (f32) -> f32, sym_name = "llvm_fadd_poison"}> ({
+    ^bb0(%x : f32):
+      // CHECK-LABEL: func.func @llvm_fadd_poison(%{{.*}}: f32) -> f32 {
+      %poison = "llvm.mlir.poison"() : () -> f32
+      %sum = "llvm.fadd"(%x, %poison) : (f32, f32) -> f32
+      // CHECK: %[[POISON:.*]] = "llvm.mlir.poison"() : () -> f32
+      // CHECK-NEXT: "func.return"(%[[POISON]]) : (f32) -> ()
+      "func.return"(%sum) : (f32) -> ()
+  }) : () -> ()
+
   // `arith.select` does not propagate poison: the poisoned arm may be the one
   // that the unknown condition does not select.
   "func.func"() <{function_type = (i1, i32) -> i32, sym_name = "select_poison_arm"}> ({
@@ -77,3 +88,4 @@
 // CHECK-NOT: "arith.cmpi"
 // CHECK-NOT: "arith.addui_extended"
 // CHECK-NOT: "llvm.add"
+// CHECK-NOT: "llvm.fadd"

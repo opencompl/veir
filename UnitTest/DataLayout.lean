@@ -73,3 +73,9 @@ private def namedGrid : Attribute :=
 #guard fieldOffset namedGrid 0 = some 0
 #guard DataLayout.riscv64.query (llvmStruct #[]) =
   some { size := 0, abiAlignment := 1, preferredAlignment := 8 }
+
+-- A scalable vector has no size known at compile time.
+#guard DataLayout.riscv64.query (.vectorType
+    { shape := #[4], elementType := intType 32, scalableDims := #[true] }) = none
+#guard (Attribute.vectorType
+    { shape := #[4], elementType := intType 32, scalableDims := #[true] }).bitwidthOfType = none

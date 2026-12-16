@@ -73,22 +73,22 @@ theorem ite_some_some {α : Type _} (c : Prop) [Decidable c] (x y : α) :
     (if c then some x else some y) = some (if c then x else y) := by
   split <;> rfl
 
-open Lean Elab Tactic in
 /--
 Discharge the structural CTree validity obligations, leaving semantic preservation.
 
-Boolean variables in the context are treated as symbolic pattern choices: structural
-well-formedness is checked for each of their assignments, while the semantic obligation is
-normalized once with the choices left symbolic.
+`simpPuddleValid (split := [x, y])` runs `cases` on the listed variables when
+checking structural well-formedness. Semantic preservation keeps the choices
+symbolic. By default no variables are split. `simpPuddleValid (split := *)` splits
+every `Bool` variable in the context.
 -/
-elab "simpPuddleValid" : tactic => withMainContext do
+syntax "simpPuddleValid" (" (" &"split" " := " "[" ident,* "]" ")")? : tactic
+/-- `simpPuddleValid (split := *)` splits every `Bool` variable in the context. -/
+syntax "simpPuddleValid" " (" &"split" " := " "*" ")" : tactic
+
+open Lean Elab Tactic in
+meta def simpPuddleValidCore (splitChoices : TSyntax `tactic) : TacticM Unit := withMainContext do
   unless (← getMainTarget).isAppOf ``Pattern.Valid do
     throwError "expected a CTree pattern validity goal"
-  let mut splitChoices ← `(tactic| skip)
-  for decl in ← getLCtx do
-    if !decl.isImplementationDetail && !decl.userName.hasMacroScopes &&
-        (← instantiateMVars decl.type).isConstOf ``Bool then
-      splitChoices ← `(tactic| $splitChoices <;> cases $(mkIdent decl.userName):ident)
   evalTactic (← `(tactic| (
     /- The pattern may already be normalized, e.g. by `cbv`. -/
     try unfoldPuddleBuilder
@@ -99,7 +99,9 @@ elab "simpPuddleValid" : tactic => withMainContext do
         false_implies, implies_true]
       simp [get_effects, is_terminator]
     · cbv
-    · $splitChoices <;> open scoped Veir.Puddle.PuddleCbv in cbv
+    · /- When checking for structural validity,
+         split the listed variables and prove each case. -/
+      $splitChoices <;> open scoped Veir.Puddle.PuddleCbv in cbv
     /- Normalize semantic plumbing while keeping operation denotations opaque. -/
     simp only [↓SemanticAssignment.getValue_ite, ↓SemanticAssignment.getValueType_ite,
       ite_some_some, ite_self,
@@ -138,8 +140,30 @@ elab "simpPuddleValid" : tactic => withMainContext do
       not_false_eq_true, not_true_eq_false, ne_eq, Handle.mk.injEq, reduceCtorEq,
       ↓reduceIte, ↓reduceDIte, forall_const,
       and_true, and_imp, not_imp, Classical.not_forall, not_exists, not_and, exists_and_left,
-      forall_exists_index, forall_apply_eq_imp_iff]
+      forall_exists_index, forall_apply_eq_imp_iff,
+      /- Look up both branches of a conditional handle and keep the choice inside `some`. -/
+      ↓apply_ite (SemanticAssignment.getValue _), ↓apply_ite (SemanticAssignment.getValueType _),
+      ↓apply_ite (SemanticAssignment.getType _), ↓apply_ite (SemanticAssignment.getProperty _),
+      ← apply_ite some, ite_self]
     checkPuddleSimpTactic)))
+
+open Lean Elab Tactic in
+elab_rules : tactic
+| `(tactic| simpPuddleValid $[(split := [$choices:ident,*])]?) => do
+  /- Create the tactic to split the listed variables. -/
+  let mut splitChoices ← `(tactic| skip)
+  if let some choices := choices then
+    for choice in choices.getElems do
+      splitChoices ← `(tactic| $splitChoices <;> cases $choice:ident)
+  simpPuddleValidCore splitChoices
+| `(tactic| simpPuddleValid (split := *)) => withMainContext do
+  /- Split every user-visible `Bool` variable in the context. -/
+  let mut splitChoices ← `(tactic| skip)
+  for decl in ← getLCtx do
+    if !decl.isImplementationDetail && !decl.userName.hasMacroScopes &&
+        (← instantiateMVars decl.type).isConstOf ``Bool then
+      splitChoices ← `(tactic| $splitChoices <;> cases $(mkIdent decl.userName):ident)
+  simpPuddleValidCore splitChoices
 
 end
 

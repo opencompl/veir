@@ -2,7 +2,8 @@
 
 // A constant-length memcpy/memset that takes at most 8 accesses, each no wider
 // than the known alignment, is expanded into loads and stores. Anything else
-// becomes a call to the C library function.
+// becomes a call to the C library function. A memmove follows the same rules, but
+// does all its loads before any store, so overlapping source and destination are safe.
 
 "builtin.module"() ({
   // 7 bytes, align 4 (the smaller of the two arguments): word, half, byte.
@@ -143,4 +144,60 @@
   // CHECK-LABEL: "cpy0"
   // CHECK-NOT: riscv
   // CHECK: "llvm.return"
+  // memmove, 7 bytes, align 4: all loads, then all stores.
+  "llvm.func"() <{function_type = !llvm.func<void (!llvm.ptr, !llvm.ptr)>, linkage = #llvm.linkage<external>, sym_name = "mv7_a4"}> ({
+  ^bb0(%d: !llvm.ptr, %s: !llvm.ptr):
+    %n = "gmir.g_constant"() <{value = 7 : i64}> : () -> i64
+    "llvm.intr.memmove"(%d, %s, %n) <{arg_attrs = [{llvm.align = 4 : i64}, {llvm.align = 8 : i64}, {}], isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i64) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  // CHECK-LABEL: "mv7_a4"
+  // CHECK:      %[[W:.*]] = "riscv.lw"(%[[S:.*]]) <{"value" = 0 : i64}>
+  // CHECK-NEXT: %[[H:.*]] = "riscv.lh"(%[[S]]) <{"value" = 4 : i64}>
+  // CHECK-NEXT: %[[B:.*]] = "riscv.lb"(%[[S]]) <{"value" = 6 : i64}>
+  // CHECK-NEXT: "riscv.sw"(%[[W]], %[[D:.*]]) <{"value" = 0 : i64}>
+  // CHECK-NEXT: "riscv.sh"(%[[H]], %[[D]]) <{"value" = 4 : i64}>
+  // CHECK-NEXT: "riscv.sb"(%[[B]], %[[D]]) <{"value" = 6 : i64}>
+  // CHECK-NEXT: "llvm.return"
+
+  // memmove, 64 bytes, align 8, volatile: eight doublewords, loads first, still volatile.
+  "llvm.func"() <{function_type = !llvm.func<void (!llvm.ptr, !llvm.ptr)>, linkage = #llvm.linkage<external>, sym_name = "mv64_a8_volatile"}> ({
+  ^bb0(%d: !llvm.ptr, %s: !llvm.ptr):
+    %n = "gmir.g_constant"() <{value = 64 : i64}> : () -> i64
+    "llvm.intr.memmove"(%d, %s, %n) <{arg_attrs = [{llvm.align = 8 : i64}, {llvm.align = 8 : i64}, {}], isVolatile = true}> : (!llvm.ptr, !llvm.ptr, i64) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  // CHECK-LABEL: "mv64_a8_volatile"
+  // CHECK-NOT:  riscv_cf.call
+  // CHECK-COUNT-8: "riscv.ld"(%{{.*}}) <{"value" = {{[0-9]+}} : i64, volatile_}>
+  // CHECK-NOT:  "riscv.ld"
+  // CHECK-COUNT-8: "riscv.sd"(%{{.*}}, %{{.*}}) <{"value" = {{[0-9]+}} : i64, volatile_}>
+  // CHECK-NEXT: "llvm.return"
+
+  // memmove, 9 bytes, unknown alignment: more than 8 byte accesses, so a call.
+  "llvm.func"() <{function_type = !llvm.func<void (!llvm.ptr, !llvm.ptr)>, linkage = #llvm.linkage<external>, sym_name = "mv9"}> ({
+  ^bb0(%d: !llvm.ptr, %s: !llvm.ptr):
+    %n = "gmir.g_constant"() <{value = 9 : i64}> : () -> i64
+    "llvm.intr.memmove"(%d, %s, %n) <{isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i64) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  // CHECK-LABEL: "mv9"
+  // CHECK-NOT:  "riscv.lb"
+  // CHECK:      %[[N:.*]] = "riscv.li"() <{"value" = 9 : i64}>
+  // CHECK-NEXT: %[[NI:.*]] = "builtin.unrealized_conversion_cast"(%[[N]]) : (!riscv.reg) -> i64
+  // CHECK:      %[[NR:.*]] = "builtin.unrealized_conversion_cast"(%[[NI]]) : (i64) -> !riscv.reg
+  // CHECK-NEXT: "riscv_cf.call"(%{{.*}}, %{{.*}}, %[[NR]]) <{"callee" = @memmove}> : (!riscv.reg, !riscv.reg, !riscv.reg) -> ()
+  // CHECK-NEXT: "llvm.return"
+
+  // memmove with a non-constant length.
+  "llvm.func"() <{function_type = !llvm.func<void (!llvm.ptr, !llvm.ptr, i64)>, linkage = #llvm.linkage<external>, sym_name = "mvn"}> ({
+  ^bb0(%d: !llvm.ptr, %s: !llvm.ptr, %n: i64):
+    "llvm.intr.memmove"(%d, %s, %n) <{isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i64) -> ()
+    "llvm.return"() : () -> ()
+  }) : () -> ()
+  // CHECK-LABEL: "mvn"
+  // CHECK:      %[[D:.*]] = "builtin.unrealized_conversion_cast"(%{{.*}}) : (!llvm.ptr) -> !riscv.reg
+  // CHECK-NEXT: %[[S:.*]] = "builtin.unrealized_conversion_cast"(%{{.*}}) : (!llvm.ptr) -> !riscv.reg
+  // CHECK-NEXT: %[[N:.*]] = "builtin.unrealized_conversion_cast"(%{{.*}}) : (i64) -> !riscv.reg
+  // CHECK-NEXT: "riscv_cf.call"(%[[D]], %[[S]], %[[N]]) <{"callee" = @memmove}>
 }) : () -> ()

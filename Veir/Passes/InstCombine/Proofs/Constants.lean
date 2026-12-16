@@ -26,7 +26,7 @@ set_option maxRecDepth 4096
 theorem mul_neg_one_valid (swaps : Nat) : Puddle.CTree.Pattern.Valid (mul_neg_one_pattern swaps) := by
   simp only [mul_neg_one_pattern, orient_eq]
   generalizeSwapBits
-  simpPuddleValid
+  simpPuddleValid (split := *)
   rewriteCommutedOperands
   simp [puddle, RuntimeValue.Conforms.integerType]
   repeat' first

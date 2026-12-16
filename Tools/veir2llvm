@@ -265,6 +265,10 @@ def convert_type(typ: str) -> str:
     m = re.fullmatch(r"vector<\s*(\d+)\s*x\s*(.+)>", typ, re.S)
     if m:
         return f"<{m.group(1)} x {convert_type(m.group(2))}>"
+    # A bracketed dimension is scalable: `vector<[4]xi32>` is `<vscale x 4 x i32>`.
+    m = re.fullmatch(r"vector<\s*\[\s*(\d+)\s*\]\s*x\s*(.+)>", typ, re.S)
+    if m:
+        return f"<vscale x {m.group(1)} x {convert_type(m.group(2))}>"
     # A struct with a body becomes a literal struct type, which has the same
     # layout whether or not MLIR named it. An opaque or unresolved struct has
     # no body and stays unsupported.
