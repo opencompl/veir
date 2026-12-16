@@ -1,6 +1,7 @@
 module
 
 import all Veir.Passes.LLVMToGMIR
+import all Veir.IR.Attribute
 import Veir.Passes.LLVMToGMIR.Simp
 import all Veir.Passes.GlobalISel.MachineIRBuilder
 import all Veir.GlobalOpInfo
@@ -53,6 +54,19 @@ attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.
   Builtin.getEffects CTree.Sim.bind_map_byteToIntCTree_iff CTree.Sim.pure_map_byteToIntCTree_iff
   TypeAttr.intOfByte?_of isIntToByteRoundTrip_iff
 
+/-- A type that `isIntegerOrPointer` accepts is an integer or a pointer type. -/
+theorem forall_isIntegerOrPointer_iff (P : TypeAttr → Prop) :
+    (∀ t, isIntegerOrPointer t = true → P t) ↔
+      (∀ i : IntegerType, P (.of IntegerType i)) ∧
+        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) := by
+  constructor
+  · intro h
+    exact ⟨fun i => h _ rfl, fun p => h _ rfl⟩
+  · rintro ⟨hi, hp⟩ ⟨t, ht⟩ h
+    cases t <;> simp [isIntegerOrPointer] at h
+    · exact hi _
+    · exact hp _
+
 /- The patterns of the pass, tagged here so that the pass itself is unchanged. -/
 attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
   lowerBinop lowerUnop lowerThreeWayCmp lowerFunnelShift lowerSelect lowerIntegerCast
@@ -61,7 +75,7 @@ attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconci
   lowerByteTrunc
 
 attribute [local llvm_to_gmir]
-  Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
+  Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff forall_isIntegerOrPointer_iff
   Data.LLVM.Int.isRefinedBy_refl Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
   RuntimeValue.int_isRefinedBy_int
   selectNonzero_one
@@ -92,7 +106,7 @@ macro "simpToGMIRValid" : tactic => `(tactic| (
   simp only [llvm_to_gmir_pattern]
   simpPuddleValid
   simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of, -Attribute.llvmPointerType_eq_of,
-    -Attribute.byteType_eq_of, -Attribute.registerType_eq_of]))
+    -Attribute.byteType_eq_of, -Attribute.registerType_eq_of, -Attribute.floatType_eq_of]))
 
 macro "proveToGMIRValid" : tactic => `(tactic| (
   simpToGMIRValid

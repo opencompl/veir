@@ -209,17 +209,19 @@ def LLT.ofType? (type : TypeAttr) : Option LLT :=
   | .floatType type => some (.float type.format)
   | _ => none
 
-/-- A type with an `LLT` is an integer or a pointer type. -/
+/-- A type with an `LLT` is an integer, a pointer or a float type. -/
 theorem LLT.forall_isSome_ofType?_iff (P : TypeAttr → Prop) :
     (∀ t, (LLT.ofType? t).isSome = true → P t) ↔
       (∀ i : IntegerType, P (.of IntegerType i)) ∧
-        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) := by
+        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) ∧
+          (∀ f : FloatType, P (.of FloatType f)) := by
   constructor
   · intro h
-    exact ⟨fun i => h _ rfl, fun p => h _ rfl⟩
-  · rintro ⟨hi, hp⟩ ⟨t, ht⟩ h
+    exact ⟨fun i => h _ rfl, fun p => h _ rfl, fun f => h _ rfl⟩
+  · rintro ⟨hi, hp, hf⟩ ⟨t, ht⟩ h
     cases t <;> simp [LLT.ofType?] at h
     · exact hi _
+    · exact hf _
     · exact hp _
 
 /--
