@@ -1,5 +1,4 @@
 // REQUIRES: rv64-exec, llc
-// XFAIL: *
 // RUN: ./Tools/vcc -O --parallel %S/*.c -o %t.exe
 // RUN: %rv64-run %t.exe | diff %S/expected.txt -
 // RUN: ./Tools/vcc -O --llvm-O2 --parallel %S/*.c -o %t.llvm-O2.exe
@@ -23,16 +22,6 @@
 // ones, that decryption and verification undo encryption and signing, and
 // that tampered messages are rejected. expected.txt is its output when
 // compiled natively by clang.
-//
-// XFAIL until VeIR handles:
-// - A struct passed by value that the ABI passes in two registers.
-//   crypto_argon2 takes a 16-byte crypto_argon2_config by value, which clang
-//   passes as [2 x i64]. Both the calls here and the definition in
-//   monocypher.c fail, under -O and --llvm-O2.
-// - Scalar llvm.mlir.undef, which has no lowering to gMIR yet: under -O, this
-//   driver builds each config with an `and` of undef. This fails only under -O.
-// - Misaligned i64 loads: under -O, the configs[i] structs are loaded as i64
-//   with align 4. This fails only under -O.
 
 #include <stdint.h>
 #include <stdio.h>
