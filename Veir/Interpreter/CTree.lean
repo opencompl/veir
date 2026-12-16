@@ -195,6 +195,7 @@ theorem Sim.monadLift_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [Erro
   rfl
 
 /-- Lifting a successful outcome returns its value. -/
+@[simp]
 theorem Sim.monadLift_ok {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
     (value : α) :
     (monadLift (Interp.ok value) : CTree E C α) = pure value := by
