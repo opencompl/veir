@@ -56,7 +56,7 @@ attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.
 attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconcilePairingCast
   lowerBinop lowerUnop lowerThreeWayCmp lowerFunnelShift lowerSelect lowerIntegerCast
   lowerLoad_pattern lowerIntegerConstant lowerZero lowerPoison lowerUndef lowerAddressof
-  lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison
+  lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison lowerByteIntBitcast
 
 attribute [local llvm_to_gmir]
   Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
@@ -282,22 +282,40 @@ gMIR has no bytes: a byte operation is translated on the integer of the byte's b
 `builtin.unrealized_conversion_cast`s. The cast to the integer chooses the poison bits of the byte
 (`Data.LLVM.Byte.freezeWith`), and is poison only if every bit is.
 
-Two byte translations are not proven:
-- `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`) is not a refinement as the pass
-  states it: it keeps `nsw` and `nuw` on the `g_trunc`, which LLVM ignores on bytes, so the
-  `g_trunc` is poison where the byte `trunc` is not.
-  `Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` is the fact that proves it once
-  the pass drops the flags.
-- `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) excludes width 0, where
-  the cast of the byte to an integer is poison and the `bitcast` is not, so it is a refinement:
-  `Data.LLVM.Byte.toInt_isRefinedBy_freezeWith` is the fact that proves it.
-  TODO: prove it. -/
+One byte translation is not proven: `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`)
+is not a refinement as the pass states it. It keeps `nsw` and `nuw` on the `g_trunc`, which LLVM
+ignores on bytes, so the `g_trunc` is poison where the byte `trunc` is not.
+`Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` is the fact that proves it once the
+pass drops the flags.
+
+`llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) excludes width 0, where the
+cast of the byte to an integer is poison and the `bitcast` is not. -/
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
   simpToGMIRValid
   intros
   simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
     ControlFlowAction.optionIsRefinedBy]
+
+theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
+  simpToGMIRValid
+  rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ hcast memory
+  simp only [isByteIntBitcast] at hcast
+  split at hcast
+  · -- byte to integer: the cast chooses the poison bits of the byte
+    cases value <;> simp [RuntimeValue.Conforms] at hconf
+    subst hconf
+    simp at hcast
+    simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+      -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+    exact Data.LLVM.Byte.toInt_isRefinedBy_freezeWith (by omega) _
+  · -- integer to byte: `Data.LLVM.Byte.fromInt` on both sides
+    cases value <;> simp [RuntimeValue.Conforms] at hconf
+    subst hconf
+    simp at hcast
+    simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+      -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+  · simp at hcast
 
 theorem round_trip_valid :
     Puddle.CTree.Pattern.Valid (reconcilePairingCast isIntToByteRoundTrip) := by
