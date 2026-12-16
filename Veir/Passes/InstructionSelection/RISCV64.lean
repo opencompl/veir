@@ -187,25 +187,11 @@ def bitcast_pattern : Pattern OpCode :=
 /-- llvm.bitcast -> builtin_unrealized_conversion_cast (see `bitcast_pattern`). -/
 def bitcast : Puddle.CompiledPattern OpCode := bitcast_pattern.compile
 
-/--
-  Lower LLVM lifetime instructions to nothing. This is a refinement that we can
-  revisit later if we want to perform certain stack slot optimizations.
--/
-def lowerLifetime (llvmOp : Llvm) : Pattern OpCode :=
-  Pattern.Builder
-    (do
-      let ptrType ← MatchProg.type (Attr := TypeAttr)
-      let ptr ← MatchProg.value ptrType
-      let _ ← MatchProg.root (.llvm llvmOp) #[ptr] #[]
-      return ())
-    pure
-    (fun () => ⟨#[]⟩)
-
 /-- Erase `llvm.intr.lifetime.start`. -/
-def lifetimeStart : Puddle.CompiledPattern OpCode := (lowerLifetime .intr__lifetime__start).compile
+def lifetimeStart : Puddle.CompiledPattern OpCode := (lowerNoOpIntrinsic .intr__lifetime__start).compile
 
 /-- Erase `llvm.intr.lifetime.end`. -/
-def lifetimeEnd : Puddle.CompiledPattern OpCode := (lowerLifetime .intr__lifetime__end).compile
+def lifetimeEnd : Puddle.CompiledPattern OpCode := (lowerNoOpIntrinsic .intr__lifetime__end).compile
 
 /-- Resolve a global in the nearest enclosing module, without entering nested modules. -/
 private partial def lookupGlobal? (ctx : IRContext OpCode) (op : OperationPtr)

@@ -60,6 +60,18 @@ def createRISCVUnitLocal (ctx : WfIRContext OpCode)
 section
 open Puddle
 
+/-- Erase a single-operand LLVM intrinsic that needs no code on RISC-V,
+    such as a lifetime marker or `va_end`. -/
+def lowerNoOpIntrinsic (llvmOp : Llvm) : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let ptr ← MatchProg.value ptrType
+      let _ ← MatchProg.root (.llvm llvmOp) #[ptr] #[]
+      return ())
+    pure
+    (fun () => ⟨#[]⟩)
+
 /--
   RISC-V lowerings with Puddle for unary operations.
   `guard` adds conditions on the matched operand and result types and on the properties of the

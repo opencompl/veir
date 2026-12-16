@@ -476,17 +476,7 @@ private def lowerVaCopy_pattern : Puddle.Pattern OpCode :=
 private def lowerVaCopy := lowerVaCopy_pattern.compile
 
 /-- Erase `llvm.intr.vaend`. -/
-private def lowerVaEnd_pattern : Puddle.Pattern OpCode :=
-  Puddle.Pattern.Builder
-    (do
-      let ptrType ← Puddle.MatchProg.type (Attr := TypeAttr)
-      let list ← Puddle.MatchProg.value ptrType
-      let _ ← Puddle.MatchProg.root (.llvm .intr__vaend) #[list] #[]
-      return ())
-    pure
-    (fun () => ⟨#[]⟩)
-
-private def lowerVaEnd := lowerVaEnd_pattern.compile
+private def lowerVaEnd := (lowerNoOpIntrinsic .intr__vaend).compile
 
 /-- `llvm.mlir.constant` (integer) -> `gmir.g_constant`. -/
 def lowerIntegerConstant : Puddle.Pattern OpCode :=
