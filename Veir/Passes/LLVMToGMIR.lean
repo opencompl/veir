@@ -207,6 +207,10 @@ def g_fshl := (lowerFunnelShift .intr__fshl .g_fshl).compile
 
 def g_fshr := (lowerFunnelShift .intr__fshr .g_fshr).compile
 
+/-- Whether `type` is an integer or a pointer type. -/
+private def isIntegerOrPointer (type : TypeAttr) : Bool :=
+  type.val matches .integerType _ | .llvmPointerType _
+
 /--
   `llvm.select` -> `g_select`, as in LLVM's `IRTranslator::translateSelect`. The `i1` condition
   selects as `g_select` does, see `Data.GMIR.selectNonzero_one`. The values are integers or
@@ -216,7 +220,7 @@ def lowerSelect : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let condType ← Puddle.MatchProg.type (Attr := IntegerType) (·.bitwidth = 1)
-      let type ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
+      let type ← Puddle.MatchProg.type (Attr := TypeAttr) isIntegerOrPointer
       let cond ← Puddle.MatchProg.value condType
       let tval ← Puddle.MatchProg.value type
       let fval ← Puddle.MatchProg.value type
@@ -510,7 +514,7 @@ def lowerZero : Puddle.Pattern OpCode :=
         match LLT.ofType? t with
         | some (.scalar width) => width ≤ 64
         | some (.pointer _) => true
-        | none => false
+        | some (.float _) | none => false
       let _ ← Puddle.MatchProg.root (.llvm .mlir__zero) #[] #[resultType]
       return resultType)
     (fun resultType => createConstant resultType 0)
@@ -525,7 +529,7 @@ def g_zero := lowerZero.compile
 def lowerPoison : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
-      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) fun t => (LLT.ofType? t).isSome
+      let resultType ← Puddle.MatchProg.type (Attr := TypeAttr) isIntegerOrPointer
       let _ ← Puddle.MatchProg.root (.llvm .mlir__poison) #[] #[resultType]
       return resultType)
     (fun resultType => Puddle.CreateProg.operation (.gmir .g_poison) #[] #[resultType])

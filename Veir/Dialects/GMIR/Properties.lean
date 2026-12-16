@@ -74,6 +74,23 @@ def GMIRConstantProperties.slog2? (props : GMIRConstantProperties) : Option (Nat
   (exactLog2? value.natAbs).map (·, decide (value < 0))
 
 /--
+Properties of `gmir.g_fconstant`.
+-/
+structure GMIRFConstantProperties where
+  value : FloatAttr
+deriving Inhabited, Repr, Hashable, DecidableEq
+
+def GMIRFConstantProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
+    Except String GMIRFConstantProperties := do
+  if attrDict.size > 1 then
+    throw s!"gmir.g_fconstant: expected only 'value' property, but got {attrDict.size} properties"
+  let some attr := attrDict["value".toUTF8]?
+    | throw "gmir.g_fconstant: missing 'value' property"
+  let .floatAttr floatAttr := attr
+    | throw s!"gmir.g_fconstant: expected 'value' to be a float attribute, but got {attr}"
+  return { value := floatAttr }
+
+/--
 Properties of `gmir.g_sext_inreg`. `sz` is the number of low bits that are kept.
 -/
 structure SextInRegProperties where
