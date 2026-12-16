@@ -31,12 +31,17 @@ theorem FoldDecision.hasTypes_singleton :
     HasTypes #[decision] operands #[type] ↔ HasType operands decision type := by
   simp [HasTypes]
 
-/-- Typing two replacements reduces to their individual typing obligations. -/
+@[simp, grind .]
+theorem FoldDecision.hasTypes_nil : FoldDecision.HasTypes #[] operandTypes #[] := by
+  simp [HasTypes]
+
 @[simp, grind =]
-theorem FoldDecision.hasTypes_pair :
-    HasTypes #[a, b] operands #[ta, tb] ↔
-      HasType operands a ta ∧ HasType operands b tb := by
-  simp [HasTypes, Nat.forall_lt_succ_left']
+theorem FoldDecision.hasTypes_cons {decisions : List FoldDecision} operandTypes {resultTypes : List TypeAttr}
+    (h : decisions.length = resultTypes.length) :
+    HasTypes (decision :: decisions).toArray operandTypes (resultType :: resultTypes).toArray ↔
+      HasType operandTypes decision resultType ∧
+      HasTypes decisions.toArray operandTypes resultTypes.toArray := by
+  simp [HasTypes, Nat.forall_lt_succ_left', h]
 
 /-- Interpret a decision without creating any IR. Invalid operand indices fail. -/
 @[expose]
