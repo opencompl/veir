@@ -225,7 +225,7 @@ theorem fshr_funnelShiftAmount {w : Nat} (a b c : Data.LLVM.Int w) :
     all_goals grind
   · grind [show w = 0 by omega]
 
-@[simp, grind ., grind =]
+@[simp, grind =]
 theorem resizeCount_eq {w : Nat} (c : Data.LLVM.Int w) :
     resizeCount w c = c := by
   simp only [resizeCount, BitVec.ofNat_toNat, BitVec.setWidth_eq]
