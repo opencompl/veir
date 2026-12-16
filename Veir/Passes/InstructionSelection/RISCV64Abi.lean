@@ -4,6 +4,7 @@ public import Veir.Pass
 import Veir.Interfaces.CallInterfaces
 import Veir.Passes.FunctionBoundaryCoercion.Coercion
 import Veir.Passes.InstructionSelection.Common
+import Veir.Passes.RegisterAllocation.RegisterInfo
 import Veir.Passes.Matching
 import Veir.PatternRewriter.Basic
 
@@ -26,7 +27,30 @@ namespace Veir
   3. Every `llvm.call` whose arguments and results are passed in a single
      integer register becomes a `riscv_cf.call`, with its operands copied to registers in
      front of it and its results copied out of registers after it.
+  4. Variadic functions save the remaining argument registers to `riscv_stack.vararg_area`
+     at entry.
 -/
+
+/-- The fixed stack objects that hold the variadic arguments of a function. -/
+public structure RISCV64VarArgsArea where
+  /-- The index of the first argument register that holds no fixed argument. -/
+  firstReg : Nat
+  /-- The `(offset, size)` of each fixed object, from the incoming `sp`. -/
+  objects : Array (Int × Nat)
+  /-- The size of the varargs save area, padding included. -/
+  saveSize : Nat
+
+/-- The varargs area of a variadic function with `nargs` fixed register-sized arguments. -/
+public def RISCV64VarArgsArea.of (nargs : Nat) : RISCV64VarArgsArea :=
+  let maxRegArgs := (RegisterInfo.argRegisters .int).size
+  let firstReg := min nargs maxRegArgs
+  if firstReg == maxRegArgs then
+    { firstReg, objects := #[((8 * (nargs - maxRegArgs) : Nat), 8)], saveSize := 0 }
+  else
+    let size := 8 * (maxRegArgs - firstReg)
+    let padding := if firstReg % 2 == 1 then #[(-(size : Int) - 8, 8)] else #[]
+    { firstReg, objects := #[(-(size : Int), size)] ++ padding,
+      saveSize := size + 8 * padding.size }
 
 /-- ABI requirements and call semantics that we do not lower yet. -/
 private def isUnsupportedAbiAttr (entry : ByteArray × Attribute) : Bool :=
@@ -267,14 +291,41 @@ def lowerOp : LocalRewritePattern OpCode := fun ctx op =>
 
 /-! # Pass implementation -/
 
+/-- Save incoming variadic registers at entry, before calls can clobber them.
+    `vararg_area` keeps their stack address symbolic until frame layout. -/
+private def saveVarArgRegisters (ctx : WfIRContext OpCode) (op : OperationPtr) :
+    Option (WfIRContext OpCode) := do
+  let some funcOp := FunctionOp.of? op ctx.raw | return ctx
+  if !funcOp.getFunctionType.isVarArg then return ctx
+  let some entry := funcOp.getEntryBlock? | return ctx
+  let regs := RegisterInfo.argRegisters .int
+  let va := RISCV64VarArgsArea.of funcOp.getNumArguments
+  if va.firstReg == regs.size then return ctx
+  let ip := InsertPoint.atStart! entry ctx.raw
+  let (ctx, area) ← WfRewriter.createOp! ctx Riscv_Stack.vararg_area
+    #[RegisterType.mk] #[] #[] #[] () ip
+  let mut ctx := ctx
+  for i in va.firstReg...regs.size do
+    let (ctx', reg) ← WfRewriter.createOp! ctx Rv64.get_register
+      #[RegisterType.mk .int (some regs[i]!)] #[] #[] #[] () ip
+    let (ctx', _) ← WfRewriter.createOp! ctx' Riscv.sd #[]
+      #[reg.getResult 0, area.getResult 0] #[] #[]
+      ({ value := .ofNat 64 (8 * (i - va.firstReg)), volatile_ := false } : RISCVMemProperties) ip
+    ctx := ctx'
+  return ctx
+
 def CallLoweringRISCV64.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
     (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
   let ctx ← coerceFunctionBoundaries .riscvReg ctx fun ctx op =>
     op.getOpType! ctx == .llvm .func && supportsFunctionAbi ctx op
   -- The rewrite driver inserts the new operations, replaces results, and removes dead casts.
-  match RewritePattern.applyToFunctions (.fromLocalRewrite lowerOp) ctx op with
-  | none => throw "Error while applying call-lowering-riscv64"
-  | some ctx => pure ctx
+  let some ctx := RewritePattern.applyToFunctions (.fromLocalRewrite lowerOp) ctx op
+    | throw "Error while applying call-lowering-riscv64"
+  let funcs := ctx.raw.operations.keys.filter fun f =>
+    f.getOpType! ctx.raw == .llvm .func && supportsFunctionAbi ctx.raw f
+  let some ctx := funcs.foldlM saveVarArgRegisters ctx
+    | throw "Error while saving variadic argument registers"
+  return ctx
 
 public def CallLoweringRISCV64 : Pass OpCode :=
   { name := "call-lowering-riscv64"

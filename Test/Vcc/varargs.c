@@ -25,6 +25,8 @@ __attribute__((noinline)) long sum(int n, ...) {
 // after the original has been used up.
 __attribute__((noinline)) long weighted(int n, long w, ...) {
   va_list ap, aq;
+  // Incoming variadic registers must be saved before this call.
+  puts("weighted entry");
   va_start(ap, w);
   va_copy(aq, ap);
   long s = 0;
@@ -68,8 +70,10 @@ int main(void) {
   // Seven in registers, three on the stack.
   // CHECK: sum10 55
   printf("sum10 %ld\n", sum(10, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L));
+  // CHECK: weighted entry
   // CHECK: weighted 1010
   printf("weighted %ld\n", weighted(4, 100L, 1, 2, 3, 4, 5));
+  // CHECK: weighted entry
   // CHECK: weighted-neg -72
   printf("weighted-neg %ld\n", weighted(8, 1L, -1, -2, -3, -4, -5, -6, -7, -8));
   // CHECK: tail 28123

@@ -1,11 +1,6 @@
 // RUN: veir-opt %s -p=riscv > %t
 // RUN: veir2mir %t | filecheck %s
 
-// A variadic function stores the argument registers that hold no fixed
-// argument to a varargs save area just below the incoming `sp`, where they
-// precede the variadic stack arguments, and `va_start` stores its address.
-// This is the layout of LLVM's `RISCVCallLowering::saveVarArgRegisters`.
-
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "none", function_type = !llvm.func<i64 (...)>}> ({
   ^bb0():
@@ -67,8 +62,11 @@
 // CHECK-NEXT:   varArgsFrameIndex: -1
 // CHECK-NEXT:   varArgsSaveSize: 64
 // CHECK:        liveins: $x10, $x11, $x12, $x13, $x14, $x15, $x16, $x17
-// CHECK-NEXT:   SD $x10, %fixed-stack.0, 0 :: (store (s64) into %fixed-stack.0)
-// CHECK:        SD $x17, %fixed-stack.0, 56 :: (store (s64) into %fixed-stack.0 + 56)
+// CHECK-NEXT:   [[SAVE:%[a-z0-9_]+]]:gpr = ADDI %fixed-stack.0, 0
+// CHECK-NEXT:   [[A0:%[a-z0-9_]+]]:gpr = COPY $x10
+// CHECK-NEXT:   SD [[A0]], [[SAVE]], 0
+// CHECK:        [[A7:%[a-z0-9_]+]]:gpr = COPY $x17
+// CHECK-NEXT:   SD [[A7]], [[SAVE]], 56
 // CHECK-NEXT:   [[AREA:%[a-z0-9_]+]]:gpr = ADDI %fixed-stack.0, 0
 // CHECK-NEXT:   SD [[AREA]], %stack.0, 0
 
@@ -78,9 +76,12 @@
 // CHECK-NEXT: stack:
 // CHECK:        varArgsSaveSize: 48
 // CHECK:        liveins: $x10, $x11, $x12, $x13, $x14, $x15, $x16, $x17
-// CHECK-NEXT:   SD $x12, %fixed-stack.0, 0 :: (store (s64) into %fixed-stack.0)
-// CHECK:        SD $x17, %fixed-stack.0, 40 :: (store (s64) into %fixed-stack.0 + 40)
 // CHECK-NEXT:   COPY $x10
+// CHECK:        [[SAVE:%[a-z0-9_]+]]:gpr = ADDI %fixed-stack.0, 0
+// CHECK-NEXT:   [[A2:%[a-z0-9_]+]]:gpr = COPY $x12
+// CHECK-NEXT:   SD [[A2]], [[SAVE]], 0
+// CHECK:        [[A7:%[a-z0-9_]+]]:gpr = COPY $x17
+// CHECK-NEXT:   SD [[A7]], [[SAVE]], 40
 
 // An odd number of saved registers gets a padding object, so that the save
 // area stays 16-byte aligned.
@@ -89,9 +90,12 @@
 // CHECK-NEXT:   - { id: 0, offset: -40, size: 40, alignment: 8, isImmutable: true }
 // CHECK-NEXT:   - { id: 1, offset: -48, size: 8, alignment: 16, isImmutable: true }
 // CHECK:        varArgsSaveSize: 48
-// CHECK:        SD $x13, %fixed-stack.0, 0 :: (store (s64) into %fixed-stack.0)
-// CHECK:        SD $x17, %fixed-stack.0, 32 :: (store (s64) into %fixed-stack.0 + 32)
-// CHECK-NEXT:   COPY $x10
+// CHECK:        COPY $x10
+// CHECK:        [[SAVE:%[a-z0-9_]+]]:gpr = ADDI %fixed-stack.0, 0
+// CHECK-NEXT:   [[A3:%[a-z0-9_]+]]:gpr = COPY $x13
+// CHECK-NEXT:   SD [[A3]], [[SAVE]], 0
+// CHECK:        [[A7:%[a-z0-9_]+]]:gpr = COPY $x17
+// CHECK-NEXT:   SD [[A7]], [[SAVE]], 32
 
 // With every argument register used, nothing is saved: the first variadic
 // argument is the first stack argument.

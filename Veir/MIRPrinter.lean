@@ -2,6 +2,7 @@ module
 
 public import Veir.GlobalOpInfo
 public import Veir.Interfaces.FunctionInterfaces
+public import Veir.Passes.InstructionSelection.RISCV64Abi
 import Veir.IR.DenseElementsAttr
 import Veir.IR.SymbolRef
 import Std.Data.TreeMap.Raw.Basic
@@ -237,35 +238,6 @@ def maxRegArgs : Nat := 8
 def fixedStackAlign (offset : Int) : Nat :=
   if offset % 16 == 0 then 16 else 8
 
-/--
-  The fixed stack objects that hold the variadic arguments of a function, as LLVM's
-  `RISCVCallLowering::saveVarArgRegisters` creates them. If some of a0-a7 hold no fixed
-  argument, the function stores them to a varargs save area just below the incoming `sp`, so
-  that they precede the variadic stack arguments; with an odd number of them, a padding
-  object keeps the area 16-byte aligned. Otherwise, the first variadic argument is the first
-  slot past the fixed stack arguments. Fixed object `%fixed-stack.0`, at the first variadic
-  argument, is listed first, so that the MIR parser gives it frame index -1, the
-  `varArgsFrameIndex`.
--/
-structure VarArgsArea where
-  /-- The index of the first argument register that holds no fixed argument. -/
-  firstReg : Nat
-  /-- The `(offset, size)` of each fixed object, from the incoming `sp`. -/
-  objects : Array (Int × Nat)
-  /-- The size of the varargs save area, padding included. -/
-  saveSize : Nat
-
-/-- The varargs area of a variadic function with `nargs` fixed register-sized arguments. -/
-def VarArgsArea.of (nargs : Nat) : VarArgsArea :=
-  let firstReg := min nargs maxRegArgs
-  if firstReg == maxRegArgs then
-    { firstReg, objects := #[((8 * (nargs - maxRegArgs) : Nat), 8)], saveSize := 0 }
-  else
-    let size := 8 * (maxRegArgs - firstReg)
-    let padding := if firstReg % 2 == 1 then #[(-(size : Int) - 8, 8)] else #[]
-    { firstReg, objects := #[(-(size : Int), size)] ++ padding,
-      saveSize := size + 8 * padding.size }
-
 /-- The function's stack frame: one MIR `stack` object per `riscv_stack.alloca`.
 
     `llc` owns the layout from here: PrologEpilogInsertion assigns each object an
@@ -292,10 +264,10 @@ structure Frame where
       have spill-slot assignments (see `isPhysicalAllocated`). -/
   physical : Bool := false
   /-- The varargs area of a variadic function. -/
-  varArgs : Option VarArgsArea := none
+  varArgs : Option RISCV64VarArgsArea := none
 
 /-- The number of fixed stack objects that precede those of the incoming stack arguments:
-    the varargs area's, which must come first (see `VarArgsArea`). -/
+    the varargs area's, which must come first (see `RISCV64VarArgsArea`). -/
 def Frame.fixedStackBase (fr : Frame) : Nat :=
   (fr.varArgs.map (·.objects.size)).getD 0
 
@@ -764,13 +736,6 @@ def emitBlock (ctx : IRContext OpCode) (fr : Frame) (blocks : Array BlockPtr)
       if nlive != 0 then
         let regs := (List.range nlive).map (fun i => s!"$x{10 + i}")
         IO.println s!"    liveins: {String.intercalate ", " regs}"
-      -- A variadic function first saves the argument registers that may hold
-      -- variadic arguments, before anything can clobber them.
-      if let some va := fr.varArgs then
-        for i in va.firstReg...maxRegArgs do
-          let offset := 8 * (i - va.firstReg)
-          let into := if offset == 0 then "%fixed-stack.0" else s!"%fixed-stack.0 + {offset}"
-          IO.println s!"    SD $x{10 + i}, %fixed-stack.0, {offset} :: (store (s64) into {into})"
       for ai in 0...np do
         let name := defOf ctx fr (.blockArgument (b.getArgument ai))
         if ai < maxRegArgs then
@@ -893,7 +858,7 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   let nargs := numArgs ctx blocks
   let frame := { planFrame ctx blocks with
     physical := isPhysicalAllocated ctx blocks
-    varArgs := if isVarArg ctx blocks then some (VarArgsArea.of nargs) else none }
+    varArgs := if isVarArg ctx blocks then some (RISCV64VarArgsArea.of nargs) else none }
   -- Entry-block arguments are the function arguments; the first `maxRegArgs`
   -- live in the RISC-V integer argument registers a0-a7 (x10-x17). Declare
   -- them as MIR liveins so the register allocator keeps them there.
@@ -918,7 +883,7 @@ def printFunction (ctx : IRContext OpCode) (name : String) (blocks : Array Block
   -- The remaining arguments are passed on the stack: argument `maxRegArgs + k`
   -- is the 8-byte slot at offset `8 * k` from the incoming `sp`, which LLVM
   -- models as the immutable `fixedStack` object `k`.
-  -- A variadic function's varargs area comes first (see `VarArgsArea`).
+  -- A variadic function's varargs area comes first (see `RISCV64VarArgsArea`).
   let varArgObjects := (frame.varArgs.map (·.objects)).getD #[]
   if nargs > maxRegArgs || !varArgObjects.isEmpty then
     IO.println "fixedStack:"

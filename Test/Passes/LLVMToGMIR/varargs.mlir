@@ -1,9 +1,5 @@
 // RUN: veir-opt %s -p=llvm-to-gmir | filecheck %s
 
-// A RISC-V `va_list` is a pointer to the next variadic argument: `va_start`
-// stores the address of the first one, `va_copy` copies the pointer, and
-// `va_end` does nothing. `va_arg` is left alone: clang lowers it for RISC-V.
-
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "f", function_type = !llvm.func<i32 (i32, ptr, ptr, ...)>}> ({
   ^bb0(%n: i32, %ap: !llvm.ptr, %aq: !llvm.ptr):

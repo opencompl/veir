@@ -18,9 +18,7 @@ public section
 @[opcodes]
 inductive Riscv_Stack where
 | alloca
-/-- The address of the first variadic argument of the enclosing variadic function: the start
-  of its varargs save area, or of its variadic stack arguments if every argument register
-  holds a fixed argument (see the psABI's `va_start`). The MIR printer lays out the area. -/
+/-- The address of the first variadic argument of the enclosing variadic function -/
 | vararg_area
 deriving Inhabited, Repr, Hashable, DecidableEq
 
