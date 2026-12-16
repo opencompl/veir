@@ -81,7 +81,6 @@ attribute [local grind .]
   Data.LLVM.Int.abs_isRefinedBy_abs_false
 
 attribute [local grind →]
-  TypeAttr.of_integerType_ne_of_llvmPointerType
   IsFromVerifiedOp.llvm_icmp_resultType
   IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
   IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
