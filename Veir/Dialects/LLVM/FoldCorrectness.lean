@@ -21,7 +21,7 @@ open Data
 
 private theorem llvm_add_lookup
     (h : HasOpInfo.tryFold (OpCode.llvm .add) properties types known = some decisions) :
-    ∃ left width, known = #[left, some (.int width (.val (0#width)))] ∧
+    (∃ left width, known = #[left, some (.int width (.val (0#width)))]) ∧
       decisions = #[.useOperand 0] := by
   simp only [HasOpInfo.tryFold, OpCode.tryFold, Llvm.tryFold] at h
   grind [Array.toList_inj]

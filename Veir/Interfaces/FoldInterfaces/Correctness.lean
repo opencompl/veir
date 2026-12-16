@@ -12,7 +12,7 @@ namespace Veir
 
 /-- A replacement has the result's exact type, and any operand index is in range. -/
 @[expose]
-def FoldDecision.HasType (operandTypes : Array TypeAttr) (decision : FoldDecision)
+def FoldDecision.HasType (decision : FoldDecision) (operandTypes : Array TypeAttr)
     (resultType : TypeAttr) : Prop :=
   match decision with
   | .useOperand j => operandTypes[j]? = some resultType
@@ -23,20 +23,21 @@ def FoldDecision.HasType (operandTypes : Array TypeAttr) (decision : FoldDecisio
 def FoldDecision.HasTypes (decisions : Array FoldDecision)
     (operandTypes resultTypes : Array TypeAttr) : Prop :=
   decisions.size = resultTypes.size ∧
-    ∀ i (h : i < decisions.size), HasType operandTypes decisions[i] resultTypes[i]!
+    ∀ i (h : i < decisions.size), HasType decisions[i] operandTypes resultTypes[i]!
 
-/-- Typing a single replacement reduces to typing its decision. -/
-@[simp, grind =]
-theorem FoldDecision.hasTypes_singleton :
-    HasTypes #[decision] operands #[type] ↔ HasType operands decision type := by
+/-- No decisions type an operation with no results. -/
+@[simp, grind .]
+theorem FoldDecision.hasTypes_nil : FoldDecision.HasTypes #[] operandTypes #[] := by
   simp [HasTypes]
 
-/-- Typing two replacements reduces to their individual typing obligations. -/
+/-- Typing a list of replacements reduces to typing its head and its tail. -/
 @[simp, grind =]
-theorem FoldDecision.hasTypes_pair :
-    HasTypes #[a, b] operands #[ta, tb] ↔
-      HasType operands a ta ∧ HasType operands b tb := by
-  simp [HasTypes, Nat.forall_lt_succ_left']
+theorem FoldDecision.hasTypes_cons {decisions : List FoldDecision} operandTypes
+    {resultTypes : List TypeAttr} (h : decisions.length = resultTypes.length) :
+    HasTypes (decision :: decisions).toArray operandTypes (resultType :: resultTypes).toArray ↔
+      HasType decision operandTypes resultType ∧
+      HasTypes decisions.toArray operandTypes resultTypes.toArray := by
+  simp [HasTypes, Nat.forall_lt_succ_left', h]
 
 /-- Interpret a decision without creating any IR. Invalid operand indices fail. -/
 @[expose]
@@ -119,7 +120,7 @@ theorem correctAt_int_rhs
       HasOpInfo.tryFold (op.getOpType! ctx.raw)
         (op.getProperties! ctx.raw (op.getOpType! ctx.raw))
         (op.getResultTypes! ctx.raw) known = some results →
-      ∃ left width, known = #[left, some (.int width (rhs width))] ∧ results = decisions)
+      (∃ left width, known = #[left, some (.int width (rhs width))]) ∧ results = decisions)
     (typed : FoldDecision.HasTypes decisions
       (op.getOperandTypes! ctx.raw) (op.getResultTypes! ctx.raw))
     (evaluate : ∀ lhs memory layout,
@@ -132,10 +133,10 @@ theorem correctAt_int_rhs
           (.ok (replacements, memory, none))) :
     CorrectAt ctx op where
   hasTypes _ known results _ hFold := by
-    obtain ⟨_, _, _, rfl⟩ := lookup known results hFold
+    obtain ⟨_, rfl⟩ := lookup known results hFold
     exact typed
   preservesSemantics _ known results hFold operands hOperands hAgree memory layout := by
-    obtain ⟨left, width, rfl, rfl⟩ := lookup known results hFold
+    obtain ⟨⟨left, width, rfl⟩, rfl⟩ := lookup known results hFold
     obtain ⟨lhs, actualRhs, rfl⟩ := by simpa [operandTypes] using hOperands
     cases hAgree.2 1 (by simp) _ rfl
     exact evaluate lhs memory layout

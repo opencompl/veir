@@ -21,14 +21,14 @@ open Data
 
 private theorem arith_addi_lookup
     (h : HasOpInfo.tryFold (OpCode.arith .addi) properties types known = some decisions) :
-    ∃ left width, known = #[left, some (.int width (.val (0#width)))] ∧
+    (∃ left width, known = #[left, some (.int width (.val (0#width)))]) ∧
       decisions = #[.useOperand 0] := by
   simp only [HasOpInfo.tryFold, OpCode.tryFold, Arith.tryFold] at h
   grind [Array.toList_inj]
 
 private theorem arith_addui_extended_lookup
     (h : HasOpInfo.tryFold (OpCode.arith .addui_extended) properties types known = some decisions) :
-    ∃ left width, known = #[left, some (.int width (.val (0#width)))] ∧
+    (∃ left width, known = #[left, some (.int width (.val (0#width)))]) ∧
       decisions = #[.useOperand 0, .useConstant (.int 1 (.val 0))] := by
   simp only [HasOpInfo.tryFold, OpCode.tryFold, Arith.tryFold] at h
   grind [Array.toList_inj]

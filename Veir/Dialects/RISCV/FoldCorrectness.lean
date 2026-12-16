@@ -6,7 +6,7 @@ import Veir.Interpreter.Refinement.Lemmas
 import all Veir.GlobalOpInfo
 import all Veir.Dialects.RISCV.OpInfo
 import all Veir.Dialects.RISCV.Properties
-import all Veir.Data.RISCV.Reg.Basic
+import Veir.Data.RISCV.Reg.Lemmas
 
 /-!
 # Correctness of the `riscv` fold table
@@ -43,7 +43,7 @@ theorem Riscv.tryFold_andi_correct (opType : op.getOpType! ctx.raw = .riscv .and
     obtain ⟨value, rfl⟩ := by simpa [hOperands] using hConform
     rw [OperationPtr.interpret, opType]
     simp [FoldDecision.resolveAll, FoldDecision.resolve, Veir.interpretOp', Riscv.interpretOp',
-      RISCVImmediateProperties.immField, hZero, RISCV.andi, Interp.isRefinedBy]
+      RISCVImmediateProperties.immField, hZero, Interp.isRefinedBy]
 
 /-- Every `riscv` fold table entry is correct. The case analysis is exhaustive:
 adding a table entry without a proof breaks this theorem. -/
