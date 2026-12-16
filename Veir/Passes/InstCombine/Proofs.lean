@@ -42,8 +42,9 @@ theorem orient_eq (swaps index : Nat) (a b : Handle OpCode .value) :
   unfold orient; split <;> simp_all
 
 open Lean Elab Tactic Meta in
-/-- Generalize each `Nat.testBit` in the goal to a fresh Boolean pattern choice. -/
-elab "generalizeSwapBits" : tactic => withMainContext do
+/-- Generalize each `Nat.testBit` in the goal to a fresh Boolean pattern choice, then run
+`simpPuddleValid`, splitting on those choices for the structural obligations. -/
+elab "simpPuddleValidSwapBits" : tactic => withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   let bitsRef ← IO.mkRef (#[] : Array Expr)
   target.forEachWhere (fun e => e.isAppOfArity ``Nat.testBit 2 && !e.hasLooseBVars) fun e =>
@@ -52,6 +53,8 @@ elab "generalizeSwapBits" : tactic => withMainContext do
   let args := bits.mapIdx fun i e => { expr := e, xName? := some (.mkSimple s!"swap{i}") }
   let (_, goal) ← (← getMainGoal).generalize args
   replaceMainGoal [goal]
+  let choices := args.map fun arg => mkIdent arg.xName?.get!
+  evalTactic (← `(tactic| simpPuddleValid (split := [$choices,*])))
 
 private theorem int_xor_comm {w : Nat} (x y : Data.LLVM.Int w) : x.xor y = y.xor x := by
   cases x <;> cases y <;> simp [Data.LLVM.Int.xor, BitVec.xor_comm, Id.run]
@@ -85,8 +88,7 @@ macro "rewriteCommutedOperands" : tactic => `(tactic|
 
 /-- Normalize a rule, keeping any commutative orientations selected by `swaps` bits symbolic. -/
 macro "normalizeInstructionSimplify" : tactic => `(tactic| (
-  generalizeSwapBits
-  simpPuddleValid
+  simpPuddleValidSwapBits
   rewriteCommutedOperands
   simp [puddle, OperationResult.isRefinedBy, Veir.CTree.interpretOp',
     Llvm.interpretOpCTree, Llvm.interpretOp', CTree.CanInterpretTo,
