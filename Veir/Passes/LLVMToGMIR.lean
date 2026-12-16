@@ -673,10 +673,14 @@ def g_shlByte := (lowerByteShift .shl .g_shl).compile
 
 def g_lshrByte := (lowerByteShift .lshr .g_lshr).compile
 
-/-- Whether `opType` and `resType` are a byte and an integer type of the same width. -/
+/--
+  Whether `opType` and `resType` are a byte and an integer type of the same width. As in the
+  verifier of `llvm.bitcast` (`checkIsNonNullIntegerType`), the integer is signless and not `i0`.
+-/
 def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
   match opType.val, resType.val with
-  | .byteType b, .integerType i | .integerType i, .byteType b => b.bitwidth = i.bitwidth
+  | .byteType b, .integerType i | .integerType i, .byteType b =>
+    b.bitwidth = i.bitwidth && i.bitwidth ≠ 0 && i.signedness = .signless
   | _, _ => false
 
 /--

@@ -282,14 +282,16 @@ gMIR has no bytes: a byte operation is translated on the integer of the byte's b
 `builtin.unrealized_conversion_cast`s. The cast to the integer chooses the poison bits of the byte
 (`Data.LLVM.Byte.freezeWith`), and is poison only if every bit is.
 
-Two byte translations are not proven, because they are not refinements as the pass states them:
-- `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`) keeps `nsw` and `nuw` on the
-  `g_trunc`, which LLVM ignores on bytes: the `g_trunc` is poison where the byte `trunc` is not.
-- `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) also matches at width 0,
-  where the cast of the byte to an integer is poison and the `bitcast` is not.
-`Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` and
-`Data.LLVM.Byte.toInt_isRefinedBy_freezeWith` are the facts that prove them once the pass drops
-the flags and excludes width 0. -/
+Two byte translations are not proven:
+- `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`) is not a refinement as the pass
+  states it: it keeps `nsw` and `nuw` on the `g_trunc`, which LLVM ignores on bytes, so the
+  `g_trunc` is poison where the byte `trunc` is not.
+  `Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` is the fact that proves it once
+  the pass drops the flags.
+- `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) excludes width 0, where
+  the cast of the byte to an integer is poison and the `bitcast` is not, so it is a refinement:
+  `Data.LLVM.Byte.toInt_isRefinedBy_freezeWith` is the fact that proves it.
+  TODO: prove it. -/
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
   simpToGMIRValid
