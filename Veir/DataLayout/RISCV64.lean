@@ -57,7 +57,10 @@ private def queryRISCV64 (type : Attribute) : Option DataLayoutTypeInfo :=
   | .llvmStructType { packed, body, .. } => do
       let fields ← body.attach.mapM fun ⟨field, _⟩ => queryRISCV64 field
       some (structLayout fields packed).2
-  | .vectorType { shape, elementType } => do
+  | .vectorType { shape, elementType, scalableDims } => do
+      /- The size of a scalable vector depends on `vscale`, which is only known
+         at run time. -/
+      if scalableDims.any id then none
       let elementBitwidth ← elementType.bitwidthOfType
       if elementBitwidth = 0 then none else
       /- Vector elements are packed by bit width, without scalar allocation

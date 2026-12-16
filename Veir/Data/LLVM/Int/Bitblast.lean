@@ -981,7 +981,7 @@ theorem getValue_smulOverflowFlag {w : Nat} (x y : Int w) (h : (smulOverflowFlag
 @[veir_bv_normalize]
 theorem neg_twoPow_sub_eq_intMin {w : Nat} :
     LLVM.Int.constant w (-2 ^ (w - 1)) = LLVM.Int.constant w ((BitVec.intMin w).toInt) := by
-  simp [veir_bv_normalize]
+  simp only [eq_iff, isPoison_constant, getValue_constant, BitVec.ofInt_toInt, forall_const, true_and]
   rcases Nat.eq_zero_or_pos w with rfl | hw
   · decide
   · rw [← BitVec.ofInt_toInt (x := BitVec.intMin w), BitVec.toInt_intMin,
@@ -989,6 +989,6 @@ theorem neg_twoPow_sub_eq_intMin {w : Nat} :
     norm_cast
 
 @[veir_bv_normalize]
-theorem twoPow_sub_one_eq_intMin {w : Nat} :
+theorem twoPow_sub_one_eq_intMax {w : Nat} :
     LLVM.Int.constant w (2 ^ (w - 1) - 1) = LLVM.Int.constant w ((BitVec.intMax w).toInt) := by
-  simp [veir_bv_normalize]
+  simp only [BitVec.toInt_intMax]
