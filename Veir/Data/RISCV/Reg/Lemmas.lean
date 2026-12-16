@@ -46,6 +46,10 @@ theorem val_sltiu :
 theorem val_andi :
   (andi imm r).val = r.val.and (imm.signExtend 64) := (rfl)
 
+@[simp]
+theorem andi_zero : andi 0#12 r = ⟨0#64⟩ := by
+  simp [andi]
+
 @[veir_bv_normalize]
 theorem val_ori :
   (ori imm r).val = r.val.or (imm.signExtend 64) := (rfl)
