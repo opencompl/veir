@@ -25,9 +25,10 @@ open Veir.Data.GMIR
 /-!
 # Correctness of the LLVM to gMIR translation
 
-A `Puddle.CTree.Pattern.Valid` theorem for each Puddle pattern of `llvm-to-gmir`, stated on the
-pattern the pass compiles. The other steps of the pass (switches, branches, overflow intrinsics,
-aggregates, GEP indices) are not Puddle patterns and are not covered here.
+A `Puddle.CTree.Pattern.Valid` theorem for most Puddle patterns of `llvm-to-gmir`, stated on the
+pattern the pass compiles. The patterns for stores, static allocas and the shifts of a byte are
+not proven. The other steps of the pass (switches, branches, overflow intrinsics, aggregates, GEP
+indices) are not Puddle patterns and are not covered here.
 
 Most proofs are one call to a single tactic, `proveToGMIRValid`:
 1. the pattern unfolds by `simp only [llvm_to_gmir_pattern]`,
@@ -57,6 +58,7 @@ attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconci
   lowerBinop lowerUnop lowerThreeWayCmp lowerFunnelShift lowerSelect lowerIntegerCast
   lowerLoad_pattern lowerIntegerConstant lowerZero lowerPoison lowerUndef lowerAddressof
   lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison lowerByteIntBitcast
+  lowerByteTrunc
 
 attribute [local llvm_to_gmir]
   Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff
@@ -281,20 +283,39 @@ gMIR has no bytes: a byte operation is translated on the integer of the byte's b
 `builtin.unrealized_conversion_cast`s. The cast to the integer chooses the poison bits of the byte
 (`Data.LLVM.Byte.freezeWith`), and is poison only if every bit is.
 
-One byte translation is not proven: `llvm.trunc` of a byte (`lowerUnaryByteOp .trunc .g_trunc`)
-is not a refinement as the pass states it. It keeps `nsw` and `nuw` on the `g_trunc`, which LLVM
-ignores on bytes, so the `g_trunc` is poison where the byte `trunc` is not.
-`Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith` is the fact that proves it once the
-pass drops the flags.
+`llvm.trunc` of a byte (`lowerByteTrunc`) drops `nsw` and `nuw`, which LLVM ignores on bytes: a
+`g_trunc` that kept them would be poison where the `trunc` of the byte is not.
 
 `llvm.bitcast` between a byte and an integer (`lowerByteIntBitcast`) excludes width 0, where the
-cast of the byte to an integer is poison and the `bitcast` is not. -/
+cast of the byte to an integer is poison and the `bitcast` is not.
+
+The shifts of a byte (`lowerByteShift`) are not proven. -/
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
   simpToGMIRValid
   intros
   simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
     ControlFlowAction.optionIsRefinedBy]
+
+theorem byte_trunc_valid : Puddle.CTree.Pattern.Valid lowerByteTrunc := by
+  simpToGMIRValid
+  intro a a' value _ _ memory
+  split
+  next _ h =>
+    split at h
+    · simp at h
+    · rename_i hlt
+      simp only [Interp.ok.injEq] at h
+      subst h
+      simp_all [IntegerType.signless, ControlFlowAction.optionIsRefinedBy,
+        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+      intro bits
+      simp [show ¬ a.bitwidth ≤ a'.bitwidth by omega, Sim.monadLift_ok, MemoryState.isRefinedBy_refl,
+        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+      refine ⟨rfl, ?_⟩
+      rw [Data.LLVM.Byte.cast_self]
+      exact Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith hlt value bits
+  all_goals trivial
 
 theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
   simpToGMIRValid

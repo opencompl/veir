@@ -45,7 +45,7 @@ theorem MemoryState.checkAccess_cases (mem : MemoryState) (p : Data.Pointer) (s 
   · simp [h0]
   · grind
 
-/-- `llvm.load` of an `i1` is the `g_load` of 1 bit. -/
+/-- `llvm.load` of an `i1` is `intLoad` of 1 bit, which is what `g_load` reads. -/
 theorem MemoryState.llvmLoad_i1 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨1, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 1 >>= fun v => pure (RuntimeValue.int 1 v)) := by
@@ -54,7 +54,7 @@ theorem MemoryState.llvmLoad_i1 (mem : MemoryState) (p : Data.Pointer) (s : Inte
   · simp [hp, MemoryState.intLoad]
   · simp [hp]
 
-/-- `llvm.load` of an `i8` is the `g_load` of 8 bits. -/
+/-- `llvm.load` of an `i8` is `intLoad` of 8 bits, which is what `g_load` reads. -/
 theorem MemoryState.llvmLoad_i8 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨8, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 8 >>= fun v => pure (RuntimeValue.int 8 v)) := by
@@ -71,7 +71,7 @@ theorem MemoryState.llvmLoad_i8 (mem : MemoryState) (p : Data.Pointer) (s : Inte
       ByteArray.getElem_eq_getElem_data]
     grind
 
-/-- `llvm.load` of an `i16` is the `g_load` of 16 bits. -/
+/-- `llvm.load` of an `i16` is `intLoad` of 16 bits, which is what `g_load` reads. -/
 theorem MemoryState.llvmLoad_i16 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨16, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 16 >>= fun v => pure (RuntimeValue.int 16 v)) := by
@@ -87,7 +87,7 @@ theorem MemoryState.llvmLoad_i16 (mem : MemoryState) (p : Data.Pointer) (s : Int
   have key := ByteArray.foldr_eq_zero_iff_2 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   grind
 
-/-- `llvm.load` of an `i32` is the `g_load` of 32 bits. -/
+/-- `llvm.load` of an `i32` is `intLoad` of 32 bits, which is what `g_load` reads. -/
 theorem MemoryState.llvmLoad_i32 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨32, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 32 >>= fun v => pure (RuntimeValue.int 32 v)) := by
@@ -103,7 +103,7 @@ theorem MemoryState.llvmLoad_i32 (mem : MemoryState) (p : Data.Pointer) (s : Int
   have key := ByteArray.foldr_eq_zero_iff_4 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   grind
 
-/-- `llvm.load` of an `i64` is the `g_load` of 64 bits. -/
+/-- `llvm.load` of an `i64` is `intLoad` of 64 bits, which is what `g_load` reads. -/
 theorem MemoryState.llvmLoad_i64 (mem : MemoryState) (p : Data.Pointer) (s : IntegerType.Signedness)
     (type : TypeAttr) (h : type.val = .integerType ⟨64, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p 64 >>= fun v => pure (RuntimeValue.int 64 v)) := by
@@ -119,7 +119,8 @@ theorem MemoryState.llvmLoad_i64 (mem : MemoryState) (p : Data.Pointer) (s : Int
   have key := ByteArray.foldr_eq_zero_iff_8 (fun i => (mem.byte (p.address + (i : Nat).toUInt64)).poison)
   grind
 
-/-- `llvm.load` of an integer of any width is the `g_load` of that many bits. -/
+/-- `llvm.load` of an integer of any width is `intLoad` of that many bits, which is what
+  `g_load` reads. -/
 theorem MemoryState.llvmLoad_integerType (mem : MemoryState) (p : Data.Pointer) (type : TypeAttr)
     (w : Nat) (s : IntegerType.Signedness) (h : type.val = .integerType ⟨w, s⟩) :
     mem.llvmLoad p type = (mem.intLoad p w >>= fun v => pure (RuntimeValue.int w v)) := by

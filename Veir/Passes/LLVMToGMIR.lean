@@ -591,37 +591,37 @@ def lowerIntToPtr : Puddle.Pattern OpCode :=
 def g_inttoptr := lowerIntToPtr.compile
 
 /--
-  `lOp` on bytes -> `gOp` on integers of the same widths, between `builtin.unrealized_conversion_cast`s.
+  `llvm.trunc` on bytes -> `gmir.g_trunc` on integers of the same widths, between
+  `builtin.unrealized_conversion_cast`s.
   LLVM converts all byte types to integer types of the same width when translating to gMIR
   (see `getLLTForType`); this mirrors that conversion.
+  The `g_trunc` has no `nsw` or `nuw` flag: `llvm.trunc` ignores them on bytes, and a `g_trunc`
+  that kept them would be poison where the `trunc` of the byte is not.
 -/
-def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+def lowerByteTrunc : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
       let resultType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
       let operand ← Puddle.MatchProg.value operandType
-      let root ← Puddle.MatchProg.root (.llvm lOp) #[operand] #[resultType]
-      return (operandType, resultType, operand, root))
-    (fun (operandType, resultType, operand, root) => do
+      let _ ← Puddle.MatchProg.root (.llvm .trunc) #[operand] #[resultType]
+      return (operandType, resultType, operand))
+    (fun (operandType, resultType, operand) => do
       let intOperandType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
           operandType TypeAttr.intOfByte?
       let intResultType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
           resultType TypeAttr.intOfByte?
       let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[operand] #[intOperandType]
-      let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!]
-          #[intResultType] (.inr props)
+      let newOp ← Puddle.CreateProg.operation (.gmir .g_trunc) #[castOp.res[0]!]
+          #[intResultType] (.inl { nsw := false, nuw := false })
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
           #[resultType])
     (fun castBackOp => castBackOp)
 
 /--
   `llvm.mlir.poison` (byte) -> `gmir.g_poison` on the integer of the same width, cast back to the
-  byte type, as in `lowerUnaryByteOp`. An integer poison casts to a wholly poison byte
+  byte type, as in `lowerByteTrunc`. An integer poison casts to a wholly poison byte
   (see `LLVM.Byte.fromInt`).
 -/
 def lowerBytePoison : Puddle.Pattern OpCode :=
@@ -640,11 +640,11 @@ def lowerBytePoison : Puddle.Pattern OpCode :=
 
 def g_bytePoison := lowerBytePoison.compile
 
-def g_truncByte := (lowerUnaryByteOp .trunc .g_trunc).compile
+def g_truncByte := lowerByteTrunc.compile
 
 /--
   A shift of a byte by an integer amount -> `gOp` on the integer of the same width, between
-  `builtin.unrealized_conversion_cast`s, as in `lowerUnaryByteOp`.
+  `builtin.unrealized_conversion_cast`s, as in `lowerByteTrunc`.
 -/
 def lowerByteShift (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :

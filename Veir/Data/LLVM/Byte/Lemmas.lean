@@ -294,14 +294,14 @@ theorem freezeWith_fromInt {w : Nat} {x : Int w} {bits : BitVec w} (h : 0 < w) :
 
 /-- `llvm.trunc` of a byte, through the integer of its bits, without the flags that LLVM ignores on
 bytes, whatever bits the cast to the integer chooses. -/
-theorem Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w') (b : Byte w) (bits : BitVec w) :
+theorem isRefinedBy.trunc_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w') (b : Byte w) (bits : BitVec w) :
     Byte.isRefinedBy (b.trunc w')
       (Byte.fromInt ((b.freezeWith bits).trunc w' false false h)) := by
   simp only [isRefinedBy, poison_trunc, val_trunc, fromInt, freezeWith, fillPoison,
     BitVec.ofNat_eq_ofNat]
   grind
 
-/-- An `Byte` converted to `Int` is refined by the frozen byte itself -/
+/-- A `Byte` converted to an `Int` is refined by the byte frozen with any choice of bits. -/
 @[grind .]
 theorem toInt_isRefinedBy_freezeWith {w : Nat} (hw : 0 < w) (b : Byte w) (bits : BitVec w) :
     Int.isRefinedBy b.toInt (b.freezeWith bits) := by
