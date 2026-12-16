@@ -15,7 +15,7 @@ import all Veir.Dialects.Builtin.Interpreter
 import all Veir.Passes.CastsReconciliation.Reconciliation
 import Veir.Data.LLVM.Int.Lemmas
 import Veir.Data.LLVM.Byte.Lemmas
-import Veir.Interpreter.MemoryLemmas
+import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.GMIR.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics

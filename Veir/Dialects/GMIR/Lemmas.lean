@@ -3,7 +3,7 @@ module
 public import Veir.Dialects.GMIR.Interpreter
 import all Veir.Dialects.GMIR.OpInfo
 import all Veir.Dialects.GMIR.Interpreter
-import Veir.Interpreter.MemoryLemmas
+import Veir.Interpreter.Memory.Lemmas
 
 /-!
 # gMIR interpreter lemmas
