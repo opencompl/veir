@@ -1,4 +1,4 @@
-// RUN: veir-interpret --ctree %s | filecheck %s
+// RUN: CTREE
 
 // `main` calls a function on two arguments, which must arrive in order: 2 - 1 = 1.
 "builtin.module"() ({

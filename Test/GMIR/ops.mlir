@@ -39,6 +39,7 @@
   %ctpop = "gmir.g_ctpop"(%c) : (i64) -> i32
   %sext_inreg = "gmir.g_sext_inreg"(%c) <{sz = 32 : i64}> : (i64) -> i64
   %constant = "gmir.g_constant"() <{value = -1 : i8}> : () -> i8
+  %fconstant = "gmir.g_fconstant"() <{value = 1.0 : f64}> : () -> f64
   %load = "gmir.g_load"(%p) <{alignment = 4 : i64, invariant, size = 32 : i64}> : (!llvm.ptr) -> i32
   "gmir.g_store"(%a, %p) <{alignment = 4 : i64, nontemporal, size = 32 : i64, volatile_}> : (i32, !llvm.ptr) -> ()
   %merge = "gmir.g_merge_values"(%a, %b) : (i32, i32) -> i64
@@ -89,6 +90,7 @@
 // CHECK: "gmir.g_ctpop"(%{{.*}}) : (i64) -> i32
 // CHECK: "gmir.g_sext_inreg"(%{{.*}}) <{"sz" = 32 : i64}> : (i64) -> i64
 // CHECK: "gmir.g_constant"() <{"value" = -1 : i8}> : () -> i8
+// CHECK: "gmir.g_fconstant"() <{"value" = 0x3ff0000000000000 : f64}> : () -> f64
 // CHECK: "gmir.g_load"(%{{.*}}) <{"alignment" = 4 : i64, invariant, "size" = 32 : i64}> : (!llvm.ptr) -> i32
 // CHECK: "gmir.g_store"(%{{.*}}, %{{.*}}) <{"alignment" = 4 : i64, nontemporal, "size" = 32 : i64, volatile_}> : (i32, !llvm.ptr) -> ()
 // CHECK: "gmir.g_merge_values"(%{{.*}}, %{{.*}}) : (i32, i32) -> i64

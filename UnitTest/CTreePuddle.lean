@@ -4,6 +4,36 @@ open Veir Veir.Puddle
 
 namespace CTreePuddleTest
 
+/-- Recreate an XOR with symbolic choices of operands, result type and properties. -/
+private def recreateXor (swap : Bool) : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ty ← MatchProg.type (Attr := IntegerType)
+      let x ← MatchProg.value ty
+      let y ← MatchProg.value ty
+      let args := #[if swap then y else x, if swap then x else y]
+      let root ← MatchProg.root (.llvm .xor) args #[ty]
+      return (ty, args, root.properties))
+    (fun (ty, args, prop) => do
+      -- Choose between distinct handles for the same type and properties.
+      let ty' ← CreateProg.applyNative (Outputs := Handle OpCode .type) ty some
+      let prop' ← CreateProg.property (.llvm .xor) ()
+      CreateProg.operation (.llvm .xor) args #[if swap then ty' else ty]
+        (.inr (if swap then prop' else prop)))
+    (fun result => result)
+
+/-
+Check that `simpPuddleValid` works when using `split := ...` in the presence of symbolic
+variables.
+-/
+example (swap : Bool) : CTree.Pattern.Valid (recreateXor swap) := by
+  unfold recreateXor
+  fail_if_success simpPuddleValid
+  simpPuddleValid (split := [swap])
+  -- The semantic goal still has the original choice.
+  cases swap <;> simp [puddle, OperationResult.isRefinedBy, Veir.CTree.interpretOp',
+    Llvm.interpretOpCTree, Llvm.interpretOp']
+
 /-- Recreating a nondeterministic operation must allow the source choice to depend on the target. -/
 private def recreateFreeze : Pattern OpCode :=
   Pattern.Builder
