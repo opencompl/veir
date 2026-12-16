@@ -232,6 +232,7 @@ theorem resizeCount_eq {w : Nat} (c : Data.LLVM.Int w) :
   split <;> rfl
 
 /-- A count is refined by itself, resized to the width it has. -/
+@[grind .]
 theorem isRefinedBy_resizeCount {w : Nat} (c : Data.LLVM.Int w) :
     c ⊒ resizeCount w c := by
   grind
