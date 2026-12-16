@@ -29,8 +29,7 @@ meta inductive BinOp
 deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
 /--
-The `Nat` width terms this tactic handles. Width atoms are referred to by their
-index in a `WidthEnv`.
+The `Nat` width terms this tactic handles: literals, atoms and binary operations.
 -/
 meta inductive WidthTm : Type
 | lit (val : Nat)
@@ -53,36 +52,67 @@ meta def WidthTm.getAtoms : WidthTm → Std.HashSet WidthTm
   | t@(.atom _) => {t}
   | .bin a _ b => a.getAtoms.union b.getAtoms
 
-meta def WidthProp.getAtoms : WidthProp → Std.HashSet WidthTm
-  | .rel v _ w
-  | .and v w => v.getAtoms.union w.getAtoms
+/-- The `Expr`s of the width atoms of a `WidthTm`, indexed by the atom's id. -/
+abbrev WidthEnv := Array Expr
 
-/-- A mapping between atom Id's and FVarId, if they exist. -/
-abbrev FvarMap := HashMap Nat FVarId
+/--
+The `FVarId` of the atom `id` if it is a width variable, `none` if it is an
+opaque atom.
+-/
+meta def WidthEnv.fvarId? (env : WidthEnv) (id : Nat) : Option FVarId :=
+  env[id]? >>= Expr.fvarId?
+
+meta def BinOp.toString : BinOp → String
+  | .add => "add"
+  | .sub => "sub"
+
+meta def BinOp.mkExpr : BinOp → Expr → Expr → Expr
+  | .add => mkNatAdd
+  | .sub => mkNatSub
+
+meta def RelOp.toString : RelOp → String
+  | .lt => "lt"
+  | .le => "le"
+  | .eq => "eq"
+
+meta def RelOp.mkExpr : RelOp → Expr → Expr → Expr
+  | .lt => mkNatLT
+  | .le => mkNatLE
+  | .eq => mkNatEq
+
+meta def WidthTm.toExpr (this : WidthTm) (env : WidthEnv) : MetaM Expr :=
+  match this with
+  | .lit val => return mkNatLit val
+  | .atom id => do
+    let some e := env[id]? | throwError m!"Trying to get expr of nonexisting atom? {id}"
+    return e
+  | .bin v op w => return op.mkExpr (← v.toExpr env) (← w.toExpr env)
+
+meta def WidthProp.toExpr (this : WidthProp) (env : WidthEnv) : MetaM Expr :=
+  match this with
+  | .rel v op w => return op.mkExpr (← v.toExpr env) (← w.toExpr env)
+  | .and a b => return mkAnd (← a.toExpr env) (← b.toExpr env)
 
 /--
 Generate a `Name` from a `WidthTm`. Width variables keep their user name (`w{id}` if
 it is inaccessible), opaque atoms are named `a{id}` after their index.
 -/
-meta def WidthTm.toName (tm : WidthTm) (fvarMap : FvarMap) : MetaM Name :=
+meta def WidthTm.toName (tm : WidthTm) (env : WidthEnv) : MetaM Name :=
   match tm with
   | .lit val => return Name.mkSimple s!"lit{val}"
   | .atom id => do
-    if let some fvarid := fvarMap[id]? then
+    if let some fvarid := env.fvarId? id then
       let name ← fvarid.getUserName
       if name.hasMacroScopes then
         return Name.mkSimple s!"w{id}"
       else return name
     return Name.mkSimple s!"a{id}"
-  | .bin v .add w => return Name.mkSimple s!"{← v.toName fvarMap}_add_{← w.toName fvarMap}"
-  | .bin v .sub w => return Name.mkSimple s!"{← v.toName fvarMap}_sub_{← w.toName fvarMap}"
+  | .bin v op w => return Name.mkSimple s!"{← v.toName env}_{op.toString}_{← w.toName env}"
 
-meta def WidthProp.toName (tm : WidthProp) (fvarMap : FvarMap) : MetaM Name :=
+meta def WidthProp.toName (tm : WidthProp) (env : WidthEnv) : MetaM Name :=
   match tm with
-  | .rel v .lt w => return Name.mkSimple s!"{← v.toName fvarMap}_lt_{← w.toName fvarMap}"
-  | .rel v .le w => return Name.mkSimple s!"{← v.toName fvarMap}_le_{← w.toName fvarMap}"
-  | .rel v .eq w => return Name.mkSimple s!"{← v.toName fvarMap}_eq_{← w.toName fvarMap}"
-  | .and a b => return Name.mkSimple s!"{← a.toName fvarMap}_and_{← b.toName fvarMap}"
+  | .rel v op w => return Name.mkSimple s!"{← v.toName env}_{op.toString}_{← w.toName env}"
+  | .and a b => return Name.mkSimple s!"{← a.toName env}_and_{← b.toName env}"
 
 /--
 Compute an upper bound on the widths in this term: an atom is bounded by
@@ -120,16 +150,15 @@ meta def WidthProps.getUpperBound (this : WidthProps) (bound : Nat) : Nat :=
 /-- The `BitVec` variables to eliminate, mapped to the width term of their type. -/
 abbrev BitVecFVarsToRevert := HashMap FVarId WidthTm
 
-/-- The `Expr`s of the width atoms of a `WidthTm`, indexed by the atom's id. -/
-abbrev WidthEnv := HashMap Nat Expr
-
 structure ReifyState where
-  env : WidthEnv := {}
-  id : Nat := 0
+  /-- The `Expr` of each width atom, indexed by its id. -/
+  env : WidthEnv := #[]
+  /-- The widths of the `BitVec`s found in the goal. -/
   widthTms : WidthTms := {}
+  /-- The `BitVec` variables to eliminate. -/
   bvs : BitVecFVarsToRevert := {}
+  /-- The props on widths found in the local context. -/
   props : WidthProps := {}
-  fvarMap : FvarMap := {}
 
 meta def ReifyState.dependsOnBvs (self : ReifyState) (ldecl : LocalDecl) : MetaM Bool :=
   localDeclDependsOnPred ldecl (fun fvar => self.bvs.contains fvar)
@@ -138,24 +167,6 @@ abbrev ReifyM := StateRefT ReifyState MetaM
 
 @[inline] meta def ReifyM.run (x : ReifyM α) (state : ReifyState := {}) : MetaM (α × ReifyState) :=
   StateRefT'.run x state
-
-meta def WidthTm.toExpr (this : WidthTm) (env : WidthEnv) : MetaM Expr :=
-  match this with
-  | .lit val => return mkNatLit val
-  | .atom id => do
-    if let some e := env[id]? then
-      return e
-    else
-      throwError m!"Trying to get expr of nonexisting atom? {id}"
-  | .bin v .add w => return mkNatAdd (← v.toExpr env) (← w.toExpr env)
-  | .bin v .sub w => return mkNatSub (← v.toExpr env) (← w.toExpr env)
-
-meta def WidthProp.toExpr (this : WidthProp) (env : WidthEnv) : MetaM Expr :=
-  match this with
-  | .rel v .lt w => return mkNatLT (← v.toExpr env) (← w.toExpr env)
-  | .rel v .le w => return mkNatLE (← v.toExpr env) (← w.toExpr env)
-  | .rel v .eq w => return mkNatEq (← v.toExpr env) (← w.toExpr env)
-  | .and a b => return mkAnd  (← a.toExpr env) (← b.toExpr env)
 
 /-- Monads with a `WidthEnv` in scope, so terms can be turned into `Expr`s without passing it. -/
 class MonadWidthEnv (m : Type → Type) where
@@ -175,6 +186,16 @@ meta def WidthTm.toExprM [Monad m] [MonadLiftT MetaM m] [MonadWidthEnv m] (this 
 meta def WidthProp.toExprM [Monad m] [MonadLiftT MetaM m] [MonadWidthEnv m] (this : WidthProp) :
     m Expr := do
   this.toExpr (← getWidthEnv)
+
+/-- `WidthTm.toName` in the `WidthEnv` of the surrounding monad. -/
+meta def WidthTm.toNameM [Monad m] [MonadLiftT MetaM m] [MonadWidthEnv m] (this : WidthTm) :
+    m Name := do
+  this.toName (← getWidthEnv)
+
+/-- `WidthProp.toName` in the `WidthEnv` of the surrounding monad. -/
+meta def WidthProp.toNameM [Monad m] [MonadLiftT MetaM m] [MonadWidthEnv m] (this : WidthProp) :
+    m Name := do
+  this.toName (← getWidthEnv)
 
 /-- The mask a width term was translated into, and the hypotheses about it. -/
 structure WidthInfo where

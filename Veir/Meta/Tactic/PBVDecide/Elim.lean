@@ -35,7 +35,7 @@ meta def introMaskWidth (g : MVarId) (widthTm : WidthTm)
         #[mkNatLit (← read).blastWidth, expr, ← g.getType]
       | throwError m!"{``width_elim} should generate a goal"
     -- Intros
-    let name ← widthTm.toName (← read).fvarMap
+    let name ← widthTm.toNameM
     let maskName := Name.mkSimple s!"m_{name}"
     let (#[mask, maskHyp], g) ← g.introN 2 [maskName, Name.mkSimple s!"h_{maskName}"]
       | throwError m!"Failed to intro {``width_elim}"
@@ -72,7 +72,7 @@ meta def introMaskLit (g : MVarId) (widthLit : WidthTm) : TranslateM (MVarId × 
   let lit ← mkAppM ``BitVec.ofNat #[o, mkNatLit (2 ^ val - 1)]
   let maskTy ← mkAppM ``BitVec #[o]
   -- Define the mask
-  let maskName := Name.mkSimple s!"m_{← widthLit.toName (← read).fvarMap}"
+  let maskName := Name.mkSimple s!"m_{← widthLit.toNameM}"
   trace[pbv_decide] m!"mask {maskName} for the literal {val}"
   let g ← g.assertExt maskName maskTy lit
   let (mask, g) ← g.intro1P
@@ -106,44 +106,32 @@ meta def getOrCreateWidthMask (g : MVarId) (widthTm : WidthTm) : TranslateM (MVa
   match widthTm with
   | .atom _ => introMaskWidth g widthTm
   | .lit _ => introMaskLit g widthTm
-  | .bin v .sub w => do
+  | .bin v op w => do
     -- Get or create masks of the children
     let (g, vInfo) ← getOrCreateWidthMask g v
     let (g, wInfo) ← getOrCreateWidthMask g w
     -- Intro the mask for this term
     let (g, thisInfo) ← introMaskWidth g widthTm
-    -- Rewrite the mask of a subtraction of widths in terms of the underlying masks.
-    trace[pbv_decide] m!"the mask of {← widthTm.toExprM} is the mask of {← v.toExprM} \
-      shifted right by the width {← w.toExprM}"
-    let (_hyp, g) ← g.withContext do
-      g.note (Name.mkSimple s!"bv_{← widthTm.toName (← read).fvarMap}") <| ← mkAppM ``sub_eq_shiftRight_of_maskOfWidth #[
-        .fvar vInfo.hypWidthLeBoundNote,
-        .fvar wInfo.hypWidthLeBoundNote,
-        .fvar vInfo.widthMaskHypFvar,
-        .fvar wInfo.widthMaskHypFvar,
-        .fvar thisInfo.widthMaskHypFvar
-      ]
-    return (g, thisInfo)
-
-  | .bin v .add w => do
-    -- Get or create masks of the children
-    let (g, vInfo) ← getOrCreateWidthMask g v
-    let (g, wInfo) ← getOrCreateWidthMask g w
-    -- Intro the mask for this term
-    let (g, thisInfo) ← introMaskWidth g widthTm
-    -- Rewrite the mask of a sum of widths in terms of the underlying masks.
-    trace[pbv_decide] m!"the mask of {← widthTm.toExprM} is built from the widths \
-      {← v.toExprM} and {← w.toExprM}"
-    let (_hyp, g) ← g.withContext do
-      g.note (Name.mkSimple s!"bv_{← widthTm.toName (← read).fvarMap}") <| ← mkAppM ``add_eq_shiftLeft_of_maskOfWidth #[
+    -- Relate the mask of the sum or difference to the masks of its parts.
+    let (thm, args) ← match op with
+      | .add => pure (``add_eq_shiftLeft_of_maskOfWidth, #[
         .fvar vInfo.hypWidthLeBoundNote,
         .fvar wInfo.hypWidthLeBoundNote,
         .fvar thisInfo.hypWidthLeBoundNote,
         .fvar vInfo.widthMaskHypFvar,
         .fvar wInfo.widthMaskHypFvar,
-        .fvar thisInfo.widthMaskHypFvar
-      ]
-
+        .fvar thisInfo.widthMaskHypFvar])
+      | .sub => pure (``sub_eq_shiftRight_of_maskOfWidth, #[
+        .fvar vInfo.hypWidthLeBoundNote,
+        .fvar wInfo.hypWidthLeBoundNote,
+        .fvar vInfo.widthMaskHypFvar,
+        .fvar wInfo.widthMaskHypFvar,
+        .fvar thisInfo.widthMaskHypFvar])
+    trace[pbv_decide] m!"the mask of {← widthTm.toExprM} is built from the masks of \
+      {← v.toExprM} and {← w.toExprM} by {.ofConstName thm}"
+    let (_hyp, g) ← g.withContext do
+      g.note (Name.mkSimple s!"bv_{← widthTm.toNameM}")
+      <| ← mkAppM thm args
     return (g, thisInfo)
 
 /--
@@ -187,7 +175,7 @@ public meta def translatePropsToMask (g : MVarId) : TranslateM MVarId := do
     -- Obtain the `Expr` of the prop in terms of the mask.
     let (g, expr) ← getMaskedExprFromProp g widthProp proof
     -- State the prop in terms of the masks.
-    let (_, g) ← g.note (Name.mkSimple s!"bv_{← widthProp.toName (← read).fvarMap}") expr
+    let (_, g) ← g.note (Name.mkSimple s!"bv_{← widthProp.toNameM}") expr
     return g
 
 /--
@@ -222,7 +210,7 @@ meta def introBitvecFVarUnchecked (g : MVarId) (bvFVarId : FVarId) (widthTm : Wi
 
   let name ← oldVar.getUserName
   let (#[bvVar, bvHyp], g) ← g.withContext <| g.introN 2
-    [name, Name.mkSimple s!"h_{name}_maskOfWidth_{← widthTm.toName (← read).fvarMap}"]
+    [name, Name.mkSimple s!"h_{name}_maskOfWidth_{← widthTm.toNameM}"]
     | throwError m!"Expecting two intros from {g}"
 
   modifyGet fun s =>

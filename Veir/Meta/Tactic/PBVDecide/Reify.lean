@@ -14,28 +14,17 @@ public meta def getBitvecType? (e : Expr) : Option Expr :=
   | BitVec w => some w
   | _ => none
 
-public meta def getFreshId : ReifyM Nat := do
-  modifyGet fun s => (s.id, { s with id := s.id + 1 })
-
 meta def getIdOrPush (width : Expr) : ReifyM Nat := do
-  let s ← get
-  let list : List <| Nat × Expr := Iter.toList <| s.env.iter.filter (·.2 == width)
-  match list with
-  | [] => do
-    let newId ← getFreshId
-    modifyGet fun s => (newId, { s with env := s.env.insert newId width })
-  | [(id, _)] => return id
-  | _ => throwError m!"More than one id for the width Expr : {width}"
+  if let some id := (← get).env.idxOf? width then
+    return id
+  else
+    modifyGet fun s => (s.env.size, { s with env := s.env.push width })
 
 /--
-Reify a `Nat` width: fvars, literals, `+` and `-` become the corresponding
-`WidthTm` constructors, anything else becomes an opaque atom.
+Reify a `Nat` width: literals, `+` and `-` become the corresponding `WidthTm`
+constructors, anything else (including a width variable) becomes an atom.
 -/
 public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
-  if let some fvarid := e.fvarId? then
-    let id ← getIdOrPush e
-    modify fun s => { s with fvarMap := s.fvarMap.insert id fvarid }
-    return .atom id
   if let some val := e.nat? then
     return .lit val
   match_expr e with
@@ -49,10 +38,10 @@ public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
   return .atom (← getIdOrPush e)
 
 /--
-Match a width relation over `Nat`, returning the `WidthProp` constructor for it
-together with the `Expr`s on either side. `>` and `≥` are normalized into
-`lt` and `le` by swapping the two sides. Returns `none` for anything
-else, including the same relations at a type other than `Nat`.
+Match a width relation over `Nat`, returning its `RelOp` together with the
+`Expr`s on either side. `>` and `≥` are normalized into `lt` and `le` by
+swapping the two sides. Returns `none` for anything else, including the same
+relations at a type other than `Nat`.
 -/
 meta def matchWidthRel (e : Expr) :
     Option (RelOp × Expr × Expr) :=
@@ -185,9 +174,8 @@ public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) := 
   -- Traverse the context to find props on widths (preconditions)
   reifyPreconditions ldecls
   let s ← get
-  let opaqueExpr := HashMap.values <| s.env.filter (fun id _ => !s.fvarMap.contains id)
   trace[pbv_decide] m!"reified widths: {← s.widthTms.toList.mapM (·.toExprM)}\n\
-    opaque width atoms: {opaqueExpr}\n\
+    opaque width atoms: {s.env.toList.filter (!·.isFVar)}\n\
     `BitVec` variables: {s.bvs.keys.map mkFVar}\n\
     preconditions: {← s.props.toList.mapM (·.1.toExprM)}\n\
     reverted hypotheses: {ldecls.keys.map mkFVar}"
