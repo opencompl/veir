@@ -2437,9 +2437,9 @@ instance : IsTypeAttr TypeAttr where
 theorem TypeAttr.of_typeAttr (type : TypeAttr) : TypeAttr.of TypeAttr type = type := by rfl
 
 /-- An integer type is not an LLVM pointer type. -/
-theorem TypeAttr.of_integerType_ne_of_llvmPointerType {i : IntegerType} {p : LLVM.PointerType}
-    (h : TypeAttr.of IntegerType i = TypeAttr.of LLVM.PointerType p) : False := by
-  cases congrArg Subtype.val h
+theorem TypeAttr.of_integerType_ne_of_llvmPointerType {i : IntegerType} {p : LLVM.PointerType} :
+    TypeAttr.of IntegerType i ≠ TypeAttr.of LLVM.PointerType p := by
+  grind
 
 /-! ## Byte and integer types of the same width -/
 
