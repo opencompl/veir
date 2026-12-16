@@ -1,9 +1,9 @@
 // RUN: veir-opt %s --print-op-generic -p=call-lowering-riscv64 | filecheck %s
 // RUN: veir-opt %s --print-op-generic -p=riscv | filecheck %s
 
-// Eight integer arguments fit in a0-a7. Calls with nine arguments must stay
-// unlowered until stack arguments are supported. An indirect target pointer
-// does not consume an argument register.
+// Eight integer arguments fit in a0-a7; a ninth goes on the stack. Calls with
+// either are lowered, direct or indirect. An indirect target pointer does not
+// consume an argument register.
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "caller", function_type = !llvm.func<i64 (i64, ptr)>}> ({
   ^bb0(%a: i64, %p: !llvm.ptr):
@@ -19,7 +19,8 @@
 
 // CHECK-LABEL: "sym_name" = "caller"
 // CHECK: "riscv_cf.call"({{.*}}) <{"callee" = @llvm_eight}>
-// CHECK: "llvm.call"({{.*}}) <{"callee" = @llvm_nine}> : (i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64
+// CHECK: "riscv_cf.call"({{.*}}) <{"callee" = @llvm_nine}> : (!riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg) -> !riscv.reg
 // CHECK: "riscv_cf.call"({{.*}}) : (!riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg) -> !riscv.reg
-// CHECK: "llvm.call"({{.*}}) : (!llvm.ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64
+// CHECK: "riscv_cf.call"({{.*}}) : (!riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg, !riscv.reg) -> !riscv.reg
+// CHECK-NOT: "llvm.call"
 // CHECK: "riscv_cf.return"

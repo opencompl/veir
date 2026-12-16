@@ -579,7 +579,7 @@ def NotAPlusNegOne_pattern : Pattern OpCode :=
       CreateProg.operation (.gmir .g_sub) #[zero.res[0]!, x] #[type] subProps)
     (fun op => op)
 
-/-! ### ptr_add_immed_chain
+/-! ### ptr_add_immed_chain and reassoc_ptradd
 
 Unlike in LLVM, `g_ptr_add` has no flags to carry over. For LLVM's `isLegalAddressingMode`, a
 RISC-V load or store takes any signed 12-bit offset.
@@ -624,6 +624,49 @@ def ptr_add_immed_chain_pattern : Pattern OpCode :=
       let folded ← createConstantWith offsetType (c₁, c₂) fun (c₁, c₂) =>
         c₁.bits.toInt + c₂.bits.toInt
       CreateProg.operation (.gmir .g_ptr_add) #[b, folded.res[0]!] #[ptrType])
+    (fun op => op)
+
+/--
+`ptr_add (ptr_add x, c), y` → `ptr_add (ptr_add x, y), c` if `ptr_add x, c` has one use, so that a
+load or store can fold `c` into its immediate. This is the `matchReassocConstantInnerLHS` case of
+LLVM's `reassoc_ptradd`.
+-/
+def reassoc_ptradd_inner_lhs_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType)
+      let x ← MatchProg.value ptrType
+      let c ← matchConstant offsetType
+      let inner ← MatchProg.operation (.gmir .g_ptr_add) #[x, c.res[0]!] #[ptrType]
+      let y ← MatchProg.value offsetType
+      let _ ← MatchProg.root (.gmir .g_ptr_add) #[inner.res[0]!, y] #[ptrType]
+      let () ← MatchProg.inspectOperation (Outputs := Unit) inner.op fun ctx op =>
+        guard ((op.getResult 0 : ValuePtr).hasOneUse! ctx)
+      return (ptrType, x, c.res[0]!, y))
+    (fun (ptrType, x, c, y) => do
+      let sum ← CreateProg.operation (.gmir .g_ptr_add) #[x, y] #[ptrType]
+      CreateProg.operation (.gmir .g_ptr_add) #[sum.res[0]!, c] #[ptrType])
+    (fun op => op)
+
+/--
+`ptr_add b, (x + c)` → `ptr_add (ptr_add b, x), c`, so that a load or store can fold `c` into its
+immediate. This is the `matchReassocConstantInnerRHS` case of LLVM's `reassoc_ptradd`.
+-/
+def reassoc_ptradd_inner_rhs_pattern : Pattern OpCode :=
+  Pattern.Builder
+    (do
+      let ptrType ← MatchProg.type (Attr := TypeAttr)
+      let offsetType ← MatchProg.type (Attr := IntegerType)
+      let b ← MatchProg.value ptrType
+      let x ← MatchProg.value offsetType
+      let c ← matchConstant offsetType
+      let add ← MatchProg.operation (.gmir .g_add) #[x, c.res[0]!] #[offsetType]
+      let _ ← MatchProg.root (.gmir .g_ptr_add) #[b, add.res[0]!] #[ptrType]
+      return (ptrType, b, x, c.res[0]!))
+    (fun (ptrType, b, x, c) => do
+      let sum ← CreateProg.operation (.gmir .g_ptr_add) #[b, x] #[ptrType]
+      CreateProg.operation (.gmir .g_ptr_add) #[sum.res[0]!, c] #[ptrType])
     (fun op => op)
 
 /-! ### hoist_logic_op_with_same_opcode_hands
@@ -1334,7 +1377,11 @@ def combines : Array (CompiledPattern OpCode) :=
   #[sub_add_reg_x_add_y_sub_y_pattern, sub_add_reg_x_add_y_sub_x_pattern,
     sub_add_reg_negate_pattern false, sub_add_reg_negate_pattern true,
     xor_of_and_with_same_reg_pattern, trunc_of_ext_pattern .g_zext,
-    add_shift_pattern false, add_shift_pattern true, ptr_add_immed_chain_pattern] ++
+    add_shift_pattern false, add_shift_pattern true,
+    /- `ptr_add_immed_chain` must come before `reassoc_ptradd_inner_lhs`: on two constant offsets,
+       the latter only swaps them and would loop. -/
+    ptr_add_immed_chain_pattern, reassoc_ptradd_inner_lhs_pattern,
+    reassoc_ptradd_inner_rhs_pattern] ++
   (#[GMIR.g_add, .g_sub, .g_xor].flatMap fun opcode =>
       #[Data.LLVM.IntPred.eq, .ne].map (redundant_binop_in_equality_pattern opcode ·)) ++
   #[not_cmp_fold_pattern .eq .ne, not_cmp_fold_pattern .ne .eq,

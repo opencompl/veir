@@ -204,6 +204,28 @@ def ssubOverflowFlag {w : Nat} (x y : Int w) : Int 1 := Id.run do
   val (BitVec.ofBool (BitVec.ssubOverflow x' y'))
 
 /--
+The overflow bit of an unsigned multiplication, as produced by the second result of
+`llvm.umul.with.overflow`: the result is `1` when the unsigned product of `x` and `y`
+does not fit in `w` bits, and `0` otherwise. If either operand is poison, the
+result is poison.
+-/
+def umulOverflowFlag {w : Nat} (x y : Int w) : Int 1 := Id.run do
+  let val x' := x | poison
+  let val y' := y | poison
+  val (BitVec.ofBool (BitVec.umulOverflow x' y'))
+
+/--
+The overflow bit of a signed multiplication, as produced by the second result of
+`llvm.smul.with.overflow`: the result is `1` when the signed product of `x` and `y`
+does not fit in `w` bits, and `0` otherwise. If either operand is poison, the
+result is poison.
+-/
+def smulOverflowFlag {w : Nat} (x y : Int w) : Int 1 := Id.run do
+  let val x' := x | poison
+  let val y' := y | poison
+  val (BitVec.ofBool (BitVec.smulOverflow x' y'))
+
+/--
 `llvm.sadd.sat`: signed saturating addition. The result is the mathematical sum
 of the operands clamped to the signed range of the bit width. Signed addition
 can only overflow when both operands share a sign, so on overflow the result

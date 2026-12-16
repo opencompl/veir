@@ -81,13 +81,13 @@ def typeIs (typeIdx : TypeGroup) (type : LLT) : LegalityPredicate Properties :=
 def scalarNarrowerThan (typeIdx : TypeGroup) (width : Nat) : LegalityPredicate Properties :=
   fun query => match query.getLLT! typeIdx with
     | .scalar width' => width' < width
-    | .pointer _ => false
+    | .pointer _ | .float _ => false
 
 /-- True if type group `typeIdx` is a scalar wider than `width` bits. -/
 def scalarWiderThan (typeIdx : TypeGroup) (width : Nat) : LegalityPredicate Properties :=
   fun query => match query.getLLT! typeIdx with
     | .scalar width' => width < width'
-    | .pointer _ => false
+    | .pointer _ | .float _ => false
 
 /-- True if all of `predicates` hold. -/
 def all (predicates : List (LegalityPredicate Properties)) : LegalityPredicate Properties :=
@@ -184,7 +184,7 @@ def widenScalarToNextPow2 (typeIdx : TypeGroup) : LegalizeRule Properties :=
     | .scalar width =>
       if width.nextPowerOfTwo = width then none
       else some (.widenScalar typeIdx width.nextPowerOfTwo)
-    | .pointer _ => none
+    | .pointer _ | .float _ => none
 
 /--
 Ensure the scalar of type group `typeIdx` is as wide as the scalar of type group `sameAs`.
@@ -193,7 +193,7 @@ Unlike LLVM's `scalarSameSizeAs`, this only widens.
 def scalarSameSizeAs (typeIdx sameAs : TypeGroup) : LegalizeRule Properties :=
   fun query => match query.getLLT! sameAs with
     | .scalar width => minScalar typeIdx width query
-    | .pointer _ => none
+    | .pointer _ | .float _ => none
 
 /-- Narrow the scalar to the width selected by `mutation` if `predicate` is true. -/
 def narrowScalarIf (predicate : LegalityPredicate Properties)
