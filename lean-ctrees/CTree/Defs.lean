@@ -215,6 +215,90 @@ theorem approx_vis_succ i (k : E i → CTree E C R) n :
 theorem approx_fold_vis_succ i (t : E i → CTree E C R) n :
   (CTree.fold (CTreeF.vis i t)).approx (n + 1) = CTreeF.vis i (λ o => (t o).approx n) := approx_vis_succ i t n
 
+theorem eq_fold : CTree.fold t = CTree.fold t' → t = t' := by
+  intros h
+  rw [←fold_unfold _ t]
+  unfold CTree.fold at h
+  rw [h, fold_unfold]
+
+theorem ret_eq_ret (r r' : R) :
+    CTree.ret (E := E) (C := C) r = CTree.ret r' → r = r' := by
+  intros h
+  have h := eq_fold h
+  cases h
+  rfl
+
+grind_pattern ret_eq_ret => CTree.ret (E := E) (C := C) r, CTree.ret r' where
+  guard CTree.ret (E := E) (C := C) r = CTree.ret r'
+
+theorem ret_eq_vis (r : R) i (k : E i → CTree E C R) :
+    ¬ CTree.ret r = CTree.vis i k := by
+  intros h
+  have h := eq_fold h
+  cases h
+
+grind_pattern ret_eq_vis => CTree.ret (E := E) (C := C) r, CTree.vis i k where
+  guard CTree.ret (E := E) (C := C) r = CTree.vis i k
+
+theorem ret_eq_tauG (r : R) i (k : (C1 ⊕ₑ C) i → CTree E C R) :
+    ¬ CTree.ret r = CTree.tauG i k := by
+  intros h
+  have h := eq_fold h
+  cases h
+
+grind_pattern ret_eq_tauG => CTree.ret (E := E) (C := C) r, CTree.tauG i k where
+  guard CTree.ret (E := E) (C := C) r = CTree.tauG i k
+
+theorem vis_eq_vis i i' (k : E i → CTree E C R) (k' : E i' → CTree E C R) :
+    CTree.vis i k = CTree.vis i' k' → i = i' := by
+  intros h
+  have h := eq_fold h
+  cases h
+  rfl
+
+grind_pattern vis_eq_vis => CTree.vis (E := E) (C := C) i k, CTree.vis i' k' where
+  guard CTree.vis (E := E) (C := C) i k = CTree.vis i' k'
+
+theorem vis_eq_vis' i (k k' : E i → CTree E C R) :
+    CTree.vis i k = CTree.vis i k' → k = k' := by
+  intros h
+  have h := eq_fold h
+  cases h
+  rfl
+
+grind_pattern vis_eq_vis' => CTree.vis (E := E) (C := C) i k, CTree.vis i k' where
+  guard CTree.vis (E := E) (C := C) i k = CTree.vis i k'
+
+theorem vis_eq_tauG i i' (k : E i → CTree E C R) (k' : (C1 ⊕ₑ C) i' → CTree E C R) :
+    ¬ CTree.vis i k = CTree.tauG i' k' := by
+  intros h
+  have h := eq_fold h
+  cases h
+
+grind_pattern vis_eq_tauG => CTree.vis (E := E) (C := C) i k, CTree.tauG i' k' where
+  guard CTree.vis (E := E) (C := C) i k = CTree.tauG i' k'
+
+theorem tauG_eq_tauG i i'
+    (k : (C1 ⊕ₑ C) i → CTree E C R) (k' : (C1 ⊕ₑ C) i' → CTree E C R) :
+    CTree.tauG i k = CTree.tauG i' k' → i = i' := by
+  intros h
+  have h := eq_fold h
+  cases h
+  rfl
+
+grind_pattern tauG_eq_tauG => CTree.tauG (E := E) (C := C) i k, CTree.tauG i' k' where
+  guard CTree.tauG (E := E) (C := C) i k = CTree.tauG i' k'
+
+theorem tauG_eq_tauG' i (k k' : (C1 ⊕ₑ C) i → CTree E C R) :
+    CTree.tauG i k = CTree.tauG i k' → k = k' := by
+  intros h
+  have h := eq_fold h
+  cases h
+  rfl
+
+grind_pattern tauG_eq_tauG' => CTree.tauG (E := E) (C := C) i k, CTree.tauG i k' where
+  guard CTree.tauG (E := E) (C := C) i k = CTree.tauG i k'
+
 @[simp, grind =]
 theorem unfold_ret (r : R) :
   CTree.unfold (CTree.ret r) = CTreeF.ret (E := E) (C := C) r := by

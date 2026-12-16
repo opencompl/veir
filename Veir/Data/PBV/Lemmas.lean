@@ -52,4 +52,22 @@ theorem twoPow_ne_zero {o k : Nat} (h : k < o) : twoPow o k ≠ 0#o := by
     Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by lia) h)] at hn
   exact absurd hn (Nat.ne_of_gt (Nat.two_pow_pos k))
 
+/-! ### Leading and trailing zeros -/
+
+/-- Zero-extending a nonzero bitvector keeps it nonzero. -/
+theorem setWidth_ne_zero_of_le {a : BitVec w} (h : w ≤ o) (ha : a ≠ 0#w) :
+    a.setWidth o ≠ 0#o :=
+  fun hz => ha (setWidth_inj h (by rw [hz, setWidth_zero]))
+
+/-- Zero-extending by `o - w` bits adds `o - w` leading zeros. -/
+theorem toNat_clz_setWidth {o w : Nat} (a : BitVec w) (h : w ≤ o) :
+    (a.setWidth o).clz.toNat = a.clz.toNat + (o - w) := by
+  by_cases ha : a = 0#w
+  · subst ha
+    simp [toNat_clz]
+    omega
+  · have := (Nat.log2_lt (by simpa [toNat_eq] using ha)).2 a.isLt
+    simp [toNat_clz, ha, setWidth_ne_zero_of_le h ha, toNat_setWidth_of_le h]
+    omega
+
 end BitVec

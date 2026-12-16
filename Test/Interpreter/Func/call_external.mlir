@@ -1,4 +1,4 @@
-// RUN: not veir-interpret --ctree %s 2>&1 | filecheck %s
+// RUN: CTREE_FAIL_CHECK
 
 // A function without a body cannot be interpreted.
 "builtin.module"() ({
@@ -10,4 +10,4 @@
   }) : () -> ()
 }) : () -> ()
 
-// CHECK: error: failed to interpret module
+// CTREE: error: failed to interpret module
