@@ -114,6 +114,14 @@ FROM base AS final
 
 COPY --from=llvm-builder /stage/usr/local /usr/local
 
+# The RISC-V execution tests link with Ubuntu's lld, against the riscv64 glibc
+# and the cross GCC's runtime libraries, and run under user-mode QEMU.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      lld qemu-user gcc-riscv64-linux-gnu libc6-dev-riscv64-cross \
+ && rm -rf /var/lib/apt/lists/*
+ENV QEMU_LD_PREFIX=/usr/riscv64-linux-gnu
+
 # `uv` provides both the Python interpreter and the test dependencies, so no
 # separate Python install is needed.
 COPY --from=ghcr.io/astral-sh/uv:0.12.2 /uv /usr/local/bin/uv
@@ -149,8 +157,11 @@ RUN curl -fsSL https://elan.lean-lang.org/elan-init.sh \
 # a failure here says which is absent rather than only that one of them is.
 #
 # GMP is checked by compiling against it rather than by looking for its header.
+# RISC-V is checked by linking and running a program, because without a working
+# sysroot or QEMU lit skips the RISC-V execution tests instead of failing them.
 RUN status=0; \
-    for tool in mlir-opt clang llvm-config llubi split-file uv lit filecheck elan; do \
+    for tool in mlir-opt clang ld.lld llvm-config llubi split-file \
+                qemu-riscv64 uv lit filecheck elan; do \
       if out=$("${tool}" --version 2>&1); then \
         echo "ok   ${tool}: $(printf '%s' "${out}" | head -1)"; \
       else \
@@ -166,4 +177,13 @@ RUN status=0; \
       status=1; \
     fi; \
     rm -f /tmp/gmp-check.c; \
+    printf 'int main(void) { return 0; }\n' > /tmp/rv64-check.c; \
+    if clang --target=riscv64-unknown-linux-gnu -fuse-ld=lld /tmp/rv64-check.c \
+         -o /tmp/rv64-check 2>&1 && qemu-riscv64 /tmp/rv64-check 2>&1; then \
+      echo "ok   riscv64 executables link and run"; \
+    else \
+      echo "FAIL riscv64 executables do not link or run"; \
+      status=1; \
+    fi; \
+    rm -f /tmp/rv64-check.c /tmp/rv64-check; \
     exit "${status}"
