@@ -7,7 +7,6 @@ meta import Veir.Data.Float.ToExtRat
 
 namespace UnitTest.Float.ToExtRat
 
-open Veir.Data.FP
 open Veir.Data.Float
 open Veir.Data.Float.FloatValue (ofFloat toFloat)
 

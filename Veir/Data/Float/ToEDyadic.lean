@@ -1,14 +1,12 @@
 module
 
 public import Veir.Data.Float.Encoding
-public import Veir.Data.FP.EDyadic.Basic
+public import Veir.Data.Float.EDyadic.Basic
 import Veir.Data.Float.Sign
 
 namespace Veir.Data.Float.FloatValue
 
 public section
-
-open Veir.Data.FP (EDyadic)
 
 variable {format : FloatFormat}
 

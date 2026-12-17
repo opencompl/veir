@@ -1,6 +1,6 @@
 module
 
-public import Veir.Data.FP.EDyadic.Round
+public import Veir.Data.Float.EDyadic.Round
 import Veir.Data.Float.OfEDyadic
 import Veir.Data.Float.OfFloat
 import Veir.Data.Float.ToEDyadic
@@ -8,8 +8,6 @@ import Veir.Data.Float.ToEDyadic
 namespace Veir.Data.Float
 
 public section
-
-open Veir.Data.FP
 
 /--
 A `FastFloat e s mode` is a Lean `Float` (IEEE-754 double) whose value

@@ -10,7 +10,6 @@ meta import Veir.Data.Float.Round
 
 namespace UnitTest.Float.FastFloatSmoke
 
-open Veir.Data.FP
 open Veir.Data.Float
 
 /-! # Smoke test: `FastFloat 8 23 .RNE` against native `Float32`

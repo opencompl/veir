@@ -1,15 +1,13 @@
 module
 
 public import Veir.Data.Float.Encoding
-public import Veir.Data.FP.ExtRat.Basic
+public import Veir.Data.Float.EDyadic.ExtRat
 import Veir.Data.Float.ToEDyadic
-import Veir.Data.FP.EDyadic.ToExtRat
+import Veir.Data.Float.EDyadic.ToExtRat
 
 namespace Veir.Data.Float.FloatValue
 
 public section
-
-open Veir.Data.FP (ExtRat)
 
 /--
 Convert a `FloatValue` to its precise mathematical value as an `ExtRat`.

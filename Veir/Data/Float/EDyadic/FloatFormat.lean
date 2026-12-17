@@ -1,6 +1,6 @@
 module
 
-namespace Veir.Data.FP.FloatFormat
+namespace Veir.Data.Float.IEEE
 
 public section
 
@@ -95,5 +95,5 @@ def trailingSigMask (s : Nat) : Nat := 2 ^ s - 1
 
 end
 
-end Veir.Data.FP.FloatFormat
+end Veir.Data.Float.IEEE
 

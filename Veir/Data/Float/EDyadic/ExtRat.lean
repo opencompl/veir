@@ -1,6 +1,6 @@
 module
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 public section
 

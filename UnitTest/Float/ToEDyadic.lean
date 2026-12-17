@@ -6,11 +6,10 @@ import Veir.Data.Float.ToExtRat
 meta import Veir.Data.Float.OfFloat
 meta import Veir.Data.Float.ToEDyadic
 meta import Veir.Data.Float.ToExtRat
-meta import Veir.Data.FP.EDyadic.ToExtRat
+meta import Veir.Data.Float.EDyadic.ToExtRat
 
 namespace UnitTest.Float.ToEDyadic
 
-open Veir.Data.FP
 open Veir.Data.Float
 open Veir.Data.Float.FloatValue (ofFloat)
 

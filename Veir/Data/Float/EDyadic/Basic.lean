@@ -1,6 +1,6 @@
 module
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 public section
 
@@ -56,4 +56,4 @@ end EDyadic
 
 end -- public section
 
-end Veir.Data.FP
+end Veir.Data.Float

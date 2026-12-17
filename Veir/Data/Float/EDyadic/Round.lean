@@ -1,14 +1,14 @@
 module
 
-public import Veir.Data.FP.EDyadic.Basic
-public import Veir.Data.FP.FloatFormat
-public meta import Veir.Data.FP.FloatFormat
+public import Veir.Data.Float.EDyadic.Basic
+public import Veir.Data.Float.EDyadic.FloatFormat
+public meta import Veir.Data.Float.EDyadic.FloatFormat
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 public section
 
-open FloatFormat (bias maxBiasedExponent)
+open IEEE (bias maxBiasedExponent)
 
 /-- IEEE-754 rounding modes. -/
 inductive RoundingMode
@@ -275,7 +275,7 @@ def computeIsUpperEven (sign : Bool) (mag : Nat) (k prec : Int) : Bool :=
 These three modes deterministically pick `lower` or `upper`; they do not
 consult the guard/sticky bits beyond what `computeLower`/`computeUpper`
 already encode. Their integration-level behaviour is exercised in
-`UnitTest.FP.EDyadic.Round`. -/
+`UnitTest.Float.EDyadic.Round`. -/
 
 /-- Round toward `+∞`: always pick `upper`. -/
 private def computeRoundRTP
@@ -299,7 +299,7 @@ private def computeRoundRTZ
 (round-to-nearest, tie-away-from-zero) consult the position predicates
 to choose between `lower` and `upper`. `computeRoundByMode` is the unified dispatcher
 used by `Dyadic.round`. The end-to-end behaviour of each mode is
-exercised in `UnitTest.FP.EDyadic.Round`. -/
+exercised in `UnitTest.Float.EDyadic.Round`. -/
 
 /-- Round-to-nearest, tie to even. -/
 private def computeRoundRNE
@@ -400,4 +400,4 @@ end Dyadic
 
 end
 
-end Veir.Data.FP
+end Veir.Data.Float

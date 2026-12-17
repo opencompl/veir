@@ -1,12 +1,12 @@
 module
 
-import Veir.Data.FP.EDyadic.Round
+import Veir.Data.Float.EDyadic.Round
 
-meta import Veir.Data.FP.EDyadic.Round
+meta import Veir.Data.Float.EDyadic.Round
 
-namespace UnitTest.Fp.EDyadic.Position
+namespace UnitTest.Float.EDyadic.Position
 
-open Veir.Data.FP
+open Veir.Data.Float
 
 /-! ## `computeIsLowerHalf` -/
 
@@ -45,4 +45,4 @@ open Veir.Data.FP
 #guard Dyadic.computeIsLowerEven true 6 2 0 = true
 #guard Dyadic.computeIsUpperEven true 6 2 0 = false
 
-end UnitTest.Fp.EDyadic.Position
+end UnitTest.Float.EDyadic.Position

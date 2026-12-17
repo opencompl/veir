@@ -9,7 +9,6 @@ meta import Veir.Data.Float.ToEDyadic
 
 namespace UnitTest.Float.OfEDyadic
 
-open Veir.Data.FP
 open Veir.Data.Float
 open Veir.Data.Float.FloatValue (ofEDyadic ofFloat)
 

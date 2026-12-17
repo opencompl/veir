@@ -1,15 +1,13 @@
 module
 
 public import Veir.Data.Float.Encoding
-public import Veir.Data.FP.EDyadic.Round
+public import Veir.Data.Float.EDyadic.Round
 import Veir.Data.Float.OfEDyadic
 import Veir.Data.Float.ToEDyadic
 
 namespace Veir.Data.Float.FloatValue
 
 public section
-
-open Veir.Data.FP
 
 /--
 Round a value of `format` into the target format `format'`

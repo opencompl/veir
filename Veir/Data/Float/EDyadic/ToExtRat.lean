@@ -1,9 +1,9 @@
 module
 
-public import Veir.Data.FP.EDyadic.Basic
-public import Veir.Data.FP.ExtRat.Basic
+public import Veir.Data.Float.EDyadic.Basic
+public import Veir.Data.Float.EDyadic.ExtRat
 
-namespace Veir.Data.FP.EDyadic
+namespace Veir.Data.Float.EDyadic
 
 public section
 

@@ -1,15 +1,14 @@
 module
 
 public import Veir.Data.Float.Encoding
-public import Veir.Data.FP.EDyadic.Basic
-import Veir.Data.FP.FloatFormat
+public import Veir.Data.Float.EDyadic.Basic
+import Veir.Data.Float.EDyadic.FloatFormat
 
 namespace Veir.Data.Float.FloatValue
 
 public section
 
-open Veir.Data.FP (EDyadic)
-open Veir.Data.FP.FloatFormat (biasedExp normalSigShift subnormalSigShift trailingSigMask
+open Veir.Data.Float.IEEE (biasedExp normalSigShift subnormalSigShift trailingSigMask
   minBiasedExponent maxBiasedExponent)
 
 variable {format : FloatFormat}

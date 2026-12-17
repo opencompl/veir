@@ -10,7 +10,6 @@ meta import Veir.Data.Float.Round
 
 namespace UnitTest.Float.FastFloat
 
-open Veir.Data.FP
 open Veir.Data.Float
 
 /-! ## `FastFloat 8 23 .RNE` against native `Float32`

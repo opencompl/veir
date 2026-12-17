@@ -1,17 +1,16 @@
 module
 
-import Veir.Data.FP.EDyadic.Round
+import Veir.Data.Float.EDyadic.Round
 import Veir.Data.Float.OfEDyadic
 import Veir.Data.Float.ToEDyadic
 
-meta import Veir.Data.FP.EDyadic.Round
+meta import Veir.Data.Float.EDyadic.Round
 meta import Veir.Data.Float.OfEDyadic
 meta import Veir.Data.Float.OfFloat
 meta import Veir.Data.Float.ToEDyadic
 
-namespace UnitTest.Fp.EDyadic.Round
+namespace UnitTest.Float.EDyadic.Round
 
-open Veir.Data.FP
 open Veir.Data.Float
 open Veir.Data.Float.FloatValue (ofEDyadic ofFloat)
 
@@ -131,4 +130,4 @@ def asDyadic (x : FloatValue .f64) : Dyadic :=
 #guard ofEDyadic FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
   ofFloat 1024.0
 
-end UnitTest.Fp.EDyadic.Round
+end UnitTest.Float.EDyadic.Round
