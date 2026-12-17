@@ -1990,11 +1990,43 @@ def gmirSitofp : Array (Puddle.CompiledPattern OpCode) :=
   #[gmirSitofp_pattern .f64 .fcvtdl, gmirSitofp_pattern .f32 .fcvtsl].map (·.compile)
 
 /--
-  `gmir.g_fcmp pred` (`format`) -> `riscvOp` on the operands, swapped when `swap` is set. `flt` and
-  `fle` give 0 when an operand is NaN, as the ordered predicates require.
+  The instructions computing `gmir.g_fcmp pred` on the float registers `a` and `b`, as in LLVM's
+  `RISCVInstructionSelector`. `feq`, `flt` and `fle` give 0 when an operand is NaN, so an unordered
+  predicate is the negation of the opposite ordered one.
 -/
-def gmirFcmp_pattern (format : Data.Float.FloatFormat) (pred : Data.LLVM.FloatPred)
-    (riscvOp : Riscv) (swap : Bool) : Pattern OpCode :=
+def fcmpEmit (regType : Handle OpCode .type) (feq flt fle : Riscv) (pred : Data.LLVM.FloatPred)
+    (a b : Handle OpCode .value) : CreateProg.Builder CreatedOpHandle :=
+  let binop (op : Riscv) (x y : Handle OpCode .value) :=
+    CreateProg.operation (.riscv op) #[x, y] #[regType]
+  let not (cmp : CreateProg.Builder CreatedOpHandle) := do
+    let props ← CreateProg.property (.riscv .xori) (mkRISCVImm 1)
+    CreateProg.operation (.riscv .xori) #[(← cmp).res[0]!] #[regType] props
+  let one := do binop .or (← binop flt a b).res[0]! (← binop flt b a).res[0]!
+  let ord := do binop .and (← binop feq a a).res[0]! (← binop feq b b).res[0]!
+  let const (value : Int) := do
+    let props ← CreateProg.property (.riscv .li) (mkRISCVImm value)
+    CreateProg.operation (.riscv .li) #[] #[regType] props
+  match pred with
+  | ._false => const 0
+  | .oeq => binop feq a b
+  | .ogt => binop flt b a
+  | .oge => binop fle b a
+  | .olt => binop flt a b
+  | .ole => binop fle a b
+  | .one => one
+  | .ord => ord
+  | .ueq => not one
+  | .ugt => not (binop fle a b)
+  | .uge => not (binop flt a b)
+  | .ult => not (binop fle b a)
+  | .ule => not (binop flt b a)
+  | .une => not (binop feq a b)
+  | .uno => not ord
+  | ._true => const 1
+
+/-- `gmir.g_fcmp pred` (`format`) -> the instructions of `fcmpEmit`. -/
+def gmirFcmp_pattern (format : Data.Float.FloatFormat) (feq flt fle : Riscv)
+    (pred : Data.LLVM.FloatPred) : Pattern OpCode :=
   Pattern.Builder
     (do
       let opType ← MatchProg.type (Attr := FloatType) (·.format = format)
@@ -2010,17 +2042,17 @@ def gmirFcmp_pattern (format : Data.Float.FloatFormat) (pred : Data.LLVM.FloatPr
       let fregType ← CreateProg.type (RegisterType.mk .float none)
       let lcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[lhs] #[fregType]
       let rcastOp ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[rhs] #[fregType]
-      let (a, b) := if swap then (rcastOp.res[0]!, lcastOp.res[0]!)
-        else (lcastOp.res[0]!, rcastOp.res[0]!)
-      let cmpOp ← CreateProg.operation (.riscv riscvOp) #[a, b] #[regType]
+      let cmpOp ← fcmpEmit regType feq flt fle pred lcastOp.res[0]! rcastOp.res[0]!
       CreateProg.operation (.builtin .unrealized_conversion_cast) #[cmpOp.res[0]!] #[resType])
     (fun castBackOp => castBackOp)
 
-/-- `gmir.g_fcmp` -> `flt` for `olt`, and `flt`/`fle` with swapped operands for `ogt`/`oge`. -/
+/-- `gmir.g_fcmp` -> `feq`, `flt` and `fle` of the operands' format. -/
 def gmirFcmp : Array (Puddle.CompiledPattern OpCode) :=
-  #[gmirFcmp_pattern .f64 .olt .fltd false, gmirFcmp_pattern .f64 .ogt .fltd true,
-    gmirFcmp_pattern .f64 .oge .fled true, gmirFcmp_pattern .f32 .olt .flts false,
-    gmirFcmp_pattern .f32 .ogt .flts true, gmirFcmp_pattern .f32 .oge .fles true].map (·.compile)
+  let preds : Array Data.LLVM.FloatPred :=
+    #[._false, .oeq, .ogt, .oge, .olt, .ole, .one, .ord, .ueq, .ugt, .uge, .ult, .ule, .une, .uno,
+      ._true]
+  (preds.map (gmirFcmp_pattern .f64 .feqd .fltd .fled) ++
+    preds.map (gmirFcmp_pattern .f32 .feqs .flts .fles)).map (·.compile)
 
 /-- `gmir.g_ctlz` (`i64`) -> `riscv.clz`. -/
 def gmirCtlz_pattern : Pattern OpCode :=

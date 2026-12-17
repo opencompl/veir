@@ -598,10 +598,12 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
     -- Rounding mode `0` is round to nearest even, as `riscv.fcvtdl` and `riscv.fcvtsl` specify.
     | .fmvdx => IO.println s!"    {res} = FMV_D_X {v 0}"
     | .fcvtdl => IO.println s!"    {res} = nofpexcept FCVT_D_L {v 0}, 0"
+    | .feqd => IO.println s!"    {res} = nofpexcept FEQ_D {v 0}, {v 1}"
     | .fltd => IO.println s!"    {res} = nofpexcept FLT_D {v 0}, {v 1}"
     | .fled => IO.println s!"    {res} = nofpexcept FLE_D {v 0}, {v 1}"
     | .fmvwx => IO.println s!"    {res} = FMV_W_X {v 0}"
     | .fcvtsl => IO.println s!"    {res} = nofpexcept FCVT_S_L {v 0}, 0"
+    | .feqs => IO.println s!"    {res} = nofpexcept FEQ_S {v 0}, {v 1}"
     | .flts => IO.println s!"    {res} = nofpexcept FLT_S {v 0}, {v 1}"
     | .fles => IO.println s!"    {res} = nofpexcept FLE_S {v 0}, {v 1}"
     | _ =>

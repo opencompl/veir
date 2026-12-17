@@ -33,6 +33,14 @@ def fcvtdl (rs1 : Reg) : Reg :=
   ⟨(FloatValue.ofInt FloatFormat.isIEEE_f64 rs1.val.toInt).toBits⟩
 
 /--
+  Place the value 1 in register rd if double rs1 is equal to double rs2, else 0 is written to rd.
+  A NaN is not equal to any value, including itself.
+-/
+def feqd (rs2 : Reg) (rs1 : Reg) : Reg :=
+  let ord := (toDouble rs1).compare FloatFormat.isIEEE_f64 (toDouble rs2)
+  ⟨BitVec.setWidth 64 (BitVec.ofBool (ord == some .eq))⟩
+
+/--
   Place the value 1 in register rd if double rs1 is less than double rs2, else 0 is written to rd.
   A NaN compares as neither less nor equal.
 -/
@@ -90,6 +98,14 @@ def fmvwx (rs1 : Reg) : Reg :=
 -/
 def fcvtsl (rs1 : Reg) : Reg :=
   boxSingle (FloatValue.ofInt FloatFormat.isIEEE_f32 rs1.val.toInt)
+
+/--
+  Place the value 1 in register rd if single rs1 is equal to single rs2, else 0 is written to rd.
+  A NaN is not equal to any value, including itself.
+-/
+def feqs (rs2 : Reg) (rs1 : Reg) : Reg :=
+  let ord := (toSingle rs1).compare FloatFormat.isIEEE_f32 (toSingle rs2)
+  ⟨BitVec.setWidth 64 (BitVec.ofBool (ord == some .eq))⟩
 
 /--
   Place the value 1 in register rd if single rs1 is less than single rs2, else 0 is written to rd.
