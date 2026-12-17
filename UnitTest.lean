@@ -11,6 +11,7 @@ import UnitTest.Verifier
 import UnitTest.FP
 import UnitTest.Float
 import UnitTest.Bitblasting.Bitblasting
+import UnitTest.Bitblasting.Float
 import UnitTest.Dominance
 import UnitTest.DataFlowFramework.DominanceFrontier
 import UnitTest.DataFlowFramework.DeadCodeAnalysis
