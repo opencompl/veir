@@ -2,6 +2,7 @@ module
 
 public import UnitTest.Float.EDyadic.Position
 public import UnitTest.Float.EDyadic.Round
+public import UnitTest.Float.EDyadicFloat
 public import UnitTest.Float.FastFloat
 public import UnitTest.Float.FastFloatSmoke
 public import UnitTest.Float.OfEDyadic

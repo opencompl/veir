@@ -18,7 +18,7 @@ The rounding mode is encoded at the type level so that arithmetic
 operations can use it without requiring it as an extra runtime argument:
 `add`, `sub`, `mul`, `div` all delegate to native `Float` arithmetic
 and then re-round the result to `(e, s)` precision via
-`Dyadic.round` under `mode`.
+`EDyadic.round` under `mode`.
 
 To switch the rounding mode of an existing value, use
 `FastFloat.setRoundingMode`.
@@ -35,18 +35,13 @@ namespace FastFloat
 Round a Lean `Float` to `(e, s)` precision and back to `Float`,
 using rounding `mode`.
 The trip is `Float → EDyadic → (rounded) EDyadic → Float`,
-applying `Dyadic.round mode` for each width change.
+applying `EDyadic.round mode` for each width change.
 -/
 def roundFloat (mode : RoundingMode) (e s : Nat) (f : Float) : Float :=
   let value : EDyadic := (FloatValue.ofFloat f).toEDyadic FloatFormat.isIEEE_f64
-  let target : EDyadic := roundTo e s value
-  let back : EDyadic := roundTo 11 52 target
+  let target : EDyadic := EDyadic.round mode e s value
+  let back : EDyadic := EDyadic.round mode 11 52 target
   (FloatValue.ofEDyadic FloatFormat.isIEEE_f64 back).toFloat
-where
-  /-- Round finite nonzero values with `Dyadic.round`; NaN, ±∞ and ±0 pass through. -/
-  roundTo (e s : Nat) : EDyadic → EDyadic
-    | .nonzeroFinite d hne => Dyadic.round mode d e s hne
-    | special => special
 
 /-- Lift a `Float` to a `FastFloat e s mode`, rounding to target precision. -/
 def ofFloat {e s : Nat} {mode : RoundingMode} (f : Float) : FastFloat e s mode :=

@@ -17,7 +17,7 @@ The implementation is the composition
 `FloatValue → EDyadic → (rounded) EDyadic → FloatValue`:
 * `FloatValue.toEDyadic` converts the input to its precise dyadic value
   (preserving NaN, ±∞, and ±0).
-* `Dyadic.round mode` rounds finite nonzero values to a representable
+* `EDyadic.round mode` rounds finite nonzero values to a representable
   value of `format'` per the given rounding mode.
 * `FloatValue.ofEDyadic` re-encodes the result in the target format.
 
@@ -26,11 +26,7 @@ widths change.
 -/
 def round {format format' : FloatFormat} (h : format.IsIEEE) (h' : format'.IsIEEE)
     (mode : RoundingMode) (value : FloatValue format) : FloatValue format' :=
-  let edRounded : EDyadic :=
-    match value.toEDyadic h with
-    | .nonzeroFinite d hne => Dyadic.round mode d format'.exponent format'.mantissa hne
-    | special => special
-  ofEDyadic h' edRounded
+  ofEDyadic h' (EDyadic.round mode format'.exponent format'.mantissa (value.toEDyadic h))
 
 end
 

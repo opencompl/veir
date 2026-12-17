@@ -6,6 +6,7 @@ public import Veir.Data.Float.EDyadic.ExtRat
 public import Veir.Data.Float.EDyadic.FloatFormat
 public import Veir.Data.Float.EDyadic.Round
 public import Veir.Data.Float.EDyadic.ToExtRat
+public import Veir.Data.Float.EDyadicFloat
 public import Veir.Data.Float.Encoding
 public import Veir.Data.Float.FastFloat
 public import Veir.Data.Float.OfEDyadic
