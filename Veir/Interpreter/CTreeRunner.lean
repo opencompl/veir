@@ -10,7 +10,7 @@ open CTree
 
 namespace Veir
 
-/-- What running a tree gives for its first effect: an error, or undefined behavior. -/
+/-- What a run gives when the tree raises an event: an error, or undefined behavior. -/
 @[expose]
 def Tree.onVis {R : Type} : (ErrorEIn ⊕ UBEIn) → Interp R
   | .inl _ => .fail none
@@ -27,18 +27,6 @@ TODO: Support LLUBI's '-undef-behavior=mode'. We currently choose 'zero' as the 
 def Tree.run {R : Type} (t : Tree R)
     (freezeHandler : ∀ c, FreezeC c := fun _ => 0) : Interp R :=
   CTree.run freezeHandler .ok Tree.onVis t
-
-/-- `Tree.run` takes one step at a time. -/
-theorem Tree.run_unfold {R : Type} (t : Tree R) (freezeHandler : ∀ c, FreezeC c) :
-    Tree.run t freezeHandler =
-      match t.unfold with
-      | .ret r => .ok r
-      | .tau (.inl .c1) k => run (k PUnit.unit) freezeHandler
-      | .tau (.inr c) k => run (k (freezeHandler c)) freezeHandler
-      | .vis (.inl _) _ => .fail none
-      | .vis (.inr _) _ => .ub none := by
-  rw [Tree.run, CTree.run]
-  rcases t.unfold with r | ⟨⟨⟨⟩⟩ | c, k⟩ | ⟨i | i, k⟩ <;> rfl
 
 /--
 A run that returns a value takes one path through the tree, so that value is one the tree
@@ -72,17 +60,25 @@ theorem Tree.run_mayReturn {R : Type} (t : Tree R) (freezeHandler : ∀ c, Freez
     | vis e k => rcases e with e | e <;> simp [unfold_vis, Tree.onVis] at h
 
 /--
-Run a program with the `UBE` and `ErrorE` effects and the `FreezeC` choice: `Tree.run` of what it
-denotes (`Tree.runCode_eq`), computed by the machine that `Code.run` compiles to.
+Run a program with the `UBE` and `ErrorE` effects and the `FreezeC` choice, on the `Code` machine.
+This is what `veir-interpret --ctree` executes.
 -/
 @[expose]
 def Tree.runCode {R : Type} (c : Code FreezeC (ErrorE ⊕ₑ UBE) R)
     (freezeHandler : ∀ c, FreezeC c := fun _ => 0) : Interp R :=
   c.run freezeHandler .ok Tree.onVis
 
+/-- Running a program is running the tree it denotes. -/
 theorem Tree.runCode_eq {R : Type} (c : Code FreezeC (ErrorE ⊕ₑ UBE) R)
     (freezeHandler : ∀ c, FreezeC c) :
     Tree.runCode c freezeHandler = Tree.run c.den freezeHandler :=
-  rfl
+  Code.run_den freezeHandler (.ok : R → Interp R) Tree.onVis c
+
+/-- A program whose run returns a value denotes a tree that `MayReturn`s it. -/
+theorem Tree.runCode_mayReturn {R : Type} (c : Code FreezeC (ErrorE ⊕ₑ UBE) R)
+    (freezeHandler : ∀ c, FreezeC c) (v : R) :
+    Tree.runCode c freezeHandler = .ok v → CTree.MayReturn c.den v := by
+  rw [Tree.runCode_eq]
+  exact Tree.run_mayReturn c.den freezeHandler v
 
 end Veir

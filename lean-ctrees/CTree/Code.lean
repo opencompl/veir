@@ -12,28 +12,23 @@ import all CTree.Iter
 import all CTree.Interp
 
 /-!
-# Running CTree programs fast: `Code`
+# `Code`: CTree programs that run fast
 
 Running a CTree by unfolding it is slow when the tree is built with `bind`, `iter`, `interp` and
 `interp_mrec`: a left-nested `bind` is re-normalized at every step, and an event under `d`
-nested `interp`s goes through `2^d` τ-nodes. This module gives such programs a second, syntactic
-form that runs in amortized constant time per step, and proves that running it gives the same
-result.
+nested `interp`s goes through `2^d` τ-nodes. A program written as `Code` instead runs in
+amortized constant time per step.
 
-* `Code C E α` is a program as syntax: `ret`, `tau`, `vis`, `bind`, `iter`, `interp`,
-  `interp_mrec`, and `lift`, which embeds an existing CTree as a leaf. `Code C E` is a `Monad`,
-  and `Code.trigger`, `Code.choose`, `Code.iter`, `Code.interp`, `Code.interp_mrec` and
-  `Code.mrec` mirror the CTree functions of the same names.
-* `Code.den : Code C E α → CTree E C α` is its meaning, by structural recursion into the CTree
-  functions of the same names, so `(Code.iter b i).den = CTree.iter (fun j => (b j).den) i`
-  holds by `rfl`, and likewise for every constructor. The simp set `code_den` collects these.
-* `CTree.run` runs a CTree: `tau1` is skipped, a choice is resolved by a handler, an event stops
-  the run. It is a `partial_fixpoint` into any CCPO.
-* `Code.run c = CTree.run c.den` by definition, and `@[csimp] Code.run_eq_runFast` makes the
-  compiler run it on a CEK-style machine (`Code.runFast`) instead.
-
-So a program written once as `Code` has a CTree meaning for proofs, `c.den`, and a fast
-executable, `c.run`, with a proof that they agree.
+* `Code C E α` is a CTree program as syntax: `ret`, `tau`, `vis`, `bind`, `iter`, `interp`,
+  `interp_mrec` and `lift`. `Code C E` is a `Monad`, and `Code.trigger`, `Code.iter`,
+  `Code.interp`, `Code.interp_mrec` and `Code.mrec` mirror the CTree functions of the same names.
+* `Code.den : Code C E α → CTree E C α` is the CTree a program means. It is structural, so
+  `(Code.iter b i).den = CTree.iter (fun j => (b j).den) i` holds by `rfl`, and likewise for every
+  constructor; the simp set `code_den` collects these equations.
+* `Code.run` runs a program on a CEK-style machine (`St`, `St.step`): a result goes to `onRet`, a
+  choice is resolved by the handler `fh`, an event stops the run with `onVis`.
+* `CTree.run` runs a CTree directly, by unfolding, and is the version to reason about.
+  `Code.run_den` says the two agree: `c.run … = CTree.run … c.den`.
 -/
 
 @[expose] public section
@@ -46,6 +41,7 @@ section unfold
 variable {EIn FIn E'In CIn X Y Z : Type u} {E : EIn → Type u} {F : FIn → Type u}
   {E' : E'In → Type u} {C : CIn → Type u}
 
+/-- `CTree.bind_assoc`, spelled with `CTree.bind` instead of `>>=`, as `Code.den` produces it. -/
 theorem bind_bind (x : CTree E C X) (f : X → CTree E C Y) (g : Y → CTree E C Z) :
     CTree.bind (CTree.bind x f) g = CTree.bind x (fun v => CTree.bind (f v) g) :=
   CTree.bind_assoc x f g
@@ -139,7 +135,12 @@ inductive Code {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn →
   | interp_mrec {EIn E'In α : Type u} {E : EIn → Type u} {E' : E'In → Type u}
       (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) (c : Code C (E ⊕ₑ E') α) :
       Code C E' α
-  /-- An existing CTree as a leaf; the machine unfolds it one node per step. -/
+  /--
+  An existing CTree as a leaf, which the machine runs by unfolding one node per step.
+
+  A lifted tree runs at CTree speed, so lift only trees whose size is bounded, such as the tree of
+  a single operation.
+  -/
   | lift {EIn α : Type u} {E : EIn → Type u} (t : CTree E C α) :
       Code C E α
 
@@ -150,10 +151,6 @@ instance : Monad (Code C E) where
   pure := .ret
   bind := .bind
 
-/-- An existing CTree computation is a `Code` computation. -/
-instance : MonadLift (CTree E C) (Code C E) where
-  monadLift := .lift
-
 /-- `CTree.tau1` -/
 abbrev tau1 (c : Code C E α) : Code C E α := .tau (.inl .c1) (fun _ => c)
 
@@ -161,11 +158,6 @@ abbrev tau1 (c : Code C E α) : Code C E α := .tau (.inl .c1) (fun _ => c)
 abbrev trigger {SubEIn : Type u} {SubE : SubEIn → Type u} [SubE -< E] (i : SubEIn) :
     Code C E (SubE i) :=
   .vis (Subeffect.mapEff SubE E i) (fun x => .ret (Subeffect.mapCont SubE E i x))
-
-/-- `CTree.choose` -/
-abbrev choose {SubCIn : Type u} {SubC : SubCIn → Type u} [SubC -< C] (i : SubCIn) :
-    Code C E (SubC i) :=
-  .tau (.inr (Subeffect.mapEff SubC C i)) (fun x => .ret (Subeffect.mapCont SubC C i x))
 
 /-- `CTree.mrec` -/
 abbrev mrec {E'In : Type u} {E' : E'In → Type u} (h : (i : EIn) → Code C (E ⊕ₑ E') (E i))
@@ -194,8 +186,6 @@ def den {CIn : Type u} {C : CIn → Type u} : {EIn : Type u} → {E : EIn → Ty
     (Code.vis i k).den = CTree.vis i (fun x => (k x).den) := rfl
 @[code_den] theorem den_bind (c : Code C E β) (f : β → Code C E α) :
     (c >>= f).den = CTree.bind c.den (fun x => (f x).den) := rfl
-@[code_den] theorem den_bind' (c : Code C E β) (f : β → Code C E α) :
-    (Code.bind c f).den = CTree.bind c.den (fun x => (f x).den) := rfl
 @[code_den] theorem den_iter {I : Type u} (b : I → Code C E (I ⊕ α)) (i : I) :
     (Code.iter b i).den = CTree.iter (fun j => (b j).den) i := rfl
 @[code_den] theorem den_interp {FIn : Type u} {F : FIn → Type u} (h : (i : EIn) → Code C F (E i))
@@ -208,16 +198,9 @@ def den {CIn : Type u} {C : CIn → Type u} : {EIn : Type u} → {E : EIn → Ty
     (Code.mrec h i).den = CTree.mrec (fun i => (h i).den) i := by
   rw [CTree.mrec]; rfl
 @[code_den] theorem den_lift (t : CTree E C α) : (Code.lift t).den = t := rfl
-@[code_den] theorem den_monadLift (t : CTree E C α) : (monadLift t : Code C E α).den = t := rfl
 @[code_den] theorem den_trigger {SubEIn : Type u} {SubE : SubEIn → Type u} [SubE -< E]
     (i : SubEIn) : (Code.trigger (C := C) (SubE := SubE) i : Code C E _).den = CTree.trigger i := by
   rw [CTree.trigger_def]; rfl
-@[code_den] theorem den_choose {SubCIn : Type u} {SubC : SubCIn → Type u} [SubC -< C]
-    (i : SubCIn) :
-    (Code.choose (E := E) (SubC := SubC) i).den = CTree.choose (E := E) (C := C) i := by
-  rw [CTree.choose_def, CTree.tau_def]; rfl
-@[code_den] theorem den_tau1 (c : Code C E α) : (tau1 c).den = CTree.tau1 c.den := by
-  rw [CTree.tau1_def]; rfl
 @[code_den] theorem den_ite (p : Prop) [Decidable p] (a b : Code C E α) :
     (if p then a else b).den = if p then a.den else b.den := by
   split <;> rfl
@@ -250,9 +233,10 @@ macro "code_den" : tactic => `(tactic| (
 
 /-! ## The machine
 
-A state is the current program, a segment of `bind` frames above the innermost handler, and the
-rest of the stack: handlers (`interp`, `interp_mrec`), each followed by the segment of the
-computation it is installed in. An event looks only at the first handler. -/
+A state (`St`) is the current program, a segment of `bind` frames above the innermost handler, and
+the rest of the stack: handlers (`interp`, `interp_mrec`), each followed by the segment of the
+computation it is installed in. An event looks only at the first handler. `St.adm` takes one step,
+and `St.step` takes administrative steps until the state shows something (`Out`). -/
 
 /-- A handler on the stack, turning `E` events into `F` computations. -/
 inductive Delim {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → Type u) →
@@ -305,7 +289,7 @@ inductive Out {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : 
 section machine
 variable {TIn CIn t : Type u} {T : TIn → Type u} {C : CIn → Type u}
 
-/-- One node of an embedded CTree. -/
+/-- The administrative step of a lifted CTree: unfold its first node. -/
 def liftAdm {EIn α β : Type u} {E : EIn → Type u} (x : CTree E C α) (s : Seg C E α β)
     (r : Rest T C t E β) : Out T C t (St T C t) ⊕ St T C t :=
   match x.unfold with
@@ -332,7 +316,11 @@ def St.adm : St T C t → Out T C t (St T C t) ⊕ St T C t
   | ⟨.interp_mrec h c, s, r⟩ => .inr ⟨c, .nil, .cons (.interp_mrec h) s r⟩
   | ⟨.lift x, s, r⟩ => liftAdm x s r
 
-/-! ### Administrative steps terminate -/
+/-! ### Administrative steps terminate
+
+`St.step` runs administrative steps until an output, so it needs that no state starts an infinite
+chain of them: `adm_wf`. The proof is by induction on the program (`acc_code`), carrying `SegOK`,
+which says that the stack under the program is well behaved. -/
 
 /-- `s'` follows `s` by one administrative step. -/
 def Adm (s' s : St T C t) : Prop := s.adm = .inr s'
@@ -351,11 +339,12 @@ def VisOK {EIn β : Type u} {E : EIn → Type u} (r : Rest T C t E β) : Prop :=
   ∀ {α : Type u} (s : Seg C E α β) (i : EIn) (k : E i → Code C E α),
     Acc Adm (⟨.vis i k, s, r⟩ : St T C t)
 
-def GoodS {EIn α β : Type u} {E : EIn → Type u} (s : Seg C E α β) (r : Rest T C t E β) : Prop :=
+/-- A result handed to `s`, and an event raised above `r`, both reach an output. -/
+def SegOK {EIn α β : Type u} {E : EIn → Type u} (s : Seg C E α β) (r : Rest T C t E β) : Prop :=
   (∀ v : α, Acc Adm (⟨.ret v, s, r⟩ : St T C t)) ∧ VisOK r
 
 theorem acc_code {EIn α : Type u} {E : EIn → Type u} (c : Code C E α) :
-    ∀ {β : Type u} (s : Seg C E α β) (r : Rest T C t E β), GoodS s r →
+    ∀ {β : Type u} (s : Seg C E α β) (r : Rest T C t E β), SegOK s r →
       Acc Adm (⟨c, s, r⟩ : St T C t) := by
   induction c with
   | ret v => intro β s r hg; exact hg.1 v
@@ -425,24 +414,29 @@ def St.step (s : St T C t) : Out T C t (St T C t) :=
 termination_by s
 decreasing_by exact h
 
+/-- A state that shows an output steps to it. -/
 theorem St.step_inl {s : St T C t} {o} (h : s.adm = .inl o) : s.step = o := by
   rw [St.step]; split <;> simp_all
+/-- A state that takes an administrative step shows what the next state shows. -/
 theorem St.step_inr {s s' : St T C t} (h : s.adm = .inr s') : s.step = s'.step := by
   rw [St.step]; split <;> simp_all
 
 /-! ### What a state means -/
 
+/-- `d.sem x` is the tree `x` with the handler `d` applied to it. -/
 def Delim.sem {EIn FIn β : Type u} {E : EIn → Type u} {F : FIn → Type u} :
     Delim C E F → CTree E C β → CTree F C β
   | .interp h, x => CTree.interp (fun i => (h i).den) x
   | .interp_mrec h, x => CTree.interp_mrec (fun i => (h i).den) x
 
+/-- `s.sem x` is the tree `x` followed by the frames of `s`. -/
 def Seg.sem {EIn α β : Type u} {E : EIn → Type u} : Seg C E α β → CTree E C α → CTree E C β
   | .nil, x => x
   | .bind f k, x => k.sem (CTree.bind x (fun v => (f v).den))
   | .resume kont s d k, x =>
       k.sem (CTree.bind x (fun o => CTree.tau1 (d.sem (s.sem (kont o).den))))
 
+/-- `r.sem x` is the tree `x` under every handler and segment of `r`. -/
 def Rest.sem {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → CTree E C β → CTree T C t
   | .nil, x => x
   | .cons d s k, x => k.sem (s.sem (d.sem x))
@@ -452,6 +446,7 @@ def Rest.mult {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → Nat
   | .nil => 1
   | .cons _ _ k => 2 * k.mult
 
+/-- The CTree a machine state denotes. -/
 def St.sem (s : St T C t) : CTree T C t := s.r.sem (s.s.sem s.c.den)
 
 section semlemmas
@@ -653,7 +648,7 @@ which the compiler currently rejects for `module`s.
   | .vis i _ => onVis i
 partial_fixpoint
 
-/-- The machine's runner. -/
+/-- Run a machine state: like `run`, with the steps taken by the machine. -/
 def runSt {γ : Type v} [CCPO γ] (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ)
     (s : St T C t) : γ :=
   match s.step with
@@ -746,21 +741,14 @@ end run
 namespace Code
 variable {TIn CIn t : Type u} {T : TIn → Type u} {C : CIn → Type u} {γ : Type v} [CCPO γ]
 
-/-- Run a program: `CTree.run` of what it denotes. Compiled to `Code.runFast`. -/
+/-- Run a program on the machine, starting with an empty stack. -/
 def run (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ) (c : Code C T t) : γ :=
-  CTree.run fh onRet onVis c.den
-
-/-- The machine. -/
-def runFast (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ) (c : Code C T t) : γ :=
   runSt fh onRet onVis (⟨c, .nil, .nil⟩ : St T C t)
 
-theorem run_eq_runFast_apply (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ)
-    (c : Code C T t) : c.run fh onRet onVis = c.runFast fh onRet onVis :=
-  run_sem fh onRet onVis ⟨c, .nil, .nil⟩
-
-@[csimp] theorem run_eq_runFast : @Code.run = @Code.runFast := by
-  funext TIn CIn t T C γ _ fh onRet onVis c
-  exact run_eq_runFast_apply fh onRet onVis c
+/-- Running a program is running the CTree it denotes. -/
+theorem run_den (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ) (c : Code C T t) :
+    c.run fh onRet onVis = CTree.run fh onRet onVis c.den :=
+  (run_sem fh onRet onVis ⟨c, .nil, .nil⟩).symm
 
 end Code
 
