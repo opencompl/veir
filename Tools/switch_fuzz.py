@@ -20,6 +20,12 @@ LangRef and checkable by the oracle:
   - empty forwarding blocks, and planned switch -> arms -> join shapes whose
     join PHI takes one constant per arm (lookup tables, switch-to-select)
   - uses of a dominating switch's selector after the switch
+  - selector expressions on the loaded value: invertible steps (add, xor,
+    odd mul, sub-from-constant, rotate, bitreverse) around at most one lossy
+    step (and, or, zext/sext from narrower, umin/umax/smin, shifts, urem,
+    udiv, select, ucmp/scmp, cttz, ctpop), which can make cases dead
+  - facts: !range (+ !noundef) on the load or llvm.assume; when the cases
+    cover every value the selector can take, an unreachable default
   - !prof branch weights (zero, maximal, dominant), !unpredictable,
     "no-jump-tables", optsize and minsize; --veir-rv64 omits these
 """
@@ -141,6 +147,345 @@ def extend(value: int, width: int, signed: bool) -> int:
     return value & MASK64
 
 
+@dataclass(frozen=True)
+class Op:
+    """One step of a switch selector expression on iW values.
+
+    An expression is at most one lossy step with invertible steps around it,
+    so a route can still solve for an input that reaches any wanted selector
+    value. "restrict" is a lossy identity: a fact (!range or llvm.assume) that
+    limits the values the loaded selector may take.
+    """
+    name: str
+    a: int = 0
+    b: int = 0
+    c: int = 0
+
+
+INVERTIBLE = ("add", "xor", "mul", "sub", "rotl", "bitreverse")
+LOSSY = ("and", "or", "zext", "sext", "umin", "umax", "smin", "lshr", "ashr", "shl",
+         "urem", "udiv", "select", "ucmp", "scmp", "cttz", "ctpop")
+# Images up to this size are enumerated exactly; larger ones are sampled.
+SMALL_IMAGE = 4096
+
+
+def signed(value: int, width: int) -> int:
+    return value - (1 << width) if value >> (width - 1) else value
+
+
+def deposit(bits: int, mask: int) -> int:
+    """Scatter the low bits of `bits` into the set positions of `mask` (pdep)."""
+    result, position = 0, 0
+    while mask:
+        low = mask & -mask
+        if bits >> position & 1:
+            result |= low
+        mask ^= low
+        position += 1
+    return result
+
+
+def apply_op(op: Op, x: int, width: int) -> int:
+    """The oracle's semantics, written independently of the inverse functions."""
+    mask = (1 << width) - 1
+    name = op.name
+    if name in ("restrict", "nop"):
+        return x
+    if name == "add":
+        return (x + op.a) & mask
+    if name == "xor":
+        return x ^ op.a
+    if name == "mul":
+        return (x * op.a) & mask
+    if name == "sub":
+        return (op.a - x) & mask
+    if name == "rotl":
+        return ((x << op.a) | (x >> (width - op.a))) & mask
+    if name == "bitreverse":
+        return int(format(x, f"0{width}b")[::-1], 2)
+    if name == "and":
+        return x & op.a
+    if name == "or":
+        return x | op.a
+    if name == "zext":
+        return x & ((1 << op.a) - 1)
+    if name == "sext":
+        return extend(x, op.a, True) & mask
+    if name == "umin":
+        return min(x, op.a)
+    if name == "umax":
+        return max(x, op.a)
+    if name == "smin":
+        return x if signed(x, width) <= signed(op.a, width) else op.a
+    if name == "lshr":
+        return x >> op.a
+    if name == "ashr":
+        return (signed(x, width) >> op.a) & mask
+    if name == "shl":
+        return (x << op.a) & mask
+    if name == "urem":
+        return x % op.a
+    if name == "udiv":
+        return x // op.a
+    if name == "select":
+        return op.b if x < op.a else op.c
+    if name in ("ucmp", "scmp"):
+        left, right = (x, op.a) if name == "ucmp" else (signed(x, width), signed(op.a, width))
+        return mask if left < right else int(left > right)
+    if name == "cttz":
+        return width if x == 0 else (x & -x).bit_length() - 1
+    assert name == "ctpop"
+    return bin(x).count("1")
+
+
+def invert_op(op: Op, y: int, width: int) -> int:
+    mask = (1 << width) - 1
+    if op.name == "add":
+        return (y - op.a) & mask
+    if op.name == "xor":
+        return y ^ op.a
+    if op.name == "mul":
+        return (y * pow(op.a, -1, 1 << width)) & mask
+    if op.name == "sub":
+        return (op.a - y) & mask
+    if op.name == "rotl":
+        return ((y >> op.a) | (y << (width - op.a))) & mask
+    assert op.name == "bitreverse"
+    return int(format(y, f"0{width}b")[::-1], 2)
+
+
+def lossy_values(op: Op, width: int) -> list[int] | None:
+    """The image as an explicit list, for the steps whose image is tiny."""
+    mask = (1 << width) - 1
+    if op.name == "select":
+        return sorted({op.b, op.c})
+    if op.name in ("ucmp", "scmp"):
+        low, high = (0, mask) if op.name == "ucmp" else (1 << (width - 1), (1 << (width - 1)) - 1)
+        return sorted({*([mask] if op.a != low else []), 0, *([1] if op.a != high else [])})
+    return None
+
+
+def lossy_size(op: Op, width: int) -> int:
+    mask = (1 << width) - 1
+    name = op.name
+    values = lossy_values(op, width)
+    if values is not None:
+        return len(values)
+    if name == "restrict":
+        return op.b
+    if name == "and":
+        return 1 << bin(op.a).count("1")
+    if name == "or":
+        return 1 << (width - bin(op.a).count("1"))
+    if name in ("zext", "sext"):
+        return 1 << op.a
+    if name == "umin":
+        return op.a + 1
+    if name == "umax":
+        return mask - op.a + 1
+    if name == "smin":
+        return signed(op.a, width) + (1 << (width - 1)) + 1
+    if name in ("lshr", "ashr", "shl"):
+        return 1 << (width - op.a)
+    if name == "urem":
+        return op.a
+    if name == "udiv":
+        return mask // op.a + 1
+    assert name in ("cttz", "ctpop")
+    return width + 1
+
+
+def lossy_nth(op: Op, index: int, width: int) -> int:
+    """A bijection from range(lossy_size) onto the image."""
+    mask = (1 << width) - 1
+    name = op.name
+    values = lossy_values(op, width)
+    if values is not None:
+        return values[index]
+    if name == "restrict":
+        return (op.a + index) & mask
+    if name == "and":
+        return deposit(index, op.a)
+    if name == "or":
+        return deposit(index, mask & ~op.a) | op.a
+    if name == "sext":
+        return extend(index, op.a, True) & mask
+    if name == "umax":
+        return op.a + index
+    if name == "smin":
+        return ((1 << (width - 1)) + index) & mask
+    if name == "ashr":
+        return extend(index, width - op.a, True) & mask
+    if name == "shl":
+        return (index << op.a) & mask
+    return index  # zext, umin, lshr, urem, udiv, cttz, ctpop
+
+
+def lossy_contains(op: Op, y: int, width: int) -> bool:
+    mask = (1 << width) - 1
+    name = op.name
+    values = lossy_values(op, width)
+    if values is not None:
+        return y in values
+    if name == "restrict":
+        return (y - op.a) & mask < op.b
+    if name == "and":
+        return y & ~op.a == 0
+    if name == "or":
+        return y & op.a == op.a
+    if name == "zext":
+        return y < 1 << op.a
+    if name == "sext":
+        return extend(y, op.a, True) & mask == y
+    if name == "umin":
+        return y <= op.a
+    if name == "umax":
+        return y >= op.a
+    if name == "smin":
+        return signed(y, width) <= signed(op.a, width)
+    if name == "lshr":
+        return y < 1 << (width - op.a)
+    if name == "ashr":
+        return extend(y, width - op.a, True) & mask == y
+    if name == "shl":
+        return y & ((1 << op.a) - 1) == 0
+    if name == "urem":
+        return y < op.a
+    if name == "udiv":
+        return y <= mask // op.a
+    return y <= width  # cttz, ctpop
+
+
+def lossy_preimage(op: Op, y: int, width: int, rng: random.Random) -> int:
+    """Some x with apply_op(op, x) == y, for y in the image; random where free."""
+    mask = (1 << width) - 1
+    name = op.name
+    free = rng.getrandbits(width)
+    if name == "restrict":
+        return y
+    if name == "and":
+        return y | (free & ~op.a & mask)
+    if name == "or":
+        return (y & ~op.a) | (free & op.a)
+    if name in ("zext", "sext"):
+        return (y & ((1 << op.a) - 1)) | (free << op.a & mask)
+    if name == "umin":
+        return y if y < op.a else rng.randint(op.a, mask)
+    if name == "umax":
+        return y if y > op.a else rng.randint(0, op.a)
+    if name == "smin":
+        if signed(y, width) < signed(op.a, width):
+            return y
+        return rng.randint(signed(op.a, width), mask >> 1) & mask
+    if name in ("lshr", "ashr"):
+        return ((y << op.a) | (free & ((1 << op.a) - 1))) & mask
+    if name == "shl":
+        return (y >> op.a) | (free << (width - op.a) & mask)
+    if name == "urem":
+        return y + op.a * rng.randint(0, (mask - y) // op.a)
+    if name == "udiv":
+        return y * op.a + rng.randint(0, min(op.a - 1, mask - y * op.a))
+    if name == "select":
+        below, above = (0, op.a - 1), (op.a, mask)
+        if op.b == op.c:
+            return free
+        return rng.randint(*(below if y == op.b else above))
+    if name in ("ucmp", "scmp"):
+        base = signed(op.a, width) if name == "scmp" else op.a
+        low, high = (0, mask) if name == "ucmp" else (-(1 << (width - 1)), mask >> 1)
+        if y == 0:
+            return op.a
+        return (rng.randint(low, base - 1) if y == mask else rng.randint(base + 1, high)) & mask
+    if name == "cttz":
+        return 0 if y == width else ((free << (y + 1)) | (1 << y)) & mask
+    assert name == "ctpop"
+    return sum(1 << bit for bit in rng.sample(range(width), y))
+
+
+def choose_selector(rng: random.Random, width: int, cases: list[int]) -> tuple[Op, ...]:
+    """Mostly a plain selector; otherwise invertible and lossy steps or a fact."""
+    mask = (1 << width) - 1
+
+    def constant() -> int:
+        if cases and rng.random() < 0.5:
+            return rng.choice(cases)
+        return rng.choice((0, 1, mask, mask >> 1, rng.getrandbits(width)))
+
+    def invertible() -> Op:
+        names = [name for name in INVERTIBLE if width > 1 or name not in ("rotl",)]
+        name = rng.choice(names)
+        if name == "mul":
+            return Op(name, rng.getrandbits(width) | 1)
+        if name == "rotl":
+            return Op(name, rng.randint(1, width - 1))
+        return Op(name, constant())
+
+    def lossy() -> Op:
+        names = [name for name in LOSSY if width > 1 or name not in
+                 ("zext", "sext", "lshr", "ashr", "shl", "ucmp", "scmp")]
+        name = rng.choice(names)
+        if name in ("and", "or"):
+            choices = [rng.getrandbits(width), rng.getrandbits(width) & rng.getrandbits(width),
+                       (1 << rng.randint(0, width)) - 1]
+            if cases:
+                choices.append(rng.choice(cases) | rng.choice(cases))
+            return Op(name, rng.choice(choices) & mask)
+        if name in ("zext", "sext"):
+            return Op(name, rng.choice([bits for bits in (1, 2, 3, 8, 16, 32) if bits < width]
+                                       or [width - 1]))
+        if name in ("lshr", "ashr", "shl"):
+            return Op(name, rng.randint(1, width - 1))
+        if name in ("urem", "udiv"):
+            limit = rng.choice((2, 3, 4, 8, 64, mask))
+            divisor = (max(cases) + 1) if cases and rng.random() < 0.3 else rng.randint(1, max(1, limit))
+            return Op(name, min(max(divisor, 1), mask))
+        if name == "select":
+            return Op(name, rng.randint(1, mask), constant(), constant())
+        if name in ("cttz", "ctpop"):
+            return Op(name)
+        return Op(name, constant())  # umin, umax, smin, ucmp, scmp
+
+    def mostly_live() -> Op:
+        # A step that kills most cases leaves a switch SimplifyCFG just
+        # deletes, so retry a few times for one that keeps half of them.
+        for _ in range(4):
+            step = lossy()
+            live = sum(lossy_contains(step, value, width) for value in cases)
+            if 2 * live >= len(cases):
+                break
+        return step
+
+    roll = rng.random()
+    if roll < 0.55:
+        return ()
+    if roll < 0.7:
+        return (invertible(),)
+    if roll < 0.88:
+        # Liveness is judged on the lossy step alone, so an invertible step
+        # after it makes this only a heuristic.
+        step = mostly_live()
+        if rng.random() < 0.3:
+            return (invertible(), step)
+        if rng.random() < 0.3:
+            return (step, invertible())
+        return (step,)
+    # A fact: the loaded selector lies in [low, low + length) modulo 2**width.
+    if cases and rng.random() < 0.5:
+        low, high = min(cases), max(cases)
+        if rng.random() < 0.5:
+            low = high = rng.choice(cases)
+            low, high = (low - rng.randrange(4)) & mask, min(high + rng.randrange(4), mask)
+        low, length = low, (high - low) % (1 << width) + 1
+    else:
+        low = rng.getrandbits(width)
+        length = rng.choice((1, 2, 3, 4, 8, rng.randint(1, mask)))
+    length = min(length, mask)
+    if length < 1:
+        return ()
+    fact = Op("restrict", low, length)
+    return (fact, invertible()) if rng.random() < 0.3 else (fact,)
+
+
 @dataclass
 class Block:
     kind: str
@@ -162,6 +507,15 @@ class Block:
     # !prof branch_weights, in successors() order; empty means none.
     weights: tuple[int, ...] = ()
     unpredictable: bool = False
+    # The switch condition is ops applied to the truncated load.
+    ops: tuple[Op, ...] = ()
+    # How a leading "restrict" is stated: "range" metadata on the load
+    # (inputs then avoid garbage high bits) or "assume".
+    fact: str = ""
+    range_base: int = 0
+    noundef: bool = False
+    # Legal only when the cases cover every value the selector can take.
+    default_unreachable: bool = False
 
     def hashes(self) -> bool:
         """Forwarding blocks carry no code, so SimplifyCFG may fold them away."""
@@ -170,7 +524,64 @@ class Block:
     def successors(self) -> list[int]:
         if self.kind == "return":
             return []
-        return [self.default, *(target for _, target in self.cases)]
+        default = [] if self.default_unreachable else [self.default]
+        return [*default, *(target for _, target in self.cases)]
+
+    def split(self) -> tuple[tuple[Op, ...], Op | None, tuple[Op, ...]]:
+        """Invertible steps before the lossy step, the lossy step, and after."""
+        for index, op in enumerate(self.ops):
+            if op.name not in INVERTIBLE:
+                return self.ops[:index], op, self.ops[index + 1:]
+        return self.ops, None, ()
+
+    def select(self, x: int) -> int:
+        for op in self.ops:
+            x = apply_op(op, x, self.width)
+        return x
+
+    def contains(self, value: int) -> bool:
+        """Whether the selector can take this value."""
+        _, lossy, after = self.split()
+        for op in reversed(after):
+            value = invert_op(op, value, self.width)
+        return lossy is None or lossy_contains(lossy, value, self.width)
+
+    def preimage(self, value: int, rng: random.Random) -> int:
+        before, lossy, after = self.split()
+        for op in reversed(after):
+            value = invert_op(op, value, self.width)
+        if lossy is not None:
+            value = lossy_preimage(lossy, value, self.width, rng)
+        for op in reversed(before):
+            value = invert_op(op, value, self.width)
+        return value
+
+    def image_size(self) -> int:
+        _, lossy, _ = self.split()
+        return 1 << self.width if lossy is None else lossy_size(lossy, self.width)
+
+    def nth(self, index: int) -> int:
+        """A bijection from range(image_size()) onto the selector's values."""
+        _, lossy, after = self.split()
+        value = index if lossy is None else lossy_nth(lossy, index, self.width)
+        for op in after:
+            value = apply_op(op, value, self.width)
+        return value
+
+    def live_cases(self) -> set[int]:
+        return {value for value, _ in self.cases if self.contains(value)}
+
+    def exhaustive(self) -> bool:
+        return len(self.live_cases()) == self.image_size()
+
+    def raw_input(self, value: int, rng: random.Random) -> int:
+        """A 64-bit input whose selector is `value`, which must be possible."""
+        mask = (1 << self.width) - 1
+        x = self.preimage(value, rng)
+        if self.fact == "range":
+            return (self.range_base + ((x - self.ops[0].a) & mask)) & MASK64
+        # Nonzero discarded high bits also exercise odd-width truncation.
+        return x | (rng.getrandbits(64 - self.width) << self.width)
 
     def edge(self, value: int) -> tuple[int, int]:
         value &= (1 << self.width) - 1
@@ -179,21 +590,26 @@ class Block:
                 return index, target
         return 0, self.default
 
-    def probes(self) -> list[int]:
+    def probes(self, rng: random.Random) -> list[int]:
+        """Selector values to try: boundaries, case neighbors, a few random
+        values and a default witness, keeping only values the selector can take."""
         if self.kind not in ("switch", "branch"):
             return [0]
         mask = (1 << self.width) - 1
-        values = {0, 1, mask, mask >> 1, (mask >> 1) + 1}
+        size = self.image_size()
+        values = {0, 1, mask, mask >> 1, (mask >> 1) + 1,
+                  *(self.nth(rng.randrange(size)) for _ in range(3))}
         for value, _ in self.cases:
             values.update(((value - 1) & mask, value, (value + 1) & mask))
-        # Include a default witness whenever the cases do not exhaust the type.
         cases = {value for value, _ in self.cases}
-        missing = 0
-        while missing in cases:
-            missing += 1
-        if missing <= mask:
-            values.add(missing)
-        return sorted(value & mask for value in values)
+        if not self.exhaustive():
+            if size <= SMALL_IMAGE:
+                values.add(next(value for value in map(self.nth, range(size))
+                                if value not in cases))
+            else:
+                values.add(next(value for value in iter(lambda: self.nth(rng.randrange(size)), None)
+                                if value not in cases))
+        return sorted(value for value in values if self.contains(value))
 
 
 @dataclass
@@ -218,8 +634,9 @@ class Program:
                 state = (mixed * FACTOR) & MASK64
             if block.kind == "return":
                 return state, edges
-            selectors[block_id] = inputs[block_id] & ((1 << block.width) - 1)
-            edge, target = block.edge(inputs[block_id])
+            selector = block.select(inputs[block_id] & ((1 << block.width) - 1))
+            selectors[block_id] = selector
+            edge, target = block.edge(selector)
             edges.add((block_id, edge))
             assert target > block_id, "generator created a cycle"
             previous, block_id = block_id, target
@@ -240,10 +657,68 @@ class Program:
         def state_out(index: int) -> str:
             return f"%s{index}" if self.blocks[index].hashes() else state_in(index)
 
-        def selector(index: int) -> str:
+        def loaded(index: int) -> str:
             return f"%raw{index}" if self.blocks[index].width == 64 else f"%v{index}"
 
+        def selector(index: int) -> str:
+            """The switch condition: the last step that computes a value."""
+            steps = [step for step, op in enumerate(self.blocks[index].ops) if op.name != "restrict"]
+            return f"%o{index}_{steps[-1]}" if steps else loaded(index)
+
         metadata: list[str] = []
+        declarations: dict[str, None] = {}
+
+        def call(name: str, width: int, arguments: str, suffix: str = "", args: str = "") -> str:
+            """A call to an iW intrinsic, declaring it once."""
+            ty = f"i{width}"
+            symbol = f"@llvm.{name}.{ty}{suffix}"
+            declarations[f"declare {ty} {symbol}({args or ty})"] = None
+            return f"call {ty} {symbol}({arguments})"
+
+        def selector_steps(index: int) -> list[str]:
+            block = self.blocks[index]
+            width, ty, value, out = block.width, f"i{block.width}", loaded(index), []
+            for step, op in enumerate(block.ops):
+                name, result = op.name, f"%o{index}_{step}"
+                const = literal(op.a, width)
+                if name == "restrict":
+                    if block.fact == "assume":
+                        checked = value
+                        if op.a:
+                            out.append(f"  %d{index} = sub {ty} {value}, {const}")
+                            checked = f"%d{index}"
+                        out.append(f"  %f{index} = icmp ult {ty} {checked}, {literal(op.b, width)}")
+                        declarations["declare void @llvm.assume(i1)"] = None
+                        out.append(f"  call void @llvm.assume(i1 %f{index})")
+                    continue
+                if name in ("add", "xor", "mul", "and", "or", "lshr", "ashr", "shl", "urem", "udiv"):
+                    out.append(f"  {result} = {name} {ty} {value}, {const}")
+                elif name == "sub":
+                    out.append(f"  {result} = sub {ty} {const}, {value}")
+                elif name == "rotl":
+                    out.append(f"  {result} = " + call("fshl", width, f"{ty} {value}, {ty} {value}, {ty} {const}",
+                                                       args=f"{ty}, {ty}, {ty}"))
+                elif name in ("bitreverse", "ctpop"):
+                    out.append(f"  {result} = " + call(name, width, f"{ty} {value}"))
+                elif name == "cttz":
+                    out.append(f"  {result} = " + call(name, width, f"{ty} {value}, i1 false",
+                                                       args=f"{ty}, i1"))
+                elif name in ("umin", "umax", "smin"):
+                    out.append(f"  {result} = " + call(name, width, f"{ty} {value}, {ty} {const}",
+                                                       args=f"{ty}, {ty}"))
+                elif name in ("ucmp", "scmp"):
+                    out.append(f"  {result} = " + call(name, width, f"{ty} {value}, {ty} {const}",
+                                                       suffix=f".{ty}", args=f"{ty}, {ty}"))
+                elif name in ("zext", "sext"):
+                    out.append(f"  {result}_t = trunc {ty} {value} to i{op.a}")
+                    out.append(f"  {result} = {name} i{op.a} {result}_t to {ty}")
+                else:
+                    assert name == "select"
+                    out.append(f"  {result}_c = icmp ult {ty} {value}, {const}")
+                    out.append(f"  {result} = select i1 {result}_c, {ty} {literal(op.b, width)}, "
+                               f"{ty} {literal(op.c, width)}")
+                value = result
+            return out
 
         def node(text: str) -> str:
             metadata.append(f"!{len(metadata)} = {text}")
@@ -282,10 +757,18 @@ class Program:
             if block.kind in ("goto", "forward"):
                 lines.append(f"  br label %b{block.default}")
                 continue
+            facts = ""
+            if annotate and block.fact == "range":
+                low, length = block.range_base, block.ops[0].b
+                facts = ", !range " + node(f"!{{i64 {literal(low, 64)}, "
+                                           f"i64 {literal(low + length, 64)}}}")
+                if block.noundef:
+                    facts += ", !noundef " + node("!{}")
             lines += [f"  %ptr{index} = getelementptr i64, ptr %inputs, i64 {index}",
-                      f"  %raw{index} = load i64, ptr %ptr{index}, align 8"]
+                      f"  %raw{index} = load i64, ptr %ptr{index}, align 8{facts}"]
             if block.width != 64:
                 lines.append(f"  %v{index} = trunc i64 %raw{index} to i{block.width}")
+            lines += selector_steps(index)
             suffix = ""
             if annotate and block.weights:
                 # A br lists its true successor first; weights follow successors().
@@ -298,30 +781,36 @@ class Program:
                 lines.append(f"  br i1 %v{index}, label %b{block.cases[0][1]}, "
                              f"label %b{block.default}{suffix}")
             else:
-                lines.append(f"  ; {block.density} cases, {block.targeting} targets")
-                lines.append(f"  switch i{block.width} {selector(index)}, label %b{block.default} [")
+                steps = ", ".join(f"{op.name} {op.a}" for op in block.ops) or "none"
+                lines.append(f"  ; {block.density} cases, {block.targeting} targets, "
+                             f"selector steps: {steps}")
+                default = f"%u{index}" if block.default_unreachable else f"%b{block.default}"
+                lines.append(f"  switch i{block.width} {selector(index)}, label {default} [")
                 lines.extend(f"    i{block.width} {literal(case, block.width)}, label %b{target}"
                              for case, target in block.cases)
                 lines.append(f"  ]{suffix}")
-        return "\n".join([*lines, "}", *metadata, ""])
+                if block.default_unreachable:
+                    lines += [f"u{index}:", "  unreachable"]
+        return "\n".join([*lines, "}", *declarations, *metadata, ""])
 
     def tests(self, random_tests: int) -> list[tuple[list[int], int, int]]:
         """Reach each feasible edge, then probe case neighbors and random paths.
 
         Independent selectors let us construct a path to each reachable block
         without a solver, even for a sparse i64 switch behind other switches.
+        Routes name selector values; each input is solved backwards from one,
+        so every input also satisfies the block's facts.
         """
         rng = random.Random(self.seed ^ 0xBADC0FFEE)
         routes: dict[int, dict[int, int]] = {0: {}}
         tests: list[tuple[list[int], int, int]] = []
-        probes = [block.probes() for block in self.blocks]
+        probes = [block.probes(rng) for block in self.blocks]
 
         def add(route: dict[int, int]) -> None:
             inputs = []
             for index, block in enumerate(self.blocks):
-                low = route[index] if index in route else rng.choice(probes[index])
-                # Nonzero discarded high bits also exercise odd-width truncation.
-                inputs.append(low | (rng.getrandbits(64 - block.width) << block.width))
+                value = route[index] if index in route else rng.choice(probes[index])
+                inputs.append(block.raw_input(value, rng))
             initial = rng.getrandbits(64)
             tests.append((inputs, initial, self.evaluate(inputs, initial)[0]))
 
@@ -335,7 +824,8 @@ class Program:
                     _, target = block.edge(value)
                     routes.setdefault(target, route)
         for _ in range(random_tests):
-            add({i: rng.getrandbits(block.width) for i, block in enumerate(self.blocks)})
+            add({i: block.nth(rng.randrange(block.image_size()))
+                 for i, block in enumerate(self.blocks)})
         return tests
 
 
@@ -418,8 +908,30 @@ def annotate(rng: random.Random, blocks: list[Block], joins: set[int]) -> None:
             block.uses = tuple((source, rng.random() < 0.5) for source in chosen)
         if block.kind in ("switch", "branch"):
             if rng.random() < 0.3:
-                block.weights = branch_weights(rng, len(block.successors()))
+                # One weight per listed successor, the default included.
+                block.weights = branch_weights(rng, len(block.cases) + 1)
             block.unpredictable = rng.random() < 0.1
+
+
+def add_selector(rng: random.Random, block: Block, values: list[int],
+                 targets: list[int], max_cases: int) -> None:
+    """Choose the selector expression and facts, then maybe cover every value
+    the selector can take, which makes an unreachable default legal."""
+    block.ops = choose_selector(rng, block.width, values)
+    if block.ops and block.ops[0].name == "restrict":
+        block.fact = rng.choice(("range", "assume"))
+        mask = (1 << block.width) - 1
+        block.range_base = (rng.getrandbits(64) & ~mask) | block.ops[0].a
+        block.noundef = rng.random() < 0.5
+    size = block.image_size()
+    if size <= min(SMALL_IMAGE, max_cases - len(block.cases) + len(block.live_cases())) \
+            and rng.random() < 0.3:
+        present = {value for value, _ in block.cases}
+        missing = [value for value in map(block.nth, range(size)) if value not in present]
+        if len(block.cases) + len(missing) <= max_cases:
+            block.cases += tuple((value, rng.choice(targets)) for value in missing)
+    if block.exhaustive() and rng.random() < 0.5:
+        block.default_unreachable = True
 
 
 def generate(seed: int, max_blocks: int, max_cases: int,
@@ -481,6 +993,7 @@ def generate(seed: int, max_blocks: int, max_cases: int,
                         block.density = rng.choice(("dense", "window", "strided"))
                 values = case_values(rng, width, max_cases, block.density, minimum)
                 block.targeting, block.cases = assign_targets(rng, values, targets, block.default)
+                add_selector(rng, block, values, targets, max_cases)
             elif kind == "branch":
                 block.cases = ((1, rng.choice(pool)),)
         blocks.append(block)
