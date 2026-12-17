@@ -1,9 +1,9 @@
 import Veir.Interpreter.CTreeInterpreter
 
 /-!
-The interpreter's CTree functions denote the bodies they had before they were written as `Code`
-programs: `code_den` pushes `Code.den` through each construct, and a `match` the denotation cannot
-pass is split on both sides.
+The interpreter's `Code` programs denote the CTrees written out here. Each proof is the `code_den`
+tactic: it pushes `Code.den` through every construct, and splits a `match` that `den` cannot pass
+on both sides of the goal.
 -/
 
 open CTree Veir Veir.CTree
@@ -12,7 +12,7 @@ namespace CTreeCodeTest
 
 variable {EIn : Type} {E : EIn → Type} [ErrorE -< E]
 
-/-- `interpretFunction` denotes its old body. -/
+/-- `interpretFunction` runs the function's single region on an empty variable state. -/
 example (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
     (values : Array RuntimeValue) (mem : MemoryState) {ctx : WfIRContext OpCode}
     (opIn : op.InBounds ctx.raw) :
@@ -27,7 +27,7 @@ example (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
   unfold Veir.CTree.interpretFunction Exec.interpretFunction Veir.CTree.interpretRegion
   code_den
 
-/-- `interpretCFG.iter` denotes its old body. -/
+/-- `interpretCFG.iter` interprets one block entry or operation, and says where to go next. -/
 example (interpOpCode : OpCodeInterpreter E) {ctx : WfIRContext OpCode}
     (location : interpretCFG.StateLocation ctx) (state : InterpreterState ctx) :
     Veir.CTree.interpretCFG.iter interpOpCode location state = (do

@@ -25,6 +25,7 @@ namespace Veir
 /-! ## Undefined Behavior Effect -/
 
 /-- Emit an immediate undefined behavior -/
+@[expose]
 def ub {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [UBE -< E] : CTree E C R := do
   let x ← CTree.trigger (SubE := UBE) UBEIn.mk
   by cases x
@@ -69,6 +70,7 @@ instance : HasUB ErrorEIn where
 theorem ErrorEIn.isUB (e : ErrorEIn) : HasUB.isUB e := trivial
 
 /-- Emit an effect materializing an ill-formed program -/
+@[expose]
 def fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} {R} [ErrorE -< E] : CTree E C R := do
   let x ← CTree.trigger (SubE := ErrorE) ErrorEIn.mk
   by cases x
