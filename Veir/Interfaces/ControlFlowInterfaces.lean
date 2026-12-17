@@ -43,6 +43,20 @@ def getSegmentedSuccessorOperands?
     beginOperandIndex := forwardedStart
   }
 
+/-- Replace one successor segment and update its size. -/
+def setSegmentedSuccessorOperands?
+    (fixedOperandCount : Nat) (segmentSizes : Array Int) (operands : Array ValuePtr)
+    (successorIndex : Nat) (forwarded : Array ValuePtr) : Option (Array Int × Array ValuePtr) := do
+  guard (segmentSizes.all (0 ≤ ·))
+  let segmentIndex := fixedOperandCount + successorIndex
+  let count ← segmentSizes[segmentIndex]?
+  let start := fixedOperandCount +
+    (segmentSizes.extract fixedOperandCount segmentIndex).foldl
+      (init := 0) fun acc value => acc + value.toNat
+  guard (start + count.toNat ≤ operands.size)
+  return (segmentSizes.set! segmentIndex forwarded.size,
+    operands.extract 0 start ++ forwarded ++ operands.extract (start + count.toNat) operands.size)
+
 /--
   Return the operands passed to `successorIndex` of a branch operation.
 -/

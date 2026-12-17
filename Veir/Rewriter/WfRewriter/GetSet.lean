@@ -1392,4 +1392,34 @@ theorem OperationPtr.getResultTypes!_wfRewriter_setType :
 
 end WfRewriter.setType
 
+/-! ## `WfRewriter.pushBlockArgument` -/
+
+section WfRewriter.pushBlockArgument
+
+variable {type : TypeAttr} {bounded : block.InBounds ctx.raw}
+
+attribute [local grind] WfRewriter.pushBlockArgument
+
+@[grind =, simp_getset]
+theorem BlockPtr.getNumArguments!_wfRewriter_pushBlockArgument {other : BlockPtr} :
+    other.getNumArguments! (WfRewriter.pushBlockArgument ctx block type bounded).raw =
+      if block = other then other.getNumArguments! ctx.raw + 1
+      else other.getNumArguments! ctx.raw := by
+  grind
+
+@[grind =, simp_getset]
+theorem BlockArgumentPtr.getType!_wfRewriter_pushBlockArgument {argument : BlockArgumentPtr} :
+    argument.getType! (WfRewriter.pushBlockArgument ctx block type bounded).raw =
+      if argument = block.nextArgument ctx.raw then type else argument.getType! ctx.raw := by
+  grind
+
+@[grind =, simp_getset]
+theorem BlockArgumentPtr.getIndex!_wfRewriter_pushBlockArgument {argument : BlockArgumentPtr} :
+    argument.getIndex! (WfRewriter.pushBlockArgument ctx block type bounded).raw =
+      if argument = block.nextArgument ctx.raw then block.getNumArguments! ctx.raw
+      else argument.getIndex! ctx.raw := by
+  grind
+
+end WfRewriter.pushBlockArgument
+
 end Veir
