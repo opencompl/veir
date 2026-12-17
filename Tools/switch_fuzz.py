@@ -5,6 +5,20 @@ Examples:
   python3 Tools/switch_fuzz.py --seed 1 --emit /tmp/switch.ll
   python3 Tools/switch_fuzz.py --clang ~/llvm-project/for-alive/bin/clang --iterations 1000
   python3 Tools/switch_fuzz.py --compile-only --clang-arg=--target=riscv64-linux-gnu
+  python3 Tools/switch_fuzz.py --backend-tv ~/alive2-regehr/build/backend-tv \
+      --backend-tv-arch riscv64 --opt ~/llvm-project/for-alive/bin/opt --opt-levels 0,2,s --jobs 16
+
+With --backend-tv, no executable is run: each program is optimized by
+`opt -O<level>` for --backend-tv-arch (riscv64 or aarch64) and its function
+is checked by Alive2's backend-tv, which compiles it to assembly, lifts that
+back to IR and
+proves refinement. An incorrect transformation, a crash or any other error
+without a summary counts as a failure. Alive2 errors, failed-to-prove results
+and timeouts are recorded as inconclusive, and their directories are kept.
+backend-tv runs with no SMT query timeout; --timeout kills it instead.
+In this mode each block's input is an i64 argument (a !range fact becomes a
+range attribute) rather than a load from %inputs: reasoning about memory made
+most programs too slow to verify.
 
 The tested function and its self-checking driver are compiled separately, so
 the optimizer cannot replace the tested calls with their expected results.
@@ -40,6 +54,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import random
+import re
 import secrets
 import shlex
 import shutil
@@ -51,7 +66,10 @@ import traceback
 
 
 MASK64 = (1 << 64) - 1
-FACTOR = 0x100000001B3
+# Each hashing block sets state = state + salt + terms, using only addition,
+# which is cheap for an SMT solver (Alive2's backend-tv). Blocks run in index
+# order, so a path is determined by its set of blocks, and random 64-bit
+# salts keep the sums of distinct sets apart.
 WIDTHS = (1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64)
 DENSITIES = ("dense", "sparse", "clustered", "strided", "pow2", "window")
 TARGETING = ("random", "runs", "few", "default")
@@ -626,12 +644,12 @@ class Program:
         while True:
             block = self.blocks[block_id]
             if block.hashes():
-                mixed = state ^ block.salt
+                state += block.salt
                 if block.tag_width:
-                    mixed ^= extend(block.tags[previous], block.tag_width, block.tag_signed)
+                    state += extend(block.tags[previous], block.tag_width, block.tag_signed)
                 for source, signed in block.uses:
-                    mixed ^= extend(selectors[source], self.blocks[source].width, signed)
-                state = (mixed * FACTOR) & MASK64
+                    state += extend(selectors[source], self.blocks[source].width, signed)
+                state &= MASK64
             if block.kind == "return":
                 return state, edges
             selector = block.select(inputs[block_id] & ((1 << block.width) - 1))
@@ -641,8 +659,10 @@ class Program:
             assert target > block_id, "generator created a cycle"
             previous, block_id = block_id, target
 
-    def function_ir(self, annotate: bool = True) -> str:
-        """annotate=False leaves out metadata and attributes that only steer LLVM."""
+    def function_ir(self, annotate: bool = True, arguments: bool = False) -> str:
+        """annotate=False leaves out metadata and attributes that only steer LLVM.
+        arguments=True takes each block's input as an i64 argument instead of
+        loading it from %inputs: memory makes Alive2's queries much slower."""
         predecessors: list[list[int]] = [[] for _ in self.blocks]
         for source, block in enumerate(self.blocks):
             for target in block.successors():
@@ -724,9 +744,25 @@ class Program:
             metadata.append(f"!{len(metadata)} = {text}")
             return f"!{len(metadata) - 1}"
 
+        def range_fact(block: Block) -> tuple[str, str]:
+            low, length = block.range_base, block.ops[0].b
+            return literal(low, 64), literal(low + length, 64)
+
+        params = ["ptr %inputs", "i64 %initial"]
+        if arguments:
+            params = ["i64 %initial"]
+            for index, block in enumerate(self.blocks):
+                if block.kind not in ("switch", "branch"):
+                    continue
+                facts = ""
+                if annotate and block.fact == "range":
+                    facts = "range(i64 {}, {}) ".format(*range_fact(block))
+                    if block.noundef:
+                        facts = "noundef " + facts
+                params.append(f"i64 {facts}%raw{index}")
         attributes = " ".join(["noinline", *(self.attributes if annotate else ())])
         lines = [f"; switch_fuzz seed: {self.seed}",
-                 f"define i64 @switch_fuzz(ptr %inputs, i64 %initial) {attributes} {{"]
+                 f"define i64 @switch_fuzz({', '.join(params)}) {attributes} {{"]
         for index in self.layout:
             block = self.blocks[index]
             lines.append(f"b{index}:")
@@ -741,16 +777,19 @@ class Program:
                 terms = [(f"%t{index}", block.tag_width, block.tag_signed)] if block.tag_width else []
                 terms += [(selector(source), self.blocks[source].width, signed)
                           for source, signed in block.uses]
-                current = f"%h{index}"
-                lines.append(f"  {current} = xor i64 {state_in(index)}, {literal(block.salt, 64)}")
+                # The last add in the chain is %s{index}, the block's new state.
+                current = state_in(index)
+                addends = [literal(block.salt, 64)]
                 for term, (value, width, signed) in enumerate(terms):
                     if width < 64:
                         lines.append(f"  %e{index}_{term} = {'sext' if signed else 'zext'} "
                                      f"i{width} {value} to i64")
                         value = f"%e{index}_{term}"
-                    lines.append(f"  %x{index}_{term} = xor i64 {current}, {value}")
-                    current = f"%x{index}_{term}"
-                lines.append(f"  %s{index} = mul i64 {current}, {FACTOR}")
+                    addends.append(value)
+                for step, addend in enumerate(addends):
+                    result = f"%s{index}" if step == len(addends) - 1 else f"%x{index}_{step}"
+                    lines.append(f"  {result} = add i64 {current}, {addend}")
+                    current = result
             if block.kind == "return":
                 lines.append(f"  ret i64 %s{index}")
                 continue
@@ -758,14 +797,13 @@ class Program:
                 lines.append(f"  br label %b{block.default}")
                 continue
             facts = ""
-            if annotate and block.fact == "range":
-                low, length = block.range_base, block.ops[0].b
-                facts = ", !range " + node(f"!{{i64 {literal(low, 64)}, "
-                                           f"i64 {literal(low + length, 64)}}}")
+            if annotate and block.fact == "range" and not arguments:
+                facts = ", !range " + node("!{{i64 {}, i64 {}}}".format(*range_fact(block)))
                 if block.noundef:
                     facts += ", !noundef " + node("!{}")
-            lines += [f"  %ptr{index} = getelementptr i64, ptr %inputs, i64 {index}",
-                      f"  %raw{index} = load i64, ptr %ptr{index}, align 8{facts}"]
+            if not arguments:
+                lines += [f"  %ptr{index} = getelementptr i64, ptr %inputs, i64 {index}",
+                          f"  %raw{index} = load i64, ptr %ptr{index}, align 8{facts}"]
             if block.width != 64:
                 lines.append(f"  %v{index} = trunc i64 %raw{index} to i{block.width}")
             lines += selector_steps(index)
@@ -1079,17 +1117,93 @@ def check_veir(directory: Path, args: argparse.Namespace, run, result: dict) -> 
                 riscv_target.QEMU_CPU, str(max(1, int(args.timeout)))], "qemu", input_file="program.elf")
 
 
+# Triple and default -mattr per --backend-tv-arch, as in backend-tv-sweep.py.
+BACKEND_TV_ARCHES = {
+    "riscv64": ("riscv64-unknown-linux-gnu", "+rva23u64"),
+    "aarch64": ("aarch64-unknown-linux-gnu", ""),
+}
+BACKEND_TV_SUMMARY = {
+    "correct": "correct transformations",
+    "incorrect": "incorrect transformations",
+    "failed-to-prove": "failed-to-prove transformations",
+    "alive-error": "Alive2 errors",
+}
+# As in backend_tv/scripts/backend-tv-sweep.py: the first line that says why.
+BACKEND_TV_DETAIL = re.compile(r"(LLVM ERROR:.*|ERROR:.*|^.*Assertion .* failed.*|"
+                               r"^.*cannot be lifted|Fatal error, exiting)$", re.M)
+
+
+def classify_backend_tv(returncode: int, output: str) -> str:
+    """Classify a backend-tv run by its summary, like backend-tv-sweep.py does."""
+    counts = {}
+    for status, label in BACKEND_TV_SUMMARY.items():
+        match = re.search(rf"^\s*(\d+) {label}$", output, re.M)
+        counts[status] = int(match.group(1)) if match else 0
+    if counts["incorrect"]:
+        return "incorrect"
+    if returncode < 0:
+        return f"signal-{-returncode}"
+    for status in ("alive-error", "failed-to-prove", "correct"):
+        if counts[status]:
+            return status
+    return "error" if returncode else "no-summary"
+
+
+def check_backend_tv(directory: Path, args: argparse.Namespace, run, result: dict) -> None:
+    """For each level, optimize for the target with opt, then run backend-tv."""
+    triple, mattr = BACKEND_TV_ARCHES[args.backend_tv_arch]
+    if args.backend_tv_mattr is not None:
+        mattr = args.backend_tv_mattr
+    target = [f"-mtriple={triple}", *([f"-mattr={mattr}"] if mattr else [])]
+    for level in args.opt_levels:
+        source = f"O{level}.ll"
+        if not run([args.opt, *target, f"-O{level}", "-S", "program.ll", "-o", source],
+                   f"opt-O{level}"):
+            return
+        stage = f"backend-tv-O{level}"
+        # No SMT query timeout (UINT_MAX is Z3's "none"): --timeout kills the
+        # whole process instead, unless --backend-tv-arg sets --smt-to.
+        smt_to = [] if any(re.match(r"--?smt-to\b", arg) for arg in args.backend_tv_arg) \
+            else ["--smt-to=4294967295"]
+        command = [args.backend_tv, *target, "--always-verify", "--terse",
+                   "--fn=switch_fuzz", *smt_to, *args.backend_tv_arg, source]
+        with (directory / "commands.txt").open("a") as log:
+            log.write(shlex.join(command) + "\n")
+        began = time.monotonic()
+        try:
+            proc = subprocess.run(command, cwd=directory, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=args.timeout)
+            output = proc.stdout.decode(errors="replace")
+            status = classify_backend_tv(proc.returncode, output)
+        except subprocess.TimeoutExpired as error:
+            output = (error.stdout or b"").decode(errors="replace")
+            status = "timeout"
+        except OSError as error:
+            output, status = str(error), "error"
+        if status == "failed-to-prove" and re.search(r"^ERROR: Timeout$", output, re.M):
+            # An SMT query hit --smt-to, as opposed to an approximation.
+            status = "smt-timeout"
+        (directory / f"{stage}.log").write_text(output)
+        result["statuses"][level] = status
+        result["seconds"][level] = round(time.monotonic() - began, 1)
+        if status == "correct":
+            continue
+        match = BACKEND_TV_DETAIL.search(output)
+        detail = f" ({match.group(1).strip()[:200]})" if match else ""
+        if status in ("alive-error", "failed-to-prove", "smt-timeout", "timeout"):
+            result["inconclusive"].append(f"{stage}: {status}{detail}")
+            continue
+        result["failure"] = f"{stage}: {status}{detail}"
+        return
+
+
 def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
     directory = root / f"seed-{seed}"
     directory.mkdir()
     program = generate(seed, args.max_blocks, args.max_cases, args.widths, args.density)
-    tests = program.tests(args.random_tests)
-    function = program.function_ir(annotate=not args.veir_rv64)
+    function = program.function_ir(annotate=not args.veir_rv64, arguments=bool(args.backend_tv))
     (directory / "program.ll").write_text(function)
-    (directory / "harness.ll").write_text(harness_ir(tests, freestanding=args.veir_rv64))
-    (directory / "repro.ll").write_text(function + harness_ir(tests, declare=False,
-                                                             freestanding=args.veir_rv64))
-    (directory / "tests.json").write_text(json.dumps(tests))
     # "tests" counts input vectors in executions that passed, not generated ones.
     result = {"seed": seed, "tests": 0, "failure": "", "directory": str(directory)}
     def run(command: list[str], stage: str, output: str | None = None,
@@ -1117,6 +1231,17 @@ def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
             return False
         return True
 
+    if args.backend_tv:
+        result.update(inconclusive=[], statuses={}, seconds={})
+        check_backend_tv(directory, args, run, result)
+        if not result["failure"] and not result["inconclusive"] and not args.keep:
+            shutil.rmtree(directory)
+        return result
+    tests = program.tests(args.random_tests)
+    (directory / "harness.ll").write_text(harness_ir(tests, freestanding=args.veir_rv64))
+    (directory / "repro.ll").write_text(function + harness_ir(tests, declare=False,
+                                                             freestanding=args.veir_rv64))
+    (directory / "tests.json").write_text(json.dumps(tests))
     if args.veir_rv64:
         if check_veir(directory, args, run, result):
             if not args.compile_only:
@@ -1158,13 +1283,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--density", choices=("mixed", *DENSITIES), default="mixed")
     parser.add_argument("--random-tests", type=int, default=16, help="extra tests beyond targeted edge/neighbor probes")
     parser.add_argument("--opt-levels", default="0,1,2,3,s,z")
-    parser.add_argument("--timeout", type=float, default=30, help="seconds per compiler/executable invocation")
+    parser.add_argument("--timeout", type=float, default=30, help="seconds per compiler/executable/backend-tv invocation, after which it is "
+                             "killed; backend-tv itself runs with no SMT timeout (default: 30)")
     parser.add_argument("--clang-arg", action="append", default=[], help="extra argument (use --clang-arg=VALUE)")
     parser.add_argument("--compile-only", action="store_true", help="check code generation only; supports cross targets")
     parser.add_argument("--veir-rv64", action="store_true", help="test VeIR's RV64 backend under QEMU (default widths: 1..64)")
     parser.add_argument("--veir-passes", default="riscv", help="VeIR pipeline for --veir-rv64")
     parser.add_argument("--veir-bin-dir", type=Path,
                         default=Path(__file__).resolve().parents[1] / ".lake/build/bin")
+    parser.add_argument("--backend-tv", type=Path,
+                        help="check code generation with this Alive2 backend-tv instead of running code")
+    parser.add_argument("--backend-tv-arch", choices=tuple(BACKEND_TV_ARCHES),
+                        help="target for --backend-tv; required with it")
+    parser.add_argument("--opt", default="opt",
+                        help="opt for --backend-tv; ideally from the LLVM that backend-tv links")
+    parser.add_argument("--backend-tv-mattr",
+                        help="target features for opt and backend-tv "
+                             "(default: +rva23u64 for riscv64, none for aarch64)")
+    parser.add_argument("--backend-tv-arg", action="append", default=[],
+                        help="extra backend-tv argument (use --backend-tv-arg=VALUE)")
     parser.add_argument("--work-dir", type=Path, help="parent for a fresh campaign directory (default: system temp)")
     parser.add_argument("--keep", action="store_true", help="also keep successful cases")
     args = parser.parse_args()
@@ -1184,6 +1321,12 @@ def parse_args() -> argparse.Namespace:
         parser.error("opt-levels must be a comma-separated subset of 0,1,2,3,s,z")
     if args.seed is None:
         args.seed = secrets.randbits(64)
+    if args.backend_tv and not args.backend_tv_arch:
+        parser.error("--backend-tv requires --backend-tv-arch (riscv64 or aarch64)")
+    if args.backend_tv_arch and not args.backend_tv:
+        parser.error("--backend-tv-arch is only meaningful with --backend-tv")
+    if args.backend_tv and (args.veir_rv64 or args.compile_only):
+        parser.error("--backend-tv cannot be combined with --veir-rv64 or --compile-only")
     if args.veir_rv64 and not args.widths:
         args.widths = tuple(range(1, 65))
     return args
@@ -1193,18 +1336,24 @@ def main() -> int:
     args = parse_args()
     if args.emit:
         program = generate(args.seed, args.max_blocks, args.max_cases, args.widths, args.density)
-        output = (program.function_ir(annotate=not args.veir_rv64)
-                  + harness_ir(program.tests(args.random_tests), declare=False,
-                               freestanding=args.veir_rv64))
+        if args.backend_tv:
+            # Just the function backend-tv checks; the driver needs %inputs.
+            output = program.function_ir(arguments=True)
+        else:
+            output = (program.function_ir(annotate=not args.veir_rv64)
+                      + harness_ir(program.tests(args.random_tests), declare=False,
+                                   freestanding=args.veir_rv64))
         if str(args.emit) == "-":
             sys.stdout.write(output)
         else:
             args.emit.write_text(output)
         return 0
-    compiler = shutil.which(str(Path(args.clang).expanduser()))
-    if compiler is None:
-        raise SystemExit(f"compiler not found: {args.clang}")
-    args.clang = str(Path(compiler).absolute())
+    tools = {"backend_tv", "opt"} if args.backend_tv else {"clang"}
+    for name in tools:
+        found = shutil.which(str(Path(getattr(args, name)).expanduser()))
+        if found is None:
+            raise SystemExit(f"{name.replace('_', '-')} not found: {getattr(args, name)}")
+        setattr(args, name, str(Path(found).absolute()))
     args.veir_bin_dir = args.veir_bin_dir.resolve()
     if args.veir_rv64:
         import riscv_target
@@ -1216,10 +1365,17 @@ def main() -> int:
         for helper in ("riscv_target.py", "mir_llc.py"):
             shutil.copyfile(Path(__file__).with_name(helper), root / helper)
     (root / "config.json").write_text(json.dumps(vars(args), default=str, indent=2))
-    version = subprocess.run([args.clang, "--version"], capture_output=True, text=True, timeout=args.timeout)
-    (root / "compiler.txt").write_text(version.stdout + version.stderr)
+    versions = []
+    for tool in sorted(getattr(args, name) for name in tools):
+        version = subprocess.run([tool, "--version"], capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL, timeout=args.timeout)
+        versions.append(f"{tool}:\n{version.stdout}{version.stderr}")
+    (root / "compiler.txt").write_text("\n".join(versions))
     print(f"seed={args.seed}, iterations={args.iterations}, jobs={args.jobs}, artifacts={root}", flush=True)
     start, completed, tests, failures = time.monotonic(), 0, 0, []
+    # backend-tv: one status per (program, opt level) check.
+    checks: dict[str, int] = {}
+    inconclusive = []
     # Generation, oracle evaluation and IR formatting are CPU-bound Python.
     # Processes let these stages use multiple cores on GIL-enabled Python.
     workers = min(args.jobs, args.iterations)
@@ -1253,16 +1409,28 @@ def main() -> int:
                     submit(next_seed)
                 completed += 1
                 tests += result["tests"]
+                for status in result.get("statuses", {}).values():
+                    checks[status] = checks.get(status, 0) + 1
+                if result.get("inconclusive"):
+                    inconclusive.append(result)
                 with (root / "results.jsonl").open("a") as log:
                     log.write(json.dumps(result) + "\n")
                 if result["failure"]:
                     failures.append(result)
                     print(f"FAIL seed={result['seed']} {result['failure']} ({result['directory']})", flush=True)
                 if completed % 10 == 0 or completed == args.iterations:
-                    print(f"{completed}/{args.iterations}, {tests} input vectors passed, {len(failures)} failures, "
-                          f"{time.monotonic() - start:.1f}s", flush=True)
-    (root / "summary.json").write_text(json.dumps({"programs": completed, "input_vectors_passed": tests,
-                                                  "failures": failures}, indent=2))
+                    if args.backend_tv:
+                        tally = ", ".join(f"{count} {status}" for status, count in sorted(checks.items()))
+                        passed = f"{sum(checks.values())} checks ({tally or 'none'})"
+                    else:
+                        passed = f"{tests} input vectors passed"
+                    print(f"{completed}/{args.iterations} programs, {passed}, "
+                          f"{len(failures)} failing programs, {time.monotonic() - start:.1f}s", flush=True)
+    summary = {"programs": completed, "input_vectors_passed": tests, "failures": failures}
+    if args.backend_tv:
+        summary = {"programs": completed, "checks": checks,
+                   "failures": failures, "inconclusive": inconclusive}
+    (root / "summary.json").write_text(json.dumps(summary, indent=2))
     return int(bool(failures))
 
 
