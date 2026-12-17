@@ -15,9 +15,10 @@ of at most 64 bits. No third-party packages.
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import random
@@ -379,7 +380,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--emit", type=Path, help="write one self-checking LLVM module; '-' means stdout")
     parser.add_argument("--clang", default="clang", help="compiler to test")
     parser.add_argument("--iterations", type=int, default=100)
-    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
     parser.add_argument("--max-blocks", type=int, default=18)
     parser.add_argument("--max-cases", type=int, default=32)
     parser.add_argument("--widths", help="comma-separated switch widths in 1..64; default mixes all widths")
@@ -447,20 +448,33 @@ def main() -> int:
     (root / "compiler.txt").write_text(version.stdout + version.stderr)
     print(f"seed={args.seed}, iterations={args.iterations}, jobs={args.jobs}, artifacts={root}", flush=True)
     start, completed, tests, failures = time.monotonic(), 0, 0, []
-    with ThreadPoolExecutor(max_workers=args.jobs) as executor:
-        futures = [executor.submit(run_case, args.seed + offset, args, root) for offset in range(args.iterations)]
-        for future in as_completed(futures):
-            result = future.result()
-            completed += 1
-            tests += result["tests"]
-            with (root / "results.jsonl").open("a") as log:
-                log.write(json.dumps(result) + "\n")
-            if result["failure"]:
-                failures.append(result)
-                print(f"FAIL seed={result['seed']} {result['failure']} ({result['directory']})", flush=True)
-            if completed % 10 == 0 or completed == args.iterations:
-                print(f"{completed}/{args.iterations}, {tests} input vectors, {len(failures)} failures, "
-                      f"{time.monotonic() - start:.1f}s", flush=True)
+    # Generation, oracle evaluation and IR formatting are CPU-bound Python.
+    # Processes let these stages use multiple cores on GIL-enabled Python.
+    workers = min(args.jobs, args.iterations)
+    with ProcessPoolExecutor(max_workers=workers,
+                             mp_context=multiprocessing.get_context("spawn")) as executor:
+        seeds = iter(range(args.seed, args.seed + args.iterations))
+        # Bound the queue so large campaigns do not allocate every future up
+        # front. Refill as cases finish, without waiting for a whole batch.
+        pending = {executor.submit(run_case, next(seeds), args, root)
+                   for _ in range(min(args.iterations, 2 * workers))}
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                result = future.result()
+                seed = next(seeds, None)
+                if seed is not None:
+                    pending.add(executor.submit(run_case, seed, args, root))
+                completed += 1
+                tests += result["tests"]
+                with (root / "results.jsonl").open("a") as log:
+                    log.write(json.dumps(result) + "\n")
+                if result["failure"]:
+                    failures.append(result)
+                    print(f"FAIL seed={result['seed']} {result['failure']} ({result['directory']})", flush=True)
+                if completed % 10 == 0 or completed == args.iterations:
+                    print(f"{completed}/{args.iterations}, {tests} input vectors, {len(failures)} failures, "
+                          f"{time.monotonic() - start:.1f}s", flush=True)
     (root / "summary.json").write_text(json.dumps({"programs": completed, "input_vectors": tests,
                                                   "failures": failures}, indent=2))
     return int(bool(failures))
