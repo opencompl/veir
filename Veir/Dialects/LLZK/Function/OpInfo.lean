@@ -21,13 +21,14 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 
 end LLZK
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def LLZK.Function.propertiesOf (op : LLZK.Function) : Type :=
 match op with
 | .«def» => FunctionDefProperties
 | .return => Unit
 | .call => FunctionCallProperties
 
+@[single_eq]
 def LLZK.Function.fromAttrDict
     (op : LLZK.Function) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (LLZK.Function.propertiesOf op) :=
@@ -36,6 +37,7 @@ def LLZK.Function.fromAttrDict
   | .return => expectNoProperties "function.return" attrDict
   | .call => FunctionCallProperties.fromAttrDict attrDict
 
+@[single_eq]
 def LLZK.Function.toAttrDict
     (op : LLZK.Function) (props : LLZK.Function.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -53,7 +55,7 @@ def LLZK.Function.toAttrDict
 `constrain` function (whose emitted constraints must not be DCE'd away)
 or a `compute` function writing struct members.
 -/
-@[get_effects]
+@[single_eq, get_effects]
 def LLZK.Function.getEffects
     (op : LLZK.Function) (_props : LLZK.Function.propertiesOf op) : MemoryEffects :=
   match op with
@@ -63,6 +65,7 @@ def LLZK.Function.getEffects
 def LLZK.Function.isConstantLike (_op : LLZK.Function) : Bool := false
 
 /-- A `function.def` body cannot reference SSA values from enclosing regions. -/
+@[single_eq]
 def LLZK.Function.isIsolatedFromAbove (op : LLZK.Function) : Bool :=
   match op with
   | .«def» => true
@@ -71,7 +74,7 @@ def LLZK.Function.isIsolatedFromAbove (op : LLZK.Function) : Bool :=
 def LLZK.Function.hasSSADominance (_op : LLZK.Function) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def LLZK.Function.isTerminator (op : LLZK.Function) : Bool :=
   match op with
   | .return => true
@@ -86,12 +89,14 @@ instance : IsOpCode LLZK.Function where
   fromAttrDict := LLZK.Function.fromAttrDict
   toAttrDict := LLZK.Function.toAttrDict
 
+@[single_eq]
 def LLZK.Function.symbolInterface? (op : LLZK.Function) :
     Option (SymbolOpInterface (LLZK.Function.propertiesOf op)) :=
   match op with
   | .«def» => some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def LLZK.Function.functionInterface? (op : LLZK.Function) :
     Option (FunctionOpInterface (LLZK.Function.propertiesOf op)) :=
   match op with
@@ -111,6 +116,7 @@ def LLZK.Function.callInterface : CallOpInterface FunctionCallProperties where
   getArgOperands props operands :=
     operands.extract 0 (props.operandSegmentSizes.values[0]?.getD 0).toNat
 
+@[single_eq]
 def LLZK.Function.callOpInterface? (op : LLZK.Function) :
     Option (CallOpInterface (LLZK.Function.propertiesOf op)) :=
   match op with
@@ -121,6 +127,7 @@ def LLZK.Function.callOpInterface? (op : LLZK.Function) :
 https://github.com/project-llzk/llzk-lib/blob/265d68f678ab15018e3f6253b85557fbaeac9c0d/lib/Dialect/Function/IR/Ops.cpp#L338-L383
 
 This is deliberately narrower until VeIR ports LLZK's aggregate and polymorphic types. -/
+@[single_eq]
 def Attribute.isSupportedLLZKFunctionType (type : Attribute) : Bool :=
   match type with
   | .integerType intType => intType.bitwidth = 1
@@ -193,6 +200,7 @@ def OperationPtr.verifyLLZKFunctionReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
     if !Attribute.branchArgCompatible (opTypes[i]!).val outputs[i]! then
       throw s!"function.return operand {i} type does not match the function's declared result type"
 
+@[single_eq]
 def LLZK.Function.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Function] (opType : LLZK.Function) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

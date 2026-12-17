@@ -19,17 +19,19 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 
 end LLZK
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def LLZK.Include.propertiesOf (op : LLZK.Include) : Type :=
 match op with
 | .from => IncludeFromProperties
 
+@[single_eq]
 def LLZK.Include.fromAttrDict
     (op : LLZK.Include) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (LLZK.Include.propertiesOf op) :=
   match op with
   | .from => IncludeFromProperties.fromAttrDict attrDict
 
+@[single_eq]
 def LLZK.Include.toAttrDict
     (op : LLZK.Include) (props : LLZK.Include.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -57,6 +59,7 @@ instance : IsOpCode LLZK.Include where
   fromAttrDict := LLZK.Include.fromAttrDict
   toAttrDict := LLZK.Include.toAttrDict
 
+@[single_eq]
 def LLZK.Include.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo LLZK.Include] (opType : LLZK.Include) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -69,6 +72,7 @@ def LLZK.Include.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
         throw "include.from: Expected the parent operation to be a builtin.module"
     | none => throw "include.from: Expected the parent operation to be a builtin.module"
 
+@[single_eq]
 def LLZK.Include.symbolInterface? (op : LLZK.Include) :
     Option (SymbolOpInterface (LLZK.Include.propertiesOf op)) :=
   match op with

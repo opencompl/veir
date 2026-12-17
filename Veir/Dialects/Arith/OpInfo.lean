@@ -53,7 +53,7 @@ inductive Arith where
 | xori
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Arith.propertiesOf (op : Arith) : Type :=
 match op with
 | .constant => ArithConstantProperties
@@ -85,6 +85,7 @@ def Arith.fromAttrDict
   case extui => exact NnegProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Arith.toAttrDict
     (op : Arith) (props : Arith.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -112,12 +113,14 @@ def Arith.getEffects
     (_op : Arith) (_props : Arith.propertiesOf _op) : MemoryEffects :=
   .none
 
+@[single_eq]
 def Arith.isCommutative : Arith → Bool
   | .addi | .muli | .andi | .ori | .xori
   | .maxsi | .maxui | .minsi | .minui
   | .addui_extended | .mulsi_extended | .mului_extended => true
   | _ => false
 
+@[single_eq]
 def Arith.isConstantLike (op : Arith) : Bool :=
   match op with
   | .constant => true
@@ -129,6 +132,7 @@ def Arith.hasSSADominance (_op : Arith) (_index : Nat) : Bool :=
 #generate_dialect Arith
 
 /-- Operations whose result is poison whenever any operand is poison. -/
+@[single_eq]
 def Arith.propagatesPoison : Arith → Bool
   | .addi | .andi | .ceildivsi | .ceildivui | .cmpi | .divsi | .divui
   | .extsi | .extui | .floordivsi | .maxsi | .maxui | .minsi | .minui
@@ -137,6 +141,7 @@ def Arith.propagatesPoison : Arith → Bool
   | .mulsi_extended | .mului_extended => true
   | .constant | .select => false
 
+@[single_eq]
 def Arith.tryFold (op : Arith) (_properties : Arith.propertiesOf op)
     (_resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
     Option (Array FoldDecision) :=
@@ -159,6 +164,7 @@ instance : IsOpCode Arith where
 Materialize integer results of folded arithmetic operations as `arith.constant`.
 Poison is materialized as `llvm.mlir.poison`.
 -/
+@[single_eq]
 def Arith.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo Arith]
     [HasDialect OpInfo Llvm] (_op : Arith) (value : RuntimeValue) (type : TypeAttr) :
     Option (Materialized OpInfo) :=
@@ -200,7 +206,7 @@ def OperationPtr.verifyArithExtendedOp {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of an `arith` operation in any operation-info type
 containing the `arith` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Arith]
     (opType : Arith) (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -248,6 +254,7 @@ def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect Op
     op.verifyTruncTypes ctx opIn false
     pure ()
 
+@[single_eq]
 def Arith.interpretOp' (opType : Veir.Arith) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Interp ((Array RuntimeValue) × Option ControlFlowAction) :=

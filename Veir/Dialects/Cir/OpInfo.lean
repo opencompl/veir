@@ -45,7 +45,7 @@ inductive Cir where
 | unreachable
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Cir.propertiesOf (op : Cir) : Type :=
 match op with
 | .func => CirFuncProperties
@@ -57,6 +57,7 @@ match op with
 | .brcond => CirBrCondProperties
 | _ => Unit
 
+@[single_eq]
 def Cir.fromAttrDict
     (op : Cir) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (Cir.propertiesOf op) :=
@@ -71,6 +72,7 @@ def Cir.fromAttrDict
   | .return | .mul | .div | .rem | .and | .or | .xor | .not | .min | .max
   | .select | .br | .unreachable => expectNoProperties "cir" attrDict
 
+@[single_eq]
 def Cir.toAttrDict
     (op : Cir) (props : Cir.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -89,10 +91,12 @@ def Cir.getEffects
     (_op : Cir) (_props : Cir.propertiesOf _op) : MemoryEffects :=
   .none
 
+@[single_eq]
 def Cir.isCommutative : Cir → Bool
   | .add | .mul | .and | .or | .xor | .min | .max => true
   | _ => false
 
+@[single_eq]
 def Cir.isConstantLike (op : Cir) : Bool :=
   match op with
   | .const => true
@@ -101,12 +105,13 @@ def Cir.isConstantLike (op : Cir) : Bool :=
 def Cir.hasSSADominance (_op : Cir) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def Cir.isTerminator (op : Cir) : Bool :=
   match op with
   | .return | .br | .brcond | .unreachable => true
   | _ => false
 
+@[single_eq]
 def Cir.isIsolatedFromAbove (op : Cir) : Bool :=
   match op with
   | .func => true
@@ -121,11 +126,13 @@ instance : IsOpCode Cir where
   fromAttrDict := Cir.fromAttrDict
   toAttrDict := Cir.toAttrDict
 
+@[single_eq]
 def Cir.symbolInterface? (op : Cir) : Option (SymbolOpInterface (Cir.propertiesOf op)) :=
   match op with
   | .func => some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def Cir.functionInterface? (op : Cir) : Option (FunctionOpInterface (Cir.propertiesOf op)) :=
   match op with
   | .func =>
@@ -135,11 +142,13 @@ def Cir.functionInterface? (op : Cir) : Option (FunctionOpInterface (Cir.propert
           { props with function_type := { functionType } } }
   | _ => none
 
+@[single_eq]
 def Cir.unconditionalBranch? (op : Cir) (_props : Cir.propertiesOf op) : Option (OpKind Cir) :=
   match op with
   | .br | .brcond => some ⟨.br, ()⟩
   | _ => none
 
+@[single_eq]
 def Cir.branchOpInterface? (op : Cir) : Option (BranchOpInterface (Cir.propertiesOf op)) :=
   match op with
   | .br =>
@@ -332,7 +341,7 @@ def OperationPtr.verifyCirReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of a `cir` operation in any operation-info type
 containing the `cir` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Cir.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Cir] (opType : Cir) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

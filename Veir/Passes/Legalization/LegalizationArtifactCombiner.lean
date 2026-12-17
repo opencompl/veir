@@ -212,6 +212,7 @@ public section
 The patterns that combine an `opcode` artifact away, in the order they are tried, as in LLVM's
 `LegalizationArtifactCombiner::tryCombineInstruction`.
 -/
+@[single_eq]
 def tryCombineInstruction : GMIR → List (Pattern OpCode)
   | .g_anyext => [
       combineAnyExtOfTruncSame,

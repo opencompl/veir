@@ -1,5 +1,6 @@
 module
 
+public meta import Veir.Meta.SingleEq
 public import Veir.Parser.Lexer
 public import Veir.ForLean
 
@@ -122,7 +123,7 @@ def peekToken : M Token := do
   The available punctuation symbols are `->`, `...`, `:`, `,`, `=`, `>`, `{`, `(`,
   `[`, `<`, `-`, `+`, `?`, `}`, `)`, `]`, `*`, and `|`.
 -/
-@[grind, expose]
+@[single_eq, grind, expose]
 def isPunctuation (c : String) : Option TokenKind :=
   /-
   Note that the `{-#` and `#-}` symbols are not considered punctuation, as users should not

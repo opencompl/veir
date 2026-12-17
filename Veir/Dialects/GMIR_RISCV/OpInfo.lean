@@ -33,7 +33,7 @@ inductive GMIR_RISCV where
 | g_ctzw
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def GMIR_RISCV.propertiesOf (op : GMIR_RISCV) : Type :=
 match op with
 | _ => Unit
@@ -56,6 +56,7 @@ def GMIR_RISCV.getEffects
 def GMIR_RISCV.isConstantLike (_op : GMIR_RISCV) : Bool :=
   false
 
+@[single_eq]
 def GMIR_RISCV.isCommutative : GMIR_RISCV → Bool
   | .g_addw | .g_mulw => true
   | _ => false
@@ -79,6 +80,7 @@ instance : IsOpCode GMIR_RISCV where
 Verify the local invariants of a `gmir_riscv` operation in any operation-info type containing the
 `gmir_riscv` dialect.
 -/
+@[single_eq]
 def GMIR_RISCV.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo GMIR_RISCV] (opType : GMIR_RISCV) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -91,6 +93,7 @@ def GMIR_RISCV.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     s!"{instrName}: Expected i64 operands and result"
 
 /-- The gMIR operation that a word operation applies to the low 32 bits of its operands. -/
+@[single_eq]
 def GMIR_RISCV.base : GMIR_RISCV → GMIR
   | .g_addw => .g_add
   | .g_subw => .g_sub

@@ -29,6 +29,7 @@ namespace Veir
 
 /-- The element type and count of an array of integers or pointers, the aggregates split here.
     LLVM's `computeValueLLTs` gives the same elements. -/
+@[single_eq]
 def splitArrayType? (t : Attribute) : Option (TypeAttr × Nat) :=
   match t with
   | .llvmArrayType { size, type := .integerType i } =>

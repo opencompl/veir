@@ -27,7 +27,7 @@ inductive PDL where
 | types
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def PDL.propertiesOf (op : PDL) : Type :=
 match op with
 | .attribute => PDLAttributeProperties
@@ -44,6 +44,7 @@ match op with
 | .type => PDLTypeProperties
 | .types => PDLTypesProperties
 
+@[single_eq]
 def PDL.fromAttrDict
     (op : PDL) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (PDL.propertiesOf op) :=
@@ -62,6 +63,7 @@ def PDL.fromAttrDict
   | .type => PDLTypeProperties.fromAttrDict attrDict
   | .types => PDLTypesProperties.fromAttrDict attrDict
 
+@[single_eq]
 def PDL.toAttrDict
     (op : PDL) (props : PDL.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -115,7 +117,7 @@ def PDL.toAttrDict
 /-- MLIR marks only `pdl.range`, `pdl.result` and `pdl.results` `Pure` (see
     `PDLOps.td`). The rest describe or perform rewrite actions and carry no
     memory-effect interface, so we report the conservative answer for them. -/
-@[get_effects]
+@[single_eq, get_effects]
 def PDL.getEffects (op : PDL) (_props : PDL.propertiesOf op) : MemoryEffects :=
   match op with
   | .range | .result | .results => .none
@@ -124,6 +126,7 @@ def PDL.getEffects (op : PDL) (_props : PDL.propertiesOf op) : MemoryEffects :=
 def PDL.isConstantLike (_op : PDL) : Bool :=
   false
 
+@[single_eq]
 def PDL.isIsolatedFromAbove (op : PDL) : Bool :=
   match op with
   | .pattern => true
@@ -134,6 +137,7 @@ def PDL.hasSSADominance (_op : PDL) (_index : Nat) : Bool :=
 
 /-- MLIR marks the body of a `pdl.rewrite` `NoTerminator`; it is an ordinary
     SSACFG region otherwise. -/
+@[single_eq]
 def PDL.hasNoTerminator (op : PDL) (_index : Nat) : Bool :=
   match op with
   | .rewrite => true
@@ -141,7 +145,7 @@ def PDL.hasNoTerminator (op : PDL) (_index : Nat) : Bool :=
 
 /-- MLIR marks `pdl.rewrite` itself a `Terminator`: it is the last operation of
     the `pdl.pattern` body it lives in. -/
-@[is_terminator]
+@[single_eq, is_terminator]
 def PDL.isTerminator (op : PDL) : Bool :=
   match op with
   | .rewrite => true
@@ -160,6 +164,7 @@ instance : IsOpCode PDL where
   The element kind of a PDL handle type, treating a non-range handle as a range
   of itself. Mirrors MLIR's `getRangeElementTypeOrSelf`.
 -/
+@[single_eq]
 private def pdlElementOrSelf (ty : Attribute) : Option PDL.RangeElement :=
   match ty with
   | .pdlRangeType rangeType => some rangeType.element
@@ -177,6 +182,7 @@ TODO: An unconstrained `pdl.type` needs a use that binds it, but that invariant
 only applies inside the matcher body of a `pdl.pattern`, which is not modelled
 yet.
 -/
+@[single_eq]
 def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo PDL]
     (opType : PDL) (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -450,6 +456,7 @@ def PDL.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpIn
     op.verifyResultTypeMatches ctx (PDL.RangeType.mk .type : TypeAttr)
       "Expected the result to be of type '!pdl.range<type>'"
 
+@[single_eq]
 def PDL.symbolInterface? (op : PDL) : Option (SymbolOpInterface (PDL.propertiesOf op)) :=
   match op with
   | .pattern => some { getSymName := fun props => props.sym_name }
