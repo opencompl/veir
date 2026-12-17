@@ -38,11 +38,6 @@ import Veir.Passes.Legalization.Proofs
 -- FIXME: These modules are otherwise orphans and would not be compiled.
 import Veir.Analysis.DataFlow.SparseFact
 import Veir.Analysis.DataFlow.SparseForwardDataFlowAnalysis
-import Veir.Data.FP.EScientificBV
-import Veir.Data.FP.EScientificBV.Basic
-import Veir.Data.FP.EScientificBV.ToExtRat
-import Veir.Data.FP.ExtRat
-import Veir.Data.FP.FP
 import Veir.Interfaces
 import Veir.Dialects.LLVM.Interpreter
 import Veir.Dialects.ResultsConform
