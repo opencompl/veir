@@ -10,13 +10,25 @@ The tested function and its self-checking driver are compiled separately, so
 the optimizer cannot replace the tested calls with their expected results.
 All generated IR, including the driver, is loop-free and uses integer widths
 of at most 64 bits. No third-party packages.
+
+Each feature below is applied at random, so every shape stays legal by
+LangRef and checkable by the oracle:
+  - case values: dense, sparse, clustered, strided, powers of two, or
+    within one machine word; counts near the jump-table minimum
+  - case targets: random, runs of consecutive values, at most three
+    destinations, or redundant cases that go to the default
+  - empty forwarding blocks, and planned switch -> arms -> join shapes whose
+    join PHI takes one constant per arm (lookup tables, switch-to-select)
+  - uses of a dominating switch's selector after the switch
+  - !prof branch weights (zero, maximal, dominant), !unpredictable,
+    "no-jump-tables", optsize and minsize; --veir-rv64 omits these
 """
 
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import multiprocessing
 import os
@@ -29,12 +41,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 
 MASK64 = (1 << 64) - 1
 FACTOR = 0x100000001B3
 WIDTHS = (1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64)
-DENSITIES = ("dense", "sparse", "clustered", "strided")
+DENSITIES = ("dense", "sparse", "clustered", "strided", "pow2", "window")
+TARGETING = ("random", "runs", "few", "default")
 
 
 def literal(value: int, width: int) -> str:
@@ -43,12 +57,15 @@ def literal(value: int, width: int) -> str:
     return str(value if value < 1 << (width - 1) else value - (1 << width))
 
 
-def case_values(rng: random.Random, width: int, limit: int, density: str) -> list[int]:
+def case_values(rng: random.Random, width: int, limit: int, density: str,
+                minimum: int = 0) -> list[int]:
     size = 1 << width
     limit = min(limit, size)
     count = rng.choice((0, 1, limit, rng.randint(0, limit)))
-    if limit == 0:
-        count = 0
+    if rng.random() < 0.15:
+        # Straddle the jump-table minimum (4 entries by default).
+        count = rng.randint(2, 6)
+    count = min(limit, max(count, minimum))
     boundary = rng.choice((0, 1, size // 2, size - 1, rng.getrandbits(width)))
     base = (boundary - rng.randrange(max(1, count))) % size
     values: set[int] = set()
@@ -62,6 +79,15 @@ def case_values(rng: random.Random, width: int, limit: int, density: str) -> lis
         if stride & (stride - 1) == 0 and count > size // stride:
             stride = 3
         values.update((base + i * stride) % size for i in range(count))
+    elif density == "pow2":
+        # All cases powers of two: SimplifyCFG may switch on cttz instead.
+        values.update(rng.sample([1 << k for k in range(width)], min(count, width)))
+    elif density == "window":
+        # Cases within one machine word of each other, possibly wrapping:
+        # candidates for bit tests when they have at most three targets.
+        span = min(size, rng.choice((8, 16, 32, 64)))
+        values.update((boundary + offset) % size
+                      for offset in rng.sample(range(span), min(count, span)))
     else:
         centers = [base, rng.getrandbits(width), size // 2, size - 1]
         attempts = 0
@@ -77,6 +103,44 @@ def case_values(rng: random.Random, width: int, limit: int, density: str) -> lis
     return result
 
 
+def assign_targets(rng: random.Random, values: list[int], targets: list[int],
+                   default: int) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """Choose a target per case value, favoring shapes that lowering special-cases."""
+    # Mostly random, so plenty of switches survive to become jump tables.
+    mode = rng.choices(TARGETING, (50, 20, 15, 15))[0]
+    if mode != "default" and rng.random() < 0.8:
+        # Pools are small, so cases would often all go where the default
+        # goes, leaving a switch that SimplifyCFG simply deletes.
+        targets = [target for target in targets if target != default] or targets
+    if mode == "few":
+        # At most three destinations, as bit-test lowering requires.
+        targets = rng.sample(targets, min(len(targets), rng.randint(1, 3)))
+    if mode == "runs":
+        # Consecutive values to one target: range clusters, range-to-icmp.
+        chosen: dict[int, int] = {}
+        ordered = sorted(values)
+        start = 0
+        while start < len(ordered):
+            length = rng.randint(1, max(1, len(ordered) // 2))
+            target = rng.choice(targets)
+            chosen.update((value, target) for value in ordered[start:start + length])
+            start += length
+        return mode, tuple((value, chosen[value]) for value in values)
+    if mode == "default":
+        # Redundant cases that go where the default goes anyway.
+        return mode, tuple((value, default if rng.random() < 0.5 else rng.choice(targets))
+                           for value in values)
+    return mode, tuple((value, rng.choice(targets)) for value in values)
+
+
+def extend(value: int, width: int, signed: bool) -> int:
+    """zext or sext an iN value to i64."""
+    value &= (1 << width) - 1
+    if signed and value >> (width - 1):
+        value -= 1 << width
+    return value & MASK64
+
+
 @dataclass
 class Block:
     kind: str
@@ -85,6 +149,23 @@ class Block:
     default: int = -1
     cases: tuple[tuple[int, int], ...] = ()
     density: str = ""
+    targeting: str = ""
+    # An iN PHI with one constant per predecessor block, mixed into the state.
+    # Constant per-edge PHI values are what switch-to-lookup-table and
+    # switch-to-select look for.
+    tag_width: int = 0
+    tag_signed: bool = False
+    tags: dict[int, int] = field(default_factory=dict)
+    # Selectors of strictly dominating switch/branch blocks, mixed into the
+    # state, to exercise equality propagation along switch edges.
+    uses: tuple[tuple[int, bool], ...] = ()
+    # !prof branch_weights, in successors() order; empty means none.
+    weights: tuple[int, ...] = ()
+    unpredictable: bool = False
+
+    def hashes(self) -> bool:
+        """Forwarding blocks carry no code, so SimplifyCFG may fold them away."""
+        return self.kind != "forward"
 
     def successors(self) -> list[int]:
         if self.kind == "return":
@@ -99,7 +180,7 @@ class Block:
         return 0, self.default
 
     def probes(self) -> list[int]:
-        if self.kind in ("return", "goto"):
+        if self.kind not in ("switch", "branch"):
             return [0]
         mask = (1 << self.width) - 1
         values = {0, 1, mask, mask >> 1, (mask >> 1) + 1}
@@ -120,21 +201,31 @@ class Program:
     seed: int
     blocks: list[Block]
     layout: list[int]
+    attributes: tuple[str, ...] = ()
 
     def evaluate(self, inputs: list[int], initial: int) -> tuple[int, set[tuple[int, int]]]:
-        block_id, state = 0, initial
+        block_id, state, previous = 0, initial, -1
         edges: set[tuple[int, int]] = set()
+        selectors: dict[int, int] = {}
         while True:
             block = self.blocks[block_id]
-            state = ((state ^ block.salt) * FACTOR) & MASK64
+            if block.hashes():
+                mixed = state ^ block.salt
+                if block.tag_width:
+                    mixed ^= extend(block.tags[previous], block.tag_width, block.tag_signed)
+                for source, signed in block.uses:
+                    mixed ^= extend(selectors[source], self.blocks[source].width, signed)
+                state = (mixed * FACTOR) & MASK64
             if block.kind == "return":
                 return state, edges
+            selectors[block_id] = inputs[block_id] & ((1 << block.width) - 1)
             edge, target = block.edge(inputs[block_id])
             edges.add((block_id, edge))
             assert target > block_id, "generator created a cycle"
-            block_id = target
+            previous, block_id = block_id, target
 
-    def function_ir(self) -> str:
+    def function_ir(self, annotate: bool = True) -> str:
+        """annotate=False leaves out metadata and attributes that only steer LLVM."""
         predecessors: list[list[int]] = [[] for _ in self.blocks]
         for source, block in enumerate(self.blocks):
             for target in block.successors():
@@ -142,38 +233,77 @@ class Program:
                 # LLVM requires one PHI operand per edge, including repeated
                 # switch edges, with identical values for the same predecessor.
                 predecessors[target].append(source)
+
+        def state_in(index: int) -> str:
+            return f"%p{index}" if predecessors[index] else "%initial"
+
+        def state_out(index: int) -> str:
+            return f"%s{index}" if self.blocks[index].hashes() else state_in(index)
+
+        def selector(index: int) -> str:
+            return f"%raw{index}" if self.blocks[index].width == 64 else f"%v{index}"
+
+        metadata: list[str] = []
+
+        def node(text: str) -> str:
+            metadata.append(f"!{len(metadata)} = {text}")
+            return f"!{len(metadata) - 1}"
+
+        attributes = " ".join(["noinline", *(self.attributes if annotate else ())])
         lines = [f"; switch_fuzz seed: {self.seed}",
-                 "define i64 @switch_fuzz(ptr %inputs, i64 %initial) noinline {"]
+                 f"define i64 @switch_fuzz(ptr %inputs, i64 %initial) {attributes} {{"]
         for index in self.layout:
             block = self.blocks[index]
             lines.append(f"b{index}:")
-            state = "%initial"
             if predecessors[index]:
-                incoming = ", ".join(f"[ %s{pred}, %b{pred} ]" for pred in predecessors[index])
-                state = f"%p{index}"
-                lines.append(f"  {state} = phi i64 {incoming}")
-            lines += [f"  %h{index} = xor i64 {state}, {literal(block.salt, 64)}",
-                      f"  %s{index} = mul i64 %h{index}, {FACTOR}"]
+                incoming = ", ".join(f"[ {state_out(pred)}, %b{pred} ]" for pred in predecessors[index])
+                lines.append(f"  %p{index} = phi i64 {incoming}")
+            if block.tag_width:
+                incoming = ", ".join(f"[ {literal(block.tags[pred], block.tag_width)}, %b{pred} ]"
+                                     for pred in predecessors[index])
+                lines.append(f"  %t{index} = phi i{block.tag_width} {incoming}")
+            if block.hashes():
+                terms = [(f"%t{index}", block.tag_width, block.tag_signed)] if block.tag_width else []
+                terms += [(selector(source), self.blocks[source].width, signed)
+                          for source, signed in block.uses]
+                current = f"%h{index}"
+                lines.append(f"  {current} = xor i64 {state_in(index)}, {literal(block.salt, 64)}")
+                for term, (value, width, signed) in enumerate(terms):
+                    if width < 64:
+                        lines.append(f"  %e{index}_{term} = {'sext' if signed else 'zext'} "
+                                     f"i{width} {value} to i64")
+                        value = f"%e{index}_{term}"
+                    lines.append(f"  %x{index}_{term} = xor i64 {current}, {value}")
+                    current = f"%x{index}_{term}"
+                lines.append(f"  %s{index} = mul i64 {current}, {FACTOR}")
             if block.kind == "return":
                 lines.append(f"  ret i64 %s{index}")
-            elif block.kind == "goto":
+                continue
+            if block.kind in ("goto", "forward"):
                 lines.append(f"  br label %b{block.default}")
+                continue
+            lines += [f"  %ptr{index} = getelementptr i64, ptr %inputs, i64 {index}",
+                      f"  %raw{index} = load i64, ptr %ptr{index}, align 8"]
+            if block.width != 64:
+                lines.append(f"  %v{index} = trunc i64 %raw{index} to i{block.width}")
+            suffix = ""
+            if annotate and block.weights:
+                # A br lists its true successor first; weights follow successors().
+                weights = block.weights[::-1] if block.kind == "branch" else block.weights
+                suffix += ", !prof " + node("!{!\"branch_weights\", "
+                                            + ", ".join(f"i32 {w}" for w in weights) + "}")
+            if annotate and block.unpredictable:
+                suffix += ", !unpredictable " + node("!{}")
+            if block.kind == "branch":
+                lines.append(f"  br i1 %v{index}, label %b{block.cases[0][1]}, "
+                             f"label %b{block.default}{suffix}")
             else:
-                lines += [f"  %ptr{index} = getelementptr i64, ptr %inputs, i64 {index}",
-                          f"  %raw{index} = load i64, ptr %ptr{index}, align 8"]
-                value = f"%raw{index}"
-                if block.width != 64:
-                    value = f"%v{index}"
-                    lines.append(f"  {value} = trunc i64 %raw{index} to i{block.width}")
-                if block.kind == "branch":
-                    lines.append(f"  br i1 {value}, label %b{block.cases[0][1]}, label %b{block.default}")
-                else:
-                    lines.append(f"  ; {block.density} cases")
-                    lines.append(f"  switch i{block.width} {value}, label %b{block.default} [")
-                    lines.extend(f"    i{block.width} {literal(case, block.width)}, label %b{target}"
-                                 for case, target in block.cases)
-                    lines.append("  ]")
-        return "\n".join([*lines, "}", ""])
+                lines.append(f"  ; {block.density} cases, {block.targeting} targets")
+                lines.append(f"  switch i{block.width} {selector(index)}, label %b{block.default} [")
+                lines.extend(f"    i{block.width} {literal(case, block.width)}, label %b{target}"
+                             for case, target in block.cases)
+                lines.append(f"  ]{suffix}")
+        return "\n".join([*lines, "}", *metadata, ""])
 
     def tests(self, random_tests: int) -> list[tuple[list[int], int, int]]:
         """Reach each feasible edge, then probe case neighbors and random paths.
@@ -209,17 +339,120 @@ class Program:
         return tests
 
 
+def tag_constants(rng: random.Random, blocks: list[Block], predecessors: list[list[int]],
+                  join: int, width: int) -> dict[int, int]:
+    """One constant per predecessor of `join`, often a function of the case value
+    that leads there, so SimplifyCFG can build linear or bitmap lookup tables."""
+    def key(pred: int) -> int:
+        block = blocks[pred]
+        values = [value for value, target in block.cases if target == join and block.kind == "switch"]
+        if not values and block.kind == "forward" and len(predecessors[pred]) == 1:
+            switch = blocks[predecessors[pred][0]]
+            if switch.kind == "switch":
+                values = [value for value, target in switch.cases if target == pred]
+        return min(values) if values else rng.getrandbits(64)
+
+    mask = (1 << width) - 1
+    pattern = rng.choice(("linear", "identity", "random", "single", "two", "small"))
+    scale = rng.choice((1, 2, 3, MASK64, rng.getrandbits(64)))
+    offset, other = rng.getrandbits(64), rng.getrandbits(64)
+    tags = {}
+    for pred in predecessors[join]:
+        if pattern == "linear":
+            value = scale * key(pred) + offset
+        elif pattern == "identity":
+            # A PHI value equal to the case value: forwardSwitchConditionToPHI.
+            value = key(pred)
+        elif pattern == "random":
+            value = rng.getrandbits(64)
+        elif pattern == "single":
+            value = offset
+        elif pattern == "two":
+            value = rng.choice((offset, other))
+        else:
+            value = rng.randrange(4)
+        tags[pred] = value & mask
+    return tags
+
+
+def branch_weights(rng: random.Random, count: int) -> tuple[int, ...]:
+    """Legal but often misleading profiles; a dominant case may get peeled."""
+    mode = rng.choice(("random", "zero", "max", "dominant", "skewed"))
+    if mode == "random":
+        return tuple(rng.getrandbits(32) for _ in range(count))
+    if mode == "zero":
+        return (0,) * count
+    if mode == "max":
+        return (0xFFFFFFFF,) * count
+    if mode == "dominant":
+        hot = rng.randrange(count)
+        return tuple(0xFFFFFFFF if i == hot else rng.choice((0, 1)) for i in range(count))
+    return tuple(rng.choice((0, 1, 1 << 31, 0xFFFFFFFF)) for _ in range(count))
+
+
+def annotate(rng: random.Random, blocks: list[Block], joins: set[int]) -> None:
+    """Add tag PHIs, selector uses and profile metadata once the CFG is fixed."""
+    predecessors: list[list[int]] = [[] for _ in blocks]
+    for source, block in enumerate(blocks):
+        for target in dict.fromkeys(block.successors()):
+            predecessors[target].append(source)
+    # Blocks are in topological order. Intersecting over every predecessor,
+    # even unreachable ones, can only under-approximate dominance: safe.
+    dominators: list[set[int]] = []
+    for index in range(len(blocks)):
+        if predecessors[index]:
+            common = set.intersection(*(dominators[pred] for pred in predecessors[index]))
+        else:
+            common = set()
+        dominators.append(common | {index})
+    for index, block in enumerate(blocks):
+        if block.hashes() and predecessors[index] and (index in joins or rng.random() < 0.3):
+            block.tag_width = rng.choice((1, 2, 3, 8, 16, 32, 64))
+            block.tag_signed = rng.random() < 0.5
+            block.tags = tag_constants(rng, blocks, predecessors, index, block.tag_width)
+        candidates = sorted((source for source in dominators[index] - {index}
+                             if blocks[source].kind in ("switch", "branch")), reverse=True)
+        if block.hashes() and candidates and rng.random() < 0.4:
+            # Prefer the nearest dominators, whose edges constrain the value most.
+            chosen = candidates[:rng.randint(1, 2)]
+            block.uses = tuple((source, rng.random() < 0.5) for source in chosen)
+        if block.kind in ("switch", "branch"):
+            if rng.random() < 0.3:
+                block.weights = branch_weights(rng, len(block.successors()))
+            block.unpredictable = rng.random() < 0.1
+
+
 def generate(seed: int, max_blocks: int, max_cases: int,
              widths: tuple[int, ...] | None, density: str) -> Program:
-    if widths and any(width < 1 or width > 64 for width in widths):
-        raise ValueError("switch widths must be in 1..64")
     rng = random.Random(seed)
     count = rng.randint(3, max_blocks)
     shared = rng.sample(range(2, count), min(4, count - 2))
-    blocks = []
+    blocks: list[Block] = []
+    # Planned lookup-table shapes: a switch, empty arms, then a join whose PHI
+    # takes one constant per arm. SimplifyCFG only builds a table when every
+    # PHI in the join is constant per case, so other blocks mostly keep out.
+    plans: dict[int, int] = {}
+    arms: dict[int, int] = {}
+    index = 0
+    while index <= count - 4:
+        if rng.random() < 0.1:
+            join = index + 2 + rng.randrange(min(6, count - 2 - index))
+            plans[index] = join
+            arms.update((arm, join) for arm in range(index + 1, join))
+            index = join
+        else:
+            index += 1
+    joins = set(plans.values())
+    reserved = set(arms) | joins
     for index in range(count):
-        kind = ("return" if index == count - 1 else "switch" if index < 2 else
-                rng.choices(("switch", "branch", "goto", "return"), (55, 20, 15, 10))[0])
+        if index in arms:
+            blocks.append(Block("forward", 1, rng.getrandbits(64), arms[index]))
+            continue
+        kind = ("return" if index == count - 1 else "switch" if index < 2 or index in plans else
+                rng.choices(("switch", "branch", "goto", "forward", "return"),
+                            (55, 20, 10, 5, 10))[0])
+        if kind == "branch" and max_cases == 0:
+            kind = "goto"
         width = (rng.choice(widths) if widths else
                  rng.choice(WIDTHS) if rng.random() < 0.8 else rng.randint(1, 64))
         if kind != "switch":
@@ -229,17 +462,39 @@ def generate(seed: int, max_blocks: int, max_cases: int,
             forward = list(range(index + 1, count))
             hot = [target for target in shared if target > index]
             pool = [index + 1, *hot, *rng.sample(forward, rng.randint(1, min(6, len(forward))))]
-            block.default = index + 1 if kind == "switch" else rng.choice(pool)
+            if rng.random() < 0.8:
+                pool = [target for target in pool if target not in reserved] or pool
+            # A switch defaulting to the next block survives -O2 more often
+            # and is lowered to a jump table more often; mix both.
+            block.default = (index + 1 if kind == "switch" and rng.random() < 0.5
+                             else rng.choice(pool))
+            minimum = 0
             if kind == "switch":
+                targets = pool
                 block.density = rng.choice(DENSITIES) if density == "mixed" else density
-                values = case_values(rng, width, max_cases, block.density)
-                block.cases = tuple((value, rng.choice(pool)) for value in values)
+                if index in plans:
+                    targets = list(range(index + 1, plans[index] + 1))
+                    block.default = rng.choice([*targets, *pool])
+                    # Tables need three cases and, mostly, a dense range.
+                    minimum = 3
+                    if density == "mixed" and rng.random() < 0.8:
+                        block.density = rng.choice(("dense", "window", "strided"))
+                values = case_values(rng, width, max_cases, block.density, minimum)
+                block.targeting, block.cases = assign_targets(rng, values, targets, block.default)
             elif kind == "branch":
                 block.cases = ((1, rng.choice(pool)),)
         blocks.append(block)
+    annotate(rng, blocks, joins)
+    attributes = []
+    if rng.random() < 0.15:
+        attributes.append('"no-jump-tables"="true"')
+    if rng.random() < 0.15:
+        attributes.append("optsize")
+        if rng.random() < 0.5:
+            attributes.append("minsize")
     layout = list(range(1, count))
     rng.shuffle(layout)
-    return Program(seed, blocks, [0, *layout])
+    return Program(seed, blocks, [0, *layout], tuple(attributes))
 
 
 def harness_ir(tests: list[tuple[list[int], int, int]], declare: bool = True,
@@ -307,9 +562,7 @@ def check_veir(directory: Path, args: argparse.Namespace, run, result: dict) -> 
     if not run([*compiler, "-fuse-ld=lld", "-nostdlib", "-static", "start.s", "program.o",
                 "harness.o", "-o", "program.elf"], "link"):
         return False
-    prefix = riscv_target.qemu_runner_prefix()
-    assert prefix is not None
-    return run([*prefix, "sh", "-c", riscv_target.QEMU_RUNNER, "sh",
+    return run([*riscv_target.qemu_runner_prefix(), "sh", "-c", riscv_target.QEMU_RUNNER, "sh",
                 riscv_target.QEMU_CPU, str(max(1, int(args.timeout)))], "qemu", input_file="program.elf")
 
 
@@ -318,13 +571,14 @@ def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
     directory.mkdir()
     program = generate(seed, args.max_blocks, args.max_cases, args.widths, args.density)
     tests = program.tests(args.random_tests)
-    function = program.function_ir()
+    function = program.function_ir(annotate=not args.veir_rv64)
     (directory / "program.ll").write_text(function)
     (directory / "harness.ll").write_text(harness_ir(tests, freestanding=args.veir_rv64))
     (directory / "repro.ll").write_text(function + harness_ir(tests, declare=False,
                                                              freestanding=args.veir_rv64))
     (directory / "tests.json").write_text(json.dumps(tests))
-    result = {"seed": seed, "tests": len(tests), "failure": "", "directory": str(directory)}
+    # "tests" counts input vectors in executions that passed, not generated ones.
+    result = {"seed": seed, "tests": 0, "failure": "", "directory": str(directory)}
     def run(command: list[str], stage: str, output: str | None = None,
             input_file: str | None = None) -> bool:
         with (directory / "commands.txt").open("a") as log:
@@ -351,8 +605,11 @@ def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
         return True
 
     if args.veir_rv64:
-        if check_veir(directory, args, run, result) and not args.keep:
-            shutil.rmtree(directory)
+        if check_veir(directory, args, run, result):
+            if not args.compile_only:
+                result["tests"] = len(tests)
+            if not args.keep:
+                shutil.rmtree(directory)
         return result
     compiler = [args.clang, "-Wno-override-module", *args.clang_arg]
     # -O0 and separate compilation keep the oracle driver out of the tested
@@ -369,6 +626,7 @@ def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
             return result
         if not run([str(directory / f"O{level}")], f"run-O{level}"):
             return result
+        result["tests"] += len(tests)
     if not args.keep:
         shutil.rmtree(directory)
     return result
@@ -422,8 +680,9 @@ def main() -> int:
     args = parse_args()
     if args.emit:
         program = generate(args.seed, args.max_blocks, args.max_cases, args.widths, args.density)
-        output = program.function_ir() + harness_ir(program.tests(args.random_tests), declare=False,
-                                                    freestanding=args.veir_rv64)
+        output = (program.function_ir(annotate=not args.veir_rv64)
+                  + harness_ir(program.tests(args.random_tests), declare=False,
+                               freestanding=args.veir_rv64))
         if str(args.emit) == "-":
             sys.stdout.write(output)
         else:
@@ -456,15 +715,29 @@ def main() -> int:
         seeds = iter(range(args.seed, args.seed + args.iterations))
         # Bound the queue so large campaigns do not allocate every future up
         # front. Refill as cases finish, without waiting for a whole batch.
-        pending = {executor.submit(run_case, next(seeds), args, root)
-                   for _ in range(min(args.iterations, 2 * workers))}
+        pending: dict = {}
+
+        def submit(seed: int) -> None:
+            pending[executor.submit(run_case, seed, args, root)] = seed
+
+        for _ in range(min(args.iterations, 2 * workers)):
+            submit(next(seeds))
         while pending:
-            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
             for future in done:
-                result = future.result()
-                seed = next(seeds, None)
-                if seed is not None:
-                    pending.add(executor.submit(run_case, seed, args, root))
+                seed = pending.pop(future)
+                try:
+                    result = future.result()
+                except Exception as error:
+                    # The worker's traceback is chained onto the re-raised error.
+                    trace = root / f"seed-{seed}-exception.txt"
+                    trace.write_text("".join(traceback.format_exception(
+                        type(error), error, error.__traceback__)))
+                    result = {"seed": seed, "tests": 0, "directory": str(trace),
+                              "failure": f"exception: {type(error).__name__}: {error}"}
+                next_seed = next(seeds, None)
+                if next_seed is not None:
+                    submit(next_seed)
                 completed += 1
                 tests += result["tests"]
                 with (root / "results.jsonl").open("a") as log:
@@ -473,9 +746,9 @@ def main() -> int:
                     failures.append(result)
                     print(f"FAIL seed={result['seed']} {result['failure']} ({result['directory']})", flush=True)
                 if completed % 10 == 0 or completed == args.iterations:
-                    print(f"{completed}/{args.iterations}, {tests} input vectors, {len(failures)} failures, "
+                    print(f"{completed}/{args.iterations}, {tests} input vectors passed, {len(failures)} failures, "
                           f"{time.monotonic() - start:.1f}s", flush=True)
-    (root / "summary.json").write_text(json.dumps({"programs": completed, "input_vectors": tests,
+    (root / "summary.json").write_text(json.dumps({"programs": completed, "input_vectors_passed": tests,
                                                   "failures": failures}, indent=2))
     return int(bool(failures))
 
