@@ -1,7 +1,6 @@
 module
 
 public import Veir.PatternRewriter.Puddle.CTreeValidityTactics
-public import Veir.Meta.Tactic.RevertAll
 meta import Veir.Meta.Tactic.PBVDecide
 meta import all Lean.Meta.Tactic.BVDecide.Normalize.Enums
 import all Veir.Data.RISCV.Reg.Lemmas
@@ -141,88 +140,23 @@ macro_rules
       simpIselPattern
       simp [isel, $args,*]))
 
-/- `proveIselValid` passes one simp set to every pattern, so each proof leaves some of it unused. -/
-set_option linter.unusedSimpArgs false
+/-- Prove the validity of a pattern whose created operations compute on the matched values
+directly: open it, split each matched `Data.LLVM.Int` into poison and a value, and bit-blast. -/
+syntax "proveIselValid" (" [" Lean.Parser.Tactic.simpArg,* "]")? : tactic
 
-/-- A matcher's quantifier over the properties of a constant is one over its value. -/
-private theorem forall_constantProperties_iff
-    (P : propertiesOf (OpCode.gmir GMIR.g_constant) → Prop) :
-    (∀ property, P property) ↔ (∀ value : IntegerAttr, P { value := value }) :=
-  ⟨fun h value => h { value := value }, fun h ⟨value⟩ => h value⟩
-
-/-- An operation that is undefined under `c` succeeds exactly when `c` fails. -/
-private theorem Interp.ite_ub_ok_eq_ok {α : Type} {c : Prop} [Decidable c]
-    {o : Option OperationPtr} {x v : α} :
-    ((if c then Interp.ub o else Interp.ok x) = Interp.ok v) ↔ ¬c ∧ v = x := by
-  split <;> simp_all [eq_comm]
-
-private theorem Interp.ite_ub_ok_bind {α β : Type} {c : Prop} [Decidable c]
-    {o : Option OperationPtr} {x : α} {f : α → Interp β} :
-    ((if c then Interp.ub o else Interp.ok x) >>= f) = if c then Interp.ub o else f x := by
-  split <;> rfl
-
-/- The bounds a matcher checks on a constant are stated on its 64-bit value, the form in which
-the bit-blaster can use them. -/
-private theorem bmod_eq_toInt_ofInt (v : Int) :
-    v.bmod 18446744073709551616 = (BitVec.ofInt 64 v).toInt := by
-  simp [BitVec.toInt_ofInt]
-
-private theorem emod_eq_toNat_ofInt (v : Int) :
-    v % 18446744073709551616 = ((BitVec.ofInt 64 v).toNat : Int) := by
-  simp [BitVec.toNat_ofInt]
-  omega
-
-private theorem ofNat_toNat_mod_32 (x : BitVec 64) :
-    BitVec.ofNat 32 (x.toNat % 4294967296) = x.setWidth 32 := by
-  apply BitVec.eq_of_toNat_eq
-  simp
-
-/-- Prove the validity of an instruction-selection pattern whose created operations compute on the
-matched values directly:
-1. `simpIselPattern` unfolds the pattern and discharges the structural obligations,
-2. `simp [isel]` unfolds the semantics of its operations,
-3. the `legality` simp set, in the same call, turns each legality hypothesis into the types the
-   legalizer accepts; they are substituted, and the semantics are unfolded again at these types,
-4. each matched `Data.LLVM.Int` and pointer is split into poison and a value, and each remaining `match` and
-   `if` (undefined behaviour, out-of-range shift amounts) into its cases,
-5. the bounds on the matched constants are stated on bitvectors,
-6. the goal is bit-blasted, after unfolding the operations `veir_bv_decide` does not know. -/
-macro "proveIselValid" : tactic => `(tactic| (
-  simpIselPattern
-  simp -failIfUnchanged [isel, legality, forall_constantProperties_iff, Interp.ite_ub_ok_eq_ok,
-    Interp.ite_ub_ok_bind, GMIR_RISCV.base, ←Attribute.integerType_eq_of,
-    IsTypeAttr.of_injective.eq_iff]
-  intros
-  (casesLocalsOf Or Exists And)
-  all_goals subst_vars
-  revertAll
-  all_goals simp -failIfUnchanged [isel, forall_constantProperties_iff, Interp.ite_ub_ok_eq_ok,
-    Interp.ite_ub_ok_bind, GMIR_RISCV.base, ←Attribute.integerType_eq_of]
-  all_goals intros
-  (casesLocalsOf Data.LLVM.Int Data.LLVM.Ptr)
-  all_goals simp_all -failIfUnchanged [isel, forall_constantProperties_iff, Interp.ite_ub_ok_eq_ok,
-    Interp.ite_ub_ok_bind, Data.GMIR.shiftAmount, Data.GMIR_RISCV.wordShiftAmount]
-  all_goals (repeat' split)
-  all_goals simp_all -failIfUnchanged [isel, Interp.ite_ub_ok_eq_ok, Interp.ite_ub_ok_bind]
-  all_goals intros
-  all_goals subst_vars
-  all_goals simp_all -failIfUnchanged [isel, Interp.ite_ub_ok_eq_ok, Interp.ite_ub_ok_bind,
-    mkRISCVImm, RISCVImmediateProperties.immField, orcbMaskBV,
-    bmod_eq_toInt_ofInt, emod_eq_toNat_ofInt, -BitVec.toInt_ofInt, -BitVec.toNat_ofInt,
-    BitVec.le_toInt_iff_sle, BitVec.toInt_le_iff_sle, BitVec.lt_toInt_iff_slt,
-    BitVec.toInt_lt_iff_slt, Data.LLVM.Int.isSignedDivisionUB, Data.LLVM.Int.isUnsignedDivisionUB]
-  all_goals simp -failIfUnchanged only [← BitVec.setWidth_ofInt_32_64, ofNat_toNat_mod_32]
-  all_goals repeat (revert ‹_ = Data.LLVM.Int.val _›)
-  all_goals try generalize BitVec.ofInt 64 _ = imm at *
-  all_goals first
-    | veir_bv_decide
-    | (veir_bv_normalize <;> simp -failIfUnchanged only [*] <;> veir_bv_decide)
-    | (veir_bv_normalize; simp_all -failIfUnchanged; done)
-    | (simp_all -failIfUnchanged [Data.LLVM.Int.and, Id.run] <;> veir_bv_decide)
-    | (simp_all -failIfUnchanged [Data.GMIR.resizeCount, Data.LLVM.Int.isRefinedBy,
-        Data.LLVM.Int.ctlz, Data.LLVM.Int.cttz, Data.LLVM.Int.ctpop, Data.LLVM.Int.zext,
-        Data.RISCV.val_clz, Data.RISCV.val_ctz, Data.RISCV.val_cpop, Data.LLVM.Int.and, Data.LLVM.Ptr.toInt, Id.run] <;>
-        veir_bv_decide)))
+macro_rules
+  | `(tactic| proveIselValid) => `(tactic| (
+      simpIselSemantics
+      intros
+      (casesLocalsOf Data.LLVM.Int)
+      all_goals simp_all [RuntimeValue.isRefinedBy]
+      all_goals veir_bv_decide))
+  | `(tactic| proveIselValid [$args,*]) => `(tactic| (
+      simpIselSemantics [$args,*]
+      intros
+      (casesLocalsOf Data.LLVM.Int)
+      all_goals simp_all [RuntimeValue.isRefinedBy]
+      all_goals veir_bv_decide))
 
 /-! ## Arithmetic -/
 
@@ -241,55 +175,124 @@ theorem gmirSub_pattern_valid :
 
 theorem gmirAddi_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirAddi_pattern := by
-  proveIselValid
+  simpIselSemantics [←Attribute.integerType_eq_of]
+  rintro signedness a ⟨property⟩ _verifiedConst
+  simp [isel]
+  intro p _verified legal lo hi x hx
+  cases a <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals rw [mkRISCVImm_signExtend_12 property.value lo hi]
+  all_goals veir_bv_decide
 
 theorem gmirRiscvAddiw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvAddiw_pattern := by
-  proveIselValid
+  simpIselSemantics [←Attribute.integerType_eq_of, GMIR_RISCV.base]
+  rintro signedness a ⟨property⟩ _verifiedConst
+  simp [isel]
+  intro p _verified lo hi x hx
+  cases a <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals rw [mkRISCVImm_signExtend_12 property.value lo hi]
+  all_goals have bridge := BitVec.setWidth_ofInt_32_64 property.value
+  all_goals veir_bv_decide
 
 theorem gmirMul_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirMul_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _verified legal x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals simp_all only [BitVec.mul_comm, implies_true, not_false_eq_true, not_true_eq_false, false_implies]
 
 theorem gmirSdiv_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSdiv_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _verified legal mem
+  by_cases h : a.isSignedDivisionUB b = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals first | solve | veir_bv_normalize; simp_all
+                  | veir_bv_decide
 
 theorem gmirUdiv_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirUdiv_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _verified legal mem
+  by_cases h : b.isUnsignedDivisionUB = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals first | solve | veir_bv_normalize; simp_all
+                  | veir_bv_decide
 
 theorem gmirSrem_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSrem_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _verified legal mem
+  by_cases h : a.isSignedDivisionUB b = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals first | solve | veir_bv_normalize; simp_all
+                  | veir_bv_decide
 
 theorem gmirUrem_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirUrem_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _verified legal mem
+  by_cases h : b.isUnsignedDivisionUB = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals first | solve | veir_bv_normalize; simp_all
+                  | veir_bv_decide
 
 theorem gmirRiscvAddw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvAddw_pattern := by
-  proveIselValid
+  proveIselValid [GMIR_RISCV.base]
 
 theorem gmirRiscvSubw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSubw_pattern := by
-  proveIselValid
+  proveIselValid [GMIR_RISCV.base]
 
 theorem gmirRiscvMulw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvMulw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a b p _verified x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals simp -failIfUnchanged only [*]
+  all_goals veir_bv_decide
 
 theorem gmirRiscvDivw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvDivw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a b p _verified mem
+  by_cases h : (a.trunc 32 false false (by veir_bv_decide)).isSignedDivisionUB (b.trunc 32 false false (by veir_bv_decide)) = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals simp -failIfUnchanged only [*]
+  all_goals veir_bv_decide
 
 theorem gmirRiscvDivuw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvDivuw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a b p _verified mem
+  by_cases h : (b.trunc 32 false false (by veir_bv_decide)).isUnsignedDivisionUB = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals simp -failIfUnchanged only [*]
+  all_goals veir_bv_decide
 
 theorem gmirRiscvRemuw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvRemuw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a b p _verified mem
+  by_cases h : (b.trunc 32 false false (by veir_bv_decide)).isUnsignedDivisionUB = true <;> simp [h, isel]
+  intro x hx y hy
+  cases a <;> cases b <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals simp -failIfUnchanged only [*]
+  all_goals veir_bv_decide
 
 theorem gmirSmax_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSmax_pattern := by
@@ -330,47 +333,71 @@ theorem gmirXor_pattern_valid :
 
 theorem gmirAndi_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirAndi_pattern := by
-  proveIselValid
+  simpIselSemantics [←Attribute.integerType_eq_of]
+  rintro s a ⟨c⟩ _verifiedConst p _verified legal range
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at range
+  simp [isel]
+  intro x hx
+  cases a <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals rw [mkRISCVImm_signExtend_12 c.value range.1 range.2]
+  all_goals veir_bv_decide
 
 theorem gmirOri_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirOri_pattern := by
-  proveIselValid
+  simpIselSemantics [←Attribute.integerType_eq_of]
+  rintro s a ⟨c⟩ _verifiedConst p _verified legal range
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at range
+  simp [isel]
+  intro x hx
+  cases a <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals rw [mkRISCVImm_signExtend_12 c.value range.1 range.2]
+  all_goals veir_bv_decide
 
 theorem gmirXori_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirXori_pattern := by
-  proveIselValid
+  simpIselSemantics [←Attribute.integerType_eq_of]
+  rintro s a ⟨c⟩ _verifiedConst p _verified legal range
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at range
+  simp [isel]
+  intro x hx
+  cases a <;> simp_all
+  all_goals veir_bv_normalize
+  all_goals rw [mkRISCVImm_signExtend_12 c.value range.1 range.2]
+  all_goals veir_bv_decide
 
 theorem gmirZexth_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirZexth_pattern := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirZextw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirZextw_pattern := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirAndn_rhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_and .andn () false) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirOrn_rhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_or .orn () false) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirXnor_rhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_xor .xnor () false) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirAndn_lhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_and .andn () true) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirOrn_lhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_or .orn () true) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 theorem gmirXnor_lhs_valid :
     Puddle.CTree.Pattern.Valid (gmirBinopNot_pattern .g_xor .xnor () true) := by
-  proveIselValid
+  proveIselValid [←Attribute.integerType_eq_of]
 
 end Bitwise
 
@@ -385,59 +412,181 @@ open Veir.Data.GMIR Veir.Data.GMIR_RISCV
 
 theorem gmirShl_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirShl_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _hverified h v hv w hw
+  cases a <;> cases b <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirLshr_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirLshr_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _hverified h v hv w hw
+  cases a <;> cases b <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirAshr_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirAshr_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a b p _hverified h v hv w hw
+  cases a <;> cases b <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirSlli_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSlli_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval p _hverified hlegal hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy]
+  simp only [mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 63)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirSrli_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSrli_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval p _hverified hlegal hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy]
+  simp only [mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 63)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirSrai_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSrai_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval p _hverified hlegal hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy]
+  simp only [mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 63)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirRiscvSlliw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSlliw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval props _hverified hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy, mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 31)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all -failIfUnchanged
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 theorem gmirRiscvSrliw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSrliw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval props _hverified hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy, mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 31)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all -failIfUnchanged
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 theorem gmirRiscvSraiw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSraiw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro s a ⟨c⟩ _hconstant value mem₀ mem₁ heval props _hverified hrange mem
+  simp only [←Attribute.integerType_eq_of] at heval
+  simp at heval
+  obtain ⟨rfl, rfl⟩ := heval
+  simp [isel, RuntimeValue.isRefinedBy, mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 31)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all -failIfUnchanged
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 theorem gmirSlliuw_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSlliuw_pattern false) := by
-  proveIselValid
+  simpIselSemantics
+  intro s t a p _hzext value mem₀ mem₁ heval ⟨c⟩ hrange _hconstant other mem₂ mem₃ hc q _hverified hlegal mem
+  simp only [←Attribute.integerType_eq_of] at heval hc
+  simp at heval hc
+  obtain ⟨rfl, rfl⟩ := heval
+  obtain ⟨rfl, rfl⟩ := hc
+  simp [isel, RuntimeValue.isRefinedBy, mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 31)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  cases a <;> simp_all [shiftAmount] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirSlliuw_masked_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSlliuw_pattern true) := by
-  proveIselValid
+  simpIselSemantics
+  intro s a ⟨m⟩ hmask _hmaskConstant maskValue mem₀ mem₁ hm p _hand value mem₂ mem₃ hand
+    ⟨c⟩ hrange _hconstant other mem₄ mem₅ hc q _hverified hlegal mem
+  simp only [decide_eq_true_eq] at hmask
+  simp only [←Attribute.integerType_eq_of] at hm hc
+  simp at hm hc
+  obtain ⟨rfl, rfl⟩ := hm
+  obtain ⟨rfl, rfl⟩ := hc
+  simp at hand
+  obtain ⟨rfl, rfl⟩ := hand
+  simp [isel, RuntimeValue.isRefinedBy, mkRISCVImm, RISCVImmediateProperties.immField]
+  have hr : (decide (0 ≤ (BitVec.ofInt 64 c.value).toInt) && decide ((BitVec.ofInt 64 c.value).toInt ≤ 31)) = true := by
+    simpa only [BitVec.toInt_ofInt] using hrange
+  generalize BitVec.ofInt 64 c.value = bits at *
+  intro v hv
+  simp only [hmask]
+  cases a <;> simp_all [shiftAmount, Data.LLVM.Int.and, Id.run] <;>
+    (try split) <;> simp_all -failIfUnchanged <;> veir_bv_decide
 
 theorem gmirRiscvSllw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSllw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro sign a b props _hverified v hv w hw
+  cases a <;> cases b <;> simp_all
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 theorem gmirRiscvSrlw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSrlw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro sign a b props _hverified v hv w hw
+  cases a <;> cases b <;> simp_all
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 theorem gmirRiscvSraw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvSraw_pattern := by
-  proveIselValid
+  simpIselSemantics [GMIR_RISCV.base]
+  intro sign a b props _hverified v hv w hw
+  cases a <;> cases b <;> simp_all
+  all_goals simp only [Data.GMIR_RISCV.wordShiftAmount, Data.LLVM.Int.trunc, Data.LLVM.Int.and, shiftAmount, Id.run, reduceIte, Bool.false_eq_true, Bool.false_and]
+  all_goals (repeat' split) <;> simp_all -failIfUnchanged only [BitVec.ofNat_toNat] <;> veir_bv_decide
 
 end Shifts
 
@@ -526,29 +675,12 @@ private theorem rotate_left_field {w k : Nat} (bits : BitVec w) (hk : k ≤ 64) 
   change -bits.signExtend k = -bits.setWidth k
   rw [BitVec.signExtend_eq_setWidth_of_le _ hw]
 
-/-- Recover the operand types from a verified same-type ternary operation. -/
-private theorem ternaryOperandTypes (tx ty tz : TypeAttr) (out : IntegerType)
-    (h : ∃ t : IntegerType,
-      #[tx, ty, tz] = #[TypeAttr.of IntegerType t, TypeAttr.of IntegerType t, TypeAttr.of IntegerType t] ∧
-      #[TypeAttr.of IntegerType out] = #[TypeAttr.of IntegerType t]) :
-    tx = TypeAttr.of IntegerType out ∧ ty = TypeAttr.of IntegerType out ∧
-      tz = TypeAttr.of IntegerType out := by
-  obtain ⟨t, ho, hr⟩ := h
-  have ht : t = out := IsTypeAttr.of_injective (by
-    simpa using (congrArg (fun a : Array TypeAttr => a[0]!) hr).symm)
-  cases ht
-  exact ⟨by simpa using congrArg (fun a : Array TypeAttr => a[0]!) ho,
-    by simpa using congrArg (fun a : Array TypeAttr => a[1]!) ho,
-    by simpa using congrArg (fun a : Array TypeAttr => a[2]!) ho⟩
-
 theorem fshrConst64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 64) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
-    ⟨64, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
-  have hamt' : amtTy = ⟨64, sign⟩ := IsTypeAttr.of_injective hamt
-  cases hamt'
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -567,10 +699,8 @@ theorem fshrConst32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 32) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
-    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
-  have hamt' : amtTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
-  cases hamt'
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -589,10 +719,8 @@ theorem fshrConst32Trunc_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 32 true) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb truncTy tp _hTrunc c mem₂ mem₃ hc p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType truncTy)
-    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
-  have htrunc : truncTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
-  cases htrunc
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -622,10 +750,8 @@ theorem fshlConst64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 64) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
-    ⟨64, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
-  have hamt' : amtTy = ⟨64, sign⟩ := IsTypeAttr.of_injective hamt
-  cases hamt'
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -644,10 +770,8 @@ theorem fshlConst32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 32) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
-    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
-  have hamt' : amtTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
-  cases hamt'
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -666,10 +790,8 @@ theorem fshlConst32Trunc_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 32 true) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb truncTy tp _hTrunc c mem₂ mem₃ hc p hVerified
-  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType truncTy)
-    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
-  have htrunc : truncTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
-  cases htrunc
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -699,8 +821,8 @@ theorem fshlGeneral64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshlGeneral 64) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨64, sign⟩
-    (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -715,8 +837,8 @@ theorem fshlGeneral32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshlGeneral 32) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨32, sign⟩
-    (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -731,8 +853,8 @@ theorem fshrGeneral64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshrGeneral 64) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨64, sign⟩
-    (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -747,8 +869,8 @@ theorem fshrGeneral32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshrGeneral 32) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨32, sign⟩
-    (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -836,81 +958,187 @@ theorem gmirBclri_pattern_valid :
 
 theorem gmirOrcb_0_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 0) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift q verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs
+  simp [hc, hs, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_1_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 1) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_2_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 2) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_3_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 3) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_4_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 4) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_5_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 5) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_6_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 6) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirOrcb_7_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirOrcb_pattern 7) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c,ct⟩⟩ hc verifiedMask _ verifiedAnd
+    ⟨⟨sh,sht⟩⟩ hs verifiedShiftAmount p verifiedShift
+    ⟨⟨shr,shrt⟩⟩ hshr verifiedRightAmount q verifiedRightShift r verifiedRoot h m
+  simp only [decide_eq_true_eq] at hc hs hshr
+  simp [hc, hs, hshr, isel]
+  cases a <;> simp_all -failIfUnchanged
+    [Data.LLVM.Int.and, shiftAmount, orcbMaskBV, Id.run]
+  all_goals try intro v hv
+  all_goals simp_all -failIfUnchanged [Data.RISCV.val_orcb]
+  all_goals veir_bv_decide
 
 theorem gmirBexti_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirBexti_pattern := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨⟨c, ct⟩⟩ hc verifiedShiftAmount p verifiedShift
+    ⟨⟨one, onety⟩⟩ hone verifiedOne q verifiedRoot h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc hone
+  have hlo : (0#64).sle (BitVec.ofInt 64 c) := by
+    simpa [BitVec.sle_iff_toInt_le] using hc.1
+  have hhi : (BitVec.ofInt 64 c).sle 63#64 := by
+    simpa [BitVec.sle_iff_toInt_le] using hc.2
+  simp [hone, isel, mkRISCVImm, RISCVImmediateProperties.immField]
+  generalize BitVec.ofInt 64 c = bits at hlo hhi ⊢
+  have hltBV : bits.ult 64#64 := by veir_bv_decide
+  have hlt : bits.toNat < 64 := by
+    simpa [BitVec.ult_iff_toNat_lt] using hltBV
+  simp [shiftAmount, hlt]
+  cases a <;> simp_all -failIfUnchanged
+  all_goals veir_bv_decide
 
 theorem gmirRiscvClzw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvClzw_pattern := by
   simpIselSemantics [GMIR_RISCV.base]
-  intro sign ty a p verified memory
-  obtain ⟨s, _, hr⟩ := verified.gmir_riscv_clzw_types
-  have ht : ty = ⟨64, s⟩ := IsTypeAttr.of_injective (by
-    simpa using congrArg (fun ts : Array TypeAttr => ts[0]!) hr)
-  subst ty
-  clear verified hr
+  intro sign ty a p hVerified memory
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨s, -, rfl⟩, -⟩ := hVerified
   cases a <;> simp [←Attribute.integerType_eq_of, isel, IntegerType.signless,
     resizeCount, Data.LLVM.Int.trunc, Data.LLVM.Int.ctlz, Data.LLVM.Int.sext, Id.run]
   all_goals intros
-  all_goals simp_all
+  all_goals simp_all -failIfUnchanged
   all_goals veir_bv_decide
 
 theorem gmirRiscvCtzw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvCtzw_pattern := by
   simpIselSemantics [GMIR_RISCV.base]
-  intro sign ty a p verified memory
-  obtain ⟨s, _, hr⟩ := verified.gmir_riscv_ctzw_types
-  have ht : ty = ⟨64, s⟩ := IsTypeAttr.of_injective (by
-    simpa using congrArg (fun ts : Array TypeAttr => ts[0]!) hr)
-  subst ty
-  clear verified hr
+  intro sign ty a p hVerified memory
+  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
+  obtain ⟨⟨s, -, rfl⟩, -⟩ := hVerified
   cases a <;> simp [←Attribute.integerType_eq_of, isel, IntegerType.signless,
     resizeCount, Data.LLVM.Int.trunc, Data.LLVM.Int.cttz, Data.LLVM.Int.sext, Id.run]
   all_goals intros
-  all_goals simp_all
+  all_goals simp_all -failIfUnchanged
   all_goals veir_bv_decide
 
 theorem gmirCtlz_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirCtlz_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s ty a p verifiedRoot hlegal hwidth v hv
+  cases a <;> simp_all [RuntimeValue.isRefinedBy, resizeCount, Data.LLVM.Int.isRefinedBy, Data.LLVM.Int.ctlz, Data.RISCV.val_clz]
+  all_goals simp_all -failIfUnchanged [Id.run]
 
 theorem gmirCttz_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirCttz_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s ty a p verifiedRoot hlegal hwidth v hv
+  cases a <;> simp_all [RuntimeValue.isRefinedBy, resizeCount, Data.LLVM.Int.isRefinedBy, Data.LLVM.Int.cttz, Data.RISCV.val_ctz]
+  all_goals simp_all -failIfUnchanged [Id.run]
 
 theorem gmirCtpop_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirCtpop_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro s ty a p verifiedRoot hlegal hwidth v hv
+  cases a <;> simp_all [RuntimeValue.isRefinedBy, resizeCount, Data.LLVM.Int.isRefinedBy, Data.LLVM.Int.ctpop, Data.RISCV.val_cpop]
+  all_goals simp_all -failIfUnchanged [Id.run]
 
 theorem gmirCpopw_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirCpopw_pattern false) := by
@@ -930,7 +1158,14 @@ theorem gmirCpopw_pattern_valid :
 
 theorem gmirCpopw_masked_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirCpopw_pattern true) := by
-  proveIselValid
+  simpIselSemantics
+  simp [←Attribute.integerType_eq_of]
+  rintro s a ⟨c⟩ mask _verifiedMask p _verifiedAnd q _verifiedRoot legal v hv
+  simp only [decide_eq_true_eq] at mask
+  cases a <;> simp_all -failIfUnchanged [resizeCount, Data.LLVM.Int.and,
+    Data.LLVM.Int.ctpop, Data.LLVM.Int.isRefinedBy, Id.run]
+  rw [← hv]
+  veir_bv_decide
 
 theorem gmirBswap_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirBswap_pattern := by
@@ -1003,7 +1238,8 @@ theorem gmirSelectZeroFalse_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSelectZero_pattern true) := by
   simpIselSemantics [←Attribute.integerType_eq_of]
   intro ty ct c a cp hconst p _verified zero legal
-  have hprop := IsFromVerifiedOp.gmir_constant_type (ty := ty) (props := cp) (by assumption)
+  simp only [verified] at hconst
+  obtain ⟨hprop, -⟩ := hconst
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
   obtain ⟨hd, ⟨cs, hc⟩⟩ := legal
   have hct : ct = ⟨64, cs⟩ := IsTypeAttr.of_injective hc
@@ -1030,7 +1266,8 @@ theorem gmirSelectZeroTrue_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSelectZero_pattern false) := by
   simpIselSemantics [←Attribute.integerType_eq_of]
   intro ty ct c a cp hconst p _verified zero legal
-  have hprop := IsFromVerifiedOp.gmir_constant_type (ty := ty) (props := cp) (by assumption)
+  simp only [verified] at hconst
+  obtain ⟨hprop, -⟩ := hconst
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
   obtain ⟨hd, ⟨cs, hc⟩⟩ := legal
   have hct : ct = ⟨64, cs⟩ := IsTypeAttr.of_injective hc
@@ -1055,7 +1292,24 @@ theorem gmirSelectZeroTrue_pattern_valid :
 
 theorem gmirSelect_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirSelect_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro dst ct c t ht f hf p _verified legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨hd, ⟨cs, hc⟩⟩ := legal
+  have hct : ct = ⟨64, cs⟩ := by exact IsTypeAttr.of_injective hc
+  subst ct
+  change Data.LLVM.Int 64 at c
+  rcases hd with ⟨ds, rfl⟩ | ⟨ptr, _, rfl⟩
+  · simp [isel] at ht hf
+    rcases ht with ⟨t, rfl⟩
+    rcases hf with ⟨f, rfl⟩
+    simp [isel]
+    intro x hx y hy z hz
+    cases c <;> cases t <;> cases f <;> simp_all
+    all_goals veir_bv_normalize
+    all_goals simp -failIfUnchanged only [*]
+    all_goals veir_bv_decide
+  · cases t <;> cases f <;> simp_all [isel]
 
 theorem gmirIcmp_eq_zero_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .eq true) := by
@@ -1066,8 +1320,10 @@ theorem gmirIcmp_eq_zero_pattern_valid :
   obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
   · simp [isel] at ha
     rcases ha with ⟨a, rfl⟩
-    have hprop := IsFromVerifiedOp.gmir_constant_type
-      (ty := ⟨64, ss⟩) (props := cp) (by assumption)
+    replace hconst : IsFromVerifiedOp (.gmir .g_constant) #[]
+        #[TypeAttr.of IntegerType ⟨64, ss⟩] cp := hconst
+    simp only [verified] at hconst
+    obtain ⟨hprop, -⟩ := hconst
     unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zero
     rw [hprop] at zero
     change (BitVec.ofInt 64 cp.value.value == 0#64) = true at zero
@@ -1082,7 +1338,20 @@ theorem gmirIcmp_eq_zero_pattern_valid :
 
 theorem gmirIcmp_eq_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .eq false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm, RISCVImmediateProperties.immField]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_ne_zero_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .ne true) := by
@@ -1093,8 +1362,10 @@ theorem gmirIcmp_ne_zero_pattern_valid :
   obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
   · simp [isel] at ha
     rcases ha with ⟨a, rfl⟩
-    have hprop := IsFromVerifiedOp.gmir_constant_type
-      (ty := ⟨64, ss⟩) (props := cp) (by assumption)
+    replace hconst : IsFromVerifiedOp (.gmir .g_constant) #[]
+        #[TypeAttr.of IntegerType ⟨64, ss⟩] cp := hconst
+    simp only [verified] at hconst
+    obtain ⟨hprop, -⟩ := hconst
     unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zero
     rw [hprop] at zero
     change (BitVec.ofInt 64 cp.value.value == 0#64) = true at zero
@@ -1109,39 +1380,156 @@ theorem gmirIcmp_ne_zero_pattern_valid :
 
 theorem gmirIcmp_ne_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .ne false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_slt_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .slt false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only []
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_sgt_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .sgt false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only []
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_ult_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .ult false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only []
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_ugt_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .ugt false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only []
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_sge_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .sge false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm, RISCVImmediateProperties.immField]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_sle_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .sle false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm, RISCVImmediateProperties.immField]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_uge_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .uge false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm, RISCVImmediateProperties.immField]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 theorem gmirIcmp_ule_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirIcmp_pattern .ule false) := by
-  proveIselValid
+  simpIselPattern
+  intro src dst a ha b hb p hp _verified legal
+  replace legal : riscv64LegalizerInfo.isLegal .g_icmp #[dst, src] p = true := legal
+  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
+  obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
+  · simp [isel] at ha hb
+    rcases ha with ⟨a, rfl⟩
+    rcases hb with ⟨b, rfl⟩
+    simp [isel, ←Attribute.integerType_eq_of, hp]
+    intro x hx y hy
+    cases a <;> cases b <;> simp_all
+    all_goals simp -failIfUnchanged only [mkRISCVImm, RISCVImmediateProperties.immField]
+    all_goals veir_bv_decide
+  · cases a <;> cases b <;> simp_all [isel]
 
 /-- Every immediate accepted by the comparison matcher round-trips through its field. -/
 private theorem sltiImm_field {pred : Data.LLVM.IntPred} {c imm : Int}
@@ -1315,7 +1703,8 @@ theorem gmirSelectZeroOfSetcc_valid (zeroFalse neq zeroRhs : Bool) :
           obtain ⟨a, rfl⟩ := ha
           obtain ⟨b, rfl⟩ := hb
           obtain ⟨v, rfl⟩ := hv
-          have hzeroType := IsFromVerifiedOp.gmir_constant_type hzeroVerified
+          simp only [verified] at hzeroVerified
+          obtain ⟨hzeroType, -⟩ := hzeroVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zeroMatch
           rw [hzeroType] at zeroMatch
           change (BitVec.ofInt 64 zp.value.value == 0#64) = true at zeroMatch
@@ -1355,14 +1744,18 @@ theorem gmirSelectZeroOfSetcc_valid (zeroFalse neq zeroRhs : Bool) :
         · simp [isel] at ha hv
           obtain ⟨a, rfl⟩ := ha
           obtain ⟨v, rfl⟩ := hv
-          have hrType := IsFromVerifiedOp.gmir_constant_type hrVerified
+          replace hrVerified : IsFromVerifiedOp (.gmir .g_constant) #[]
+              #[TypeAttr.of IntegerType ⟨64, os⟩] rp := hrVerified
+          simp only [verified] at hrVerified
+          obtain ⟨hrType, -⟩ := hrVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at rhsMatch
           rw [hrType] at rhsMatch
           change (BitVec.ofInt 64 rp.value.value == 0#64) = true at rhsMatch
           simp only [beq_iff_eq] at rhsMatch
           simp [isel, ←Attribute.integerType_eq_of, rhsMatch] at hb
           subst b
-          have hzeroType := IsFromVerifiedOp.gmir_constant_type hzeroVerified
+          simp only [verified] at hzeroVerified
+          obtain ⟨hzeroType, -⟩ := hzeroVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zeroMatch
           rw [hzeroType] at zeroMatch
           change (BitVec.ofInt 64 zp.value.value == 0#64) = true at zeroMatch
@@ -1458,7 +1851,8 @@ theorem freeze_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirFreeze_pattern := by
   simpIselSemantics
   intro src dst value hc props hv hlegal
-  obtain rfl := hv.gmir_freeze_type_eq
+  simp only [verified] at hv
+  obtain ⟨rfl, -⟩ := hv
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
   obtain ⟨s, rfl⟩ := hlegal
   cases value <;> simp [RuntimeValue.Conforms] at hc
@@ -1710,13 +2104,21 @@ a defined address is the register's bits, and a poison one may become any regist
 
 theorem gmirPtrToInt_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirPtrIntCast_pattern .g_ptrtoint) := by
-  proveIselValid
+  simpIselSemantics
+  intro src dst value hc props hv hlegal
+  simp only [legality, Bool.and_eq_true, beq_iff_eq] at hlegal
+  obtain ⟨⟨s, rfl⟩, ⟨p, -, rfl⟩⟩ := hlegal
+  simp only [RuntimeValue.Conforms.llvmPointerType] at hc
+  rcases hc with ⟨x, rfl⟩
+  simp [isel, ←Attribute.integerType_eq_of]
+  intro reg hr
+  cases x <;> simp_all [Data.LLVM.Ptr.toInt, Data.LLVM.Int.isRefinedBy]
 
 theorem   gmirIntToPtr_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirPtrIntCast_pattern .g_inttoptr) := by
   simpIselSemantics
   intro src dst value hc props hv hlegal
-  simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
+  simp only [legality, Bool.and_eq_true, beq_iff_eq] at hlegal
   obtain ⟨⟨p, -, rfl⟩, ⟨s, rfl⟩⟩ := hlegal
   simp only [RuntimeValue.Conforms.integerType] at hc
   rcases hc with ⟨x, rfl⟩
@@ -1756,18 +2158,34 @@ theorem gmirAnyextOfReg_pattern_valid :
 
 theorem sext16_pattern_valid :
     Puddle.CTree.Pattern.Valid sext16_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro sign ⟨width, sign'⟩ a p _hverified hwidth hlegal
+  have hw : width = 32 ∨ width = 64 := by
+    simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
+    simp only [IsTypeAttr.of_injective.eq_iff] at hlegal
+    grind
+  rcases hw with rfl | rfl <;>
+    simp [isel, ←Attribute.integerType_eq_of, RuntimeValue.isRefinedBy] <;>
+    intros <;> cases a <;> simp_all <;> veir_bv_decide
 
 theorem sext32_pattern_valid :
     Puddle.CTree.Pattern.Valid sext32_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro sign ⟨width, sign'⟩ a p _hverified hwidth hlegal
+  have hw : width = 32 ∨ width = 64 := by
+    simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
+    simp only [IsTypeAttr.of_injective.eq_iff] at hlegal
+    grind
+  rcases hw with rfl | rfl <;>
+    simp [isel, ←Attribute.integerType_eq_of, RuntimeValue.isRefinedBy] <;>
+    intros <;> cases a <;> simp_all <;> veir_bv_decide
 
 theorem sextInReg8_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 8 .sextb ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  have ht := hv.gmir_sext_inreg_type_eq
-  subst src
+  simp only [verified] at hv
+  obtain ⟨⟨rfl, -⟩, -⟩ := hv
   rcases props with ⟨sz⟩
   have hs : sz = 8#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -1781,8 +2199,8 @@ theorem sextInReg16_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 16 .sexth ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  have ht := hv.gmir_sext_inreg_type_eq
-  subst src
+  simp only [verified] at hv
+  obtain ⟨⟨rfl, -⟩, -⟩ := hv
   rcases props with ⟨sz⟩
   have hs : sz = 16#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -1796,8 +2214,8 @@ theorem sextInReg32_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 32 .sextw ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  have ht := hv.gmir_sext_inreg_type_eq
-  subst src
+  simp only [verified] at hv
+  obtain ⟨⟨rfl, -⟩, -⟩ := hv
   rcases props with ⟨sz⟩
   have hs : sz = 32#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -1817,9 +2235,9 @@ theorem sextInRegShift_pattern_valid :
     Puddle.CTree.Pattern.Valid sextInRegShift_pattern := by
   simpIselSemantics
   intro src sign value hc props h8 h16 h32 hv hlegal mem
-  have ht := hv.gmir_sext_inreg_type_eq
-  subst src
-  have hb := hv.gmir_sext_inreg_size_bounds
+  simp only [verified] at hv
+  obtain ⟨⟨rfl, hb⟩, -⟩ := hv
+  have hb := hb sign rfl
   simp at hc
   rcases hc with ⟨x, rfl⟩
   simp [isel]
@@ -1843,11 +2261,27 @@ theorem sextInRegShift_pattern_valid :
 
 theorem zext16_pattern_valid :
     Puddle.CTree.Pattern.Valid zext16_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro sign ⟨width, sign'⟩ a p _hverified hwidth hlegal
+  have hw : width = 32 ∨ width = 64 := by
+    simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
+    simp only [IsTypeAttr.of_injective.eq_iff] at hlegal
+    grind
+  rcases hw with rfl | rfl <;>
+    simp [isel, ←Attribute.integerType_eq_of, RuntimeValue.isRefinedBy] <;>
+    intros <;> cases a <;> simp_all <;> veir_bv_decide
 
 theorem zext32_pattern_valid :
     Puddle.CTree.Pattern.Valid zext32_pattern := by
-  proveIselValid
+  simpIselSemantics
+  intro sign ⟨width, sign'⟩ a p _hverified hwidth hlegal
+  have hw : width = 32 ∨ width = 64 := by
+    simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
+    simp only [IsTypeAttr.of_injective.eq_iff] at hlegal
+    grind
+  rcases hw with rfl | rfl <;>
+    simp [isel, ←Attribute.integerType_eq_of, RuntimeValue.isRefinedBy] <;>
+    intros <;> cases a <;> simp_all <;> veir_bv_decide
 
 /-- Truncation through a 64-bit register loses a defined bit above bit 63. -/
 theorem gmirTrunc_wide_counterexample :
@@ -4840,8 +5274,9 @@ theorem lifetimeEnd_valid :
 theorem gmirGlobalValue_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirGlobalValue_pattern := by
   simpIselSemantics
-  intro ty props verified
-  obtain ⟨p, rfl⟩ := verified.gmir_global_value_result_type
+  intro ty props hverified
+  simp only [verified] at hverified
+  obtain ⟨⟨p, rfl⟩, -⟩ := hverified
   intro _ memory
   cases hglobal : memory.pointerToGlobal props.global_name.value with
   | none => simp
