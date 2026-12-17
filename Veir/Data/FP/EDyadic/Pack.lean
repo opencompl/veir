@@ -1,7 +1,8 @@
 module
 
-public import Veir.Data.FP.PackedFloat.ToExtRat
+public import Veir.Data.Float.Encoding
 public import Veir.Data.FP.EDyadic.Basic
+import Veir.Data.FP.FloatFormat
 
 namespace Veir.Data.FP.EDyadic
 
@@ -9,9 +10,14 @@ public section
 
 open FloatFormat (biasedExp normalSigShift subnormalSigShift trailingSigMask
   minBiasedExponent maxBiasedExponent)
+open Veir.Data.Float (FloatFormat FloatValue)
 
-/-- Pack a nonzero dyadic `(-1)^sign * |n| * 2^(-k)` (with `n` odd) into a `PackedFloat e s`. -/
-def packOfOdd (e s : Nat) (n k : Int) : PackedFloat e s :=
+variable {format : FloatFormat}
+
+/-- Pack a nonzero dyadic `(-1)^sign * |n| * 2^(-k)` (with `n` odd) into a `FloatValue`. -/
+def packOfOdd (h : format.IsIEEE) (n k : Int) : FloatValue format :=
+  let e := format.exponent
+  let s := format.mantissa
   -- Sign extracted from the integer numerator.
   let sign : Bool := decide (n < 0)
   -- Biased exponent of the value in the target format.
@@ -25,23 +31,23 @@ def packOfOdd (e s : Nat) (n k : Int) : PackedFloat e s :=
     -- Mask out the implicit hidden bit to obtain the stored trailing
     -- significand (equivalent to `alignedSig - 2^s` since bit `s` is set).
     let trailingSig : Nat := alignedSig &&& trailingSigMask s
-    PackedFloat.mk sign (BitVec.ofInt e biasedEx) (BitVec.ofNat s trailingSig)
+    FloatValue.ofFields sign (BitVec.ofInt e biasedEx) (BitVec.ofNat s trailingSig)
   else if biasedEx ≤ 0 then
     -- Subnormal range. Stored exponent is zero; shift `|n|` into the
     -- subnormal grid so its value matches `|n| * 2^(-k)` at the scale
     -- `2^(-bias - s + 1)`.
     let subnormalSig : Nat := n.natAbs <<< (subnormalSigShift e s k).toNat
-    PackedFloat.mk sign 0#e (BitVec.ofNat s subnormalSig)
+    FloatValue.ofFields sign 0#e (BitVec.ofNat s subnormalSig)
   else
     -- Overflow: biased exponent exceeds `maxBiasedExponent`; saturate.
-    PackedFloat.mkInfinity e s sign
+    FloatValue.mkInfinity h sign
 
-/-- Pack an `EDyadic` value into a `PackedFloat e s`; `∀ (x : PackedFloat e s), pack (toEDyadic x) = x` on representable `x`. -/
-def pack (e s : Nat) : EDyadic → PackedFloat e s
-  | .nan => PackedFloat.mkNaN e s
-  | .infinity sign => PackedFloat.mkInfinity e s sign
-  | .zero sign => PackedFloat.mkZero e s sign
-  | .nonzeroFinite (.ofOdd n k _) _ => packOfOdd e s n k
+/-- Pack an `EDyadic` value into a `FloatValue`; `∀ (x : FloatValue format), pack (toEDyadic x) = x` on representable `x`. -/
+def pack (h : format.IsIEEE) : EDyadic → FloatValue format
+  | .nan => FloatValue.mkNaN h
+  | .infinity sign => FloatValue.mkInfinity h sign
+  | .zero sign => FloatValue.mkZero h sign
+  | .nonzeroFinite (.ofOdd n k _) _ => packOfOdd h n k
 
 end
 

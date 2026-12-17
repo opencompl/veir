@@ -1,12 +1,17 @@
 module
 
+import Veir.Data.Float.OfFloat
+import Veir.Data.Float.Round
 import Veir.Data.FP.FastFloat
 
+meta import Veir.Data.Float.OfFloat
+meta import Veir.Data.Float.Round
 meta import Veir.Data.FP.FastFloat
 
 namespace UnitTest.Fp.FastFloat
 
 open Veir.Data.FP
+open Veir.Data.Float
 
 /-! ## `FastFloat 8 23 .RNE` against native `Float32`
 
@@ -18,14 +23,14 @@ extracted from `(FastFloat.ofFloat32 a + FastFloat.ofFloat32 b).value`
 (when narrowed back to `Float32`) must match `a + b` performed natively.
 
 We narrow `FastFloat`'s underlying `Float` back to `Float32` by routing
-through the packed-float encoding (this is the round-trip that defines
+through `FloatValue` (this is the round-trip that defines
 `FastFloat`'s precision contract). -/
 
 /-- Convert the underlying `Float` of a `FastFloat 8 23 mode` to a `Float32`
-via the packed encoding. -/
+via `FloatValue`. -/
 def fastToFloat32 {mode : RoundingMode} (x : FastFloat 8 23 mode) : Float32 :=
-  PackedFloat.toFloat32 (PackedFloat.ofFloat x.value
-    |> PackedFloat.round mode 8 23)
+  FloatValue.toFloat32 (FloatValue.ofFloat x.value
+    |> FloatValue.round FloatFormat.isIEEE_f64 FloatFormat.isIEEE_f32 mode)
 
 /-- The simulated value via `FastFloat 8 23 .RNE`. -/
 def simF32

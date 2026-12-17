@@ -2,17 +2,18 @@ module
 
 import Veir.Data.FP.EDyadic.Round
 import Veir.Data.FP.EDyadic.Pack
-import Veir.Data.FP.PackedFloat.ToEDyadic
+import Veir.Data.Float.ToEDyadic
 
 meta import Veir.Data.FP.EDyadic.Round
 meta import Veir.Data.FP.EDyadic.Pack
-meta import Veir.Data.FP.PackedFloat.OfFloat
-meta import Veir.Data.FP.PackedFloat.ToEDyadic
+meta import Veir.Data.Float.OfFloat
+meta import Veir.Data.Float.ToEDyadic
 
 namespace UnitTest.Fp.EDyadic.Round
 
 open Veir.Data.FP
-open Veir.Data.FP.PackedFloat
+open Veir.Data.Float
+open Veir.Data.Float.FloatValue (ofFloat)
 
 /-! ## Identity on representable values
 
@@ -114,20 +115,20 @@ Recall that the double format has
 `e = 11` exponent bits and `s = 52` significand bits.
 -/
 
-def asDyadic (pf : PackedFloat 11 52) : Dyadic :=
-  match toEDyadic pf with
+def asDyadic (x : FloatValue .f64) : Dyadic :=
+  match x.toEDyadic FloatFormat.isIEEE_f64 with
   | .nonzeroFinite d _ => d
   | _ => 0
 
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) =
+#guard EDyadic.pack FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) =
   ofFloat 1.0
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) =
+#guard EDyadic.pack FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) =
   ofFloat 1.5
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) =
+#guard EDyadic.pack FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) =
   ofFloat (-1.5)
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) =
+#guard EDyadic.pack FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) =
   ofFloat 0.5
-#guard EDyadic.pack 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
+#guard EDyadic.pack FloatFormat.isIEEE_f64 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
   ofFloat 1024.0
 
 /-! ## `EDyadic.round` -/
