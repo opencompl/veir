@@ -799,6 +799,7 @@ theorem add_eq_append {w : Nat} (x y : BitVec (w + w)) :
     carry_eq_uaddOverflow_setWidth, ← setWidth_eq_extractLsb' (by omega),
     setWidth_add _ _ (by omega)]
 
+
 /-- Adding `y` back to `x - y` overflows exactly when `x - y` borrows. -/
 theorem uaddOverflow_sub_self {w : Nat} (x y : BitVec w) :
     (x - y).uaddOverflow y = x.usubOverflow y := by
