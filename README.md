@@ -78,21 +78,6 @@ It prints the puzzle, then its solution. `Tools/rv64-run` runs the program under
 `qemu-riscv64`, or on macOS inside the Lima VM, where the program and its input
 file must be under your home directory.
 
-`Tools/v++` is a symlink to `vcc` that selects Clang's C++ driver defaults:
-it treats C sources as C++ and links the target's default C++ runtime. For
-example, compile the same C-compatible program as C++:
-```bash
-cp Test/Vcc/run_primes.c /tmp/primes.cpp
-Tools/v++ /tmp/primes.cpp -o primes-cxx
-Tools/rv64-run primes-cxx
-```
-The RISC-V sysroot must include the C++ libraries (provided by
-`g++-riscv64-linux-gnu` in the setup below). On macOS, recopy the sysroot after
-installing that package in the VM. Both drivers recognize C++ source suffixes
-such as `.cpp`, `.cc`, `.cxx`, and `.C`, and preprocessed `.ii` files, and send
-them through VeIR. C++ support is initially tested on C-compatible programs;
-this does not yet establish support for exceptions or the full C++ library.
-
 Other options show the intermediate stages or swap parts of the pipeline:
 - `--emit-mlir` writes the MLIR that VeIR produced, `--emit-llvm` that MLIR
   translated back to LLVM IR, and `-S` the RISC-V assembly.
@@ -101,7 +86,7 @@ Other options show the intermediate stages or swap parts of the pipeline:
   generate the code. This is useful for programs that use constructs VeIR's
   backend can't handle yet, such as `switch` statements and some stack
   allocations.
-- `--parallel` compiles several sources at once, up to one per CPU, when
+- `--parallel` compiles several C sources at once, up to one per CPU, when
   building an executable from them.
 - `--debug` keeps the temporary files and prints each command it runs.
 
