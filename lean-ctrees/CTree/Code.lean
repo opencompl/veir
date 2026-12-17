@@ -29,6 +29,16 @@ amortized constant time per step.
   choice is resolved by the handler `fh`, an event stops the run with `onVis`.
 * `CTree.run` runs a CTree directly, by unfolding, and is the version to reason about.
   `Code.run_den` says the two agree: `c.run … = CTree.run … c.den`.
+
+`Code.run_den` is proved in four steps:
+
+1. `St.sem` says which CTree a machine state stands for.
+2. `adm_sound` checks each rule of the machine against `St.sem`: an administrative step leaves the
+   tree unchanged, and a reported step explains its head node.
+3. `adm_wf` says that only finitely many administrative steps separate two reported ones, which is
+   what makes `St.step` definable at all.
+4. `run_sem` lifts one step to a whole run, by induction on the fixpoints that define `CTree.run`
+   and `runSt`.
 -/
 
 @[expose] public section
@@ -36,51 +46,14 @@ amortized constant time per step.
 namespace CTree
 open Lean.Order
 
-/-! ## One-layer unfolding of `interp` and `interp_mrec` -/
-section unfold
-variable {EIn FIn E'In CIn X Y Z : Type u} {E : EIn → Type u} {F : FIn → Type u}
-  {E' : E'In → Type u} {C : CIn → Type u}
+/-! ## τ-prefixes
 
-/-- `CTree.bind_assoc`, spelled with `CTree.bind` instead of `>>=`, as `Code.den` produces it. -/
-theorem bind_bind (x : CTree E C X) (f : X → CTree E C Y) (g : Y → CTree E C Z) :
-    CTree.bind (CTree.bind x f) g = CTree.bind x (fun v => CTree.bind (f v) g) :=
-  CTree.bind_assoc x f g
+A handler turns one τ-node into two (see `Handler.sem_tau1`), so the tree a machine state stands
+for and the tree its successor stands for differ by a number of leading τ-nodes. `taus` counts
+them. -/
 
-theorem interp_ret (h : (i : EIn) → CTree F C (E i)) (r : X) :
-    CTree.interp h (CTree.ret r : CTree E C X) = CTree.ret r := by
-  rw [CTree.interp, CTree.iter]; simp <;> rfl
-
-theorem interp_tauG (h : (i : EIn) → CTree F C (E i)) i (k : (C1 ⊕ₑ C) i → CTree E C X) :
-    CTree.interp h (CTree.tauG i k) =
-      CTree.tauG i (fun x => CTree.tau1 (CTree.interp h (k x))) := by
-  rw [CTree.interp, CTree.iter]; simp <;> rfl
-
-theorem interp_vis (h : (i : EIn) → CTree F C (E i)) i (k : E i → CTree E C X) :
-    CTree.interp h (CTree.vis i k) =
-      CTree.bind (h i) (fun o => CTree.tau1 (CTree.interp h (k o))) := by
-  rw [CTree.interp, CTree.iter]; simp <;> rfl
-
-theorem interp_mrec_ret (h : (i : EIn) → CTree (E ⊕ₑ E') C (E i)) (r : X) :
-    CTree.interp_mrec h (CTree.ret r) = CTree.ret r := by
-  rw [CTree.interp_mrec, CTree.iter]; simp <;> rfl
-
-theorem interp_mrec_tauG (h : (i : EIn) → CTree (E ⊕ₑ E') C (E i)) i
-    (k : (C1 ⊕ₑ C) i → CTree (E ⊕ₑ E') C X) :
-    CTree.interp_mrec h (CTree.tauG i k) =
-      CTree.tauG i (fun x => CTree.tau1 (CTree.interp_mrec h (k x))) := by
-  rw [CTree.interp_mrec, CTree.iter]; simp <;> rfl
-
-theorem interp_mrec_vis_inl (h : (i : EIn) → CTree (E ⊕ₑ E') C (E i)) i
-    (k : E i → CTree (E ⊕ₑ E') C X) :
-    CTree.interp_mrec h (CTree.vis (.inl i) k) =
-      CTree.tau1 (CTree.interp_mrec h (CTree.bind (h i) k)) := by
-  rw [CTree.interp_mrec, CTree.iter]; simp <;> rfl
-
-theorem interp_mrec_vis_inr (h : (i : EIn) → CTree (E ⊕ₑ E') C (E i)) i
-    (k : E' i → CTree (E ⊕ₑ E') C X) :
-    CTree.interp_mrec h (CTree.vis (.inr i) k) =
-      CTree.vis i (fun x => CTree.tau1 (CTree.interp_mrec h (k x))) := by
-  rw [CTree.interp_mrec, CTree.iter]; simp <;> rfl
+section taus
+variable {EIn CIn X : Type u} {E : EIn → Type u} {C : CIn → Type u}
 
 /-- `n` `tau1` nodes in front of `x`. -/
 def taus (n : Nat) (x : CTree E C X) : CTree E C X :=
@@ -93,24 +66,7 @@ theorem taus_add (a b : Nat) (x : CTree E C X) : taus a (taus b x) = taus (b + a
   | zero => rfl
   | succ a ih => simp only [taus, ih]; rfl
 
-theorem interp_taus (h : (i : EIn) → CTree F C (E i)) (n : Nat) (x : CTree E C X) :
-    CTree.interp h (taus n x) = taus (2 * n) (CTree.interp h x) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [show 2 * (n + 1) = (2 * n + 1) + 1 by omega]
-    simp only [taus, CTree.tau1_def, interp_tauG, ih]
-
-theorem interp_mrec_taus (h : (i : EIn) → CTree (E ⊕ₑ E') C (E i)) (n : Nat)
-    (x : CTree (E ⊕ₑ E') C X) :
-    CTree.interp_mrec h (taus n x) = taus (2 * n) (CTree.interp_mrec h x) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [show 2 * (n + 1) = (2 * n + 1) + 1 by omega]
-    simp only [taus, CTree.tau1_def, interp_mrec_tauG, ih]
-
-end unfold
+end taus
 
 /-! ## Programs as syntax -/
 
@@ -209,10 +165,28 @@ def den {CIn : Type u} {C : CIn → Type u} : {EIn : Type u} → {E : EIn → Ty
     (if h : p then a h else b h).den = if h : p then (a h).den else (b h).den := by
   split <;> rfl
 
-/-- The continuation of one `iter` round. -/
+/-- The continuation of one `iter` round: go round again, or return. -/
 def iterK {I : Type u} (b : I → Code C E (I ⊕ α)) : I ⊕ α → Code C E α
   | .inl j => tau1 (.iter b j)
   | .inr r => .ret r
+
+/-- One round of `iter` is its body followed by `iterK`, which is how the machine runs `iter`. -/
+theorem den_iter_round {I : Type u} (b : I → Code C E (I ⊕ α)) (i : I) :
+    (Code.iter b i).den = CTree.bind (b i).den (fun v => (iterK b v).den) := by
+  rw [den_iter, CTree.iter]
+  congr 1
+  funext v
+  cases v <;> rfl
+
+/-- The head node of a CTree, as a program: this is how the machine unfolds a lifted tree. -/
+def ofNode {EIn α : Type u} {E : EIn → Type u} :
+    CTreeF E C α (CTree E C α) → Code C E α
+  | .ret v => .ret v
+  | .tau i k => .tau i (fun y => .lift (k y))
+  | .vis i k => .vis i (fun y => .lift (k y))
+
+theorem den_ofNode (n : CTreeF E C α (CTree E C α)) : (ofNode n).den = CTree.fold n := by
+  cases n <;> rfl
 
 end Code
 
@@ -233,23 +207,33 @@ macro "code_den" : tactic => `(tactic| (
 
 /-! ## The machine
 
-A state (`St`) is the current program, a segment of `bind` frames above the innermost handler, and
-the rest of the stack: handlers (`interp`, `interp_mrec`), each followed by the segment of the
-computation it is installed in. An event looks only at the first handler. `St.adm` takes one step,
-and `St.step` takes administrative steps until the state shows something (`Out`). -/
+A state (`St`) is a program together with the stack it runs under. The stack comes in two pieces,
+because an event has to reach the innermost handler in one step:
 
-/-- A handler on the stack, turning `E` events into `F` computations. -/
-inductive Delim {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → Type u) →
+* `Seg`, the frames *above* the innermost handler. They apply to the value the program returns, so
+  a node of the program passes through them unchanged.
+* `Rest`, everything below: a handler (`Handler`) together with the frames it is installed in,
+  repeatedly, down to the effects `T` and the result type `t` that the whole run ends with.
+
+`St.adm` takes one step: either an output (`Out`) — a result, a choice, an event, or a τ the
+machine takes as administrative — or the next state. `St.step` takes administrative steps until an
+output. -/
+
+/-- A handler on the stack: it turns an `E` event into a computation with the effects `F`. -/
+inductive Handler {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → Type u) →
     {FIn : Type u} → (FIn → Type u) → Type (u + 1) where
   | interp {EIn FIn : Type u} {E : EIn → Type u} {F : FIn → Type u}
-      (h : (i : EIn) → Code C F (E i)) : Delim C E F
+      (h : (i : EIn) → Code C F (E i)) : Handler C E F
   | interp_mrec {EIn E'In : Type u} {E : EIn → Type u} {E' : E'In → Type u}
-      (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) : Delim C (E ⊕ₑ E') E'
+      (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) : Handler C (E ⊕ₑ E') E'
 
 /--
-Frames with the effects `E`, taking a value of type `α` to `β`. `resume` is the rest of a
-handled event: on answer `o` it reinstalls the captured segment `s` under the handler `d` and
-runs `kont o`.
+The frames above the innermost handler, with the effects `E`, taking a value of type `α` to one of
+type `β`.
+
+`bind f k` is the continuation of a `bind`. `resume kont s d k` is the rest of a handled event: the
+handler's own program is running one level down, and on its answer `o` the machine goes back up to
+`kont o`, with the frames `s` reinstalled under the handler `d`.
 -/
 inductive Seg {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → Type u) →
     Type u → Type u → Type (u + 1) where
@@ -257,15 +241,15 @@ inductive Seg {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → 
   | bind {EIn α β γ : Type u} {E : EIn → Type u}
       (f : α → Code C E β) (k : Seg C E β γ) : Seg C E α γ
   | resume {EIn FIn α β γ δ : Type u} {E : EIn → Type u} {F : FIn → Type u}
-      (kont : δ → Code C E α) (s : Seg C E α β) (d : Delim C E F)
+      (kont : δ → Code C E α) (s : Seg C E α β) (d : Handler C E F)
       (k : Seg C F β γ) : Seg C F δ γ
 
-/-- The stack below the top segment, ending in effects `T` and result type `t`. -/
+/-- The stack below the innermost handler, ending in effects `T` and result type `t`. -/
 inductive Rest {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : Type u) :
     {EIn : Type u} → (EIn → Type u) → Type u → Type (u + 1) where
   | nil : Rest T C t T t
   | cons {EIn FIn β γ : Type u} {E : EIn → Type u} {F : FIn → Type u}
-      (d : Delim C E F) (s : Seg C F β γ)
+      (d : Handler C E F) (s : Seg C F β γ)
       (k : Rest T C t F γ) : Rest T C t E β
 
 /-- A machine state that ends with effects `T` and result type `t`. -/
@@ -277,155 +261,48 @@ structure St {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : T
   s : Seg C E α β
   r : Rest T C t E β
 
-/-- What one machine step shows: a result, a choice, an event, or silent steps. -/
-inductive Out {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : Type u)
-    (X : Type (u + 1)) where
+/-- What one machine step shows: a result, a choice, an event, or a τ taken as administrative. -/
+inductive Out {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : Type u) where
   | ret (v : t)
-  | tau (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → X)
-  | vis (i : TIn) (k : T i → X)
+  | tau (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → St T C t)
+  | vis (i : TIn) (k : T i → St T C t)
   /-- one or more `tau1` in the denotation -/
-  | skip (x : X)
+  | skip (st : St T C t)
 
 section machine
 variable {TIn CIn t : Type u} {T : TIn → Type u} {C : CIn → Type u}
 
-/-- The administrative step of a lifted CTree: unfold its first node. -/
-def liftAdm {EIn α β : Type u} {E : EIn → Type u} (x : CTree E C α) (s : Seg C E α β)
-    (r : Rest T C t E β) : Out T C t (St T C t) ⊕ St T C t :=
-  match x.unfold with
-  | .ret v => .inr ⟨.ret v, s, r⟩
-  | .tau i k => .inl (.tau i (fun y => ⟨.lift (k y), s, r⟩))
-  | .vis i k => .inr ⟨.vis i (fun y => .lift (k y)), s, r⟩
-
-/-- One transition: an output, or an administrative step to another state. -/
-def St.adm : St T C t → Out T C t (St T C t) ⊕ St T C t
-  | ⟨.ret v, .nil, .nil⟩ => .inl (.ret v)
-  | ⟨.ret v, .bind f s, r⟩ => .inr ⟨f v, s, r⟩
-  | ⟨.ret v, .resume kont s0 d s, r⟩ => .inl (.skip ⟨kont v, s0, .cons d s r⟩)
-  | ⟨.ret v, .nil, .cons _ s r⟩ => .inr ⟨.ret v, s, r⟩
-  | ⟨.tau i k, s, r⟩ => .inl (.tau i (fun x => ⟨k x, s, r⟩))
-  | ⟨.vis i k, s, .nil⟩ => .inl (.vis i (fun x => ⟨k x, s, .nil⟩))
-  | ⟨.vis i k, s, .cons (.interp h) s' r⟩ => .inr ⟨h i, .resume k s (.interp h) s', r⟩
+/-- One transition: an output, or an administrative step to the next state. -/
+def St.adm : St T C t → Out T C t ⊕ St T C t
+  -- A result, handed to the frames above it.
+  | ⟨.ret v, .nil, .nil⟩ => .inl (.ret v)                             -- the whole run is done
+  | ⟨.ret v, .bind f s, r⟩ => .inr ⟨f v, s, r⟩                        -- pop a `bind` frame
+  | ⟨.ret v, .resume kont s0 d s, r⟩ =>                               -- the handler answered `v`
+      .inl (.skip ⟨kont v, s0, .cons d s r⟩)
+  | ⟨.ret v, .nil, .cons _ s r⟩ => .inr ⟨.ret v, s, r⟩                -- leave a handler
+  -- A node of the program.
+  | ⟨.tau i k, s, r⟩ => .inl (.tau i (fun x => ⟨k x, s, r⟩))          -- a τ is reported as is
+  | ⟨.vis i k, s, .nil⟩ => .inl (.vis i (fun x => ⟨k x, s, .nil⟩))    -- no handler left: report it
+  | ⟨.vis i k, s, .cons (.interp h) s' r⟩ =>                          -- run `h i` one level down
+      .inr ⟨h i, .resume k s (.interp h) s', r⟩
   | ⟨.vis i k, s, .cons (.interp_mrec h) s' r⟩ =>
       match i, k with
-      | .inl i, k => .inl (.skip ⟨h i, .bind k s, .cons (.interp_mrec h) s' r⟩)
-      | .inr i, k => .inr ⟨.vis i .ret, .resume k s (.interp_mrec h) s', r⟩
+      | .inl i, k =>                                                  -- `h i` under this handler
+          .inl (.skip ⟨h i, .bind k s, .cons (.interp_mrec h) s' r⟩)
+      | .inr i, k =>                                                  -- not ours: pass it down
+          .inr ⟨.vis i .ret, .resume k s (.interp_mrec h) s', r⟩
+  -- A construct: push what it needs onto the stack and go on with its body.
   | ⟨.bind c f, s, r⟩ => .inr ⟨c, .bind f s, r⟩
   | ⟨.iter b i, s, r⟩ => .inr ⟨b i, .bind (Code.iterK b) s, r⟩
   | ⟨.interp h c, s, r⟩ => .inr ⟨c, .nil, .cons (.interp h) s r⟩
   | ⟨.interp_mrec h c, s, r⟩ => .inr ⟨c, .nil, .cons (.interp_mrec h) s r⟩
-  | ⟨.lift x, s, r⟩ => liftAdm x s r
-
-/-! ### Administrative steps terminate
-
-`St.step` runs administrative steps until an output, so it needs that no state starts an infinite
-chain of them: `adm_wf`. The proof is by induction on the program (`acc_code`), carrying `SegOK`,
-which says that the stack under the program is well behaved. -/
-
-/-- `s'` follows `s` by one administrative step. -/
-def Adm (s' s : St T C t) : Prop := s.adm = .inr s'
-
-theorem acc_of_inl {s : St T C t} {o} (h : s.adm = .inl o) : Acc Adm s :=
-  Acc.intro _ fun s' (h' : s.adm = .inr s') => by rw [h] at h'; cases h'
-
-theorem acc_of_inr {s s' : St T C t} (h : s.adm = .inr s') (ha : Acc Adm s') : Acc Adm s :=
-  Acc.intro _ fun s'' (h'' : s.adm = .inr s'') => by
-    rw [h] at h''
-    obtain rfl := Sum.inr.inj h''
-    exact ha
-
-/-- Every event raised above `r` reaches an output in finitely many administrative steps. -/
-def VisOK {EIn β : Type u} {E : EIn → Type u} (r : Rest T C t E β) : Prop :=
-  ∀ {α : Type u} (s : Seg C E α β) (i : EIn) (k : E i → Code C E α),
-    Acc Adm (⟨.vis i k, s, r⟩ : St T C t)
-
-/-- A result handed to `s`, and an event raised above `r`, both reach an output. -/
-def SegOK {EIn α β : Type u} {E : EIn → Type u} (s : Seg C E α β) (r : Rest T C t E β) : Prop :=
-  (∀ v : α, Acc Adm (⟨.ret v, s, r⟩ : St T C t)) ∧ VisOK r
-
-theorem acc_code {EIn α : Type u} {E : EIn → Type u} (c : Code C E α) :
-    ∀ {β : Type u} (s : Seg C E α β) (r : Rest T C t E β), SegOK s r →
-      Acc Adm (⟨c, s, r⟩ : St T C t) := by
-  induction c with
-  | ret v => intro β s r hg; exact hg.1 v
-  | tau i k _ => intro β s r _; exact acc_of_inl rfl
-  | vis i k _ => intro β s r hg; exact hg.2 s i k
-  | bind c f ihc ihf =>
-    intro β s r hg
-    exact acc_of_inr rfl (ihc (.bind f s) r ⟨fun v => acc_of_inr rfl (ihf v s r hg), hg.2⟩)
-  | iter b i ih =>
-    intro β s r hg
-    refine acc_of_inr rfl (ih i (.bind (Code.iterK b) s) r ⟨fun v => ?_, hg.2⟩)
-    cases v with
-    | inl j => exact acc_of_inr rfl (acc_of_inl rfl)
-    | inr x => exact acc_of_inr rfl (hg.1 x)
-  | interp h c ihh ihc =>
-    intro β s r hg
-    refine acc_of_inr rfl
-      (ihc .nil (.cons (.interp h) s r) ⟨fun v => acc_of_inr rfl (hg.1 v), ?_⟩)
-    intro α' s0 i k
-    exact acc_of_inr rfl (ihh i (.resume k s0 (.interp h) s) r ⟨fun _ => acc_of_inl rfl, hg.2⟩)
-  | interp_mrec h c _ ihc =>
-    intro β s r hg
-    refine acc_of_inr rfl
-      (ihc .nil (.cons (.interp_mrec h) s r) ⟨fun v => acc_of_inr rfl (hg.1 v), ?_⟩)
-    intro α' s0 i k
-    cases i with
-    | inl i => exact acc_of_inl rfl
-    | inr i => exact acc_of_inr rfl (hg.2 _ i _)
-  | lift x =>
-    intro β s r hg
-    have e : St.adm (⟨.lift x, s, r⟩ : St T C t) = liftAdm x s r := rfl
-    unfold liftAdm at e
-    split at e
-    · exact acc_of_inr e (hg.1 _)
-    · exact acc_of_inl e
-    · exact acc_of_inr e (hg.2 _ _ _)
-
-theorem visOK_all {EIn β : Type u} {E : EIn → Type u} : (r : Rest T C t E β) → VisOK r
-  | .nil => fun _ _ _ => acc_of_inl rfl
-  | .cons (.interp h) _ r' => fun _ i _ =>
-      acc_of_inr rfl (acc_code (h i) _ r' ⟨fun _ => acc_of_inl rfl, visOK_all r'⟩)
-  | .cons (.interp_mrec _) _ r' => fun _ i _ => by
-      cases i with
-      | inl i => exact acc_of_inl rfl
-      | inr i => exact acc_of_inr rfl (visOK_all r' _ i _)
-
-theorem accRet : {EIn α β : Type u} → {E : EIn → Type u} →
-    (s : Seg C E α β) → (r : Rest T C t E β) → (v : α) → Acc Adm (⟨.ret v, s, r⟩ : St T C t)
-  | _, _, _, _, .bind f k, r, v =>
-    acc_of_inr rfl (acc_code (f v) k r ⟨fun w => accRet k r w, visOK_all r⟩)
-  | _, _, _, _, .resume .., _, _ => acc_of_inl rfl
-  | _, _, _, _, .nil, .nil, _ => acc_of_inl rfl
-  | _, _, _, _, .nil, .cons _ s' r', v => acc_of_inr rfl (accRet s' r' v)
-termination_by _ _ _ _ s r => (sizeOf r, sizeOf s)
-
-theorem adm_wf : WellFounded (@Adm TIn CIn t T C) :=
-  ⟨fun ⟨c, s, r⟩ => acc_code c s r ⟨accRet s r, visOK_all r⟩⟩
-
-instance (priority := high) : WellFoundedRelation (St T C t) := ⟨Adm, adm_wf⟩
-
-set_option linter.unusedVariables false in
-/-- One observable step: finitely many administrative steps, then an output. -/
-def St.step (s : St T C t) : Out T C t (St T C t) :=
-  match h : s.adm with
-  | .inl o => o
-  | .inr s' => St.step s'
-termination_by s
-decreasing_by exact h
-
-/-- A state that shows an output steps to it. -/
-theorem St.step_inl {s : St T C t} {o} (h : s.adm = .inl o) : s.step = o := by
-  rw [St.step]; split <;> simp_all
-/-- A state that takes an administrative step shows what the next state shows. -/
-theorem St.step_inr {s s' : St T C t} (h : s.adm = .inr s') : s.step = s'.step := by
-  rw [St.step]; split <;> simp_all
+  | ⟨.lift x, s, r⟩ => .inr ⟨.ofNode x.unfold, s, r⟩                  -- unfold one node
 
 /-! ### What a state means -/
 
 /-- `d.sem x` is the tree `x` with the handler `d` applied to it. -/
-def Delim.sem {EIn FIn β : Type u} {E : EIn → Type u} {F : FIn → Type u} :
-    Delim C E F → CTree E C β → CTree F C β
+def Handler.sem {EIn FIn β : Type u} {E : EIn → Type u} {F : FIn → Type u} :
+    Handler C E F → CTree E C β → CTree F C β
   | .interp h, x => CTree.interp (fun i => (h i).den) x
   | .interp_mrec h, x => CTree.interp_mrec (fun i => (h i).den) x
 
@@ -436,21 +313,75 @@ def Seg.sem {EIn α β : Type u} {E : EIn → Type u} : Seg C E α β → CTree 
   | .resume kont s d k, x =>
       k.sem (CTree.bind x (fun o => CTree.tau1 (d.sem (s.sem (kont o).den))))
 
-/-- `r.sem x` is the tree `x` under every handler and segment of `r`. -/
+/-- `r.sem x` is the tree `x` under every handler and frame of `r`. -/
 def Rest.sem {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → CTree E C β → CTree T C t
   | .nil, x => x
   | .cons d s k, x => k.sem (s.sem (d.sem x))
 
-/-- How many `tau1` one `tau1` becomes below all the handlers: `2 ^ (number of handlers)`. -/
-def Rest.mult {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → Nat
-  | .nil => 1
-  | .cons _ _ k => 2 * k.mult
+/-- The CTree a machine state stands for. -/
+def St.sem (st : St T C t) : CTree T C t := st.r.sem (st.s.sem st.c.den)
 
-/-- The CTree a machine state denotes. -/
-def St.sem (s : St T C t) : CTree T C t := s.r.sem (s.s.sem s.c.den)
+/-! ### A handler, applied to one node
 
-section semlemmas
+These are the equations of `CTree.interp` and `CTree.interp_mrec`, one per shape of node. The
+`tau1` on the right of each is why a handler doubles the τ-nodes below it. -/
+
+section handler
+variable {EIn FIn β : Type u} {E : EIn → Type u} {F : FIn → Type u}
+
+/-- A handler passes a result through. -/
+theorem Handler.sem_ret (d : Handler C E F) (v : β) : d.sem (CTree.ret v) = CTree.ret v := by
+  cases d with
+  | interp h => rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
+  | interp_mrec h => rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+
+/-- A handler keeps a choice and adds a τ under it. -/
+theorem Handler.sem_tauG (d : Handler C E F) i (K : (C1 ⊕ₑ C) i → CTree E C β) :
+    d.sem (CTree.tauG i K) = CTree.tauG i (fun x => CTree.tau1 (d.sem (K x))) := by
+  cases d with
+  | interp h => rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
+  | interp_mrec h => rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+
+/-- One τ under a handler is two. -/
+theorem Handler.sem_tau1 (d : Handler C E F) (x : CTree E C β) :
+    d.sem (CTree.tau1 x) = CTree.tau1 (CTree.tau1 (d.sem x)) := by
+  rw [CTree.tau1_def, Handler.sem_tauG]; rfl
+
+/-- `interp` replaces an event by the handler's program, and adds a τ before going back up. -/
+theorem Handler.sem_vis (h : (i : EIn) → Code C F (E i)) i (K : E i → CTree E C β) :
+    (Handler.interp h).sem (CTree.vis i K) =
+      CTree.bind (h i).den (fun o => CTree.tau1 ((Handler.interp h).sem (K o))) := by
+  rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
+
+/-- `interp_mrec` runs its own event under itself, after a τ. -/
+theorem Handler.sem_vis_inl {E'In : Type u} {E' : E'In → Type u}
+    (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) i (K : E i → CTree (E ⊕ₑ E') C β) :
+    (Handler.interp_mrec h).sem (CTree.vis (.inl i) K) =
+      CTree.tau1 ((Handler.interp_mrec h).sem (CTree.bind (h i).den K)) := by
+  rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+
+/-- An event `interp_mrec` does not handle escapes one level, with a τ after it. -/
+theorem Handler.sem_vis_inr {E'In : Type u} {E' : E'In → Type u}
+    (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) i (K : E' i → CTree (E ⊕ₑ E') C β) :
+    (Handler.interp_mrec h).sem (CTree.vis (.inr i) K) =
+      CTree.vis i (fun x => CTree.tau1 ((Handler.interp_mrec h).sem (K x))) := by
+  rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+
+end handler
+
+/-! ### Frames are transparent, handlers multiply τ-nodes
+
+A `Seg` binds the value the current tree returns, so the head node of that tree — a choice or an
+event — passes through unchanged. A `Rest` wraps the current tree in handlers, so its head node
+survives but picks up `Rest.extraTaus` τ-nodes behind it. -/
+
+section stack
 variable {EIn FIn α β γ : Type u} {E : EIn → Type u} {F : FIn → Type u}
+
+/-- `CTree.bind_assoc`, spelled with `CTree.bind` instead of `>>=`, as `Code.den` produces it. -/
+theorem bind_bind {X : Type u} (x : CTree E C X) (f : X → CTree E C α) (g : α → CTree E C β) :
+    CTree.bind (CTree.bind x f) g = CTree.bind x (fun v => CTree.bind (f v) g) :=
+  CTree.bind_assoc x f g
 
 theorem Seg.sem_bind (s : Seg C E α β) (x : CTree E C γ) (f : γ → CTree E C α) :
     s.sem (CTree.bind x f) = CTree.bind x (fun v => s.sem (f v)) := by
@@ -473,148 +404,227 @@ theorem Seg.sem_vis (s : Seg C E α β) i (K : E i → CTree E C α) :
   | bind g k ih => simp only [Seg.sem, CTree.CTree.bind_vis, ih]
   | resume kont s0 d k _ ih => simp only [Seg.sem, CTree.CTree.bind_vis, ih]
 
-theorem Seg.sem_taus (s : Seg C E α β) (n : Nat) (x : CTree E C α) :
-    s.sem (taus n x) = taus n (s.sem x) := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp only [taus, CTree.tau1_def, Seg.sem_tauG, ih]
-
 theorem Seg.sem_tau1 (s : Seg C E α β) (x : CTree E C α) :
-    s.sem (CTree.tau1 x) = CTree.tau1 (s.sem x) := Seg.sem_taus s 1 x
+    s.sem (CTree.tau1 x) = CTree.tau1 (s.sem x) := by
+  rw [CTree.tau1_def, Seg.sem_tauG]; rfl
 
-theorem Delim.sem_ret (d : Delim C E F) (v : β) : d.sem (CTree.ret v) = CTree.ret v := by
-  cases d <;> simp only [Delim.sem, interp_ret, interp_mrec_ret]
+/-- The τ-nodes one τ-node picks up on its way down through the handlers of `r`, each of which
+doubles it: `2 ^ (number of handlers) - 1`. -/
+def Rest.extraTaus {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → Nat
+  | .nil => 0
+  | .cons _ _ k => 2 * k.extraTaus + 1
 
-theorem Delim.sem_tauG (d : Delim C E F) i (K : (C1 ⊕ₑ C) i → CTree E C β) :
-    d.sem (CTree.tauG i K) = CTree.tauG i (fun x => CTree.tau1 (d.sem (K x))) := by
-  cases d <;> simp only [Delim.sem, interp_tauG, interp_mrec_tauG]
-
-theorem Delim.sem_taus (d : Delim C E F) (n : Nat) (x : CTree E C β) :
-    d.sem (taus n x) = taus (2 * n) (d.sem x) := by
-  cases d <;> simp only [Delim.sem, interp_taus, interp_mrec_taus]
-
-theorem Rest.mult_pos (r : Rest T C t E β) : 0 < r.mult := by
-  induction r with
-  | nil => simp [Rest.mult]
-  | cons _ _ _ ih => simp only [Rest.mult]; omega
-
-theorem Rest.sem_taus (r : Rest T C t E β) (n : Nat) (x : CTree E C β) :
-    r.sem (taus n x) = taus (n * r.mult) (r.sem x) := by
-  induction r generalizing n with
-  | nil => simp [Rest.sem, Rest.mult]
-  | cons d s k ih =>
-    simp only [Rest.sem, Delim.sem_taus, Seg.sem_taus, ih, Rest.mult]
-    congr 1
-    rw [Nat.mul_left_comm, Nat.mul_assoc]
-
-theorem Rest.sem_tauG (r : Rest T C t E β) i (K : (C1 ⊕ₑ C) i → CTree E C β) :
-    r.sem (CTree.tauG i K) = CTree.tauG i (fun x => taus (r.mult - 1) (r.sem (K x))) := by
+theorem Rest.sem_tau1 (r : Rest T C t E β) (x : CTree E C β) :
+    r.sem (CTree.tau1 x) = taus (r.extraTaus + 1) (r.sem x) := by
   induction r with
   | nil => rfl
   | cons d s k ih =>
-    have hp := k.mult_pos
-    simp only [Rest.sem, Delim.sem_tauG, Seg.sem_tauG, ih, Rest.mult]
-    congr 1; funext x
-    rw [show CTree.tau1 (d.sem (K x)) = taus 1 (d.sem (K x)) from rfl, Seg.sem_taus,
-      Rest.sem_taus, taus_add]
-    congr 1; omega
+    show k.sem (s.sem (d.sem (CTree.tau1 x))) = _
+    rw [Handler.sem_tau1, Seg.sem_tau1, Seg.sem_tau1, ih, ih, taus_add]
+    simp only [Rest.extraTaus]
+    congr 1
+    omega
 
-theorem Rest.sem_tau1 (r : Rest T C t E β) (x : CTree E C β) :
-    r.sem (CTree.tau1 x) = taus (r.mult - 1 + 1) (r.sem x) := by
-  have hp := r.mult_pos
-  rw [show CTree.tau1 x = taus 1 x from rfl, Rest.sem_taus]
-  congr 1; omega
+theorem Rest.sem_tauG (r : Rest T C t E β) i (K : (C1 ⊕ₑ C) i → CTree E C β) :
+    r.sem (CTree.tauG i K) = CTree.tauG i (fun x => taus r.extraTaus (r.sem (K x))) := by
+  induction r with
+  | nil => rfl
+  | cons d s k ih =>
+    simp only [Rest.sem, Handler.sem_tauG, Seg.sem_tauG, ih]
+    congr 1
+    funext x
+    rw [Seg.sem_tau1, Rest.sem_tau1, taus_add]
+    simp only [Rest.extraTaus]
+    congr 1
+    omega
 
-end semlemmas
+end stack
 
-/-! ### Every step is sound for `St.sem` -/
+/-! ### Every rule of the machine is sound
 
-/-- The denotation `x` of a state is explained by the output `o` of its step. -/
-def OutRel (x : CTree T C t) : Out T C t (St T C t) → Prop
-  | .ret v => x = CTree.ret v
-  | .tau i k => ∃ m, x = CTree.tauG i (fun y => taus m (k y).sem)
-  | .vis i k => x = CTree.vis i (fun y => (k y).sem)
-  | .skip s' => ∃ m, x = taus (m + 1) s'.sem
+`St.sem` is the invariant: an administrative step leaves it unchanged, and an output explains its
+head node. -/
 
-def AdmSound (st : St T C t) : Prop :=
-  match st.adm with
-  | .inl o => OutRel st.sem o
-  | .inr st' => st.sem = st'.sem
+/-- What the output of a step says about the tree `x` that the state stands for. -/
+def Out.Denotes : Out T C t → CTree T C t → Prop
+  | .ret v, x => x = CTree.ret v
+  | .tau i k, x => ∃ m, x = CTree.tauG i (fun y => taus m (k y).sem)
+  | .vis i k, x => x = CTree.vis i (fun y => (k y).sem)
+  | .skip st', x => ∃ m, x = taus (m + 1) st'.sem
 
-theorem adm_sound : (st : St T C t) → AdmSound st
+theorem adm_sound : (st : St T C t) →
+    match st.adm with
+    | .inl o => o.Denotes st.sem
+    | .inr st' => st.sem = st'.sem
   | ⟨.ret v, .nil, .nil⟩ => rfl
   | ⟨.ret v, .bind f s, r⟩ => by
       show St.sem _ = St.sem _
       simp only [St.sem, Seg.sem, Code.den, CTree.CTree.bind_ret]
   | ⟨.ret v, .resume kont s0 d s, r⟩ => by
       show ∃ m, _ = _
-      refine ⟨r.mult - 1, ?_⟩
+      refine ⟨r.extraTaus, ?_⟩
       simp only [St.sem, Seg.sem, Code.den, CTree.CTree.bind_ret, Rest.sem]
-      rw [show CTree.tau1 (d.sem (s0.sem (kont v).den)) = taus 1 (d.sem (s0.sem (kont v).den))
-        from rfl, Seg.sem_taus, ← Rest.sem_tau1]; rfl
+      rw [Seg.sem_tau1, ← Rest.sem_tau1]
   | ⟨.ret v, .nil, .cons d s r⟩ => by
       show St.sem _ = St.sem _
-      simp only [St.sem, Seg.sem, Code.den, Rest.sem, Delim.sem_ret]
+      simp only [St.sem, Seg.sem, Code.den, Rest.sem, Handler.sem_ret]
   | ⟨.tau i k, s, r⟩ => by
       show ∃ m, _ = _
-      exact ⟨r.mult - 1, by simp only [St.sem, Code.den, Seg.sem_tauG, Rest.sem_tauG]⟩
+      exact ⟨r.extraTaus, by simp only [St.sem, Code.den, Seg.sem_tauG, Rest.sem_tauG]⟩
   | ⟨.vis i k, s, .nil⟩ => by
       show _ = _
       simp only [St.sem, Code.den, Seg.sem_vis, Rest.sem]
   | ⟨.vis i k, s, .cons (.interp h) s' r⟩ => by
       show St.sem _ = St.sem _
-      simp only [St.sem, Code.den, Seg.sem_vis, Rest.sem, Delim.sem, interp_vis, Seg.sem]
+      simp only [St.sem, Code.den, Seg.sem_vis, Rest.sem, Handler.sem_vis, Seg.sem]
   | ⟨.vis i k, s, .cons (.interp_mrec h) s' r⟩ => by
       cases i with
       | inl i =>
         show ∃ m, _ = _
-        refine ⟨(Rest.mult r) - 1, ?_⟩
-        simp only [St.sem, Code.den, Rest.sem, Delim.sem, Seg.sem]
-        rw [Seg.sem_vis]
-        erw [interp_mrec_vis_inl]
-        rw [← Rest.sem_tau1, Seg.sem_bind, Seg.sem_tau1]; rfl
+        refine ⟨r.extraTaus, ?_⟩
+        simp only [St.sem, Code.den, Rest.sem, Seg.sem, Seg.sem_vis, Handler.sem_vis_inl]
+        rw [← Rest.sem_tau1, Seg.sem_bind, Seg.sem_tau1]
+        rfl
       | inr i =>
         show St.sem _ = St.sem _
-        simp only [St.sem, Code.den, Rest.sem, Delim.sem, Seg.sem,
+        simp only [St.sem, Code.den, Rest.sem, Seg.sem, Seg.sem_vis, Handler.sem_vis_inr,
           CTree.CTree.bind_vis, CTree.CTree.bind_ret]
-        rw [Seg.sem_vis]
-        erw [interp_mrec_vis_inr]
   | ⟨.bind c f, s, r⟩ => rfl
   | ⟨.iter b i, s, r⟩ => by
       show St.sem _ = St.sem _
-      simp only [St.sem, Code.den, Seg.sem]
-      rw [CTree.iter]
-      congr 3; funext v
-      cases v <;> simp only [Code.iterK, Code.den, CTree.tau1_def, CTree.ret_pure]
+      simp only [St.sem, Seg.sem, Code.den_iter_round]
   | ⟨.interp h c, s, r⟩ => rfl
   | ⟨.interp_mrec h c, s, r⟩ => rfl
   | ⟨.lift x, s, r⟩ => by
-      unfold AdmSound
-      have e : St.adm (⟨.lift x, s, r⟩ : St T C t) = liftAdm x s r := rfl
-      rw [e]; unfold liftAdm
-      have hx := CTree.fold_unfold x
-      generalize x.unfold = u at hx ⊢
-      cases u with
-      | ret v =>
-        subst hx
-        show St.sem _ = St.sem _
-        simp only [St.sem, Code.den, CTree.ret]
-      | tau i k => subst hx; exact ⟨r.mult - 1, by
-          show r.sem (s.sem (CTree.fold (.tau i k))) = _
-          rw [← CTree.tauG, Seg.sem_tauG, Rest.sem_tauG]; rfl⟩
-      | vis i k =>
-        subst hx
-        show St.sem _ = St.sem _
-        simp only [St.sem, Code.den, CTree.vis]
+      show St.sem _ = St.sem _
+      simp only [St.sem, Code.den, Code.den_ofNode, CTree.fold_unfold]
 
-theorem step_sound (st : St T C t) : OutRel st.sem st.step := by
+/-! ### The administrative steps terminate
+
+`St.step` runs administrative steps until an output, so it needs that no state starts an infinite
+chain of them: `adm_wf`. The program alone is no measure, because `iter` and a handled event
+install a program that is no part of the current one. Instead the proof is an induction on the
+program (`acc_code`) that assumes two facts about the stack under it (`StackAcc`):
+
+* a result handed to the frames `s` reaches an output, and
+* an event raised above the rest of the stack `r` reaches an output.
+
+Both hold for every stack — `acc_ret` by induction on the size of the stack, `visAcc_all` by
+induction on the handlers — but their proofs call `acc_code` back on a *smaller* stack, which is
+why `acc_code` has to take them as a hypothesis instead of using them. -/
+
+/-- `st'` follows `st` by one administrative step. -/
+def Adm (st' st : St T C t) : Prop := st.adm = .inr st'
+
+/-- A state that shows an output has no successor, so it is accessible. -/
+theorem acc_of_out {st : St T C t} {o} (h : st.adm = .inl o) : Acc Adm st :=
+  Acc.intro _ fun st' (h' : st.adm = .inr st') => by rw [h] at h'; cases h'
+
+/-- A state whose only successor is accessible is accessible. -/
+theorem acc_of_adm {st st' : St T C t} (h : st.adm = .inr st') (ha : Acc Adm st') : Acc Adm st :=
+  Acc.intro _ fun st'' (h'' : st.adm = .inr st'') => by
+    rw [h] at h''
+    obtain rfl := Sum.inr.inj h''
+    exact ha
+
+/-- Every event raised above `r` reaches an output in finitely many administrative steps. -/
+def VisAcc {EIn β : Type u} {E : EIn → Type u} (r : Rest T C t E β) : Prop :=
+  ∀ {α : Type u} (s : Seg C E α β) (i : EIn) (k : E i → Code C E α),
+    Acc Adm (⟨.vis i k, s, r⟩ : St T C t)
+
+/-- A result handed to `s`, and an event raised above `r`, both reach an output. -/
+def StackAcc {EIn α β : Type u} {E : EIn → Type u} (s : Seg C E α β) (r : Rest T C t E β) : Prop :=
+  (∀ v : α, Acc Adm (⟨.ret v, s, r⟩ : St T C t)) ∧ VisAcc r
+
+/-- Induction on the program: every state whose stack is `StackAcc` is accessible. -/
+theorem acc_code {EIn α : Type u} {E : EIn → Type u} (c : Code C E α) :
+    ∀ {β : Type u} (s : Seg C E α β) (r : Rest T C t E β), StackAcc s r →
+      Acc Adm (⟨c, s, r⟩ : St T C t) := by
+  induction c with
+  | ret v => intro β s r hok; exact hok.1 v
+  | tau i k _ => intro β s r _; exact acc_of_out rfl
+  | vis i k _ => intro β s r hok; exact hok.2 s i k
+  | bind c f ihc ihf =>
+    intro β s r hok
+    exact acc_of_adm rfl (ihc (.bind f s) r ⟨fun v => acc_of_adm rfl (ihf v s r hok), hok.2⟩)
+  | iter b i ih =>
+    intro β s r hok
+    refine acc_of_adm rfl (ih i (.bind (Code.iterK b) s) r ⟨fun v => ?_, hok.2⟩)
+    cases v with
+    | inl j => exact acc_of_adm rfl (acc_of_out rfl)
+    | inr x => exact acc_of_adm rfl (hok.1 x)
+  | interp h c ihh ihc =>
+    intro β s r hok
+    refine acc_of_adm rfl
+      (ihc .nil (.cons (.interp h) s r) ⟨fun v => acc_of_adm rfl (hok.1 v), ?_⟩)
+    intro α' s0 i k
+    exact acc_of_adm rfl (ihh i (.resume k s0 (.interp h) s) r ⟨fun _ => acc_of_out rfl, hok.2⟩)
+  | interp_mrec h c _ ihc =>
+    intro β s r hok
+    refine acc_of_adm rfl
+      (ihc .nil (.cons (.interp_mrec h) s r) ⟨fun v => acc_of_adm rfl (hok.1 v), ?_⟩)
+    intro α' s0 i k
+    cases i with
+    | inl i => exact acc_of_out rfl
+    | inr i => exact acc_of_adm rfl (hok.2 _ i _)
+  | lift x =>
+    intro β s r hok
+    refine acc_of_adm (st' := ⟨.ofNode x.unfold, s, r⟩) rfl ?_
+    cases x.unfold with
+    | ret v => exact hok.1 v
+    | tau i k => exact acc_of_out rfl
+    | vis i k => exact hok.2 _ _ _
+
+/-- Induction on the handlers: an event runs the innermost handler's program, whose own events see
+one handler less. -/
+theorem visAcc_all {EIn β : Type u} {E : EIn → Type u} : (r : Rest T C t E β) → VisAcc r
+  | .nil => fun _ _ _ => acc_of_out rfl
+  | .cons (.interp h) _ r' => fun _ i _ =>
+      acc_of_adm rfl (acc_code (h i) _ r' ⟨fun _ => acc_of_out rfl, visAcc_all r'⟩)
+  | .cons (.interp_mrec _) _ r' => fun _ i _ => by
+      cases i with
+      | inl i => exact acc_of_out rfl
+      | inr i => exact acc_of_adm rfl (visAcc_all r' _ i _)
+
+/-- Induction on the size of the stack: a result pops one frame, and a `resume` frame is reported
+right away. -/
+theorem acc_ret : {EIn α β : Type u} → {E : EIn → Type u} →
+    (s : Seg C E α β) → (r : Rest T C t E β) → (v : α) → Acc Adm (⟨.ret v, s, r⟩ : St T C t)
+  | _, _, _, _, .bind f k, r, v =>
+    acc_of_adm rfl (acc_code (f v) k r ⟨fun w => acc_ret k r w, visAcc_all r⟩)
+  | _, _, _, _, .resume .., _, _ => acc_of_out rfl
+  | _, _, _, _, .nil, .nil, _ => acc_of_out rfl
+  | _, _, _, _, .nil, .cons _ s' r', v => acc_of_adm rfl (acc_ret s' r' v)
+termination_by _ _ _ _ s r => (sizeOf r, sizeOf s)
+
+theorem adm_wf : WellFounded (@Adm TIn CIn t T C) :=
+  ⟨fun ⟨c, s, r⟩ => acc_code c s r ⟨acc_ret s r, visAcc_all r⟩⟩
+
+instance (priority := high) : WellFoundedRelation (St T C t) := ⟨Adm, adm_wf⟩
+
+set_option linter.unusedVariables false in
+/-- One observable step: finitely many administrative steps, then an output. -/
+def St.step (st : St T C t) : Out T C t :=
+  match h : st.adm with
+  | .inl o => o
+  | .inr st' => St.step st'
+termination_by st
+decreasing_by exact h
+
+/-- A state that shows an output steps to it. -/
+theorem St.step_out {st : St T C t} {o} (h : st.adm = .inl o) : st.step = o := by
+  rw [St.step]; split <;> simp_all
+/-- A state that takes an administrative step shows what the next state shows. -/
+theorem St.step_adm {st st' : St T C t} (h : st.adm = .inr st') : st.step = st'.step := by
+  rw [St.step]; split <;> simp_all
+
+theorem step_sound (st : St T C t) : st.step.Denotes st.sem := by
   induction st using WellFounded.induction adm_wf with
   | h st ih =>
     have hs := adm_sound st
-    unfold AdmSound at hs
     split at hs
-    · next o h => rw [St.step_inl h]; exact hs
-    · next st' h => rw [St.step_inr h, hs]; exact ih st' h
+    · next o h => rw [St.step_out h]; exact hs
+    · next st' h => rw [St.step_adm h, hs]; exact ih st' h
 
 end machine
 
@@ -650,27 +660,31 @@ partial_fixpoint
 
 /-- Run a machine state: like `run`, with the steps taken by the machine. -/
 def runSt {γ : Type v} [CCPO γ] (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ)
-    (s : St T C t) : γ :=
-  match s.step with
+    (st : St T C t) : γ :=
+  match st.step with
   | .ret v => onRet v
   | .tau (.inl .c1) k => runSt fh onRet onVis (k PUnit.unit)
   | .tau (.inr c) k => runSt fh onRet onVis (k (fh c))
   | .vis i _ => onVis i
-  | .skip s' => runSt fh onRet onVis s'
+  | .skip st' => runSt fh onRet onVis st'
 partial_fixpoint
 
 variable {γ : Type v} [CCPO γ] (fh : (c : CIn) → C c) (onRet : t → γ) (onVis : TIn → γ)
 
-theorem run_tau1 (x : CTree T C t) : run fh onRet onVis (CTree.tau1 x) = run fh onRet onVis x := by
-  conv => lhs; rw [run]
-  simp only [CTree.unfold_tau1]
-
+/-- `run` skips the τ-nodes `taus` counts. -/
 theorem run_taus (n : Nat) (x : CTree T C t) :
     run fh onRet onVis (taus n x) = run fh onRet onVis x := by
   induction n with
   | zero => rfl
-  | succ n ih => simp only [taus, run_tau1, ih]
+  | succ n ih =>
+    conv => lhs; rw [run]
+    simp only [taus, CTree.unfold_tau1, ih]
 
+/--
+`m` is the number of leading τ-nodes that `run` still has to skip; each of them costs one
+unfolding of the fixpoint, which is why it is a parameter of the induction and not a `taus` on
+both sides.
+-/
 theorem run_le_runSt (st : St T C t) (m : Nat) :
     run fh onRet onVis (taus m st.sem) ⊑ runSt fh onRet onVis st := by
   refine (run.fixpoint_induct fh onRet onVis)
@@ -701,11 +715,11 @@ theorem run_le_runSt (st : St T C t) (m : Nat) :
         · simp only [CTree.unfold_tauG]; exact ih _ _
         · simp only [CTree.unfold_tauG]; exact ih _ _
       | vis i k => rw [hs]; simp only [CTree.unfold_vis]; exact PartialOrder.rel_refl
-      | skip s' =>
+      | skip st' =>
         obtain ⟨m', hm⟩ := hs
         rw [hm]
         simp only [taus, CTree.unfold_tau1]
-        exact ih s' m'
+        exact ih st' m'
 
 theorem runSt_le_run (st : St T C t) :
     runSt fh onRet onVis st ⊑ run fh onRet onVis st.sem := by
@@ -728,10 +742,10 @@ theorem runSt_le_run (st : St T C t) :
       · simp only [CTree.unfold_tauG, run_taus]; exact ih _
       · simp only [CTree.unfold_tauG, run_taus]; exact ih _
     | vis i k => rw [hs, run]; simp only [CTree.unfold_vis]; exact PartialOrder.rel_refl
-    | skip s' =>
+    | skip st' =>
       obtain ⟨m, hm⟩ := hs
       rw [hm, run_taus]
-      exact ih s'
+      exact ih st'
 
 theorem run_sem (st : St T C t) : run fh onRet onVis st.sem = runSt fh onRet onVis st :=
   PartialOrder.rel_antisymm (run_le_runSt fh onRet onVis st 0) (runSt_le_run fh onRet onVis st)
