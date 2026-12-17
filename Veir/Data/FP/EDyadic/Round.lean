@@ -402,8 +402,8 @@ namespace EDyadic
 
 /--
 Round an arbitrary-precision `EDyadic` to the `(e, s)` format under `mode`.
-Specials pass through unchanged; a nonzero finite value may yield a zero or an
-infinity on underflow or overflow.
+Specials pass through unchanged; a nonzero finite value is rounded by
+`Dyadic.round` (which itself may yield `±0`/`±∞` on underflow/overflow).
 -/
 def round (mode : RoundingMode) (e s : Nat) : EDyadic → EDyadic
   | .nan => .nan

@@ -34,6 +34,13 @@ theorem compare_swap (a b : EDyadic) : b.compare a = (a.compare b).map Ordering.
     | rfl
     | exact congrArg some (compareOfLessAndEq_swap _ _)
 
+/-- Two values are ordered exactly when each is equal to itself, which a NaN is not. -/
+theorem isSome_compare (a b : EDyadic) :
+    (a.compare b).isSome = (a.compare a == some .eq && b.compare b == some .eq) := by
+  have h (x : Dyadic) : compareOfLessAndEq x x = .eq :=
+    (compareOfLessAndEq_eq_eq Dyadic.le_refl Dyadic.not_le).mpr rfl
+  cases a <;> cases b <;> simp [compare, h]
+
 end
 
 end Veir.Data.FP.EDyadic

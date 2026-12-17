@@ -49,6 +49,11 @@ theorem compare_swap (h : format.IsIEEE) (a b : FloatValue format) :
     b.compare h a = (a.compare h b).map Ordering.swap :=
   EDyadic.compare_swap _ _
 
+/-- Two values are ordered exactly when each is equal to itself, which a NaN is not. -/
+theorem isSome_compare (h : format.IsIEEE) (a b : FloatValue format) :
+    (a.compare h b).isSome = (a.compare h a == some .eq && b.compare h b == some .eq) :=
+  EDyadic.isSome_compare _ _
+
 end FloatValue
 
 end

@@ -73,56 +73,66 @@ theorem fcmp_isRefinedBy {format : FloatFormat} {h : format.IsIEEE} {p : LLVM.Fl
       · exact LLVM.Int.poison_isRefinedBy _
       · simp [RISCV.Reg.toInt]
 
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `olt`. -/
-theorem fcmp_refinement_olt {x y : LLVM.Float .f64} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f64 .olt x y nnan ninf ⊒
-      RISCV.Reg.toInt (fltd (LLVM.Float.toReg y) (LLVM.Float.toReg x)) 1 :=
-  fcmp_isRefinedBy fun _ _ hx hy => by
-    simp [hx, hy, fltd, toDouble, LLVM.Float.toReg, LLVM.FloatPred.eval]
+/-- The register computed by the instructions of `fcmpEmit` for `p` on the registers `a` and `b`. -/
+def fcmpReg (feq flt fle : Reg → Reg → Reg) (p : LLVM.FloatPred) (a b : Reg) : Reg :=
+  let not := xori 1#12
+  let one := or (flt a b) (flt b a)
+  let ord := and (feq b b) (feq a a)
+  match p with
+  | ._false => li 0
+  | .oeq => feq b a
+  | .ogt => flt a b
+  | .oge => fle a b
+  | .olt => flt b a
+  | .ole => fle b a
+  | .one => one
+  | .ord => ord
+  | .ueq => not one
+  | .ugt => not (fle b a)
+  | .uge => not (flt b a)
+  | .ult => not (fle a b)
+  | .ule => not (flt a b)
+  | .une => not (feq b a)
+  | .uno => not ord
+  | ._true => li 1
 
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `ogt`: `flt.d` with the operands
-swapped. -/
-theorem fcmp_refinement_ogt {x y : LLVM.Float .f64} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f64 .ogt x y nnan ninf ⊒
-      RISCV.Reg.toInt (fltd (LLVM.Float.toReg x) (LLVM.Float.toReg y)) 1 :=
+/-- `fcmpReg` computes `p` on the values that the instructions `feq`, `flt` and `fle` compare. -/
+theorem fcmpReg_eq {format : FloatFormat} (h : format.IsIEEE) {feq flt fle : Reg → Reg → Reg}
+    {value : Reg → FloatValue format} {p : LLVM.FloatPred} {a b : Reg}
+    (hfeq : ∀ a b, feq b a =
+      ⟨(BitVec.ofBool (LLVM.FloatPred.oeq.eval ((value a).compare h (value b)))).setWidth 64⟩)
+    (hflt : ∀ a b, flt b a =
+      ⟨(BitVec.ofBool (LLVM.FloatPred.olt.eval ((value a).compare h (value b)))).setWidth 64⟩)
+    (hfle : ∀ a b, fle b a =
+      ⟨(BitVec.ofBool (LLVM.FloatPred.ole.eval ((value a).compare h (value b)))).setWidth 64⟩) :
+    fcmpReg feq flt fle p a b =
+      ⟨(BitVec.ofBool (p.eval ((value a).compare h (value b)))).setWidth 64⟩ := by
+  have hswap := FloatValue.compare_swap h (value a) (value b)
+  have hord := FloatValue.isSome_compare h (value a) (value b)
+  simp only [fcmpReg, hfeq, hflt, hfle, hswap, LLVM.FloatPred.eval]
+  generalize (value a).compare h (value b) = ord at *
+  generalize ((value a).compare h (value a) == some .eq) = aa at *
+  generalize ((value b).compare h (value b) == some .eq) = bb at *
+  rcases ord with _ | (_ | _ | _) <;> cases aa <;> cases bb <;> cases p <;>
+    first | rfl | exact absurd hord (by decide)
+
+/-- Prove the correctness of the `gmirFcmp` lowering pattern. -/
+theorem fcmp_refinement {p : LLVM.FloatPred} {x y : LLVM.Float .f64} {nnan ninf : Bool} :
+    LLVM.Float.fcmp FloatFormat.isIEEE_f64 p x y nnan ninf ⊒
+      RISCV.Reg.toInt (fcmpReg feqd fltd fled p (LLVM.Float.toReg x) (LLVM.Float.toReg y)) 1 :=
   fcmp_isRefinedBy fun a b hx hy => by
-    rcases h : a.compare FloatFormat.isIEEE_f64 b with _ | (_ | _ | _) <;>
-      simp [hx, hy, h, fltd, toDouble, LLVM.Float.toReg, LLVM.FloatPred.eval,
-        FloatValue.compare_swap _ a b]
+    rw [hx, hy, fcmpReg_eq (feq := feqd) (flt := fltd) (fle := fled) FloatFormat.isIEEE_f64
+      (value := toDouble) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)]
+    rfl
 
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `oge`: `fle.d` with the operands
-swapped. -/
-theorem fcmp_refinement_oge {x y : LLVM.Float .f64} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f64 .oge x y nnan ninf ⊒
-      RISCV.Reg.toInt (fled (LLVM.Float.toReg x) (LLVM.Float.toReg y)) 1 :=
+/-- Prove the correctness of the `gmirFcmp` lowering pattern for `f32`. -/
+theorem fcmp_refinement_single {p : LLVM.FloatPred} {x y : LLVM.Float .f32} {nnan ninf : Bool} :
+    LLVM.Float.fcmp FloatFormat.isIEEE_f32 p x y nnan ninf ⊒
+      RISCV.Reg.toInt
+        (fcmpReg feqs flts fles p (LLVM.Float.toRegSingle x) (LLVM.Float.toRegSingle y)) 1 :=
   fcmp_isRefinedBy fun a b hx hy => by
-    rcases h : a.compare FloatFormat.isIEEE_f64 b with _ | (_ | _ | _) <;>
-      simp [hx, hy, h, fled, toDouble, LLVM.Float.toReg, LLVM.FloatPred.eval,
-        FloatValue.compare_swap _ a b]
-
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `olt` for `f32`. -/
-theorem fcmp_refinement_olt_single {x y : LLVM.Float .f32} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f32 .olt x y nnan ninf ⊒
-      RISCV.Reg.toInt (flts (LLVM.Float.toRegSingle y) (LLVM.Float.toRegSingle x)) 1 :=
-  fcmp_isRefinedBy fun _ _ hx hy => by
-    simp [hx, hy, flts, LLVM.Float.toRegSingle, LLVM.FloatPred.eval]
-
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `ogt` for `f32`. -/
-theorem fcmp_refinement_ogt_single {x y : LLVM.Float .f32} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f32 .ogt x y nnan ninf ⊒
-      RISCV.Reg.toInt (flts (LLVM.Float.toRegSingle x) (LLVM.Float.toRegSingle y)) 1 :=
-  fcmp_isRefinedBy fun a b hx hy => by
-    rcases h : a.compare FloatFormat.isIEEE_f32 b with _ | (_ | _ | _) <;>
-      simp [hx, hy, h, flts, LLVM.Float.toRegSingle, LLVM.FloatPred.eval,
-        FloatValue.compare_swap _ a b]
-
-/-- Prove the correctness of the `gmirFcmp` lowering pattern with `oge` for `f32`. -/
-theorem fcmp_refinement_oge_single {x y : LLVM.Float .f32} {nnan ninf : Bool} :
-    LLVM.Float.fcmp FloatFormat.isIEEE_f32 .oge x y nnan ninf ⊒
-      RISCV.Reg.toInt (fles (LLVM.Float.toRegSingle x) (LLVM.Float.toRegSingle y)) 1 :=
-  fcmp_isRefinedBy fun a b hx hy => by
-    rcases h : a.compare FloatFormat.isIEEE_f32 b with _ | (_ | _ | _) <;>
-      simp [hx, hy, h, fles, LLVM.Float.toRegSingle, LLVM.FloatPred.eval,
-        FloatValue.compare_swap _ a b]
+    rw [hx, hy, fcmpReg_eq (feq := feqs) (flt := flts) (fle := fles) FloatFormat.isIEEE_f32
+      (value := toSingle) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)]
+    simp [LLVM.Float.toRegSingle]
 
 end Veir.Data.RISCV

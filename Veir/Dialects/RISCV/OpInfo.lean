@@ -116,11 +116,13 @@ inductive Riscv where
 /- double-precision floating point -/
 | fmvdx
 | fcvtdl
+| feqd
 | fltd
 | fled
 /- single-precision floating point -/
 | fmvwx
 | fcvtsl
+| feqs
 | flts
 | fles
 /- memory -/
@@ -261,8 +263,8 @@ def Riscv.getEffects (op : Riscv) (props : Riscv.propertiesOf op) : MemoryEffect
   | .bclri, _ | .bexti, _ | .binvi, _ | .bseti, _
   | .pack, _ | .packh, _ | .packw, _
   | .czeroeqz, _ | .czeronez, _
-  | .fmvdx, _ | .fcvtdl, _ | .fltd, _ | .fled, _
-  | .fmvwx, _ | .fcvtsl, _ | .flts, _ | .fles, _
+  | .fmvdx, _ | .fcvtdl, _ | .feqd, _ | .fltd, _ | .fled, _
+  | .fmvwx, _ | .fcvtsl, _ | .feqs, _ | .flts, _ | .fles, _
   | .mv, _ | .not, _ | .neg, _ | .negw, _
   | .sextw, _ | .zextb, _ | .zextw, _
   | .seqz, _ | .snez, _ | .sltz, _ | .sgtz, _
@@ -381,7 +383,7 @@ def OperationPtr.verifyRISCVRegisterTypes {OpInfo : Type} [IsOpCode OpInfo]
 /-- The register classes of an operation's operands and of its results. -/
 def Riscv.registerClasses : Riscv → RegisterClass × RegisterClass
   | .fmvdx | .fcvtdl | .fmvwx | .fcvtsl => (.int, .float)
-  | .fltd | .fled | .flts | .fles => (.float, .int)
+  | .feqd | .fltd | .fled | .feqs | .flts | .fles => (.float, .int)
   | _ => (.int, .int)
 
 /--
@@ -490,7 +492,7 @@ def Riscv.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
   | .pack | .packh | .packw
   | .czeroeqz | .czeronez
-  | .fltd | .fled | .flts | .fles => do
+  | .feqd | .fltd | .fled | .feqs | .flts | .fles => do
     op.verifyPlainOpCounts ctx opIn 2 1
     pure ()
   | .fmvdx | .fcvtdl | .fmvwx | .fcvtsl => do
@@ -864,6 +866,9 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
   | .fcvtdl => do
     let [.reg op] := operands.toList | none
     return (#[.reg (RISCV.fcvtdl op)], mem, none)
+  | .feqd => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.feqd op2 op1)], mem, none)
   | .fltd => do
     let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.fltd op2 op1)], mem, none)
@@ -876,6 +881,9 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
   | .fcvtsl => do
     let [.reg op] := operands.toList | none
     return (#[.reg (RISCV.fcvtsl op)], mem, none)
+  | .feqs => do
+    let [.reg op1, .reg op2] := operands.toList | none
+    return (#[.reg (RISCV.feqs op2 op1)], mem, none)
   | .flts => do
     let [.reg op1, .reg op2] := operands.toList | none
     return (#[.reg (RISCV.flts op2 op1)], mem, none)
