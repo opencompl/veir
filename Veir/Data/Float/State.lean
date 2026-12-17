@@ -1,6 +1,6 @@
 module
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 public section
 
@@ -45,5 +45,5 @@ instance {s : State} : Decidable (s.isNonzeroFinite) := by
 
 end State
 end -- public section
-end Veir.Data.FP
+end Veir.Data.Float
 

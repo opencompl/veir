@@ -234,16 +234,24 @@ def ofScientific (format : FloatFormat)
 
 end FloatValue
 
+@[expose]
 def FloatFormat.f16 : FloatFormat := { exponent := 5, mantissa := 10, bias := 15, canonicalName := "f16" }
+@[expose]
 def FloatFormat.f32 : FloatFormat := { exponent := 8, mantissa := 23, bias := 127, canonicalName := "f32" }
+@[expose]
 def FloatFormat.f64 : FloatFormat := { exponent := 11, mantissa := 52, bias := 1023, canonicalName := "f64" }
+@[expose]
 def FloatFormat.bf16 : FloatFormat := { exponent := 8, mantissa := 7, bias := 127, canonicalName := "bf16" }
+@[expose]
 def FloatFormat.f80 : FloatFormat :=
   { exponent := 15, mantissa := 64, bias := 16383, explicitLeadingBit := true, canonicalName := "f80" }
+@[expose]
 def FloatFormat.f128 : FloatFormat := { exponent := 15, mantissa := 112, bias := 16383, canonicalName := "f128" }
+@[expose]
 def FloatFormat.f8E5M2 : FloatFormat := { exponent := 5, mantissa := 2, bias := 15, canonicalName := "f8E5M2" }
 
 -- FN (finite only). No infinity, non-standard NaN.
+@[expose]
 def FloatFormat.f8E4M3FN : FloatFormat := {
   exponent := 4,
   mantissa := 3,
@@ -253,6 +261,7 @@ def FloatFormat.f8E4M3FN : FloatFormat := {
 }
 
 -- UZ (unsigned zero). No -0.0, 0x80 repurposed as NaN.
+@[expose]
 def FloatFormat.f8E4M3FNUZ : FloatFormat := {
   exponent := 4,
   mantissa := 3,

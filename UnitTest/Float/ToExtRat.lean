@@ -1,20 +1,25 @@
 module
 
-import Veir.Data.FP.PackedFloat.ToExtRat
+import Veir.Data.Float.ToExtRat
 
-meta import Veir.Data.FP.PackedFloat.OfFloat
-meta import Veir.Data.FP.PackedFloat.ToExtRat
+meta import Veir.Data.Float.OfFloat
+meta import Veir.Data.Float.ToExtRat
 
-namespace UnitTest.Fp.PackedFloat.ToExtRat
+namespace UnitTest.Float.ToExtRat
 
 open Veir.Data.FP
-open Veir.Data.FP.PackedFloat
+open Veir.Data.Float
+open Veir.Data.Float.FloatValue (ofFloat toFloat)
+
+/-- `FloatValue.toExtRat` on doubles. -/
+private def toExtRat (x : FloatValue .f64) : ExtRat :=
+  x.toExtRat FloatFormat.isIEEE_f64
 
 /-! ## Tests against Lean's native `Float` (IEEE-754 double)
 
-These tests check `PackedFloat.toExtRat` against the values produced by
+These tests check `FloatValue.toExtRat` against the values produced by
 reinterpreting Lean's native `Float` (an IEEE-754 double) via
-`PackedFloat.ofFloat`. -/
+`FloatValue.ofFloat`. -/
 
 #guard toExtRat (ofFloat 0.0) = .number 0
 #guard toExtRat (ofFloat (-0.0)) = .number 0
@@ -55,8 +60,8 @@ exponent is `0` and whose trailing significand is `1`:
 `+0 * 2^(1 - 1023) * (1 / 2^52) = 2^(-1074) = 1 / 2^1074`. -/
 
 /-- Smallest positive representable double (subnormal). -/
-def smallestPositiveSubnormal : PackedFloat 11 52 :=
-  PackedFloat.mk (sign := false) (ex := 0#11) (sig := 1#52)
+def smallestPositiveSubnormal : FloatValue .f64 :=
+  FloatValue.ofFields (sign := false) (exponent := 0#11) (mantissa := 1#52)
 
 /-
 Construct the float that 'smallestPositiveSubnormal'

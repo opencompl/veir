@@ -1,6 +1,6 @@
 module
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 /--
 Treat a boolean as a sign,

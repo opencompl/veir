@@ -1,12 +1,17 @@
 module
 
-import Veir.Data.FP.FastFloat
+import Veir.Data.Float.FastFloat
+import Veir.Data.Float.OfFloat
+import Veir.Data.Float.Round
 
-meta import Veir.Data.FP.FastFloat
+meta import Veir.Data.Float.FastFloat
+meta import Veir.Data.Float.OfFloat
+meta import Veir.Data.Float.Round
 
-namespace UnitTest.Fp.FastFloatSmoke
+namespace UnitTest.Float.FastFloatSmoke
 
 open Veir.Data.FP
+open Veir.Data.Float
 
 /-! # Smoke test: `FastFloat 8 23 .RNE` against native `Float32`
 
@@ -24,8 +29,9 @@ pairs at elaboration. -/
 /-- Round-trip a `FastFloat 8 23 mode`'s underlying `Float` to `Float32`. -/
 private def fastToFloat32 {mode : RoundingMode}
     (x : FastFloat 8 23 mode) : Float32 :=
-  PackedFloat.toFloat32
-    (PackedFloat.round mode 8 23 (PackedFloat.ofFloat x.value))
+  FloatValue.toFloat32
+    (FloatValue.round FloatFormat.isIEEE_f64 FloatFormat.isIEEE_f32 mode
+      (FloatValue.ofFloat x.value))
 
 /-- Run `op` on `Float32` inputs via the `FastFloat 8 23 .RNE` path. -/
 private def viaFast
@@ -87,4 +93,4 @@ private def smokePairs : List (Float32 × Float32) :=
 #guard smokePairs.all fun (a, b) =>
   f32eq (viaFast (· / ·) a b) (a / b)
 
-end UnitTest.Fp.FastFloatSmoke
+end UnitTest.Float.FastFloatSmoke

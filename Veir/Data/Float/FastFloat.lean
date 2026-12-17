@@ -1,22 +1,26 @@
 module
 
-public import Veir.Data.FP.PackedFloat.OfFloat
-public import Veir.Data.FP.PackedFloat.Round
+public import Veir.Data.FP.EDyadic.Round
+import Veir.Data.Float.OfEDyadic
+import Veir.Data.Float.OfFloat
+import Veir.Data.Float.ToEDyadic
 
-namespace Veir.Data.FP
+namespace Veir.Data.Float
 
 public section
 
+open Veir.Data.FP
+
 /--
 A `FastFloat e s mode` is a Lean `Float` (IEEE-754 double) whose value
-has been rounded to the precision of an `(e, s)`-format packed float
+has been rounded to the precision of an `(e, s)`-format float
 under the given IEEE-754 rounding `mode`.
 
 The rounding mode is encoded at the type level so that arithmetic
 operations can use it without requiring it as an extra runtime argument:
 `add`, `sub`, `mul`, `div` all delegate to native `Float` arithmetic
 and then re-round the result to `(e, s)` precision via
-`PackedFloat.round` under `mode`.
+`Dyadic.round` under `mode`.
 
 To switch the rounding mode of an existing value, use
 `FastFloat.setRoundingMode`.
@@ -32,14 +36,19 @@ namespace FastFloat
 /--
 Round a Lean `Float` to `(e, s)` precision and back to `Float`,
 using rounding `mode`.
-The trip is `Float → PackedFloat 11 52 → PackedFloat e s → PackedFloat 11 52 → Float`,
-applying `PackedFloat.round mode` for each width change.
+The trip is `Float → EDyadic → (rounded) EDyadic → Float`,
+applying `Dyadic.round mode` for each width change.
 -/
 def roundFloat (mode : RoundingMode) (e s : Nat) (f : Float) : Float :=
-  let pfDouble : PackedFloat 11 52 := PackedFloat.ofFloat f
-  let pfTarget : PackedFloat e s := PackedFloat.round mode e s pfDouble
-  let pfBack : PackedFloat 11 52 := PackedFloat.round mode 11 52 pfTarget
-  PackedFloat.toFloat pfBack
+  let value : EDyadic := (FloatValue.ofFloat f).toEDyadic FloatFormat.isIEEE_f64
+  let target : EDyadic := roundTo e s value
+  let back : EDyadic := roundTo 11 52 target
+  (FloatValue.ofEDyadic FloatFormat.isIEEE_f64 back).toFloat
+where
+  /-- Round finite nonzero values with `Dyadic.round`; NaN, ±∞ and ±0 pass through. -/
+  roundTo (e s : Nat) : EDyadic → EDyadic
+    | .nonzeroFinite d hne => Dyadic.round mode d e s hne
+    | special => special
 
 /-- Lift a `Float` to a `FastFloat e s mode`, rounding to target precision. -/
 def ofFloat {e s : Nat} {mode : RoundingMode} (f : Float) : FastFloat e s mode :=
@@ -95,4 +104,4 @@ end FastFloat
 
 end
 
-end Veir.Data.FP
+end Veir.Data.Float
