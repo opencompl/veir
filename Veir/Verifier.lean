@@ -1,7 +1,6 @@
 module
 
 public import Veir.Verifier.Lemmas
-public import Veir.Verifier.Simp
 public import Veir.GlobalOpInfo
 public import Veir.Interfaces.FunctionInterfaces
 public import Veir.Interfaces.SideEffectInterfaces
@@ -1550,92 +1549,6 @@ theorem gmir_freeze_type_eq {src dst : TypeAttr} {props}
     throwThe, MonadExceptOf.throw, Except.map, Functor.map]
   split at hloop <;> simp_all -failIfUnchanged
   all_goals grind
-
-/-! ## The `verified` simp set
-
-A simp lemma cannot add a fact to a hypothesis, only rewrite it, and `IsFromVerifiedOp` says more
-than the facts below. So each lemma of the set rewrites an `IsFromVerifiedOp` hypothesis to the
-facts it implies, together with `IsFromVerifiedOp.Opened`: the same hypothesis in a form that the
-set does not rewrite again. -/
-
-/-- `IsFromVerifiedOp opcode operandTypes resultTypes properties`, as a proposition that the
-`verified` simp set leaves alone. -/
-def Opened (opcode : OpCode) (operandTypes resultTypes : Array TypeAttr)
-    (properties : propertiesOf opcode) : Prop :=
-  IsFromVerifiedOp opcode operandTypes resultTypes properties
-
-/-- The funnel shift's three operands and its result share one integer type. -/
-@[verified]
-theorem llvm_fshl_iff {tx ty tz r : TypeAttr} {props} :
-    IsFromVerifiedOp (.llvm .intr__fshl) #[tx, ty, tz] #[r] props ↔
-      (∃ t : IntegerType, tx = TypeAttr.of IntegerType t ∧ ty = TypeAttr.of IntegerType t ∧
-        tz = TypeAttr.of IntegerType t ∧ r = TypeAttr.of IntegerType t) ∧
-      Opened (.llvm .intr__fshl) #[tx, ty, tz] #[r] props :=
-  ⟨fun h => ⟨by obtain ⟨t, ho, hr⟩ := llvm_fshl_types h; exact ⟨t, by simp_all⟩, h⟩, fun h => h.2⟩
-
-/-- The funnel shift's three operands and its result share one integer type. -/
-@[verified]
-theorem llvm_fshr_iff {tx ty tz r : TypeAttr} {props} :
-    IsFromVerifiedOp (.llvm .intr__fshr) #[tx, ty, tz] #[r] props ↔
-      (∃ t : IntegerType, tx = TypeAttr.of IntegerType t ∧ ty = TypeAttr.of IntegerType t ∧
-        tz = TypeAttr.of IntegerType t ∧ r = TypeAttr.of IntegerType t) ∧
-      Opened (.llvm .intr__fshr) #[tx, ty, tz] #[r] props :=
-  ⟨fun h => ⟨by obtain ⟨t, ho, hr⟩ := llvm_fshr_types h; exact ⟨t, by simp_all⟩, h⟩, fun h => h.2⟩
-
-/-- Word leading-zero count takes and returns the same 64-bit integer type. -/
-@[verified]
-theorem gmir_riscv_clzw_iff {src dst : TypeAttr} {props} :
-    IsFromVerifiedOp (.gmir_riscv .g_clzw) #[src] #[dst] props ↔
-      (∃ sign, src = TypeAttr.of IntegerType ⟨64, sign⟩ ∧
-        dst = TypeAttr.of IntegerType ⟨64, sign⟩) ∧
-      Opened (.gmir_riscv .g_clzw) #[src] #[dst] props :=
-  ⟨fun h => ⟨by obtain ⟨s, ho, hr⟩ := gmir_riscv_clzw_types h; exact ⟨s, by simp_all⟩, h⟩,
-    fun h => h.2⟩
-
-/-- Word trailing-zero count takes and returns the same 64-bit integer type. -/
-@[verified]
-theorem gmir_riscv_ctzw_iff {src dst : TypeAttr} {props} :
-    IsFromVerifiedOp (.gmir_riscv .g_ctzw) #[src] #[dst] props ↔
-      (∃ sign, src = TypeAttr.of IntegerType ⟨64, sign⟩ ∧
-        dst = TypeAttr.of IntegerType ⟨64, sign⟩) ∧
-      Opened (.gmir_riscv .g_ctzw) #[src] #[dst] props :=
-  ⟨fun h => ⟨by obtain ⟨s, ho, hr⟩ := gmir_riscv_ctzw_types h; exact ⟨s, by simp_all⟩, h⟩,
-    fun h => h.2⟩
-
-/-- An integer `g_constant` holds a value of the type of its result. -/
-@[verified]
-theorem gmir_constant_iff {ty : IntegerType} {props} :
-    IsFromVerifiedOp (.gmir .g_constant) #[] #[TypeAttr.of IntegerType ty] props ↔
-      props.value.type = ty ∧
-      Opened (.gmir .g_constant) #[] #[TypeAttr.of IntegerType ty] props :=
-  ⟨fun h => ⟨gmir_constant_type h, h⟩, fun h => h.2⟩
-
-/-- A `g_sext_inreg` has the type of its operand, and on `i64` it extends from 1 to 63 bits. -/
-@[verified]
-theorem gmir_sext_inreg_iff {src dst : TypeAttr} {props} :
-    IsFromVerifiedOp (.gmir .g_sext_inreg) #[src] #[dst] props ↔
-      (src = dst ∧ ∀ sign, dst = TypeAttr.of IntegerType ⟨64, sign⟩ →
-        1 ≤ props.sz.toInt ∧ props.sz.toInt < 64) ∧
-      Opened (.gmir .g_sext_inreg) #[src] #[dst] props :=
-  ⟨fun h => ⟨⟨gmir_sext_inreg_type_eq h, fun sign hd => by
-    have hs := gmir_sext_inreg_type_eq h
-    subst hs hd
-    exact gmir_sext_inreg_size_bounds h⟩, h⟩, fun h => h.2⟩
-
-/-- The result of a verified `gmir.g_global_value` is a pointer. -/
-@[verified]
-theorem gmir_global_value_iff {ty : TypeAttr} {props} :
-    IsFromVerifiedOp (.gmir .g_global_value) #[] #[ty] props ↔
-      (∃ p : LLVM.PointerType, ty = TypeAttr.of LLVM.PointerType p) ∧
-      Opened (.gmir .g_global_value) #[] #[ty] props :=
-  ⟨fun h => ⟨gmir_global_value_result_type h, h⟩, fun h => h.2⟩
-
-/-- A verified `g_freeze` has the type of its operand. -/
-@[verified]
-theorem gmir_freeze_iff {src dst : TypeAttr} {props} :
-    IsFromVerifiedOp (.gmir .g_freeze) #[src] #[dst] props ↔
-      src = dst ∧ Opened (.gmir .g_freeze) #[src] #[dst] props :=
-  ⟨fun h => ⟨gmir_freeze_type_eq h, h⟩, fun h => h.2⟩
 
 end IsFromVerifiedOp
 

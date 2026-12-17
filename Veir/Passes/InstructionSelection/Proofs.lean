@@ -675,12 +675,29 @@ private theorem rotate_left_field {w k : Nat} (bits : BitVec w) (hk : k ≤ 64) 
   change -bits.signExtend k = -bits.setWidth k
   rw [BitVec.signExtend_eq_setWidth_of_le _ hw]
 
+/-- Recover the operand types from a verified same-type ternary operation. -/
+private theorem ternaryOperandTypes (tx ty tz : TypeAttr) (out : IntegerType)
+    (h : ∃ t : IntegerType,
+      #[tx, ty, tz] = #[TypeAttr.of IntegerType t, TypeAttr.of IntegerType t, TypeAttr.of IntegerType t] ∧
+      #[TypeAttr.of IntegerType out] = #[TypeAttr.of IntegerType t]) :
+    tx = TypeAttr.of IntegerType out ∧ ty = TypeAttr.of IntegerType out ∧
+      tz = TypeAttr.of IntegerType out := by
+  obtain ⟨t, ho, hr⟩ := h
+  have ht : t = out := IsTypeAttr.of_injective (by
+    simpa using (congrArg (fun a : Array TypeAttr => a[0]!) hr).symm)
+  cases ht
+  exact ⟨by simpa using congrArg (fun a : Array TypeAttr => a[0]!) ho,
+    by simpa using congrArg (fun a : Array TypeAttr => a[1]!) ho,
+    by simpa using congrArg (fun a : Array TypeAttr => a[2]!) ho⟩
+
 theorem fshrConst64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 64) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
+    ⟨64, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
+  have hamt' : amtTy = ⟨64, sign⟩ := IsTypeAttr.of_injective hamt
+  cases hamt'
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -699,8 +716,10 @@ theorem fshrConst32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 32) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
+    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
+  have hamt' : amtTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
+  cases hamt'
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -719,8 +738,10 @@ theorem fshrConst32Trunc_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst false 32 true) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb truncTy tp _hTrunc c mem₂ mem₃ hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType truncTy)
+    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
+  have htrunc : truncTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
+  cases htrunc
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -750,8 +771,10 @@ theorem fshlConst64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 64) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
+    ⟨64, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
+  have hamt' : amtTy = ⟨64, sign⟩ := IsTypeAttr.of_injective hamt
+  cases hamt'
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -770,8 +793,10 @@ theorem fshlConst32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 32) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType amtTy)
+    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
+  have hamt' : amtTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
+  cases hamt'
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -790,8 +815,10 @@ theorem fshlConst32Trunc_valid :
     Puddle.CTree.Pattern.Valid (lowerFshConst true 32 true) := by
   simpIselSemantics
   intro valTy amtTy sign a ha cp _hConstant b mem₀ mem₁ hb truncTy tp _hTrunc c mem₂ mem₃ hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, -, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, _, hamt⟩ := ternaryOperandTypes valTy valTy (TypeAttr.of IntegerType truncTy)
+    ⟨32, sign⟩ (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
+  have htrunc : truncTy = ⟨32, sign⟩ := IsTypeAttr.of_injective hamt
+  cases htrunc
   simp [isel] at ha
   obtain ⟨a, rfl⟩ := ha
   simp [isel, ←Attribute.integerType_eq_of] at hb
@@ -821,8 +848,8 @@ theorem fshlGeneral64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshlGeneral 64) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨64, sign⟩
+    (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -837,8 +864,8 @@ theorem fshlGeneral32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshlGeneral 32) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨32, sign⟩
+    (IsFromVerifiedOp.llvm_fshl_types (props := p) hVerified)
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -853,8 +880,8 @@ theorem fshrGeneral64_valid :
     Puddle.CTree.Pattern.Valid (lowerFshrGeneral 64) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨64, sign⟩
+    (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -869,8 +896,8 @@ theorem fshrGeneral32_valid :
     Puddle.CTree.Pattern.Valid (lowerFshrGeneral 32) := by
   simpIselSemantics
   intro tx ty tz sign a ha b hb c hc p hVerified
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨_, rfl, rfl, rfl, rfl⟩, -⟩ := hVerified
+  obtain ⟨rfl, rfl, rfl⟩ := ternaryOperandTypes tx ty tz ⟨32, sign⟩
+    (IsFromVerifiedOp.llvm_fshr_types (props := p) hVerified)
   simp [isel] at ha hb hc
   obtain ⟨a, rfl⟩ := ha
   obtain ⟨b, rfl⟩ := hb
@@ -1098,25 +1125,31 @@ theorem gmirBexti_pattern_valid :
 theorem gmirRiscvClzw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvClzw_pattern := by
   simpIselSemantics [GMIR_RISCV.base]
-  intro sign ty a p hVerified memory
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨s, -, rfl⟩, -⟩ := hVerified
+  intro sign ty a p verified memory
+  obtain ⟨s, _, hr⟩ := verified.gmir_riscv_clzw_types
+  have ht : ty = ⟨64, s⟩ := IsTypeAttr.of_injective (by
+    simpa using congrArg (fun ts : Array TypeAttr => ts[0]!) hr)
+  subst ty
+  clear verified hr
   cases a <;> simp [←Attribute.integerType_eq_of, isel, IntegerType.signless,
     resizeCount, Data.LLVM.Int.trunc, Data.LLVM.Int.ctlz, Data.LLVM.Int.sext, Id.run]
   all_goals intros
-  all_goals simp_all -failIfUnchanged
+  all_goals simp_all
   all_goals veir_bv_decide
 
 theorem gmirRiscvCtzw_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirRiscvCtzw_pattern := by
   simpIselSemantics [GMIR_RISCV.base]
-  intro sign ty a p hVerified memory
-  simp only [verified, IsTypeAttr.of_injective.eq_iff] at hVerified
-  obtain ⟨⟨s, -, rfl⟩, -⟩ := hVerified
+  intro sign ty a p verified memory
+  obtain ⟨s, _, hr⟩ := verified.gmir_riscv_ctzw_types
+  have ht : ty = ⟨64, s⟩ := IsTypeAttr.of_injective (by
+    simpa using congrArg (fun ts : Array TypeAttr => ts[0]!) hr)
+  subst ty
+  clear verified hr
   cases a <;> simp [←Attribute.integerType_eq_of, isel, IntegerType.signless,
     resizeCount, Data.LLVM.Int.trunc, Data.LLVM.Int.cttz, Data.LLVM.Int.sext, Id.run]
   all_goals intros
-  all_goals simp_all -failIfUnchanged
+  all_goals simp_all
   all_goals veir_bv_decide
 
 theorem gmirCtlz_pattern_valid :
@@ -1238,8 +1271,7 @@ theorem gmirSelectZeroFalse_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSelectZero_pattern true) := by
   simpIselSemantics [←Attribute.integerType_eq_of]
   intro ty ct c a cp hconst p _verified zero legal
-  simp only [verified] at hconst
-  obtain ⟨hprop, -⟩ := hconst
+  have hprop := IsFromVerifiedOp.gmir_constant_type (ty := ty) (props := cp) (by assumption)
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
   obtain ⟨hd, ⟨cs, hc⟩⟩ := legal
   have hct : ct = ⟨64, cs⟩ := IsTypeAttr.of_injective hc
@@ -1266,8 +1298,7 @@ theorem gmirSelectZeroTrue_pattern_valid :
     Puddle.CTree.Pattern.Valid (gmirSelectZero_pattern false) := by
   simpIselSemantics [←Attribute.integerType_eq_of]
   intro ty ct c a cp hconst p _verified zero legal
-  simp only [verified] at hconst
-  obtain ⟨hprop, -⟩ := hconst
+  have hprop := IsFromVerifiedOp.gmir_constant_type (ty := ty) (props := cp) (by assumption)
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at legal
   obtain ⟨hd, ⟨cs, hc⟩⟩ := legal
   have hct : ct = ⟨64, cs⟩ := IsTypeAttr.of_injective hc
@@ -1320,10 +1351,8 @@ theorem gmirIcmp_eq_zero_pattern_valid :
   obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
   · simp [isel] at ha
     rcases ha with ⟨a, rfl⟩
-    replace hconst : IsFromVerifiedOp (.gmir .g_constant) #[]
-        #[TypeAttr.of IntegerType ⟨64, ss⟩] cp := hconst
-    simp only [verified] at hconst
-    obtain ⟨hprop, -⟩ := hconst
+    have hprop := IsFromVerifiedOp.gmir_constant_type
+      (ty := ⟨64, ss⟩) (props := cp) (by assumption)
     unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zero
     rw [hprop] at zero
     change (BitVec.ofInt 64 cp.value.value == 0#64) = true at zero
@@ -1362,10 +1391,8 @@ theorem gmirIcmp_ne_zero_pattern_valid :
   obtain ⟨⟨ds, rfl⟩, (⟨ss, rfl⟩ | ⟨ptr, _, rfl⟩)⟩ := legal
   · simp [isel] at ha
     rcases ha with ⟨a, rfl⟩
-    replace hconst : IsFromVerifiedOp (.gmir .g_constant) #[]
-        #[TypeAttr.of IntegerType ⟨64, ss⟩] cp := hconst
-    simp only [verified] at hconst
-    obtain ⟨hprop, -⟩ := hconst
+    have hprop := IsFromVerifiedOp.gmir_constant_type
+      (ty := ⟨64, ss⟩) (props := cp) (by assumption)
     unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zero
     rw [hprop] at zero
     change (BitVec.ofInt 64 cp.value.value == 0#64) = true at zero
@@ -1703,8 +1730,7 @@ theorem gmirSelectZeroOfSetcc_valid (zeroFalse neq zeroRhs : Bool) :
           obtain ⟨a, rfl⟩ := ha
           obtain ⟨b, rfl⟩ := hb
           obtain ⟨v, rfl⟩ := hv
-          simp only [verified] at hzeroVerified
-          obtain ⟨hzeroType, -⟩ := hzeroVerified
+          have hzeroType := IsFromVerifiedOp.gmir_constant_type hzeroVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zeroMatch
           rw [hzeroType] at zeroMatch
           change (BitVec.ofInt 64 zp.value.value == 0#64) = true at zeroMatch
@@ -1744,18 +1770,14 @@ theorem gmirSelectZeroOfSetcc_valid (zeroFalse neq zeroRhs : Bool) :
         · simp [isel] at ha hv
           obtain ⟨a, rfl⟩ := ha
           obtain ⟨v, rfl⟩ := hv
-          replace hrVerified : IsFromVerifiedOp (.gmir .g_constant) #[]
-              #[TypeAttr.of IntegerType ⟨64, os⟩] rp := hrVerified
-          simp only [verified] at hrVerified
-          obtain ⟨hrType, -⟩ := hrVerified
+          have hrType := IsFromVerifiedOp.gmir_constant_type hrVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at rhsMatch
           rw [hrType] at rhsMatch
           change (BitVec.ofInt 64 rp.value.value == 0#64) = true at rhsMatch
           simp only [beq_iff_eq] at rhsMatch
           simp [isel, ←Attribute.integerType_eq_of, rhsMatch] at hb
           subst b
-          simp only [verified] at hzeroVerified
-          obtain ⟨hzeroType, -⟩ := hzeroVerified
+          have hzeroType := IsFromVerifiedOp.gmir_constant_type hzeroVerified
           unfold GMIRConstantProperties.isZero GMIRConstantProperties.bits at zeroMatch
           rw [hzeroType] at zeroMatch
           change (BitVec.ofInt 64 zp.value.value == 0#64) = true at zeroMatch
@@ -1851,8 +1873,7 @@ theorem freeze_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirFreeze_pattern := by
   simpIselSemantics
   intro src dst value hc props hv hlegal
-  simp only [verified] at hv
-  obtain ⟨rfl, -⟩ := hv
+  obtain rfl := hv.gmir_freeze_type_eq
   simp only [legality, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hlegal
   obtain ⟨s, rfl⟩ := hlegal
   cases value <;> simp [RuntimeValue.Conforms] at hc
@@ -2184,8 +2205,8 @@ theorem sextInReg8_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 8 .sextb ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  simp only [verified] at hv
-  obtain ⟨⟨rfl, -⟩, -⟩ := hv
+  have ht := hv.gmir_sext_inreg_type_eq
+  subst src
   rcases props with ⟨sz⟩
   have hs : sz = 8#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -2199,8 +2220,8 @@ theorem sextInReg16_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 16 .sexth ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  simp only [verified] at hv
-  obtain ⟨⟨rfl, -⟩, -⟩ := hv
+  have ht := hv.gmir_sext_inreg_type_eq
+  subst src
   rcases props with ⟨sz⟩
   have hs : sz = 16#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -2214,8 +2235,8 @@ theorem sextInReg32_valid :
     Puddle.CTree.Pattern.Valid (sextInRegExt_pattern 32 .sextw ()) := by
   simpIselSemantics
   intro src sign value hc props hsz hv hlegal mem
-  simp only [verified] at hv
-  obtain ⟨⟨rfl, -⟩, -⟩ := hv
+  have ht := hv.gmir_sext_inreg_type_eq
+  subst src
   rcases props with ⟨sz⟩
   have hs : sz = 32#64 := BitVec.eq_of_toNat_eq hsz
   subst sz
@@ -2235,9 +2256,9 @@ theorem sextInRegShift_pattern_valid :
     Puddle.CTree.Pattern.Valid sextInRegShift_pattern := by
   simpIselSemantics
   intro src sign value hc props h8 h16 h32 hv hlegal mem
-  simp only [verified] at hv
-  obtain ⟨⟨rfl, hb⟩, -⟩ := hv
-  have hb := hb sign rfl
+  have ht := hv.gmir_sext_inreg_type_eq
+  subst src
+  have hb := hv.gmir_sext_inreg_size_bounds
   simp at hc
   rcases hc with ⟨x, rfl⟩
   simp [isel]
@@ -5274,9 +5295,8 @@ theorem lifetimeEnd_valid :
 theorem gmirGlobalValue_pattern_valid :
     Puddle.CTree.Pattern.Valid gmirGlobalValue_pattern := by
   simpIselSemantics
-  intro ty props hverified
-  simp only [verified] at hverified
-  obtain ⟨⟨p, rfl⟩, -⟩ := hverified
+  intro ty props verified
+  obtain ⟨p, rfl⟩ := verified.gmir_global_value_result_type
   intro _ memory
   cases hglobal : memory.pointerToGlobal props.global_name.value with
   | none => simp
