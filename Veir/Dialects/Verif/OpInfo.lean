@@ -16,7 +16,7 @@ inductive Verif where
 | assert
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Verif.propertiesOf (op : Verif) : Type :=
   match op with
   | .assume => VerifAssumeAssertProperties
@@ -30,6 +30,7 @@ def Verif.fromAttrDict
   case assert => exact VerifAssumeAssertProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Verif.toAttrDict
     (op : Verif) (props : Verif.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -66,6 +67,7 @@ instance : IsOpCode Verif where
   fromAttrDict := Verif.fromAttrDict
   toAttrDict := Verif.toAttrDict
 
+@[single_eq]
 def Verif.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Verif] (opType : Verif) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

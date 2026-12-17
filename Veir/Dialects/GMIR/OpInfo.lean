@@ -94,7 +94,7 @@ inductive GMIR where
 | g_global_value
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def GMIR.propertiesOf : GMIR → Type
   | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => NswNuwProperties
   | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => ExactProperties
@@ -145,6 +145,7 @@ def GMIR.fromAttrDict
      | g_ctlz | g_cttz | g_ctlz_zero_poison | g_cttz_zero_poison | g_ctpop
      | g_fshl | g_fshr | g_rotl | g_rotr | g_poison | g_freeze => exact .ok ()
 
+@[single_eq]
 def GMIR.toAttrDict
     (op : GMIR) (props : GMIR.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -244,6 +245,7 @@ structure GenericOpInfo where
   inOperandList : Array TypeGroup
 deriving Inhabited, Repr
 
+@[single_eq]
 def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor
   | .g_sdiv | .g_udiv | .g_srem | .g_urem
@@ -348,6 +350,7 @@ private def OperationPtr.verifyGMIRSelect {OpInfo : Type} [IsOpCode OpInfo]
   ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
     "gmir.g_select: Expected the selected values to have integer or pointer type"
 
+@[single_eq]
 def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
@@ -949,6 +952,7 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       let instrName := String.fromUTF8! (IsOpCode.name (opPtr.getOpType ctx.raw opIn))
       throw s!"{instrName}: Expected the carry to have type i1, but got {carryType}"
 
+@[single_eq]
 def GMIR.propagatesPoison : GMIR → Bool
   | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
   | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
@@ -969,13 +973,14 @@ def GMIR.propagatesPoison : GMIR → Bool
 `g_load` reads and `g_store` writes memory; a volatile access does both, as for `llvm.load` and
 `llvm.store`. Other operations have no effects.
 -/
-@[get_effects]
+@[single_eq, get_effects]
 def GMIR.getEffects (op : GMIR) (props : GMIR.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .g_load, props => if props.volatile_ then .readWrite else .read
   | .g_store, props => if props.volatile_ then .readWrite else .write
   | _, _ => .none
 
+@[single_eq]
 def GMIR.isCommutative : GMIR → Bool
   | .g_add | .g_mul | .g_and | .g_or | .g_xor
   | .g_smulh | .g_umulh
@@ -983,11 +988,13 @@ def GMIR.isCommutative : GMIR → Bool
   | .g_uaddsat | .g_saddsat | .g_uaddo | .g_saddo | .g_umulo | .g_smulo => true
   | _ => false
 
+@[single_eq]
 def GMIR.isConstantLike : GMIR → Bool
   | .g_constant | .g_fconstant => true
   | _ => false
 
 /-- Materialize constants produced by folding GMIR operations. -/
+@[single_eq]
 def GMIR.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo GMIR]
     (_op : GMIR) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -1001,17 +1008,19 @@ def GMIR.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
 def GMIR.hasSSADominance (_op : GMIR) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def GMIR.isTerminator : GMIR → Bool
   | .g_br | .g_brcond => true
   | _ => false
 
+@[single_eq]
 def GMIR.unconditionalBranch? (op : GMIR) (_props : GMIR.propertiesOf op) :
     Option (OpKind GMIR) :=
   match op with
   | .g_br | .g_brcond => some ⟨.g_br, ()⟩
   | _ => none
 
+@[single_eq]
 def GMIR.branchOpInterface? (op : GMIR) : Option (BranchOpInterface (GMIR.propertiesOf op)) :=
   match op with
   | .g_br =>

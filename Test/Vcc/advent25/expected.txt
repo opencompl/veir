@@ -1,0 +1,2305 @@
+Initialising...
+Couldn't find adventure.data, using adventure.text...
+
+Table space used:  
+ 12482 of  12500 words of messages      879 of    885 travel options
+   326 of    330 vocabulary words       184 of    185 locations
+    67 of    100 objects                 34 of     35 action verbs  
+   276 of    277 "random" messages       10 of     12 "class" messages   
+    10 of     20 hints                    4 of      5 turn threshholds   
+
+Writing adventure.data...
+
+Welcome to Adventure!!  Would you like instructions?  
+
+
+Somewhere nearby is Colossal Cave, where others have found fortunes in
+treasure and gold, though it is rumored that some who enter are never 
+seen again.  Magic is said to work in the cave.  I will be your eyes  
+and hands.  Direct me with commands of 1 or 2 words.  I should warn 
+you that I look at only the first five letters of each word, so you'll
+have to enter "northeast" as "ne" to distinguish it from "north".
+You can type "help" for some general hints.  For information on how   
+to end your adventure, scoring, etc., type "info".
+         - - - 
+This program was originally developed by Willie Crowther.  Most of the
+features of the current program were added by Don Woods.  Contact Don 
+if you have any questions, comments, etc.    
+
+You are standing at the end of a road before a small brick building.  
+Around you is a forest.  A small stream flows out of the building and 
+down a gully.  
+
+
+You are inside a building, a well house for a large spring. 
+
+There are some keys on the ground here. 
+
+There is a shiny brass lamp nearby.
+
+There is food here. 
+
+There is a bottle of water here.   
+
+
+OK   
+
+
+Your lamp is now on.
+
+
+>>Foof!<<  
+
+You are in a debris room filled with stuff washed in from the surface.
+A low wide passage with cobbles becomes plugged with mud and debris   
+here, but an awkward canyon leads upward and west.  In the mud someone
+has scrawled, "MAGIC WORD XYZZY".  
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+
+OK   
+
+
+You are crawling over cobbles in a low passage.  There is a dim light 
+at the east end of the passage.    
+
+There is a small wicker cage discarded nearby.    
+
+
+OK   
+
+
+You're in debris room.   
+
+
+You are in an awkward sloping east/west canyon.  
+
+
+You are in a splendid chamber thirty feet high.  The walls are frozen 
+rivers of orange stone.  An awkward canyon and a good passage exit    
+from east and west sides of the chamber.
+
+A cheerful little bird is sitting here singing.   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+At your feet is a small pit breathing traces of white mist.  An east  
+passage ends here except for a small crack leading on. 
+
+Rough stone steps lead down the pit.    
+
+
+OK   
+
+
+The bird flies about agitatedly for a moment, then disappears through 
+the crack.  It reappears shortly, carrying in its beak a jade    
+necklace, which it drops at your feet.  
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+You are at one end of a vast hall stretching forward out of sight to  
+the west.  There are openings to either side.  Nearby, a wide stone   
+staircase leads downward.  The hall is filled with wisps of white mist
+swaying to and fro almost as if alive.  A cold wind blows up the 
+staircase.  There is a passage at the top of a dome behind you.  
+
+Rough stone steps lead up the dome.
+
+
+This is a low room with a crude note on the wall.  The note says,
+"You won't get it up the steps".   
+
+There is a large sparkling nugget of gold here!   
+
+
+OK   
+
+
+You're in Hall of Mists. 
+
+
+You are on the east bank of a fissure slicing clear across the hall.  
+The mist is quite thick here, and the fissure is too wide to jump.    
+
+
+The bird flies agitatedly about the cage.    
+
+A crystal bridge now spans the fissure. 
+
+
+You are on the west side of the fissure in the Hall of Mists.    
+
+There are diamonds here! 
+
+A crystal bridge now spans the fissure. 
+
+
+OK   
+
+
+You're on east bank of fissure.    
+
+A crystal bridge now spans the fissure. 
+
+
+You're in Hall of Mists. 
+
+
+You are in the Hall of the Mountain King, with passages off in all    
+directions.    
+
+A huge green fierce snake bars the way! 
+
+
+The little bird attacks the green snake, and in an astounding flurry  
+drives the snake away.   
+
+
+OK   
+
+
+OK   
+
+
+You are in a low n/s passage at a hole in the floor.  The hole goes  
+down to an e/w passage. 
+
+There are bars of silver here!
+
+
+OK   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+You are in the south side chamber. 
+
+There is precious jewelry here!    
+
+
+OK   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+You are in the west side chamber of the Hall of the Mountain King.    
+A passage continues west and up here.   
+
+There are many coins here!    
+
+
+OK   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+A little dwarf just walked around a corner, saw you, threw a little   
+axe at you which missed, cursed, and ran away.    
+
+You're in n/s passage above e/w passage.   
+
+There is a little axe here.   
+
+
+There is a threatening little dwarf in the room with you!   
+
+One sharp nasty knife is thrown at you! 
+
+It misses!
+
+You are in a large room, with a passage to the south, a passage to the
+west, and a wall of broken rock to the east.  There is a large "Y2" on    
+a rock in the room's center.  
+
+
+>>Foof!<<  
+
+You're inside building.  
+
+There are some keys on the ground here. 
+
+There is food here. 
+
+There is a bottle of water here.   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+
+You're in n/s passage above e/w passage.   
+
+There is a little axe here.   
+
+
+OK   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+You're in the west side chamber.   
+
+
+There is a threatening little dwarf in the room with you!   
+
+One sharp nasty knife is thrown at you! 
+
+It misses!
+
+You are at a crossover of a high n/s passage and a low e/w one.
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are at the west end of a very long featureless hall.  The hall    
+joins up with a narrow north/south passage. 
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a maze of twisty little passages, all different. 
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a maze of twisting little passages, all different.    
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a little maze of twisting passages, all different.    
+
+
+There is a threatening little dwarf in the room with you!   
+
+Dead end  
+
+There is a massive and somewhat battered vending machine here.  The   
+instructions on it read: "Drop coins here to receive fresh batteries."    
+
+
+As you strike the vending machine, it pivots backward along with a    
+section of wall, revealing a dark passage leading south.    
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a long, rough-hewn, north/south corridor.  
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a large chamber with passages to the west and north.  
+
+A formidable ogre bars the northern exit.    
+
+
+The ogre, who despite his bulk is quite agile, easily dodges your
+attack.  He seems almost amused by your puny effort.   
+
+One sharp nasty knife is thrown at you! 
+
+The ogre, distracted by your rush, is struck by the knife.  With a    
+blood-curdling yell he turns and bounds after the dwarf, who flees    
+in panic.  You are left alone in the room.   
+
+
+You are in the ogre's storeroom.  The only exit is to the south. 
+
+There is an enormous ruby here!    
+
+
+OK   
+
+
+You are in a large chamber with passages to the west and north.  
+
+
+You are in a long, rough-hewn, north/south corridor.  
+
+
+Dead end  
+
+There is a massive vending machine here, swung back to reveal a  
+southward passage.  
+
+
+You are in a little maze of twisting passages, all different.    
+
+
+You are in a maze of twisting little passages, all different.    
+
+
+You are in a maze of twisty little passages, all different. 
+
+
+You're at west end of long hall.   
+
+
+You are at a crossover of a high n/s passage and a low e/w one.
+
+
+You're in the west side chamber.   
+
+
+You are in the Hall of the Mountain King, with passages off in all    
+directions.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+There is a threatening little dwarf in the room with you!   
+
+One sharp nasty knife is thrown at you! 
+
+It misses!
+
+You're in n/s passage above e/w passage.   
+
+
+There is a threatening little dwarf in the room with you!   
+
+You're at "Y2".    
+
+
+>>Foof!<<  
+
+You're inside building.  
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+There are some keys on the ground here. 
+
+There is food here. 
+
+
+OK   
+
+
+>>Foof!<<  
+
+There is a threatening little dwarf in the room with you!   
+
+You're at "Y2".    
+
+
+You killed a little dwarf.  The body vanishes in a cloud of greasy    
+black smoke.   
+
+You're at "Y2".    
+
+A hollow voice says "PLUGH".  
+
+There is a little axe here.   
+
+
+OK   
+
+
+You're in n/s passage above e/w passage.   
+
+
+You are in a dirty broken passage.  To the east is a crawl.  To the   
+west is a large passage.  Above you is a hole to another passage.
+
+
+You are in a large room full of dusty rocks.  There is a big hole in  
+the floor.  There are cracks everywhere, and a passage leading east.  
+
+
+You are at a complex junction.  A low hands and knees passage from the
+north joins a higher crawl from the east to make a walking passage    
+going west.  There is also a large room above.  The air is damp here. 
+
+
+You are in Bedquilt, a long east/west passage with holes everywhere. 
+To explore at random select north, south, up, or down. 
+
+
+You are in a room whose walls resemble swiss cheese.  Obvious passages
+go west, east, ne, and nw.  Part of the room is occupied by a large   
+bedrock block. 
+
+
+You are in the Soft Room.  The walls are covered with heavy curtains, 
+the floor with a thick pile carpet.  Moss covers the ceiling.    
+
+A small velvet pillow lies on the floor.
+
+
+OK   
+
+
+You're in Swiss Cheese Room.  
+
+
+This is the Oriental Room.  Ancient oriental cave drawings cover the  
+walls.  A gently sloping passage leads upward to the north, another   
+passage leads se, and a hands and knees crawl leads west.   
+
+There is a delicate, precious, ming vase here!    
+
+
+OK   
+
+
+You are following a wide path around the outer edge of a large cavern.
+Far below, through a heavy white mist, strange splashing noises can be
+heard.  The mist rises up through a fissure in the ceiling.  The path 
+exits to the south and west.  
+
+
+You are in an alcove.  A small nw path seems to widen after a short   
+distance.  An extremely tight tunnel leads east.  It looks like a very
+tight squeeze.  An eerie light can be seen at the other end.
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+The vase is now resting, delicately, on a velvet pillow.    
+
+
+OK   
+
+
+You're in a small chamber lit by an eerie green light.  An extremely  
+narrow tunnel exits to the west.  A dark corridor leads ne. 
+
+There is an emerald here the size of a plover's egg!   
+
+
+OK   
+
+
+You're in alcove.   
+
+There is a little axe here.   
+
+There is a delicate, precious, ming vase here!    
+
+A small velvet pillow lies on the floor.
+
+There is a bottle of water here.   
+
+There is a lamp shining nearby.    
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+You're in misty cavern.  
+
+
+You're in Oriental Room. 
+
+
+You're in Swiss Cheese Room.  
+
+
+You are at the east end of the Twopit Room.  The floor here is   
+littered with thin rock slabs, which make it easy to descend the pits.
+There is a path here bypassing the pits to connect passages from east 
+and west.  There are holes all over, but the only big one is on the   
+wall directly over the west pit where you can't get to it.  
+
+
+You are at the west end of the Twopit Room.  There is a large hole in 
+the wall above the pit at this end of the room.   
+
+
+You are at the bottom of the western pit in the Twopit Room.  There is
+a large hole in the wall about 25 feet above you.    
+
+There is a tiny little plant in the pit, murmuring "water, water, ..."
+
+
+The plant spurts into furious growth for a few seconds.
+
+You're in west pit. 
+
+There is a 12-foot-tall beanstalk stretching up out of the pit,
+bellowing "WATER!! WATER!!"   
+
+
+You're at west end of Twopit Room. 
+
+The top of a 12-foot-tall beanstalk is poking out of the west pit.  
+
+
+You're at east end of Twopit Room. 
+
+The top of a 12-foot-tall beanstalk is poking out of the west pit.  
+
+
+You're in Swiss Cheese Room.  
+
+
+You're in Bedquilt. 
+
+
+You're at complex junction.   
+
+
+You're in dusty rock room.    
+
+
+You're in dirty passage. 
+
+
+You are in a low n/s passage at a hole in the floor.  The hole goes  
+down to an e/w passage. 
+
+
+There is a threatening little dwarf in the room with you!   
+
+You are in a large room, with a passage to the south, a passage to the
+west, and a wall of broken rock to the east.  There is a large "Y2" on    
+a rock in the room's center.  
+
+
+You attack a little dwarf, but he dodges out of the way.    
+
+There is a threatening little dwarf in the room with you!   
+
+One sharp nasty knife is thrown at you! 
+
+It misses!
+
+You're at "Y2".    
+
+There is a little axe here.   
+
+
+OK   
+
+
+You killed a little dwarf.    
+
+You're at "Y2".    
+
+There is a little axe here.   
+
+
+OK   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're in Plover Room.   
+
+
+You're in the dark-room.  A corridor leading south is the only exit.  
+
+A massive stone tablet imbedded in the wall reads:    
+"Congratulations on bringing light into the dark-room!"
+
+There is a platinum pyramid here, 8 inches on a side! 
+
+
+OK   
+
+
+You're in Plover Room.   
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+There is an emerald here the size of a plover's egg!   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're inside building.  
+
+There is an enormous ruby here!    
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+There are some keys on the ground here. 
+
+There is food here. 
+
+
+OK   
+
+
+The vase is now resting, delicately, on a velvet pillow.    
+
+
+OK   
+
+
+OK   
+
+
+Your bottle is now full of water.  
+
+
+OK   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+
+You're in n/s passage above e/w passage.   
+
+
+You're in dirty passage. 
+
+
+You're in dusty rock room.    
+
+
+You're at complex junction.   
+
+
+You're in Bedquilt. 
+
+
+You're in Swiss Cheese Room.  
+
+
+You're at east end of Twopit Room. 
+
+The top of a 12-foot-tall beanstalk is poking out of the west pit.  
+
+
+You're at west end of Twopit Room. 
+
+The top of a 12-foot-tall beanstalk is poking out of the west pit.  
+
+
+You're in west pit. 
+
+There is a 12-foot-tall beanstalk stretching up out of the pit,
+bellowing "WATER!! WATER!!"   
+
+
+The plant grows explosively, almost filling the bottom of the pit.    
+
+You're in west pit. 
+
+There is a gigantic beanstalk stretching all the way up to the hole.  
+
+
+You're at west end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're at east end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You are at the bottom of the eastern pit in the Twopit Room.  There is
+a small pool of oil in one corner of the pit.
+
+
+Your bottle is now full of oil.    
+
+
+You're at east end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're at west end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're in west pit. 
+
+There is a gigantic beanstalk stretching all the way up to the hole.  
+
+
+You clamber up the plant and scurry through the hole at the top. 
+
+You are in a long, narrow corridor stretching out of sight to the
+west.  At the eastern end is a hole through which you can see a  
+profusion of leaves.
+
+
+You are in the Giant Room.  The ceiling here is too high up for your  
+lamp to show it.  Cavernous passages lead east, north, and south.  On 
+the west wall is scrawled the inscription, "FEE FIE FOE FOO" [sic]. 
+
+There is a large nest here, full of golden eggs!  
+
+
+OK   
+
+
+You are at one end of an immense north/south passage. 
+
+The way north is barred by a massive, rusty, iron door.
+
+
+The oil has freed up the hinges so that the door will now move,  
+although it requires some effort.  
+
+
+You are in a magnificent cavern with a rushing stream, which cascades 
+over a sparkling waterfall into a roaring whirlpool which disappears  
+through a hole in the floor.  Passages exit to the south and west.    
+
+There is a jewel-encrusted trident here!
+
+
+OK   
+
+
+You are at the top of a steep incline above a large room.  You could  
+climb down here, but you would not be able to climb up.  There is a   
+passage leading back to the north. 
+
+
+You are in a large low room.  Crawls lead north, se, and sw.
+
+
+You are in a long winding corridor sloping out of sight in both  
+directions.    
+
+
+You are on one side of a large, deep chasm.  A heavy white mist rising
+up from below obscures all view of the far side.  A sw path leads away
+from the chasm into a winding corridor. 
+
+A rickety wooden bridge extends across the chasm, vanishing into the  
+mist.  A notice posted on the bridge reads, "Stop! Pay troll!"   
+
+A burly troll stands by the bridge and insists you throw him a   
+treasure before you may cross.
+
+
+The troll catches your treasure and scurries away out of sight.  
+
+
+You are on the far side of the chasm.  A ne path leads away from the  
+chasm on this side. 
+
+A rickety wooden bridge extends across the chasm, vanishing into the  
+mist.  A notice posted on the bridge reads, "Stop! Pay troll!"   
+
+The troll is nowhere to be seen.   
+
+
+You are standing at the entrance to a large, barren room.  A notice   
+above the entrance reads:  "Caution!  Bear in room!"  
+
+
+You are inside a barren room.  The center of the room is completely   
+empty except for some dust.  Marks in the dust lead away toward the   
+far end of the room.  The only exit is the way you came in. 
+
+There is a ferocious cave bear eying you from the far end of the room!
+
+The bear is locked to the wall with a golden chain!    
+
+
+The bear eagerly wolfs down your food, after which he seems to calm   
+down considerably and even becomes rather friendly.    
+
+
+The chain is now unlocked.    
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+You are being followed by a very large, tame bear.
+
+The path forks here.  The left fork leads northeast.  A dull rumbling 
+seems to get louder in that direction.  The right fork leads southeast
+down a gentle slope.  The main corridor enters from the west.    
+
+
+You are being followed by a very large, tame bear.
+
+The walls are quite warm here.  From the north can be heard a steady  
+roar, so loud that the entire cave seems to be trembling.  Another    
+passage leads south, and a low crawl goes east.   
+
+
+You are being followed by a very large, tame bear.
+
+You are in a small chamber filled with large boulders.  The walls are 
+very warm, causing the air in the room to be almost stifling from the 
+heat.  The only exit is a crawl heading west, through which is coming 
+a low rumbling.
+
+There are rare spices here!   
+
+
+OK   
+
+
+You are being followed by a very large, tame bear.
+
+You're at junction with warm walls.
+
+
+You are being followed by a very large, tame bear.
+
+You're at fork in path.  
+
+
+You are being followed by a very large, tame bear.
+
+You're in a long east/west corridor.  A faint rumbling noise can be  
+heard in the distance.   
+
+
+You are being followed by a very large, tame bear.
+
+You're on ne side of chasm.   
+
+A rickety wooden bridge extends across the chasm, vanishing into the  
+mist.  A notice posted on the bridge reads, "Stop! Pay troll!"   
+
+The troll is nowhere to be seen.   
+
+
+The troll steps out from beneath the bridge and blocks your way. 
+
+You are being followed by a very large, tame bear.
+
+You're on ne side of chasm.   
+
+A rickety wooden bridge extends across the chasm, vanishing into the  
+mist.  A notice posted on the bridge reads, "Stop! Pay troll!"   
+
+A burly troll stands by the bridge and insists you throw him a   
+treasure before you may cross.
+
+
+The bear lumbers toward the troll, who lets out a startled shriek and 
+scurries away.  The bear soon gives up the pursuit and wanders back.  
+
+
+You're on sw side of chasm.   
+
+A rickety wooden bridge extends across the chasm, vanishing into the  
+mist.  A notice posted on the bridge reads, "Stop! Pay troll!"   
+
+The troll is nowhere to be seen.   
+
+
+You're in sloping corridor.   
+
+
+You're in large low room.
+
+
+You're in Oriental Room. 
+
+
+You are in a room whose walls resemble swiss cheese.  Obvious passages
+go west, east, ne, and nw.  Part of the room is occupied by a large   
+bedrock block. 
+
+
+You are at the east end of the Twopit Room.  The floor here is   
+littered with thin rock slabs, which make it easy to descend the pits.
+There is a path here bypassing the pits to connect passages from east 
+and west.  There are holes all over, but the only big one is on the   
+wall directly over the west pit where you can't get to it.  
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're in east pit. 
+
+
+Your bottle is now full of oil.    
+
+
+You're at east end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're in Swiss Cheese Room.  
+
+
+You're in Bedquilt. 
+
+
+You're at complex junction.   
+
+
+You're in a large room carved out of sedimentary rock.  The floor and 
+walls are littered with bits of shells imbedded in the stone.  A 
+shallow passage proceeds downward, and a somewhat steeper one leads   
+up.  A low hands and knees passage enters from the south.   
+
+There is an enormous clam here with its shell tightly closed.    
+
+
+A glistening pearl falls out of the clam and rolls away.  Goodness,   
+this must really be an oyster.  (I never was very good at identifying 
+bivalves.)  Whatever it is, it has now snapped shut again.  
+
+
+You are in a long sloping corridor with ragged sharp walls. 
+
+
+You are in a cul-de-sac about eight feet across.  
+
+Off to one side lies a glistening pearl!
+
+
+OK   
+
+
+You are in a long sloping corridor with ragged sharp walls. 
+
+
+You're in Shell Room.    
+
+There is an enormous oyster here with its shell tightly closed.  
+
+
+You're at complex junction.   
+
+
+You're in dusty rock room.    
+
+
+You're in dirty passage. 
+
+
+You're in n/s passage above e/w passage.   
+
+
+You are in a large room, with a passage to the south, a passage to the
+west, and a wall of broken rock to the east.  There is a large "Y2" on    
+a rock in the room's center.  
+
+A hollow voice says "PLUGH".  
+
+
+>>Foof!<<  
+
+You're inside building.  
+
+There is a platinum pyramid here, 8 inches on a side! 
+
+There is an emerald here the size of a plover's egg!   
+
+There is a delicate, precious, ming vase here!    
+
+A small velvet pillow lies on the floor.
+
+There is an enormous ruby here!    
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+A hollow voice says "PLUGH".  
+
+
+You're in n/s passage above e/w passage.   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+You are in a secret canyon which here runs e/w.  It crosses over a   
+very tight canyon 15 feet below.  If you go down you may not be able
+to get back up.
+
+
+You are in a secret canyon which exits to the north and east.    
+
+A huge green fierce dragon bars the way!
+
+The dragon is sprawled out on a persian rug!!
+
+
+With what?  Your bare hands?
+
+
+Congratulations!  You have just vanquished a dragon with your bare    
+hands!  (Unbelievable, isn't it?) 
+
+You are in a secret canyon which exits to the north and east.    
+
+There is a persian rug spread out on the floor!   
+
+The blood-specked body of a huge green dead dragon lies to one side.  
+
+
+Your head buzzes strangely for a moment.
+
+
+OK   
+
+
+You're in secret e/w canyon above tight canyon.  
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+There is a small wicker cage discarded nearby.    
+
+A cheerful little bird is sitting here singing.   
+
+
+OK   
+
+
+OK   
+
+
+You're in n/s passage above e/w passage.   
+
+
+You're at "Y2".    
+
+
+>>Foof!<<  
+
+You are inside a building, a well house for a large spring. 
+
+Off to one side lies a glistening pearl!
+
+There are rare spices here!   
+
+There is a golden chain lying in a heap on the floor!  
+
+There is a jewel-encrusted trident here!
+
+There is a platinum pyramid here, 8 inches on a side! 
+
+There is an emerald here the size of a plover's egg!   
+
+There is a delicate, precious, ming vase here!    
+
+A small velvet pillow lies on the floor.
+
+There is an enormous ruby here!    
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+Your lamp is now off.    
+
+
+You're in front of building.  
+
+
+You have walked up a hill, still in the forest.  The road slopes back 
+down the other side of the hill.  There is a building in the distance.
+
+
+The road, which approaches from the east, ends here amid the trees.   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You are wandering aimlessly through the forest.   
+
+Your keen eye spots a severed leporine appendage lying on the ground. 
+
+
+OK   
+
+
+The bird is singing to you in gratitude for your having returned it to
+its home.  In return, it informs you of a magic word which it thinks  
+you may find useful somewhere near the Hall of Mists.  The magic word 
+changes frequently, but for now the bird believes it is "F'HFO".  You   
+thank the bird for this information, and it flies off into the forest.
+
+
+OK   
+
+
+OK   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You are wandering aimlessly through the forest.   
+
+
+The forest thins out here to reveal a steep cliff.  There is no way   
+down, but a small ledge can be seen to the west across the chasm.
+
+A small urn is embedded in the rock.    
+
+
+Your bottle is now empty and the urn is full of oil.   
+
+
+OK   
+
+
+The urn is now lit. 
+
+
+As you rub the urn, there is a flash of light and a genie appears.    
+His aspect is stern as he advises: "One who wouldst traffic in  
+precious stones must first learn to recognize the signals thereof."   
+He wrests the urn from the stone, leaving a small cavity.  Turning to 
+face you again, he fixes you with a steely eye and intones: "Caution!"    
+Genie and urn vanish in a cloud of amber smoke.  The smoke condenses  
+to form a rare amber gemstone, resting in the cavity in the rock.
+
+
+OK   
+
+
+OK   
+
+
+The gem fits easily into the cavity.    
+
+The persian rug stiffens and rises a foot or so off the ground.  
+
+
+You board the persian rug, which promptly whisks you across the chasm.
+You have time for a fleeting glimpse of a two thousand foot drop to a 
+mighty river; then you find yourself on the other side.    
+
+You are on a small ledge on one face of a sheer cliff.  There are no  
+paths away from the ledge.  Across the chasm is a small clearing 
+surrounded by forest.    
+
+There is a persian rug here, hovering in mid-air! 
+
+A brilliant blue star sapphire is here! 
+
+
+OK   
+
+
+The rug ferries you back across the chasm.   
+
+You're at cliff.    
+
+There is an emerald resting in a small cavity in the rock!  
+
+There is a persian rug here, hovering in mid-air! 
+
+There is an empty bottle here.
+
+
+OK   
+
+
+The gem fits easily into the cavity.    
+
+The persian rug settles gently to the ground.
+
+
+OK   
+
+
+OK   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You are wandering aimlessly through the forest.   
+
+
+You're at end of road.   
+
+
+You're at hill in road.  
+
+
+You're in front of building.  
+
+
+You're inside building.  
+
+There is a little axe here.   
+
+Off to one side lies a glistening pearl!
+
+There are rare spices here!   
+
+There is a golden chain lying in a heap on the floor!  
+
+There is a jewel-encrusted trident here!
+
+There is a platinum pyramid here, 8 inches on a side! 
+
+There is a delicate, precious, ming vase here!    
+
+A small velvet pillow lies on the floor.
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+Your lamp is now on.
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+
+You are in a low n/s passage at a hole in the floor.  The hole goes  
+down to an e/w passage. 
+
+
+You're in dirty passage. 
+
+
+You're in dusty rock room.    
+
+
+You are at a complex junction.  A low hands and knees passage from the
+north joins a higher crawl from the east to make a walking passage    
+going west.  There is also a large room above.  The air is damp here. 
+
+
+You're in Bedquilt. 
+
+
+You are in a large low circular chamber whose floor is an immense slab
+fallen from the ceiling (Slab Room).  East and west there once were   
+large passages, but they are now filled with boulders.  Low small
+passages go north and south, and the south one quickly bends west
+around the boulders.
+
+
+You are at the west end of the Twopit Room.  There is a large hole in 
+the wall above the pit at this end of the room.   
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You are at the bottom of the western pit in the Twopit Room.  There is
+a large hole in the wall about 25 feet above you.    
+
+There is a gigantic beanstalk stretching all the way up to the hole.  
+
+
+You clamber up the plant and scurry through the hole at the top. 
+
+You're in narrow corridor.    
+
+
+You're in Giant Room.    
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+There is a large nest here, full of golden eggs!  
+
+
+OK   
+
+
+You're in narrow corridor.    
+
+
+You're in west pit. 
+
+There is a gigantic beanstalk stretching all the way up to the hole.  
+
+
+You're at west end of Twopit Room. 
+
+There is a huge beanstalk growing out of the west pit up to the hole. 
+
+
+You're in Slab Room.
+
+
+You are in a secret n/s canyon above a large room.    
+
+
+You are in a north/south canyon about 25 feet across.  The floor is
+covered by white mist seeping in from the north.  The walls extend    
+upward for well over 100 feet.  Suspended from some unseen point far    
+above you, an enormous two-sided mirror is hanging parallel to and    
+midway between the canyon walls.  (The mirror is obviously provided   
+for the use of the dwarves who, as you know, are extremely vain.)  A  
+small window can be seen in either wall, some fifty feet up.
+
+
+You are at the edge of a large underground reservoir.  An opaque cloud
+of white mist fills the room and rises rapidly upward.  The lake is   
+fed by a stream, which tumbles out of a hole in the wall about 10 feet   
+overhead and splashes noisily into the water somewhere within the
+mist.  There is a passage going back toward the south. 
+
+
+The waters have parted to form a narrow path across the reservoir.    
+
+
+You are walking across the bottom of the reservoir.  Walls of water   
+rear up on either side.  The roar of the water cascading past is 
+nearly deafening, and the mist is so thick you can barely see.   
+
+
+You are at the northern edge of the reservoir.  A northwest passage   
+leads sharply up from here.   
+
+The waters have parted to form a narrow path across the reservoir.    
+
+
+You are scrambling along a treacherously steep, rocky passage.   
+
+
+You are on a very steep incline, which widens at it goes upward. 
+
+
+You are at the base of a nearly vertical cliff.  There are some  
+slim footholds which would enable you to climb up, but it looks  
+extremely dangerous.  Here at the base of the cliff lie the remains   
+of several earlier adventurers who apparently failed to make it. 
+
+
+You are climbing along a nearly vertical cliff.   
+
+
+Just as you reach the top, your foot slips on a loose rock and you    
+make one last desperate grab.  Your luck holds, as does your grip.    
+With an enormous heave, you lift yourself to the ledge above.    
+
+You are on a small ledge at the top of a nearly vertical cliff.  
+There is a low crawl leading off to the northeast.
+
+
+You have reached a dead end.  
+
+There is a richly-carved ebony statuette here!    
+
+
+OK   
+
+
+You're at top of cliff.  
+
+
+You are climbing along a nearly vertical cliff.   
+
+
+You're at base of cliff. 
+
+
+You are on a very steep incline, which widens at it goes upward. 
+
+
+You are scrambling along a treacherously steep, rocky passage.   
+
+
+You're north of reservoir.    
+
+The waters have parted to form a narrow path across the reservoir.    
+
+
+You're at bottom of reservoir.
+
+
+You're at reservoir.
+
+The waters have parted to form a narrow path across the reservoir.    
+
+
+You're in Mirror Canyon. 
+
+
+You are in a secret n/s canyon above a large room.    
+
+
+You're in Slab Room.
+
+
+You are in Bedquilt, a long east/west passage with holes everywhere. 
+To explore at random select north, south, up, or down. 
+
+
+You're at complex junction.   
+
+
+You are in a large room full of dusty rocks.  There is a big hole in  
+the floor.  There are cracks everywhere, and a passage leading east.  
+
+
+You are in a dirty broken passage.  To the east is a crawl.  To the   
+west is a large passage.  Above you is a hole to another passage.
+
+
+You're in n/s passage above e/w passage.   
+
+
+You're in Hall of Mt King.    
+
+A three foot black rod with a rusty star on an end lies nearby.  
+
+
+You're in the west side chamber.   
+
+
+You are at a crossover of a high n/s passage and a low e/w one.
+
+
+You are at the east end of a very long hall apparently without side   
+chambers.  To the east a low wide crawl slants up.  To the north a    
+round two foot hole slants down.   
+
+
+You are at the west end of the Hall of Mists.  A low wide crawl  
+continues west and another goes north.  To the south is a little 
+passage 6 feet off the floor.
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+Out from the shadows behind you pounces a bearded pirate!  "Har, har,"
+he chortles, "I'll just take all this booty and hide it away with me  
+chest deep in the maze!"  He snatches your treasure and vanishes into 
+the gloom.
+
+You are in a maze of twisty little passages, all alike.
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+There are faint rustling noises from the darkness behind you.    
+
+You are in a maze of twisty little passages, all alike.
+
+
+You are on the brink of a thirty foot pit with a massive orange column
+down one wall.  You could climb down here but you could not get back  
+up.  The maze continues at this level.  
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+Dead end  
+
+There is a richly-carved ebony statuette here!    
+
+There is a large nest here, full of golden eggs!  
+
+The pirate's treasure chest is here!    
+
+
+OK   
+
+
+OK   
+
+
+Tsk!  A wizard wouldn't have to take 350 turns.  This is going to cost  
+you a couple of points.  
+
+OK   
+
+
+You are in a maze of twisty little passages, all alike.
+
+
+You're at brink of pit.  
+
+
+You're in bird chamber.  
+
+
+You are in an awkward sloping east/west canyon.  
+
+
+You're in debris room.   
+
+
+>>Foof!<<  
+
+You're inside building.  
+
+A brilliant blue star sapphire is here! 
+
+There is a rare amber gemstone here!    
+
+There is an emerald here the size of a plover's egg!   
+
+There is an enormous ruby here!    
+
+There is a persian rug spread out on the floor!   
+
+Off to one side lies a glistening pearl!
+
+There are rare spices here!   
+
+There is a golden chain lying in a heap on the floor!  
+
+There is a jewel-encrusted trident here!
+
+There is a platinum pyramid here, 8 inches on a side! 
+
+There is a delicate, precious, ming vase here!    
+
+A small velvet pillow lies on the floor.
+
+A precious jade necklace has been dropped here!   
+
+There are many coins here!    
+
+There is precious jewelry here!    
+
+There are bars of silver here!
+
+There are diamonds here! 
+
+There is a large sparkling nugget of gold here!   
+
+
+OK   
+
+
+OK   
+
+
+OK   
+
+
+>>Foof!<<  
+
+You're at "Y2".    
+
+
+You're in n/s passage above e/w passage.   
+
+
+You're in dirty passage. 
+
+
+You're in dusty rock room.    
+
+
+You're at complex junction.   
+
+
+You are in an anteroom leading to a large passage to the east.  Small 
+passages go west and up.  The remnants of recent digging are evident. 
+A sign in midair here says "Cave under construction beyond this point.
+Proceed at own risk.  [Witt Construction Company]"   
+
+There are a few recent issues of "Spelunker Today" magazine here.
+
+
+OK   
+
+
+You are at Witt's End.  Passages lead off in *ALL* directions.   
+
+
+OK   
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+A sepulchral voice reverberating through the cave, says, "Cave closing
+soon.  All adventurers exit immediately through main office."    
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+Do you need help getting out of here?  
+
+
+OK   
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+Do you need help getting out of here?  
+
+
+OK   
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+Do you need help getting out of here?  
+
+
+OK   
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+You are currently holding the following:    
+Brass lantern  
+Dwarf's axe    
+Leporine appendage  
+
+
+The sepulchral voice intones, "The cave is now closed."  As the echoes
+fade, there is a blinding flash of light (and a small puff of orange  
+smoke). . . .    As your eyes refocus, you look around and find...    
+
+You are at the northeast end of an immense room, even larger than the 
+Giant Room.  It appears to be a repository for the "Adventure"   
+program.  Massive torches far overhead bathe the room with smoky 
+yellow light.  Scattered about you can be seen a pile of bottles (all 
+of them empty), a nursery of young beanstalks murmuring quietly, a bed
+of oysters, a bundle of black rods with rusty stars on their ends, and
+a collection of brass lanterns.  Off to one side a great many dwarves 
+are sleeping on the floor, snoring loudly.  A notice nearby reads: "Do    
+not disturb the dwarves!"  An immense mirror is hanging against one   
+wall, and stretches to the other end of the room, where various other 
+sundry objects can be glimpsed dimly in the distance.  
+
+
+You are at the southwest end of the repository.  To one side is a pit 
+full of fierce green snakes.  On the other side is a row of small
+wicker cages, each of which contains a little sulking bird.  In one   
+corner is a bundle of black rods with rusty marks on their ends.  A   
+large number of velvet pillows are scattered about on the floor.  A   
+vast mirror stretches off to the northeast.  At your feet is a large  
+steel grate, next to which is a sign that reads, "Treasure Vault.
+Keys in main office."    
+
+The grate is locked.
+
+
+OK   
+
+
+You're at ne end.   
+
+
+OK   
+
+
+You're at sw end.   
+
+The grate is locked.
+
+
+There is a loud explosion, and a twenty-foot hole appears in the far  
+wall, burying the dwarves in the rubble.  You march through the hole  
+and find yourself in the main office, where a cheering band of   
+friendly elves carry the conquering adventurer off into the sunset.   
+
+You scored 423 out of a possible 430, using  442 turns.  
+
+Your score puts you in Master Adventurer Class A. 
+
+To achieve the next higher rating, you need  4 more points.  

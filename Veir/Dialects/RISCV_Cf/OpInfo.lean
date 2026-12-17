@@ -31,7 +31,7 @@ inductive Riscv_Cf where
 | return
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Riscv_Cf.propertiesOf (op : Riscv_Cf) : Type :=
 match op with
 | .func => RISCVFuncProperties
@@ -58,6 +58,7 @@ def Riscv_Cf.fromAttrDict
     exact RISCVBrProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Riscv_Cf.toAttrDict
     (op : Riscv_Cf) (props : Riscv_Cf.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -78,7 +79,7 @@ def Riscv_Cf.toAttrDict
       (Attribute.denseArrayAttr props.operandSegmentSizes)
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Riscv_Cf.getEffects
     (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op) : MemoryEffects :=
   match op with
@@ -98,7 +99,7 @@ def Riscv_Cf.isIsolatedFromAbove (op : Riscv_Cf) : Bool :=
   Calls resume at the next operation. Branches, returns, and `unreachable`
   terminate their block.
 -/
-@[is_terminator]
+@[single_eq, is_terminator]
 def Riscv_Cf.isTerminator (op : Riscv_Cf) : Bool :=
   match op with
   | .func | .call => false
@@ -113,12 +114,14 @@ instance : IsOpCode Riscv_Cf where
   fromAttrDict := Riscv_Cf.fromAttrDict
   toAttrDict := Riscv_Cf.toAttrDict
 
+@[single_eq]
 def Riscv_Cf.symbolInterface? (op : Riscv_Cf) :
     Option (SymbolOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
   | .func => some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def Riscv_Cf.functionInterface? (op : Riscv_Cf) :
     Option (FunctionOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
@@ -137,12 +140,14 @@ def Riscv_Cf.callInterface : CallOpInterface RISCVCallProperties where
     | none => operands[0]?.map .value
   getArgOperands props operands := if props.callee.isSome then operands else operands.extract 1
 
+@[single_eq]
 def Riscv_Cf.callOpInterface? (op : Riscv_Cf) :
     Option (CallOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
   | .call => some Riscv_Cf.callInterface
   | _ => none
 
+@[single_eq]
 def Riscv_Cf.unconditionalBranch? (op : Riscv_Cf) (_props : Riscv_Cf.propertiesOf op) :
     Option (OpKind Riscv_Cf) :=
   match op with
@@ -150,6 +155,7 @@ def Riscv_Cf.unconditionalBranch? (op : Riscv_Cf) (_props : Riscv_Cf.propertiesO
     some ⟨.branch, ()⟩
   | _ => none
 
+@[single_eq]
 def Riscv_Cf.branchOpInterface?
     (op : Riscv_Cf) : Option (BranchOpInterface (Riscv_Cf.propertiesOf op)) :=
   match op with
@@ -270,6 +276,7 @@ Verify the local invariants of a `riscv_cf` operation in any operation-info
 type containing the `riscv_cf` dialect. `functionInterface?` is that type's
 function interface, used to check returns against their enclosing function.
 -/
+@[single_eq]
 def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_Cf]
     (functionInterface? : (op : OpInfo) → Option (FunctionOpInterface (IsOpCode.propertiesOf op)))
@@ -344,6 +351,7 @@ def Riscv_Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyRISCVRegisterTypes ctx opIn
     op.verifyRISCVReturnTypes functionInterface? ctx opIn
 
+@[single_eq]
 def Riscv_Cf.interpretOp' (opType : Veir.Riscv_Cf) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     : Interp (Array RuntimeValue × Option ControlFlowAction) :=

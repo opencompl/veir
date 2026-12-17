@@ -37,7 +37,7 @@ inductive Comb where
 | xor
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Comb.propertiesOf (op : Comb) : Type :=
 match op with
 | .extract => CombExtractProperties
@@ -52,6 +52,7 @@ def Comb.fromAttrDict
   case icmp => exact CombIcmpProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Comb.toAttrDict
     (op : Comb) (props : Comb.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -98,6 +99,7 @@ def Comb.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
 Verify the local invariants of a `comb` operation in any operation-info type
 containing the `comb` dialect.
 -/
+@[single_eq]
 def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Comb] (opType : Comb) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -130,6 +132,7 @@ def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyPlainOpCounts ctx opIn 3 1
     pure ()
 
+@[single_eq]
 def Comb.interpretOp' (opType : Veir.Comb) (properties : propertiesOf opType)
     (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=

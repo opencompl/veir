@@ -125,7 +125,7 @@ inductive Llvm where
 | intr__umul__with__overflow
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Llvm.propertiesOf (op : Llvm) : Type :=
 match op with
 | .mlir__constant => LLVMConstantProperties
@@ -221,6 +221,7 @@ def Llvm.fromAttrDict
       else .error "LLVM overflow intrinsics have empty properties"
   all_goals exact .ok ()
 
+@[single_eq]
 def Llvm.toAttrDict
     (op : Llvm) (props : Llvm.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -452,7 +453,7 @@ def Llvm.toAttrDict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .alloca, _ => .allocate
@@ -494,6 +495,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   -- For everything else: be conservative!
   | _, _ => .unknown
 
+@[single_eq]
 def Llvm.isCommutative : Llvm → Bool
   | .add | .mul | .and | .or | .xor
   | .intr__smax | .intr__smin | .intr__umax | .intr__umin
@@ -502,23 +504,27 @@ def Llvm.isCommutative : Llvm → Bool
   | .fadd | .fmul => true
   | _ => false
 
+@[single_eq]
 def Llvm.isConstantLike (op : Llvm) : Bool :=
   match op with
   | .mlir__constant | .mlir__poison | .mlir__undef | .mlir__zero | .mlir__addressof => true
   | _ => false
 
+@[single_eq]
 def Llvm.isIsolatedFromAbove (op : Llvm) : Bool :=
   match op with
   | .mlir__global | .mlir__alias | .func | .comdat => true
   | _ => false
 
 /-- As in MLIR, a `llvm.comdat` is a symbol table for the selectors it lists. -/
+@[single_eq]
 def Llvm.isSymbolTable (op : Llvm) : Bool :=
   match op with
   | .comdat => true
   | _ => false
 
 /-- A `llvm.comdat` body only lists selectors, so it ends without a terminator. -/
+@[single_eq]
 def Llvm.hasNoTerminator (op : Llvm) (_index : Nat) : Bool :=
   match op with
   | .comdat => true
@@ -527,7 +533,7 @@ def Llvm.hasNoTerminator (op : Llvm) (_index : Nat) : Bool :=
 def Llvm.hasSSADominance (_op : Llvm) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def Llvm.isTerminator (op : Llvm) : Bool :=
   match op with
   | .br | .cond_br | .switch | .return | .unreachable => true
@@ -536,6 +542,7 @@ def Llvm.isTerminator (op : Llvm) : Bool :=
 #generate_dialect Llvm
 
 /-- Operations whose result is poison whenever any operand is poison. -/
+@[single_eq]
 def Llvm.propagatesPoison : Llvm → Bool
   | .and | .or | .xor | .add | .sub | .mul | .sdiv | .udiv | .srem | .urem
   | .shl | .lshr | .ashr | .icmp | .trunc | .sext | .zext | .bitcast
@@ -568,6 +575,7 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .comdat | .comdat_selector
   | .freeze => false
 
+@[single_eq]
 def Llvm.tryFold (op : Llvm) (_properties : Llvm.propertiesOf op)
     (_resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
     Option (Array FoldDecision) :=
@@ -583,12 +591,14 @@ instance : IsOpCode Llvm where
   fromAttrDict := Llvm.fromAttrDict
   toAttrDict := Llvm.toAttrDict
 
+@[single_eq]
 def Llvm.symbolInterface? (op : Llvm) : Option (SymbolOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .func | .mlir__global | .mlir__alias | .comdat | .comdat_selector =>
     some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def Llvm.functionInterface? (op : Llvm) : Option (FunctionOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .func =>
@@ -616,6 +626,7 @@ def Llvm.callInterface : CallOpInterface LLVMCallProperties where
     let operands := operands.extract 0 (numOperands.getD operands.size)
     if props.callee.isSome then operands else operands.extract 1
 
+@[single_eq]
 def Llvm.callOpInterface? (op : Llvm) : Option (CallOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .call => some Llvm.callInterface
@@ -643,6 +654,7 @@ private def Llvm.getSwitchSuccessorIndexForOperands?
       return i + 1
   some 0
 
+@[single_eq]
 def Llvm.unconditionalBranch? (op : Llvm) (props : Llvm.propertiesOf op) :
     Option (OpKind Llvm) :=
   match op with
@@ -651,6 +663,7 @@ def Llvm.unconditionalBranch? (op : Llvm) (props : Llvm.propertiesOf op) :
   | .cond_br | .switch => some ⟨.br, { loop_annotation := none }⟩
   | _ => none
 
+@[single_eq]
 def Llvm.branchOpInterface? (op : Llvm) : Option (BranchOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .br =>
@@ -800,6 +813,7 @@ def OperationPtr.verifyLLVMThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
     throw s!"{instrName}: Expected result type to be at least i2"
 
 /-- The properties of a memory intrinsic, whichever of the three it is. -/
+@[single_eq]
 private def memIntrinsicProperties {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) : Option LLVMMemIntrinsicProperties :=
@@ -855,6 +869,7 @@ def OperationPtr.verifyLLVMArithWithOverflow {OpInfo : Type} [IsOpCode OpInfo]
     throw s!"result #0 must be {resultType}"
 
 /-- Whether the attribute represents an LLVM struct as text rather than parsed fields. -/
+@[single_eq]
 private def isOpaqueLLVMStruct : Attribute → Bool
   | .unregisteredAttr attr => attr.isType && attr.value.startsWith "!llvm.struct"
   | _ => false
@@ -971,6 +986,7 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
 Verify the local invariants of an `llvm` operation in any operation-info type
 containing the `llvm` dialect.
 -/
+@[single_eq]
 def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -1478,6 +1494,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
 
 /-- Materialize constants produced by folding LLVM dialect operations. -/
+@[single_eq]
 def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo Llvm]
     (_op : Llvm) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -1503,6 +1520,7 @@ def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
   | _, _ => none
 
 /-- `llvm.bitcast` of `val` to `type`, which reinterprets its bits. -/
+@[single_eq]
 def Llvm.bitcastValue (mem : MemoryState) (val : RuntimeValue) (type : Attribute) :
     Interp RuntimeValue :=
   match val, type with
@@ -1542,7 +1560,7 @@ def Llvm.gepIndex (operands : Array RuntimeValue) (entry : Option Nat × Nat) :
   | some (.int _ .poison) => some (none, entry.2)
   | _ => none
 
-@[expose]
+@[expose, single_eq]
 def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout)
