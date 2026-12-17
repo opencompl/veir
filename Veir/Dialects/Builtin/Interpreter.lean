@@ -70,6 +70,7 @@ def Builtin.interpretUnrealizedConversionCastCTree {EIn : Type} {E : EIn → Typ
   | _, _ => fail
 
 /-- Interpret a builtin operation using CTrees. -/
+@[single_eq]
 def Builtin.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [ErrorE -< E] [UBE -< E] (opType : Veir.Builtin) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)

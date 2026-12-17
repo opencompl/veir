@@ -75,6 +75,7 @@ def Riscv_RegAlloc.verifyOperationSignature {OpInfo : Type} [IsOpCode OpInfo]
   if result.cls != resultCls then
     throw s!"result should be {({ cls := resultCls } : RegisterType)} type"
 
+@[single_eq]
 def Riscv_RegAlloc.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_RegAlloc] (opType : Riscv_RegAlloc) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -82,6 +83,7 @@ def Riscv_RegAlloc.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .spill => Riscv_RegAlloc.verifyOperationSignature op ctx opIn .int .stack
   | .reload => Riscv_RegAlloc.verifyOperationSignature op ctx opIn .stack .int
 
+@[single_eq]
 def Riscv_RegAlloc.interpretOp' (opType : Veir.Riscv_RegAlloc) (_properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=

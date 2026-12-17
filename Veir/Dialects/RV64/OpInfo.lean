@@ -15,7 +15,7 @@ inductive Rv64 where
 | get_register
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Rv64.propertiesOf (op : Rv64) : Type :=
 match op with
 | _ => Unit
@@ -55,6 +55,7 @@ instance : IsOpCode Rv64 where
 Verify the local invariants of an `rv64` operation in any operation-info type
 containing the `rv64` dialect.
 -/
+@[single_eq]
 def Rv64.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Rv64] (opType : Rv64) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -63,6 +64,7 @@ def Rv64.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyPlainOpCounts ctx opIn 0 1
     pure ()
 
+@[single_eq]
 def Rv64.interpretOp' (opType : Veir.Rv64) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (_operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=

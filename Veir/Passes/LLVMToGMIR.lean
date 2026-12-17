@@ -696,6 +696,7 @@ def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 -/
 
 /-- The gMIR operation that computes the two fields of an LLVM overflow intrinsic. -/
+@[single_eq]
 def Llvm.overflowOpcode? : Llvm → Option GMIR
   | .intr__sadd__with__overflow => some .g_saddo
   | .intr__uadd__with__overflow => some .g_uaddo

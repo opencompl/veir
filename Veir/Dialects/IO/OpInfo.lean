@@ -44,7 +44,7 @@ def messageTooLong : Int := -3
 
 end Io.Error
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Io.propertiesOf (op : Io) : Type :=
 match op with
 | _ => Unit
@@ -54,6 +54,7 @@ def Io.fromAttrDict (op : Io) (_attrDict : Std.HashMap ByteArray Attribute) :
   cases op
   all_goals exact .ok ()
 
+@[single_eq]
 def Io.toAttrDict
     (op : Io) (props : Io.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -65,7 +66,7 @@ def Io.toAttrDict
 and has observable effects, so it is `readWrite`: never dead, and never
 reordered with each other or with memory accesses.
 -/
-@[get_effects]
+@[single_eq, get_effects]
 def Io.getEffects
     (op : Io) (_props : Io.propertiesOf op) : MemoryEffects :=
   match op with
@@ -89,6 +90,7 @@ instance : IsOpCode Io where
   toAttrDict := Io.toAttrDict
 
 /-- Check that `ty` is `!io.address`. -/
+@[single_eq]
 def TypeAttr.verifyIoAddressType
     (ty : TypeAttr) (errMsg : String) : Except String PUnit :=
   match ty.val with

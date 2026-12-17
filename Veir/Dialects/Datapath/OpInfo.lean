@@ -54,7 +54,7 @@ instance : IsOpCode Datapath where
 Verify the local invariants of a `datapath` operation in any operation-info
 type containing the `datapath` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Datapath.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Datapath] (opType : Datapath) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

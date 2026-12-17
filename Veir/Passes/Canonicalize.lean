@@ -53,6 +53,7 @@ private def commuteGmirConstantPattern (opcode : GMIR) (numResults : Nat := 1) :
     (fun op => op)
 
 /-- Closed patterns for GMIR's commutative binary operations; the overflowing ones have two results. -/
+@[single_eq]
 private def commuteGmirConstant : GMIR → Option (Puddle.CompiledPattern OpCode)
   | .g_add => some (commuteGmirConstantPattern .g_add).compile
   | .g_mul => some (commuteGmirConstantPattern .g_mul).compile

@@ -5,6 +5,7 @@ public import Veir.Data.Float
 public import Lean.Elab.Command
 public import Std.Data.Iterators.Producers.Array
 
+public meta import Veir.Meta.SingleEq
 meta import Veir.Meta.Deriving
 
 /-!
@@ -2034,6 +2035,7 @@ namespace Attribute
   Determine if an attribute can be used as a type annotation for SSA
   values.
 -/
+@[single_eq]
 def isType (attr : Attribute) : Bool :=
   match attr with
   | .integerType _ => true
@@ -2103,6 +2105,7 @@ def isType (attr : Attribute) : Bool :=
 /--
   Returns the size, in bits, that an LLVM type would use if stored to memory.
 -/
+@[single_eq]
 def bitwidthOfType (type : Attribute) : Option Nat :=
   match type with
   | .integerType { bitwidth, .. } | .byteType { bitwidth } => some bitwidth

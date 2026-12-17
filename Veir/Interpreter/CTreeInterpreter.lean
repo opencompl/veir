@@ -22,6 +22,7 @@ functions using `interpretCall`, which triggers a `CallE` effect.
 
 This calls the dialect-specific interpreters, which can be either CTree-based or Interp-based.
 -/
+@[single_eq]
 def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
     (blockOperands : Array BlockPtr) (mem : MemoryState)
