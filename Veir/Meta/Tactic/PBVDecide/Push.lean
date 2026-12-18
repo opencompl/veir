@@ -47,8 +47,9 @@ Create simp set with the hypotheses bounding each width by the blast width.
 meta def addWidthBounds (simp : SimpTheoremsArray) : TranslateM SimpTheoremsArray := do
   let mut simp := simp
   for (_wexpr, widthInfo) in (← get).widthInfos do
-    simp ← simp.addTheorem (.other widthInfo.hypWidthLeBoundNote.name)
-        (mkFVar widthInfo.hypWidthLeBoundNote)
+    if let some boundHyp := widthInfo.hypWidthLeBoundNote then
+      simp ← simp.addTheorem (.other boundHyp.name)
+          (.fvar boundHyp)
   return simp
 
 /--

@@ -21,7 +21,7 @@ Clear `FVar`s relating masks to the original `Nat` widths.
 -/
 meta def dropNatReferences (g : MVarId) : TranslateM MVarId := g.withContext do
   (← get).widthInfos.foldM (init := g) fun g _ info => do
-    let g ← g.clear info.hypWidthLeBoundNote
+    let g ← if let some hyp := info.hypWidthLeBoundNote then g.clear hyp else pure g
     let g ← g.clear info.widthMaskHypFvar
     return g
 
@@ -33,15 +33,15 @@ way are collected in the `TranslateState`.
 meta def pbvTranslate (g : MVarId) : TranslateM MVarId := g.withContext do
   let g ← withTraceNode `pbv_decide
       (fun _ => return m!"introducing the masks at the blast width {(← read).blastWidth}") do
-    -- Introduce the width masks, bounded by the blast width
-    let g ← introMaskWidths g
-    trace[pbv_decide.goal] m!"after introducing the width masks:{indentD g}"
+    -- Intro the masked `BitVec`s, creating and bounding the masks of their widths
+    let g ← introMaskedBitvectors g
+    trace[pbv_decide.goal] m!"after introducing the masked `BitVec`s:{indentD g}"
     -- Translate props on the width vars into props on the masks
     let g ← translatePropsToMask g
     trace[pbv_decide.goal] m!"after translating the preconditions to masks:{indentD g}"
-    -- Intro the `BitVec`s
-    let g ← introMaskedBitvectors g
-    trace[pbv_decide.goal] m!"after introducing the masked `BitVec`s:{indentD g}"
+    -- Introduce the width masks, bounded by the blast width
+    let g ← introMaskWidths g
+    trace[pbv_decide.goal] m!"after introducing the width masks:{indentD g}"
     return g
   withTraceNode `pbv_decide (fun _ => return "lifting to the blast width and pushing the `setWidth`s") do
     -- Lift the goal to the blast width and push the `setWidth`s in

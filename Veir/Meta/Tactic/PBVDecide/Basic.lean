@@ -47,10 +47,14 @@ meta inductive WidthProp : Type
 | and (v w : WidthProp)
 deriving BEq, Hashable, ToExpr, DecidableEq, Repr
 
-meta def WidthTm.getAtoms : WidthTm → Std.HashSet WidthTm
+meta def WidthTm.atoms : WidthTm → Std.HashSet Nat
   | .lit _ => {}
-  | t@(.atom _) => {t}
-  | .bin a _ b => a.getAtoms.union b.getAtoms
+  | .atom id => {id}
+  | .bin a _ b => a.atoms.union b.atoms
+
+meta def WidthProp.atoms : WidthProp → Std.HashSet Nat
+  | .rel v _ w
+  | .and v w => v.atoms.union w.atoms
 
 /-- The `Expr`s of the width atoms of a `WidthTm`, indexed by the atom's id. -/
 abbrev WidthEnv := Array Expr
@@ -136,6 +140,10 @@ meta def WidthProp.getUpperBound (tm : WidthProp) (bound : Nat) : Nat :=
 /-- The set of width terms found in the goal. -/
 abbrev WidthTms := HashSet WidthTm
 
+/-- The width variables and opaque atoms the width terms are built from. -/
+meta def WidthTms.atoms (this : WidthTms) : HashSet Nat :=
+  this.fold (init := {}) fun acc t => acc.union t.atoms
+
 meta def WidthTms.getUpperBound (this : WidthTms) (bound : Nat) : Nat :=
   this.fold (init := bound) fun acc wTm =>
     acc.max <| wTm.getUpperBound bound
@@ -205,7 +213,8 @@ structure WidthInfo where
   widthMaskHypFvar : FVarId
   /-- The hypothesis that the width variable is less than or equal to the blast
       bound. -/
-  hypWidthLeBoundNote : FVarId
+  hypWidthLeBoundNote : Option FVarId := none
+deriving Inhabited
 
 abbrev WidthInfos := HashMap WidthTm WidthInfo
 
