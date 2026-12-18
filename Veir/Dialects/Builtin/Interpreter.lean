@@ -13,7 +13,7 @@ namespace Veir
 Cast a byte to an integer and use a ctree effect to choose the bits that are poison.
 -/
 def Builtin.byteToIntCTree {EIn : Type} {E : EIn → Type} {width : Nat}
-    (value : Data.LLVM.Byte width) : CTree E FreezeC (Data.LLVM.Int width) :=
+    (value : Data.LLVM.Byte width) : CTree E ChoiceC (Data.LLVM.Int width) :=
   if value.poison = BitVec.allOnes width then pure .poison
   else do
     let bits : FreezeC (.mk width) ← CTree.choose (FreezeCIn.mk width)
@@ -21,7 +21,7 @@ def Builtin.byteToIntCTree {EIn : Type} {E : EIn → Type} {width : Nat}
 
 /-- Cast an integer to a register. Poison is cast to a non-deterministic register value. -/
 def Builtin.intToRegCTree {EIn : Type} {E : EIn → Type} {width : Nat}
-    (value : Data.LLVM.Int width) : CTree E FreezeC (Data.RISCV.Reg) :=
+    (value : Data.LLVM.Int width) : CTree E ChoiceC (Data.RISCV.Reg) :=
   match value with
   | .val bits => return ⟨bits.setWidth 64⟩
   | .poison => do
@@ -30,7 +30,7 @@ def Builtin.intToRegCTree {EIn : Type} {E : EIn → Type} {width : Nat}
 
 /-- Cast a byte to a register. Poison bits are chosen non-deterministically. -/
 def Builtin.byteToRegCTree {EIn : Type} {E : EIn → Type} {width : Nat}
-    (value : Data.LLVM.Byte width) : CTree E FreezeC (Data.RISCV.Reg) :=
+    (value : Data.LLVM.Byte width) : CTree E ChoiceC (Data.RISCV.Reg) :=
   if value.poison = 0#width then
     return ⟨value.val.setWidth 64⟩
   else do
@@ -42,7 +42,7 @@ def Builtin.interpretUnrealizedConversionCastCTree {EIn : Type} {E : EIn → Typ
     [ErrorE -< E] [UBE -< E]
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
     (mem : MemoryState)
-    : CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
+    : CTree E ChoiceC (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
   let some resType := resultTypes[0]? | fail
   match resType.val, operands.toList with
   | .registerType _, [.int _ value] =>
@@ -75,7 +75,7 @@ def Builtin.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [ErrorE -< E] [UBE -< E] (opType : Veir.Builtin) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     (mem : MemoryState)
-    : CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
+    : CTree E ChoiceC (Array RuntimeValue × MemoryState × Option ControlFlowAction) :=
   match opType with
   | .unrealized_conversion_cast =>
     Builtin.interpretUnrealizedConversionCastCTree resultTypes operands mem

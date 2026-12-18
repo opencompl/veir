@@ -29,7 +29,7 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout := .riscv64)
-    : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
+    : CTree E ChoiceC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .freeze => do
     let [val] := operands.toList | fail
@@ -49,6 +49,16 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     | .addr (.val p) => return (#[.addr (.val p)], mem, none)
     | _ => fail
   | .call => interpretCall Llvm.callInterface properties operands mem
+  | .alloca => do
+    let [.int _ (.val count)] := operands.toList | fail
+    /- `alloca T, N` reserves `N` strides of `T`, as in LLVM. -/
+    let some size := layout.getTypeAllocSize properties.elem_type.val | fail
+    let size ← monadLift (memorySize (size * count.toNat))
+    /- Any legal placement may be chosen; `none` means out of memory, as in `MemoryState.alloc`. -/
+    let choice : AllocC ⟨mem, size⟩ ← CTree.choose (AllocCIn.mk mem size)
+    let some ⟨base, _⟩ := choice.1 | fail
+    let (mem, addr) := mem.place base size
+    return (#[.addr (.val addr)], mem, none)
   | other =>
     monadLift (Llvm.interpretOp' other properties resultTypes operands blockOperands mem layout)
 

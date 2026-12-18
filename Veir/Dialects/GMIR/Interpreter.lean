@@ -26,14 +26,14 @@ def GMIR.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [ErrorE -< E] [UBE -< E] (opType : Veir.GMIR) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
-    : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
+    : CTree E ChoiceC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .g_anyext => do
       let [.int w val] := operands.toList | fail
       let some resType := resultTypes[0]? | fail
       let .integerType resBw := resType.val | fail
       if h : resBw.bitwidth <= w then fail else
-      .tau (.mk (resBw.bitwidth - w))
+      .tau (.inl (.mk (resBw.bitwidth - w)))
         (fun msb => .ret (#[.int resBw.bitwidth (val.ext resBw.bitwidth msb (_h := by omega))], mem, none))
   | .g_freeze => do
       match operands.toList with
@@ -49,7 +49,7 @@ def GMIR.interpretOpCTree {EIn : Type} {E : EIn → Type}
       let [.int w val] := results.toList | return (results, mem, action)
       if h : size < w then
         -- The high bits are unspecified, as for `g_anyext`.
-        .tau (.mk (w - size)) fun msb =>
+        .tau (.inl (.mk (w - size))) fun msb =>
           .ret (#[.int w ((val.trunc size false false h).ext w msb h)], mem, action)
       else return (results, mem, action)
   | opType => do

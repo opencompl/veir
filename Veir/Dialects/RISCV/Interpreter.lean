@@ -27,7 +27,7 @@ nondeterministically assigned concrete in-register bits.
 def riscvLoadCTree {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
     (imm12 : BitVec 12) (operands : Array RuntimeValue) (mem : MemoryState) (bytes : Nat)
     (ext : LoadExtension) :
-    CTree E FreezeC ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) := do
+    CTree E ChoiceC ((Array RuntimeValue) × MemoryState × Option ControlFlowAction) := do
   let [.reg addr] := operands.toList | fail
   let eaddr := riscvEffectiveAddr addr.val imm12
   let b ← monadLift (mem.loadByte (mem.decode (UInt64.ofBitVec eaddr)) (8 * bytes))
@@ -44,7 +44,7 @@ def Riscv.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [ErrorE -< E] [UBE -< E] (opType : Veir.Riscv) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
-    : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
+    : CTree E ChoiceC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .ld => riscvLoadCTree properties.imm12 operands mem 8 .zeroExt
   | .lw => riscvLoadCTree properties.imm12 operands mem 4 .signExt

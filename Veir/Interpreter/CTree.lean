@@ -94,7 +94,7 @@ theorem sim_fail {EIn CIn C'In} {E : EIn → Type} {C : CIn → Type}
   apply Sim.ub
   exact isUB
 
-/-! ## Freeze Effect -/
+/-! ## Freeze Choice -/
 
 /-- Choice of a bitvector of a given bitwidth (input type) -/
 structure FreezeCIn : Type u where
@@ -104,6 +104,26 @@ structure FreezeCIn : Type u where
 abbrev FreezeC (c : FreezeCIn.{u}) : Type :=
   match c with
   | .mk bw => BitVec bw
+
+/-! ## Allocation Choice -/
+
+/-- Choice of where a new object of `size` bytes goes in `mem` (input type). -/
+structure AllocCIn : Type where
+  mem : MemoryState
+  size : UInt64
+
+/--
+Choice of where a new object goes (output type): any placement the memory model allows
+(`MemoryState.CanPlace`), or `none` for out of memory, which it allows only in
+`MemoryState.MayRunOut`.
+-/
+abbrev AllocC (c : AllocCIn) : Type :=
+  { r : Option { base : UInt64 // c.mem.CanPlace base c.size } // r = none → c.mem.MayRunOut c.size }
+
+/-! ## Choices of the Semantics -/
+
+/-- The nondeterministic choices of the semantics: `freeze` and allocation. -/
+abbrev ChoiceC := FreezeC.{0} ⊕ₑ AllocC
 
 /-! ## Function Call Effect -/
 
@@ -120,7 +140,7 @@ abbrev CallE (_ : CallEIn) : Type :=
 
 /-- Trees whose function calls have not yet been interpreted. -/
 abbrev FunctionTree (α : Type) :=
-  CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) FreezeC α
+  CTree (CallE ⊕ₑ (ErrorE ⊕ₑ UBE)) ChoiceC α
 
 /--
 Interpret a call-like operation by triggering a `CallE` effect on the symbol of its callee. Calling
@@ -158,7 +178,7 @@ abbrev RunRegionE (ctx : WfIRContext OpCode) (σ : Type) (_ : RunRegionEIn ctx �
 
 /-- Trees with the effects `E` whose region calls have not yet been interpreted. -/
 abbrev RegionTree {EIn : Type} (E : EIn → Type) (ctx : WfIRContext OpCode) (σ α : Type) :=
-  CTree (RunRegionE ctx σ ⊕ₑ E) FreezeC α
+  CTree (RunRegionE ctx σ ⊕ₑ E) ChoiceC α
 
 /-- Request region execution without choosing its recursive interpretation. -/
 def runRegion {EIn : Type} {E : EIn → Type} (region : RegionPtr) (values : Array RuntimeValue)
@@ -166,8 +186,8 @@ def runRegion {EIn : Type} {E : EIn → Type} (region : RegionPtr) (values : Arr
     RegionTree E ctx σ (σ × Array RuntimeValue) :=
   CTree.trigger (SubE := RunRegionE ctx σ) ⟨region, values, state, inBounds⟩
 
-/-- A CTree with the error and UB effect, and the freeze choice. -/
-abbrev Tree (α : Type) := CTree (ErrorE ⊕ₑ UBE) FreezeC α
+/-- A CTree with the error and UB effects, and the freeze and allocation choices. -/
+abbrev Tree (α : Type) := CTree (ErrorE ⊕ₑ UBE) ChoiceC α
 
 /-! ## Monad Lifting To CTrees -/
 
