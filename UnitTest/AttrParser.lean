@@ -827,6 +827,15 @@ macro "#assert " e:term : command =>
   (MemoryEffectsAttr.mk "other = readwrite, argMem = readwrite, inaccessibleMem = none, \
     errnoMem = readwrite, targetMem0 = none, targetMem1 = none")
 
+/-! ## LLVM captures -/
+#assert expectSuccessAttr
+  "#llvm.captures<address_is_null, ret: address, provenance>"
+  (CapturesAttr.mk "address_is_null, ret: address, provenance")
+-- none case (alias of deprecated llvm.nocapture)
+#assert expectSuccessAttr
+  "#llvm.captures<none>"
+  (CapturesAttr.mk "none")
+
 /-! ## LLVM loop annotations -/
 #assert expectSuccessAttr "#llvm.loop_annotation<mustProgress = true>"
   (LoopAnnotationAttr.mk "mustProgress = true")

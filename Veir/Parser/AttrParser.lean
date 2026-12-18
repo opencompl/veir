@@ -635,6 +635,7 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
     ("llvm.memory_effects".toByteArray, fun body => (MemoryEffectsAttr.mk body : Attribute)),
     ("llvm.loop_annotation".toByteArray, fun body => (LoopAnnotationAttr.mk body : Attribute)),
     ("llvm.target_features".toByteArray, fun body => (TargetFeaturesAttr.mk body : Attribute)),
+    ("llvm.captures".toByteArray, fun body => (CapturesAttr.mk body : Attribute)),
     ("dlti.dl_spec".toByteArray, fun body => (DlSpecAttr.mk body : Attribute)),
     ("vector.kind".toByteArray, fun body => (VectorKindAttr.mk body : Attribute)) ]
 
