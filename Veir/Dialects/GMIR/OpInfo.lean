@@ -418,7 +418,7 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let [.int w val] := operands.toList | none
     return (#[.int w val.freeze], mem, none)
   | .g_global_value => do
-    let some p := mem.pointerToGlobal properties.global_name.value | none
+    let some p := mem.pointerToGlobalRef properties.global_name | none
     return (#[.addr (.val p)], mem, none)
   | .g_mul => do
     let [.int bw lhs, .int bw' rhs] := operands.toList | none

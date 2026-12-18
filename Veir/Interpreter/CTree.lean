@@ -109,8 +109,8 @@ abbrev FreezeC (c : FreezeCIn.{u}) : Type :=
 
 /-- A function call effect (input type), including its arguments and the memory at the call. -/
 structure CallEIn where
-  /-- The symbol of the called function, such as `@f`. -/
-  callee : String
+  /-- The decoded name of the called function. -/
+  callee : ByteArray
   arguments : Array RuntimeValue
   memory : MemoryState
 
@@ -132,8 +132,8 @@ def interpretCall {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [Ca
     : CTree E C (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
   let callee ← match callOpInterface.getCallableForCallee? properties operands with
     | some (.symbol ref) => do
-      let some name := ref.getName? >>= String.fromUTF8? | fail
-      pure ("@" ++ name)
+      let some name := ref.getName? | fail
+      pure name
     | some (.value (.addr (.val ptr))) => do
       let some callee := mem.globalAt? ptr | ub
       pure callee
