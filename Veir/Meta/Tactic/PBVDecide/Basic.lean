@@ -56,6 +56,17 @@ meta def WidthProp.atoms : WidthProp → Std.HashSet Nat
   | .rel v _ w
   | .and v w => v.atoms.union w.atoms
 
+/-- Find the atoms which need to be bounded for the term to be bounded. -/
+meta def WidthTm.boundAtoms (bound : Bool) : WidthTm → Std.HashSet Nat
+  | .lit _ => {}
+  | .atom id => if bound then {id} else {}
+  | .bin a .add b => .union (a.boundAtoms false) (b.boundAtoms false)
+  | .bin a .sub b => .union (a.boundAtoms true) (b.boundAtoms false)
+
+meta def WidthProp.boundAtoms : WidthProp → Std.HashSet Nat
+  | .rel v _ w => .union (v.boundAtoms true) (w.boundAtoms true)
+  | .and v w => v.boundAtoms.union w.boundAtoms
+
 /-- The `Expr`s of the width atoms of a `WidthTm`, indexed by the atom's id. -/
 abbrev WidthEnv := Array Expr
 
@@ -167,6 +178,8 @@ structure ReifyState where
   bvs : BitVecFVarsToRevert := {}
   /-- The props on widths found in the local context. -/
   props : WidthProps := {}
+  /-- The set of non-width Nat `Tm`s found in the goal. -/
+  natTms : WidthTms := {}
 
 meta def ReifyState.dependsOnBvs (self : ReifyState) (ldecl : LocalDecl) : MetaM Bool :=
   localDeclDependsOnPred ldecl (fun fvar => self.bvs.contains fvar)
@@ -259,11 +272,11 @@ meta instance : MonadWidthEnv TranslateM where
 structure Translated extends TranslateState, Reified
 
 /--
-Run a `TranslateM` computation from an empty state, returning the `Reified`
-input and the final state together as a `Translated`.
--/
-@[inline] meta def TranslateM.run (reifiedState : Reified) (x : TranslateM α) : MetaM (α × Translated) := do
-  let (a, s) ← ReaderT.run x reifiedState |>.run {}
+Run a `TranslateM` computation from `translateState`, returning the `Reified`
+input and the final state together as a `Translated`. -/
+@[inline] meta def TranslateM.run (reifiedState : Reified) (x : TranslateM α)
+    (translateState : TranslateState := {}) : MetaM (α × Translated) := do
+  let (a, s) ← ReaderT.run x reifiedState |>.run translateState
   return (a, { toReified := reifiedState, toTranslateState := s })
 
 end Veir.Meta.Tactic.PBVDecide
