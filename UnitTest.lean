@@ -8,7 +8,7 @@ import UnitTest.IR.Operation
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
-import UnitTest.FP
+import UnitTest.Float
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
 import UnitTest.DataFlowFramework.DominanceFrontier
