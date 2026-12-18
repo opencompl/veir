@@ -37,7 +37,7 @@ structure FloatFormat where
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /-- The total number of bits of storage, including the implicit sign bit. -/
-@[expose]
+@[expose, implicit_reducible]
 def FloatFormat.bitwidth (format : FloatFormat) : Nat :=
   1 + format.exponent + format.mantissa
 
@@ -128,23 +128,23 @@ def ofFields (sign : Bool) (exponent : BitVec format.exponent)
 @[simp]
 theorem sign_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).sign = sign := by
-  unfold ofFields FloatValue.sign FloatFormat.bitwidth
+  simp only [ofFields, FloatValue.sign]
   rw [BitVec.getLsbD_append, BitVec.getLsbD_append]
   simp
 
 @[simp]
 theorem exponent_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).exponent = exponent := by
-  unfold ofFields FloatValue.exponent FloatFormat.bitwidth
   ext i hi
-  simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
+  simp [ofFields, FloatValue.exponent, BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth,
+    BitVec.getLsbD_append, hi]
 
 @[simp]
 theorem mantissa_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).mantissa = mantissa := by
-  unfold ofFields FloatValue.mantissa FloatFormat.bitwidth
   ext i hi
-  simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
+  simp [ofFields, FloatValue.mantissa, BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth,
+    BitVec.getLsbD_append, hi]
 
 /-- Reinterpret the bit pattern at a format that is equal to `format`. -/
 def cast (h : format = format') (value : FloatValue format) : FloatValue format' :=
