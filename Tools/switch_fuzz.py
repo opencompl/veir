@@ -6,13 +6,12 @@ Examples:
   python3 Tools/switch_fuzz.py --clang ~/llvm-project/for-alive/bin/clang --iterations 1000
   python3 Tools/switch_fuzz.py --compile-only --clang-arg=--target=riscv64-linux-gnu
   python3 Tools/switch_fuzz.py --backend-tv ~/alive2-regehr/build/backend-tv \
-      --backend-tv-arch riscv64 --opt ~/llvm-project/for-alive/bin/opt --opt-levels 0,2,s --jobs 16
+      --opt ~/llvm-project/for-alive/bin/opt --opt-levels 0,2,s --jobs 16
 
-With --backend-tv, no executable is run: each program is optimized by
-`opt -O<level>` for --backend-tv-arch (riscv64 or aarch64) and its function
-is checked by Alive2's backend-tv, which compiles it to assembly, lifts that
-back to IR and
-proves refinement. An incorrect transformation, a crash or any other error
+With --backend-tv, no executable is run: for both riscv64 and aarch64, each
+program is optimized by `opt -O<level>` and its function is checked by
+Alive2's backend-tv, which compiles it to assembly, lifts that back to IR and
+proves refinement. A failure on one architecture does not skip the other. An incorrect transformation, a crash or any other error
 without a summary counts as a failure. Alive2 errors, failed-to-prove results
 and timeouts are recorded as inconclusive, and their directories are kept.
 backend-tv runs with no SMT query timeout; --timeout kills it instead.
@@ -1117,7 +1116,7 @@ def check_veir(directory: Path, args: argparse.Namespace, run, result: dict) -> 
                 riscv_target.QEMU_CPU, str(max(1, int(args.timeout)))], "qemu", input_file="program.elf")
 
 
-# Triple and default -mattr per --backend-tv-arch, as in backend-tv-sweep.py.
+# Triple and default -mattr per backend-tv architecture, as in backend-tv-sweep.py.
 BACKEND_TV_ARCHES = {
     "riscv64": ("riscv64-unknown-linux-gnu", "+rva23u64"),
     "aarch64": ("aarch64-unknown-linux-gnu", ""),
@@ -1149,18 +1148,19 @@ def classify_backend_tv(returncode: int, output: str) -> str:
     return "error" if returncode else "no-summary"
 
 
-def check_backend_tv(directory: Path, args: argparse.Namespace, run, result: dict) -> None:
+def check_backend_tv(directory: Path, args: argparse.Namespace, run, result: dict,
+                     arch: str) -> None:
     """For each level, optimize for the target with opt, then run backend-tv."""
-    triple, mattr = BACKEND_TV_ARCHES[args.backend_tv_arch]
-    if args.backend_tv_mattr is not None:
-        mattr = args.backend_tv_mattr
+    triple, mattr = BACKEND_TV_ARCHES[arch]
+    mattr = args.backend_tv_mattr.get(arch, mattr)
     target = [f"-mtriple={triple}", *([f"-mattr={mattr}"] if mattr else [])]
     for level in args.opt_levels:
-        source = f"O{level}.ll"
+        check = f"{arch}-O{level}"
+        source = f"{check}.ll"
         if not run([args.opt, *target, f"-O{level}", "-S", "program.ll", "-o", source],
-                   f"opt-O{level}"):
+                   f"opt-{check}"):
             return
-        stage = f"backend-tv-O{level}"
+        stage = f"backend-tv-{check}"
         # No SMT query timeout (UINT_MAX is Z3's "none"): --timeout kills the
         # whole process instead, unless --backend-tv-arg sets --smt-to.
         smt_to = [] if any(re.match(r"--?smt-to\b", arg) for arg in args.backend_tv_arg) \
@@ -1185,8 +1185,8 @@ def check_backend_tv(directory: Path, args: argparse.Namespace, run, result: dic
             # An SMT query hit --smt-to, as opposed to an approximation.
             status = "smt-timeout"
         (directory / f"{stage}.log").write_text(output)
-        result["statuses"][level] = status
-        result["seconds"][level] = round(time.monotonic() - began, 1)
+        result["statuses"][check] = status
+        result["seconds"][check] = round(time.monotonic() - began, 1)
         if status == "correct":
             continue
         match = BACKEND_TV_DETAIL.search(output)
@@ -1233,7 +1233,14 @@ def run_case(seed: int, args: argparse.Namespace, root: Path) -> dict:
 
     if args.backend_tv:
         result.update(inconclusive=[], statuses={}, seconds={})
-        check_backend_tv(directory, args, run, result)
+        failures = []
+        for arch in BACKEND_TV_ARCHES:
+            # A failure ends only its own architecture's remaining levels.
+            result["failure"] = ""
+            check_backend_tv(directory, args, run, result, arch)
+            if result["failure"]:
+                failures.append(result["failure"])
+        result["failure"] = "; ".join(failures)
         if not result["failure"] and not result["inconclusive"] and not args.keep:
             shutil.rmtree(directory)
         return result
@@ -1292,14 +1299,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--veir-bin-dir", type=Path,
                         default=Path(__file__).resolve().parents[1] / ".lake/build/bin")
     parser.add_argument("--backend-tv", type=Path,
-                        help="check code generation with this Alive2 backend-tv instead of running code")
-    parser.add_argument("--backend-tv-arch", choices=tuple(BACKEND_TV_ARCHES),
-                        help="target for --backend-tv; required with it")
+                        help="check riscv64 and aarch64 code generation with this Alive2 "
+                             "backend-tv instead of running code")
     parser.add_argument("--opt", default="opt",
                         help="opt for --backend-tv; ideally from the LLVM that backend-tv links")
-    parser.add_argument("--backend-tv-mattr",
-                        help="target features for opt and backend-tv "
-                             "(default: +rva23u64 for riscv64, none for aarch64)")
+    parser.add_argument("--backend-tv-mattr", action="append", default=[], metavar="ARCH=FEATURES",
+                        help="target features for opt and backend-tv on one architecture; repeatable "
+                             "(default: riscv64=+rva23u64, none for aarch64)")
     parser.add_argument("--backend-tv-arg", action="append", default=[],
                         help="extra backend-tv argument (use --backend-tv-arg=VALUE)")
     parser.add_argument("--work-dir", type=Path, help="parent for a fresh campaign directory (default: system temp)")
@@ -1321,10 +1327,10 @@ def parse_args() -> argparse.Namespace:
         parser.error("opt-levels must be a comma-separated subset of 0,1,2,3,s,z")
     if args.seed is None:
         args.seed = secrets.randbits(64)
-    if args.backend_tv and not args.backend_tv_arch:
-        parser.error("--backend-tv requires --backend-tv-arch (riscv64 or aarch64)")
-    if args.backend_tv_arch and not args.backend_tv:
-        parser.error("--backend-tv-arch is only meaningful with --backend-tv")
+    mattrs = [value.partition("=") for value in args.backend_tv_mattr]
+    if any(arch not in BACKEND_TV_ARCHES or not equals for arch, equals, _ in mattrs):
+        parser.error("--backend-tv-mattr must be riscv64=FEATURES or aarch64=FEATURES")
+    args.backend_tv_mattr = {arch: features for arch, _, features in mattrs}
     if args.backend_tv and (args.veir_rv64 or args.compile_only):
         parser.error("--backend-tv cannot be combined with --veir-rv64 or --compile-only")
     if args.veir_rv64 and not args.widths:
@@ -1373,7 +1379,7 @@ def main() -> int:
     (root / "compiler.txt").write_text("\n".join(versions))
     print(f"seed={args.seed}, iterations={args.iterations}, jobs={args.jobs}, artifacts={root}", flush=True)
     start, completed, tests, failures = time.monotonic(), 0, 0, []
-    # backend-tv: one status per (program, opt level) check.
+    # backend-tv: one status per (program, architecture, opt level) check.
     checks: dict[str, int] = {}
     inconclusive = []
     # Generation, oracle evaluation and IR formatting are CPU-bound Python.
