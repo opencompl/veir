@@ -130,6 +130,26 @@ elab_rules : tactic
       ← apply_ite some, ite_self]
     checkPuddleSimpTactic)))
 
+open Lean Meta in
+/-- Case-split, recursively, each local whose type reduces (with default transparency) to one of
+the structures `names`, so that their fields are variables. -/
+meta partial def casesLocalsOf (names : Array Name) (goal : MVarId) : MetaM (List MVarId) :=
+  goal.withContext do
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then continue
+      let type ← whnf (← instantiateMVars decl.type)
+      unless names.any type.getAppFn.isConstOf do continue
+      let subgoals ← goal.cases decl.fvarId
+      return (← subgoals.toList.mapM fun subgoal => casesLocalsOf names subgoal.mvarId).flatten
+    return [goal]
+
+open Lean Elab Tactic in
+/-- Case-split every local whose type is one of the given structures. -/
+elab "casesLocalsOf" ids:(ppSpace ident)+ : tactic => do
+  let names ← ids.mapM fun id => realizeGlobalConstNoOverloadWithInfo id
+  let goals ← getGoals
+  setGoals (← goals.flatMapM fun goal => casesLocalsOf names goal)
+
 end
 
 end Veir.Puddle.CTree

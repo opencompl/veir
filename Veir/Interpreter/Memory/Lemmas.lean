@@ -4,6 +4,10 @@ public import Veir.Interpreter.Memory
 import all Veir.Interpreter.Memory
 import all Veir.Data.Pointer.Basic
 import all Veir.Data.LLVM.Byte.Basic
+import all Veir.ForLean
+import all Std.Data.ByteSlice
+import all Init.Data.ByteArray.Extra
+meta import Veir.Meta.Tactic.BVDecide
 
 /-!
 # Memory lemmas
@@ -192,7 +196,62 @@ theorem Data.Pointer.checkAlignment_mod_of_ok {p : Data.Pointer} {A : Nat}
     subst hp
     simp [Data.Pointer.checkAlignment, Data.Pointer.null]
 
-end
+/-! ## Byte arrays read from memory -/
 
+theorem byteArray_eq_singleton (bytes : ByteArray) (h : bytes.size = 1) :
+    bytes = ⟨#[bytes[0]!]⟩ := by
+  apply ByteArray.ext
+  apply Array.ext
+  · exact h
+  · intro i hi hj
+    have : i = 0 := by simpa using hj
+    subst i
+    simp [getElem!_pos, ByteArray.getElem_eq_getElem_data, h]
+
+private theorem pack8_eq (b : UInt8) : (ByteArray.mk #[b]).toBitVecLE 8 = b.toBitVec := by
+  simp [ByteArray.toBitVecLE, ByteSlice.foldr, ByteSlice.foldrM, ByteSlice.foldrM.loop,
+    ByteArray.toByteSlice, ByteSlice.size, ByteSlice.start, ByteSlice.stop, ByteArray.size]
+  rfl
+
+@[simp] theorem byteArray_toBitVecLE8 (bytes : ByteArray) (h : bytes.size = 1) :
+    bytes.toBitVecLE 8 = bytes[0]!.toBitVec := by
+  rw [byteArray_eq_singleton bytes h]
+  exact pack8_eq _
+
+theorem byteArray_eq_eight (bytes : ByteArray) (h : bytes.size = 8) :
+    bytes = ⟨#[bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!,
+      bytes[4]!, bytes[5]!, bytes[6]!, bytes[7]!]⟩ := by
+  apply ByteArray.ext
+  apply Array.ext
+  · exact h
+  · intro i hi hj
+    have hi8 : i < 8 := by simpa using hj
+    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [getElem!_pos, ByteArray.getElem_eq_getElem_data, h]
+
+private theorem pack64_eq (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+ (ByteArray.mk #[b0,b1,b2,b3,b4,b5,b6,b7]).toBitVecLE 64 =
+ BitVec.ofNat 64 (ByteArray.mk #[b0,b1,b2,b3,b4,b5,b6,b7]).toUInt64LE!.toNat := by
+ conv => lhs; simp [ByteArray.toBitVecLE, ByteSlice.foldr, ByteSlice.foldrM, ByteSlice.foldrM.loop,
+  ByteArray.toByteSlice, ByteSlice.size, ByteSlice.start, ByteSlice.stop, ByteArray.size]
+ simp only [BitVec.ofNat_uInt64ToNat]
+ change ((((((((((((((b7.toBitVec.setWidth 64) <<< 8 ||| b6.toBitVec.setWidth 64)) <<< 8 ||| b5.toBitVec.setWidth 64)) <<< 8 ||| b4.toBitVec.setWidth 64)) <<< 8 ||| b3.toBitVec.setWidth 64)) <<< 8 ||| b2.toBitVec.setWidth 64)) <<< 8 ||| b1.toBitVec.setWidth 64)) <<< 8 ||| b0.toBitVec.setWidth 64) = ((b7.toUInt64 <<< 56) ||| (b6.toUInt64 <<< 48) ||| (b5.toUInt64 <<< 40) ||| (b4.toUInt64 <<< 32) ||| (b3.toUInt64 <<< 24) ||| (b2.toUInt64 <<< 16) ||| (b1.toUInt64 <<< 8) ||| b0.toUInt64).toBitVec
+ veir_bv_decide
+
+@[simp] theorem byteArray_toBitVecLE64 (bytes : ByteArray) (h : bytes.size = 8) :
+    bytes.toBitVecLE 64 = BitVec.ofNat 64 bytes.toUInt64LE!.toNat := by
+  rw [byteArray_eq_eight bytes h]
+  exact pack64_eq _ _ _ _ _ _ _ _
+
+/-- Successful raw reads have exactly the requested number of bytes. -/
+theorem MemoryState.load_size {memory : MemoryState} {p : Data.Pointer} {size : UInt64}
+    {bytes : ByteArray} (h : memory.load p size = .ok bytes) : bytes.size = size.toNat := by
+  unfold MemoryState.load at h
+  cases hc : memory.checkAccess p size <;> simp [hc] at h
+  subst bytes
+  simp [ByteArray.size]
+
+end
 
 end Veir
