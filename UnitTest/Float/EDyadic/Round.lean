@@ -12,7 +12,7 @@ meta import Veir.Data.Float.ToEDyadic
 namespace UnitTest.Float.EDyadic.Round
 
 open Veir.Data.Float
-open Veir.Data.Float.PackedFloat
+open Veir.Data.Float.FloatValue (ofEDyadic ofFloat)
 
 /-! ## Identity on representable values
 
@@ -114,20 +114,20 @@ Recall that the double format has
 `e = 11` exponent bits and `s = 52` significand bits.
 -/
 
-def asDyadic (pf : PackedFloat 11 52) : Dyadic :=
-  match toEDyadic pf with
+def asDyadic (x : FloatValue .f64) : Dyadic :=
+  match x.toEDyadic with
   | .nonzeroFinite d _ => d
   | _ => 0
 
-#guard ofEDyadic 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) =
+#guard ofEDyadic (Dyadic.round .RNE (asDyadic (ofFloat 1.0)) 11 52) =
   ofFloat 1.0
-#guard ofEDyadic 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) =
+#guard ofEDyadic (Dyadic.round .RNE (asDyadic (ofFloat 1.5)) 11 52) =
   ofFloat 1.5
-#guard ofEDyadic 11 52 (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) =
+#guard ofEDyadic (Dyadic.round .RNE (asDyadic (ofFloat (-1.5))) 11 52) =
   ofFloat (-1.5)
-#guard ofEDyadic 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) =
+#guard ofEDyadic (Dyadic.round .RNE (asDyadic (ofFloat 0.5)) 11 52) =
   ofFloat 0.5
-#guard ofEDyadic 11 52 (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
+#guard ofEDyadic (Dyadic.round .RNE (asDyadic (ofFloat 1024.0)) 11 52) =
   ofFloat 1024.0
 
 end UnitTest.Float.EDyadic.Round

@@ -1,16 +1,15 @@
 module
 
 public import Veir.Data.Float.ExtRat.Basic
-public import Veir.Data.Float.IEEE
 public import Veir.Data.Float.Encoding
 public import Veir.Data.Float.Sign
 public import Veir.ForLean
 
-namespace Veir.Data.Float.PackedFloat
+namespace Veir.Data.Float.FloatValue
 
 public section
 
-open IEEE (bias)
+variable {format : FloatFormat}
 
 /--
 The fractional contribution of the trailing significand: `sig.toNat / 2^s`.
@@ -21,7 +20,7 @@ def sigFrac {s : Nat} (sig : BitVec s) : Rat :=
   (sig.toNat : Rat) / ((2 ^ s : Nat) : Rat)
 
 /--
-Convert a `PackedFloat e s` to its precise mathematical value as an `ExtRat`,
+Convert a `FloatValue` to its precise mathematical value as an `ExtRat`,
 following the IEEE-754 interpretation (Section 3.4 of the IEEE-754 standard,
 https://standards.ieee.org/ieee/754/6210/):
 - biased exponent `allOnes` with non-zero significand → `NaN`
@@ -32,14 +31,20 @@ https://standards.ieee.org/ieee/754/6210/):
 - otherwise normal:
   `(-1)^sign * 2^(ex - bias) * (1 + sig / 2^s)`
 -/
-def toExtRat {e s : Nat} (pf : PackedFloat e s) : ExtRat :=
-  if pf.ex = BitVec.allOnes e then
-    if pf.sig = 0#s then .infinity pf.sign
+def toExtRat [format.IsIEEE] (value : FloatValue format) : ExtRat :=
+  if value.exponent = BitVec.allOnes _ then
+    if value.mantissa = 0#_ then .infinity value.sign
     else .nan
-  else if pf.ex = 0#e then
-    if pf.sig = 0#s then .number 0
+  else if value.exponent = 0#_ then
+    if value.mantissa = 0#_ then .number 0
     else
-      .number (signToInt pf.sign * Rat.twoPow (-(bias e : Int) + 1) * sigFrac pf.sig)
+      .number (signToInt value.sign * Rat.twoPow (-(format.bias : Int) + 1) *
+        sigFrac value.mantissa)
   else
-    .number (signToInt pf.sign *
-      Rat.twoPow ((pf.ex.toNat : Int) - (bias e : Int)) * (1 + sigFrac pf.sig))
+    .number (signToInt value.sign *
+      Rat.twoPow ((value.exponent.toNat : Int) - (format.bias : Int)) *
+        (1 + sigFrac value.mantissa))
+
+end
+
+end Veir.Data.Float.FloatValue
