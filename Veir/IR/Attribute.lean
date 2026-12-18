@@ -293,6 +293,16 @@ structure LoopAnnotationAttr where
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
+  LLVM capture attribute, e.g.
+  `llvm.captures = #llvm.captures<none>` for a pointer that cannot be captured.
+
+  The body is kept as a string until VeIR acts on the hints.
+-/
+structure CapturesAttr where
+  value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
   LLVM target features attribute, e.g. `#llvm.target_features<["+cmov", "+sse"]>`.
 -/
 structure TargetFeaturesAttr where
@@ -828,6 +838,8 @@ inductive Attribute
 | loopAnnotationAttr (attr : LoopAnnotationAttr)
 /-- LLVM target features attribute -/
 | targetFeaturesAttr (attr : TargetFeaturesAttr)
+/-- LLVM captures attribute -/
+| capturesAttr (attr : CapturesAttr)
 /-- DLTI data layout spec attribute -/
 | dlSpecAttr (attr : DlSpecAttr)
 /-- Vector combining kind attribute -/
@@ -1088,6 +1100,9 @@ instance : ToString LoopAnnotationAttr where
 
 instance : ToString TargetFeaturesAttr where
   toString attr := s!"#llvm.target_features<{attr.value}>"
+
+instance : ToString CapturesAttr where
+  toString attr := s!"#llvm.captures<{attr.value}>"
 
 instance : ToString DlSpecAttr where
   toString attr := s!"#dlti.dl_spec<{attr.value}>"
@@ -1383,6 +1398,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .memoryEffectsAttr attr => ToString.toString attr
   | .loopAnnotationAttr attr => ToString.toString attr
   | .targetFeaturesAttr attr => ToString.toString attr
+  | .capturesAttr attr => ToString.toString attr
   | .dlSpecAttr attr => ToString.toString attr
   | .vectorKindAttr attr => ToString.toString attr
   | .integerAttr attr => ToString.toString attr
@@ -1920,6 +1936,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case targetFeaturesAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case capturesAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case dlSpecAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case vectorKindAttr x =>
@@ -2056,6 +2074,7 @@ def isType (attr : Attribute) : Bool :=
   | .memoryEffectsAttr _ => false
   | .loopAnnotationAttr _ => false
   | .targetFeaturesAttr _ => false
+  | .capturesAttr _ => false
   | .dlSpecAttr _ => false
   | .vectorKindAttr _ => false
   | .integerAttr _ => false
