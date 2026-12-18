@@ -20,6 +20,7 @@ import Veir.Interpreter.Memory.Lemmas
 import Veir.Dialects.LLVM.Lemmas
 import Veir.Dialects.GMIR.Lemmas
 import Veir.PatternRewriter.Puddle.CTreeValidityTactics
+meta import Veir.Meta.Tactic.SymSimp
 
 open Veir.Data.GMIR
 
@@ -34,9 +35,12 @@ indices) are not Puddle patterns and are not covered here.
 Most proofs are one call to a single tactic, `proveToGMIRValid`:
 1. the pattern unfolds by `simp only [llvm_to_gmir_pattern]`,
 2. `simpPuddleValid` discharges the structural obligations,
-3. `simp [puddle, llvm_to_gmir]` unfolds the semantics, and turns the matched types and values
-   into integers and pointers at symbolic widths,
-4. `grind` splits the width checks of the interpreters and closes the goal with the local lemmas.
+3. `sym => simp toGMIRSym` unfolds the semantics, and turns the matched types and values into
+   integers and pointers at symbolic widths,
+4. `finish`, the `grind` of `sym`, splits the width checks of the interpreters and closes the goal
+   with the local lemmas.
+
+The semantic step runs on `Sym.simp`, with the lemmas listed in the `toGMIRSym` variant.
 -/
 
 namespace Veir.LLVMToGMIR.CTreeProofs
@@ -74,17 +78,6 @@ attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconci
   lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison lowerByteIntBitcast
   lowerByteTrunc
 
-attribute [local llvm_to_gmir]
-  Attribute.of_def IsAttr.inject LLT.forall_isSome_ofType?_iff forall_isIntegerOrPointer_iff
-  Data.LLVM.Int.isRefinedBy_refl Data.LLVM.Int.poison_isRefinedBy Data.LLVM.Int.mlir_poison
-  RuntimeValue.int_isRefinedBy_int
-  selectNonzero_one
-  Data.LLVM.Int.shl_shiftAmount Data.LLVM.Int.lshr_shiftAmount Data.LLVM.Int.ashr_shiftAmount
-  Data.LLVM.Int.sshlSat_shiftAmount Data.LLVM.Int.ushlSat_shiftAmount
-  Data.LLVM.Int.fshl_funnelShiftAmount Data.LLVM.Int.fshr_funnelShiftAmount
-  Data.LLVM.Int.isRefinedBy_resizeCount
-  Data.LLVM.Int.abs_isRefinedBy_abs_false
-
 attribute [local grind =] RuntimeValue.int_isRefinedBy_int
 
 attribute [local grind inj] IsTypeAttr.of_injective
@@ -102,15 +95,67 @@ attribute [local grind →]
   IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
   IsFromVerifiedOp.llvm_intr__ctpop_operandType_eq_resultType
 
-macro "simpToGMIRValid" : tactic => `(tactic| (
+/- `Sym.simp` does not reduce projections of constructors by itself. -/
+theorem fst_mk {α β} (a : α) (b : β) : (a, b).fst = a := rfl
+theorem snd_mk {α β} (a : α) (b : β) : (a, b).snd = b := rfl
+
+/- `Sym.simp` cannot unfold the projection `IsAttr.inject`, so `Attribute.of` is unfolded per type. -/
+theorem of_integerType (a : IntegerType) : Attribute.of IntegerType a = .integerType a := rfl
+theorem of_llvmPointerType (a : LLVM.PointerType) :
+    Attribute.of LLVM.PointerType a = .llvmPointerType a := rfl
+theorem of_byteType (a : LLVM.ByteType) : Attribute.of LLVM.ByteType a = .byteType a := rfl
+theorem of_floatType (a : FloatType) : Attribute.of FloatType a = .floatType a := rfl
+theorem of_registerType (a : RegisterType) : Attribute.of RegisterType a = .registerType a := rfl
+
+/-
+The `Sym.simp` variant reducing a normalized `llvm-to-gmir` validity goal to a goal over the values
+of the matched operations. `control_branches` and `forall_one` make it simplify the branches of a
+stuck `match` and the body of every quantifier, as `simp` does.
+-/
+register_sym_simp toGMIRSym where
+  pre := control_branches >> forall_one
+  post := ground >> rewrite [
+    TypeAttr.of_typeAttr, OperationResult.isRefinedBy, CTree.interpretOp',
+    GMIR.interpretOpCTree, GMIR.interpretOp', ne_eq, Interp.liftOption_none, cast_eq,
+    Interp.pure_eq, dite_not, CTree.ret_pure, Llvm.interpretOpCTree, Llvm.interpretOp',
+    Sim.monadLift_right_iff, Sim.bind_monadLift_left_iff, Sim.pure, Subeffect.mapEff_eq_inr,
+    Subeffect.mapEff_eq_self, HasUB.isUB_inr, HasUB.isUB_ube, sim_ub, Subeffect.mapEff_eq_inl,
+    HasUB.isUB_inl, ErrorEIn.isUB, sim_fail, forall_eq, LLT.forall_isSome_ofType?_iff,
+    RuntimeValue.Conforms.integerType, exists_imp, forall_eq_apply_imp_iff,
+    RuntimeValue.Conforms.llvmPointerType, implies_true, and_self,
+    RuntimeValue.Conforms.floatType, and_true, List.size_toArray, List.length_cons,
+    List.length_nil, Nat.zero_add, Nat.lt_add_one, getElem?_pos, List.getElem_toArray,
+    List.getElem_cons_zero, TypeAttr.of_val, dite_eq_ite, ite_self,
+    forall_isIntegerOrPointer_iff, TypeAttr.forall_of_eq_imp_iff, Data.LLVM.Int.cast_self,
+    getElem!_pos, IntegerType.forall_bitwidth_eq_implies_iff, selectNonzero_one,
+    RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
+    ControlFlowAction.optionIsRefinedBy_refl, ge_iff_le, Interp.bind_ub,
+    RuntimeValue.arrayIsRefinedBy_cons, RuntimeValue.int_isRefinedBy_int,
+    Data.LLVM.Int.abs_isRefinedBy_abs_false, Data.LLVM.Int.fshl_funnelShiftAmount,
+    Data.LLVM.Int.fshr_funnelShiftAmount, forall_const, Sim.monadLift_ok, bind_pure_comp,
+    CTree.bind_pure, Sim.monadLift_fail, Option.bind_none, TypeAttr.intOfByte?_of,
+    Option.pure_def, Option.bind_eq_bind, Option.bind_some, Builtin.interpretOpCTree,
+    Builtin.interpretUnrealizedConversionCastCTree, ite_not, LLVM.Byte.fromInt_poison,
+    RuntimeValue.Conforms.byteType, CanInterpretTo, Interp.map_ok, isIntToByteRoundTrip_iff,
+    and_imp, fst_mk, snd_mk, of_integerType, of_llvmPointerType, of_byteType, of_floatType,
+    of_registerType] with self
+  maxSteps := 100000
+
+/-- Reduce the validity of a pattern to a goal over the values of the matched operations, and
+continue with `seq` on that goal. -/
+macro "simpToGMIRValid" " => " seq:tacticSeq : tactic => `(tactic| (
   simp only [llvm_to_gmir_pattern]
   simpPuddleValid
-  simp [puddle, llvm_to_gmir, -Attribute.integerType_eq_of, -Attribute.llvmPointerType_eq_of,
-    -Attribute.byteType_eq_of, -Attribute.registerType_eq_of, -Attribute.floatType_eq_of]))
+  sym =>
+    simp $(Lean.mkIdent `toGMIRSym)
+    tactic => $seq))
 
 macro "proveToGMIRValid" : tactic => `(tactic| (
-  simpToGMIRValid
-  all_goals grind))
+  simp only [llvm_to_gmir_pattern]
+  simpPuddleValid
+  sym =>
+    simp $(Lean.mkIdent `toGMIRSym)
+    all_goals finish))
 
 /-! ## Integers and pointers -/
 
@@ -262,34 +307,34 @@ theorem addressof_valid : Puddle.CTree.Pattern.Valid lowerAddressof := by
   proveToGMIRValid
 
 theorem constant_valid : Puddle.CTree.Pattern.Valid lowerIntegerConstant := by
-  simpToGMIRValid
-  intro a property _ _ memory
-  cases h : property.value <;> simp_all [puddle]
+  simpToGMIRValid =>
+    intro a property _ _ memory
+    cases h : property.value <;> simp_all [puddle]
 
 theorem zero_valid : Puddle.CTree.Pattern.Valid lowerZero := by
-  simpToGMIRValid
-  rintro ⟨type, _⟩ hguard property _ memory
-  cases type
-  all_goals simp only [LLT.ofType?, Bool.false_eq_true] at hguard
-  · simp [puddle, IntegerAttr.ofInt, IntegerAttr.normalizeValue]
-  · simp [puddle, Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
-      IntegerAttr.ofInt, IntegerAttr.normalizeValue]
+  simpToGMIRValid =>
+    rintro ⟨type, _⟩ hguard property _ memory
+    cases type
+    all_goals simp only [LLT.ofType?, Bool.false_eq_true] at hguard
+    · simp [puddle, IntegerAttr.ofInt, IntegerAttr.normalizeValue]
+    · simp [puddle, Data.LLVM.Ptr.null, Data.Pointer.null, MemoryState.ptrFromInt, MemoryState.decode,
+        IntegerAttr.ofInt, IntegerAttr.normalizeValue]
 
 theorem freeze_valid : Puddle.CTree.Pattern.Valid lowerIntegerFreeze := by
-  simpToGMIRValid
-  intro a value _ _ memory
-  cases value
-  · simp [RuntimeValue.arrayIsRefinedBy_refl,
-      MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy]
-  · simp only [ControlFlowAction.optionIsRefinedBy, Functor.map, CTree.choose_def,
-      Subeffect.mapEff_eq_self, Subeffect.mapCont, Subeffect.map_eq_self, id_eq, CTree.ret_pure,
-      CTree.tau_def, CTree.CTree.bind_tau, SumE.eq_inr, CTree.bind_pure, Function.comp_apply,
-      List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add, Nat.lt_add_one,
-      getElem!_pos, List.getElem_toArray, List.getElem_cons_zero, Sim.tau_l, Sim.pure_tau, Sim.pure,
-      RuntimeValue.arrayIsRefinedBy_cons, RuntimeValue.isRefinedBy, Data.LLVM.Int.cast_self,
-      exists_const, RuntimeValue.arrayIsRefinedBy_refl, and_true, MemoryState.isRefinedBy_refl,
-      and_self]
-    exact fun bits => ⟨bits, Data.LLVM.Int.isRefinedBy_refl _⟩
+  simpToGMIRValid =>
+    intro a value _ _ memory
+    cases value
+    · simp [RuntimeValue.arrayIsRefinedBy_refl,
+        MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy]
+    · simp only [ControlFlowAction.optionIsRefinedBy, Functor.map, CTree.choose_def,
+        Subeffect.mapEff_eq_self, Subeffect.mapCont, Subeffect.map_eq_self, id_eq, CTree.ret_pure,
+        CTree.tau_def, CTree.CTree.bind_tau, SumE.eq_inr, CTree.bind_pure, Function.comp_apply,
+        List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add, Nat.lt_add_one,
+        getElem!_pos, List.getElem_toArray, List.getElem_cons_zero, Sim.tau_l, Sim.pure_tau, Sim.pure,
+        RuntimeValue.arrayIsRefinedBy_cons, RuntimeValue.isRefinedBy, Data.LLVM.Int.cast_self,
+        exists_const, RuntimeValue.arrayIsRefinedBy_refl, and_true, MemoryState.isRefinedBy_refl,
+        and_self]
+      exact fun bits => ⟨bits, Data.LLVM.Int.isRefinedBy_refl _⟩
 
 /-! ## Bytes
 
@@ -306,61 +351,61 @@ cast of the byte to an integer is poison and the `bitcast` is not.
 The shifts of a byte (`lowerByteShift`) are not proven. -/
 
 theorem byte_poison_valid : Puddle.CTree.Pattern.Valid lowerBytePoison := by
-  simpToGMIRValid
-  intros
-  simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
-    ControlFlowAction.optionIsRefinedBy]
+  simpToGMIRValid =>
+    intros
+    simp [IntegerType.signless, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
+      ControlFlowAction.optionIsRefinedBy]
 
 theorem byte_trunc_valid : Puddle.CTree.Pattern.Valid lowerByteTrunc := by
-  simpToGMIRValid
-  intro a a' value _ _ memory
-  split
-  next _ h =>
-    split at h
-    · simp at h
-    · rename_i hlt
-      simp only [Interp.ok.injEq] at h
-      subst h
-      simp_all [IntegerType.signless, ControlFlowAction.optionIsRefinedBy,
-        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-      intro bits
-      simp [show ¬ a.bitwidth ≤ a'.bitwidth by omega, Sim.monadLift_ok, MemoryState.isRefinedBy_refl,
-        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-      refine ⟨rfl, ?_⟩
-      rw [Data.LLVM.Byte.cast_self]
-      exact Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith hlt value bits
-  all_goals trivial
+  simpToGMIRValid =>
+    intro a a' value _ _ memory
+    split
+    next _ h =>
+      split at h
+      · simp at h
+      · rename_i hlt
+        simp only [Interp.ok.injEq] at h
+        subst h
+        simp_all [IntegerType.signless, ControlFlowAction.optionIsRefinedBy,
+          -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+        intro bits
+        simp [show ¬ a.bitwidth ≤ a'.bitwidth by omega, Sim.monadLift_ok, MemoryState.isRefinedBy_refl,
+          -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+        refine ⟨rfl, ?_⟩
+        rw [Data.LLVM.Byte.cast_self]
+        exact Data.LLVM.Byte.isRefinedBy.trunc_fromInt_trunc_freezeWith hlt value bits
+    all_goals trivial
 
 theorem byte_int_bitcast_valid : Puddle.CTree.Pattern.Valid lowerByteIntBitcast := by
-  simpToGMIRValid
-  rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ hcast memory
-  simp only [isByteIntBitcast] at hcast
-  split at hcast
-  · -- byte to integer: the cast chooses the poison bits of the byte
-    cases value <;> simp [RuntimeValue.Conforms] at hconf
-    subst hconf
-    simp at hcast
-    simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
-      -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-    exact Data.LLVM.Byte.toInt_isRefinedBy_freezeWith (by omega) _
-  · -- integer to byte: `Data.LLVM.Byte.fromInt` on both sides
-    cases value <;> simp [RuntimeValue.Conforms] at hconf
-    subst hconf
-    simp at hcast
-    simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
-      -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
-  · simp at hcast
+  simpToGMIRValid =>
+    rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ hcast memory
+    simp only [isByteIntBitcast] at hcast
+    split at hcast
+    · -- byte to integer: the cast chooses the poison bits of the byte
+      cases value <;> simp [RuntimeValue.Conforms] at hconf
+      subst hconf
+      simp at hcast
+      simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+      exact Data.LLVM.Byte.toInt_isRefinedBy_freezeWith (by omega) _
+    · -- integer to byte: `Data.LLVM.Byte.fromInt` on both sides
+      cases value <;> simp [RuntimeValue.Conforms] at hconf
+      subst hconf
+      simp at hcast
+      simp_all [Llvm.bitcastValue, MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+        -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+    · simp at hcast
 
 theorem round_trip_valid :
     Puddle.CTree.Pattern.Valid (reconcilePairingCast isIntToByteRoundTrip) := by
-  simpToGMIRValid
-  rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ value' x x' hcast _ _ i hi b hb hw hpos memory
-  dsimp only at hi hb
-  subst hi hb
-  cases value <;> simp [RuntimeValue.Conforms] at hconf
-  subst hconf
-  simp_all [MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
-    -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
+  simpToGMIRValid =>
+    rintro ⟨a, _⟩ ⟨a', _⟩ value hconf _ _ value' x x' hcast _ _ i hi b hb hw hpos memory
+    dsimp only at hi hb
+    subst hi hb
+    cases value <;> simp [RuntimeValue.Conforms] at hconf
+    subst hconf
+    simp_all [MemoryState.isRefinedBy_refl, ControlFlowAction.optionIsRefinedBy,
+      -Attribute.integerType_eq_of, -Attribute.byteType_eq_of]
 
 /-! ## Loads
 

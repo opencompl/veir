@@ -7,9 +7,5 @@ public meta import Lean.Meta.Tactic.Simp.Attr
 
 public section
 
-/-- Simp set reducing a normalized `llvm-to-gmir` validity goal to a goal over the values of the
-matched operations. -/
-register_simp_attr llvm_to_gmir
-
 /- Simp set unfolding the `llvm-to-gmir` patterns. -/
 register_simp_attr llvm_to_gmir_pattern
