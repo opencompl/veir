@@ -12,29 +12,21 @@ infinities, NaNs and a negative zero, and the exponent has the IEEE bias.
 -/
 class IsIEEE (format : FloatFormat) : Prop where
   /-- A NaN needs a nonzero trailing significand. -/
-  mantissa_pos : 0 < format.mantissa
+  mantissa_pos : 0 < format.mantissa := by decide
   /-- Normal numbers need a biased exponent that is neither zero nor all ones. -/
-  two_le_exponent : 2 ≤ format.exponent
-  explicitLeadingBit_eq_false : format.explicitLeadingBit = false
-  hasInf_eq_true : format.hasInf = true
-  hasNaN_eq_true : format.hasNaN = true
-  hasNegZero_eq_true : format.hasNegZero = true
-  bias_eq : format.bias = 2 ^ (format.exponent - 1) - 1
+  two_le_exponent : 2 ≤ format.exponent := by decide
+  explicitLeadingBit_eq_false : format.explicitLeadingBit = false := by decide
+  hasInf_eq_true : format.hasInf = true := by decide
+  hasNaN_eq_true : format.hasNaN = true := by decide
+  hasNegZero_eq_true : format.hasNegZero = true := by decide
+  bias_eq : format.bias = 2 ^ (format.exponent - 1) - 1 := by decide
 
-instance (format : FloatFormat) : Decidable format.IsIEEE :=
-  decidable_of_iff
-    (0 < format.mantissa ∧ 2 ≤ format.exponent ∧ format.explicitLeadingBit = false ∧
-      format.hasInf = true ∧ format.hasNaN = true ∧ format.hasNegZero = true ∧
-      format.bias = 2 ^ (format.exponent - 1) - 1)
-    ⟨fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩,
-      fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩⟩
-
-instance : FloatFormat.f16.IsIEEE := by decide
-instance : FloatFormat.bf16.IsIEEE := by decide
-instance : FloatFormat.f32.IsIEEE := by decide
-instance : FloatFormat.f64.IsIEEE := by decide
-instance : FloatFormat.f128.IsIEEE := by decide
-instance : FloatFormat.f8E5M2.IsIEEE := by decide
+instance : FloatFormat.f16.IsIEEE := {}
+instance : FloatFormat.bf16.IsIEEE := {}
+instance : FloatFormat.f32.IsIEEE := {}
+instance : FloatFormat.f64.IsIEEE := {}
+instance : FloatFormat.f128.IsIEEE := {}
+instance : FloatFormat.f8E5M2.IsIEEE := {}
 
 end
 
