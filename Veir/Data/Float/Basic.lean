@@ -128,32 +128,23 @@ def ofFields (sign : Bool) (exponent : BitVec format.exponent)
 @[simp]
 theorem sign_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).sign = sign := by
-  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
-      (BitVec.ofBool sign ++ exponent ++ mantissa).getLsbD (e + m) = sign := by
-    intro e m sign exponent mantissa
-    simp [BitVec.getElem_append]
-    omega
-  exact key sign exponent mantissa
+  unfold ofFields FloatValue.sign FloatFormat.bitwidth
+  rw [BitVec.getLsbD_append, BitVec.getLsbD_append]
+  simp
 
 @[simp]
 theorem exponent_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).exponent = exponent := by
-  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
-      BitVec.truncate e ((BitVec.ofBool sign ++ exponent ++ mantissa) >>> m) = exponent := by
-    intro e m sign exponent mantissa
-    ext i hi
-    simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
-  exact key sign exponent mantissa
+  unfold ofFields FloatValue.exponent FloatFormat.bitwidth
+  ext i hi
+  simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
 
 @[simp]
 theorem mantissa_ofFields (sign : Bool) (exponent : BitVec format.exponent)
     (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).mantissa = mantissa := by
-  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
-      BitVec.truncate m (BitVec.ofBool sign ++ exponent ++ mantissa) = mantissa := by
-    intro e m sign exponent mantissa
-    ext i hi
-    simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
-  exact key sign exponent mantissa
+  unfold ofFields FloatValue.mantissa FloatFormat.bitwidth
+  ext i hi
+  simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
 
 /-- Reinterpret the bit pattern at a format that is equal to `format`. -/
 def cast (h : format = format') (value : FloatValue format) : FloatValue format' :=
