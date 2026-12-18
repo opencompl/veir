@@ -398,6 +398,19 @@ def round (mode : RoundingMode) (x : Dyadic) (e s : Nat)
 
 end Dyadic
 
+namespace EDyadic
+
+/--
+Round `x` per IEEE-754 mode `mode` in target format `(e, s)`: finite nonzero
+values are rounded with `Dyadic.round`, and NaN, ±∞ and ±0 pass through unchanged.
+-/
+def round (mode : RoundingMode) (x : EDyadic) (e s : Nat) : EDyadic :=
+  match x with
+  | .nonzeroFinite d hne => Dyadic.round mode d e s hne
+  | special => special
+
+end EDyadic
+
 end
 
 end Veir.Data.Float
