@@ -40,6 +40,9 @@ amortized constant time per step.
 4. `run_sem` lifts one step to a whole run, by induction on the fixpoints that define `CTree.run`
    and `runSt`.
 
+`lean-ctrees/docs/machine.md` runs the machine on a small program, one figure per step, and
+`lean-ctrees/docs/proof.md` shows each of the facts above on the same run.
+
 ## Adding a `Code` or `Handler` constructor
 
 A new `Code` constructor needs an arm in `Code.den` (the tree it denotes), in `St.adm` (the machine
