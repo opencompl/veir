@@ -28,10 +28,10 @@ A canonical NaN.
 Recall that a NaN pattern is given by a maximum exponent (all-ones)
 and a nonzero significand.
 The IEEE-754 standard does not specify a unique NaN bit pattern,
-so this constructor returns one with significand `1`.
+so this constructor returns the same quiet NaN as Lean core's float model.
 -/
 def nan (format : FloatFormat) [format.IsIEEE] : FloatValue format :=
-  ofFields false (BitVec.allOnes _) 1#_
+  ofFields false (BitVec.allOnes _) (1#_ <<< (format.mantissa - 1))
 
 /--
 A signed infinity: biased exponent all-ones with a zero
