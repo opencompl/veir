@@ -39,34 +39,28 @@ amortized constant time per step.
    what makes `St.step` definable at all.
 4. `run_sem` lifts one step to a whole run, by induction on the fixpoints that define `CTree.run`
    and `runSt`.
+
+## Adding a `Code` or `Handler` constructor
+
+A new `Code` constructor needs an arm in `Code.den` (the tree it denotes), in `St.adm` (the machine
+rule), in `adm_sound` (that rule against `St.sem`) and in `acc_code` (that the rule's successor is
+accessible); all four are compiler errors. Two more things are not:
+
+* a `@[code_den] theorem den_… := rfl` next to the others, without which `UnitTest/CTreeCode.lean`
+  silently stops seeing through the new constructor;
+* the choice the new `St.adm` rule has to make between `.inr` and `.inl (.skip _)`, which is the
+  invariant of the whole proof — see `Out.skip`.
+
+A new `Handler` constructor needs an arm in `St.adm`, `Handler.sem`, `Handler.sem_ret`,
+`Handler.sem_tauG`, `adm_sound` and `visAcc_all` (all six are compiler errors), a `Handler.sem_vis…`
+lemma of its own, and, if it does not double τ-nodes, a change to `Rest.extraTaus`, which assumes
+that every handler does.
 -/
 
 @[expose] public section
 
 namespace CTree
 open Lean.Order
-
-/-! ## τ-prefixes
-
-A handler turns one τ-node into two (see `Handler.sem_tau1`), so the tree a machine state stands
-for and the tree its successor stands for differ by a number of leading τ-nodes. `taus` counts
-them. -/
-
-section taus
-variable {EIn CIn X : Type u} {E : EIn → Type u} {C : CIn → Type u}
-
-/-- `n` `tau1` nodes in front of `x`. -/
-def taus (n : Nat) (x : CTree E C X) : CTree E C X :=
-  match n with
-  | 0 => x
-  | n + 1 => CTree.tau1 (taus n x)
-
-theorem taus_add (a b : Nat) (x : CTree E C X) : taus a (taus b x) = taus (b + a) x := by
-  induction a with
-  | zero => rfl
-  | succ a ih => simp only [taus, ih]; rfl
-
-end taus
 
 /-! ## Programs as syntax -/
 
@@ -121,16 +115,17 @@ abbrev mrec {E'In : Type u} {E' : E'In → Type u} (h : (i : EIn) → Code C (E 
   .interp_mrec h (h i)
 
 /-- The CTree a program denotes. -/
-def den {CIn : Type u} {C : CIn → Type u} : {EIn : Type u} → {E : EIn → Type u} →
-    {α : Type u} → Code C E α → CTree E C α
-  | _, _, _, .ret v => CTree.ret v
-  | _, _, _, .tau i k => CTree.tauG i (fun x => (k x).den)
-  | _, _, _, .vis i k => CTree.vis i (fun x => (k x).den)
-  | _, _, _, .bind c f => CTree.bind c.den (fun x => (f x).den)
-  | _, _, _, .iter b i => CTree.iter (fun j => (b j).den) i
-  | _, _, _, .interp h c => CTree.interp (fun i => (h i).den) c.den
-  | _, _, _, .interp_mrec h c => CTree.interp_mrec (fun i => (h i).den) c.den
-  | _, _, _, .lift t => t
+def den {CIn : Type u} {C : CIn → Type u} {EIn : Type u} {E : EIn → Type u} {α : Type u}
+    (c : Code C E α) : CTree E C α :=
+  match c with
+  | .ret v => CTree.ret v
+  | .tau i k => CTree.tauG i (fun x => (k x).den)
+  | .vis i k => CTree.vis i (fun x => (k x).den)
+  | .bind c f => CTree.bind c.den (fun x => (f x).den)
+  | .iter b i => CTree.iter (fun j => (b j).den) i
+  | .interp h c => CTree.interp (fun i => (h i).den) c.den
+  | .interp_mrec h c => CTree.interp_mrec (fun i => (h i).den) c.den
+  | .lift t => t
 
 /-! The meaning of each construct, all by `rfl`. -/
 
@@ -195,14 +190,26 @@ end Code
 every construct with the `code_den` simp set, and splits a `match` that `den` cannot pass. Such a
 `match` usually appears on both sides of the goal, with `den` inside its branches on one side and
 outside on the other, so it splits both and identifies the two scrutinee equations.
+
+Every alternative below is load-bearing; a comment says what each is for, in the order they are
+tried.
 -/
 macro "code_den" : tactic => `(tactic| (
   repeat (first
+    -- The goal already holds by reduction. `den` is structural, so this closes most of them.
     | rfl
+    -- Push `den` one construct inwards.
     | simp only [code_den]
+    -- The same, also rewriting with hypotheses, which is how the equations a `split` below left
+    -- behind get used.
     | simp only [*, code_den]
+    -- A `match` that `den` cannot pass, on both sides of the goal: split both, then identify the
+    -- two scrutinee equations `ha : x = a`, `hb : x = b` the two splits introduced, and close what
+    -- is then the same on both sides. Each `try` keeps the alternative alive for a `match` whose
+    -- shape it does not fit, leaving the goal to the alternative below.
     | (split <;> split <;>
         (try (rename_i a ha b hb; cases ha.symm.trans hb)) <;> (try (simp_all; done)))
+    -- A `match` on one side only: split it and go round again.
     | split)))
 
 /-! ## The machine
@@ -215,9 +222,15 @@ because an event has to reach the innermost handler in one step:
 * `Rest`, everything below: a handler (`Handler`) together with the frames it is installed in,
   repeatedly, down to the effects `T` and the result type `t` that the whole run ends with.
 
-`St.adm` takes one step: either an output (`Out`) — a result, a choice, an event, or a τ the
-machine takes as administrative — or the next state. `St.step` takes administrative steps until an
-output. -/
+`St.adm` takes one step: either an output (`Out`) — a result, a choice, an event, or a τ that the
+denotation gained and a runner still has to skip — or the next state.
+
+A rule returns the next state (`.inr st'`) exactly when it leaves the denotation alone:
+`st.sem = st'.sem`, on the nose. A step after which the denotation has gained leading τ-nodes
+reports `.inl (.skip st')` instead, so that a runner skips them. That is the one rule a new machine
+rule has to get right; see `Out.skip`.
+
+`St.step` takes administrative steps until an output. -/
 
 /-- A handler on the stack: it turns an `E` event into a computation with the effects `F`. -/
 inductive Handler {CIn : Type u} (C : CIn → Type u) : {EIn : Type u} → (EIn → Type u) →
@@ -261,12 +274,20 @@ structure St {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : T
   s : Seg C E α β
   r : Rest T C t E β
 
-/-- What one machine step shows: a result, a choice, an event, or a τ taken as administrative. -/
+/-- What one machine step shows: a result, a choice, an event, or a τ the denotation gained. -/
 inductive Out {TIn CIn : Type u} (T : TIn → Type u) (C : CIn → Type u) (t : Type u) where
   | ret (v : t)
   | tau (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → St T C t)
   | vis (i : TIn) (k : T i → St T C t)
-  /-- one or more `tau1` in the denotation -/
+  /--
+  The step is silent, but the tree the state stands for has gained leading `tau1` nodes:
+  `∃ m, st.sem = taus (m + 1) st'.sem` (`Out.Denotes`), which a runner then skips (`run_taus`).
+
+  `.skip st'` and `.inr st'` are the two ways a rule of `St.adm` says "nothing observable
+  happened", and which one is right is not a matter of taste: `.inr st'` claims
+  `st.sem = st'.sem` exactly, and a rule that gained τ-nodes has to report `.skip st'` instead.
+  Choosing wrong fails in `adm_sound`.
+  -/
   | skip (st : St T C t)
 
 section machine
@@ -332,17 +353,28 @@ variable {EIn FIn β : Type u} {E : EIn → Type u} {F : FIn → Type u}
 /-- A handler passes a result through. -/
 theorem Handler.sem_ret (d : Handler C E F) (v : β) : d.sem (CTree.ret v) = CTree.ret v := by
   cases d with
-  | interp h => rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
-  | interp_mrec h => rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+  | interp h =>
+    rw [Handler.sem, CTree.interp, CTree.iter]
+    simp only [CTree.ret_pure, unfold_pure, bind_pure_comp, pure_bind]
+  | interp_mrec h =>
+    rw [Handler.sem, CTree.interp_mrec, CTree.iter]
+    simp only [CTree.ret_pure, unfold_pure, SumE.eq_inl, SumE.eq_inr, pure_bind]
 
 /-- A handler keeps a choice and adds a τ under it. -/
 theorem Handler.sem_tauG (d : Handler C E F) i (K : (C1 ⊕ₑ C) i → CTree E C β) :
     d.sem (CTree.tauG i K) = CTree.tauG i (fun x => CTree.tau1 (d.sem (K x))) := by
   cases d with
-  | interp h => rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
-  | interp_mrec h => rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+  | interp h =>
+    rw [Handler.sem, CTree.interp, CTree.iter]
+    simp only [unfold_tauG, bind_pure_comp, bind_tau, pure_bind]
+    rfl
+  | interp_mrec h =>
+    rw [Handler.sem, CTree.interp_mrec, CTree.iter]
+    simp only [unfold_tauG, SumE.eq_inl, SumE.eq_inr, bind_tau, pure_bind]
+    rfl
 
-/-- One τ under a handler is two. -/
+/-- One τ under a handler is two. `Rest.extraTaus` counts on this holding for *every* handler; see
+its docstring. -/
 theorem Handler.sem_tau1 (d : Handler C E F) (x : CTree E C β) :
     d.sem (CTree.tau1 x) = CTree.tau1 (CTree.tau1 (d.sem x)) := by
   rw [CTree.tau1_def, Handler.sem_tauG]; rfl
@@ -351,23 +383,53 @@ theorem Handler.sem_tau1 (d : Handler C E F) (x : CTree E C β) :
 theorem Handler.sem_vis (h : (i : EIn) → Code C F (E i)) i (K : E i → CTree E C β) :
     (Handler.interp h).sem (CTree.vis i K) =
       CTree.bind (h i).den (fun o => CTree.tau1 ((Handler.interp h).sem (K o))) := by
-  rw [Handler.sem, CTree.interp, CTree.iter]; simp <;> rfl
+  rw [Handler.sem, CTree.interp, CTree.iter]
+  simp only [unfold_vis, bind_pure_comp, bind_map_left]
+  rfl
 
 /-- `interp_mrec` runs its own event under itself, after a τ. -/
 theorem Handler.sem_vis_inl {E'In : Type u} {E' : E'In → Type u}
     (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) i (K : E i → CTree (E ⊕ₑ E') C β) :
     (Handler.interp_mrec h).sem (CTree.vis (.inl i) K) =
       CTree.tau1 ((Handler.interp_mrec h).sem (CTree.bind (h i).den K)) := by
-  rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+  rw [Handler.sem, CTree.interp_mrec, CTree.iter]
+  simp only [unfold_vis, SumE.eq_inl, SumE.eq_inr, pure_bind]
+  rfl
 
 /-- An event `interp_mrec` does not handle escapes one level, with a τ after it. -/
 theorem Handler.sem_vis_inr {E'In : Type u} {E' : E'In → Type u}
     (h : (i : EIn) → Code C (E ⊕ₑ E') (E i)) i (K : E' i → CTree (E ⊕ₑ E') C β) :
     (Handler.interp_mrec h).sem (CTree.vis (.inr i) K) =
       CTree.vis i (fun x => CTree.tau1 ((Handler.interp_mrec h).sem (K x))) := by
-  rw [Handler.sem, CTree.interp_mrec, CTree.iter]; simp <;> rfl
+  rw [Handler.sem, CTree.interp_mrec, CTree.iter]
+  simp only [unfold_vis, SumE.eq_inl, SumE.eq_inr, bind_vis, pure_bind]
+  rfl
 
 end handler
+
+/-! ### τ-prefixes
+
+A handler turns one τ-node into two, so the tree a machine state stands for and the tree its
+successor stands for differ by a number of leading τ-nodes. `taus` counts them; `Rest.extraTaus`
+below says how many a whole stack of handlers contributes. -/
+
+section taus
+variable {EIn X : Type u} {E : EIn → Type u}
+
+/-- `n` `tau1` nodes in front of `x`. -/
+def taus (n : Nat) (x : CTree E C X) : CTree E C X :=
+  match n with
+  | 0 => x
+  | n + 1 => CTree.tau1 (taus n x)
+
+/-- `taus (b + a)`, not `taus (a + b)`: this is the form `Rest.sem_tau1` and `Rest.sem_tauG`
+consume. -/
+theorem taus_add (a b : Nat) (x : CTree E C X) : taus a (taus b x) = taus (b + a) x := by
+  induction a with
+  | zero => rfl
+  | succ a ih => simp only [taus, ih]; rfl
+
+end taus
 
 /-! ### Frames are transparent, handlers multiply τ-nodes
 
@@ -408,8 +470,17 @@ theorem Seg.sem_tau1 (s : Seg C E α β) (x : CTree E C α) :
     s.sem (CTree.tau1 x) = CTree.tau1 (s.sem x) := by
   rw [CTree.tau1_def, Seg.sem_tauG]; rfl
 
-/-- The τ-nodes one τ-node picks up on its way down through the handlers of `r`, each of which
-doubles it: `2 ^ (number of handlers) - 1`. -/
+/--
+The τ-nodes one τ-node picks up on its way down through the handlers of `r`, each of which doubles
+it: `2 ^ (number of handlers) - 1`.
+
+The `2 *` is `Handler.sem_tau1`, which holds for every handler, which is why this does not match on
+`d`. A handler that does not double τ-nodes still type-checks here and then fails in the `omega` of
+`Rest.sem_tau1` / `Rest.sem_tauG`; the fix would be to match on `d` and ask it for its own factor.
+`CTree/Interp.lean` carries a TODO to stop `interp` duplicating τ-nodes, which is exactly that
+change: it breaks `Handler.sem_tau1`, this definition, `Rest.sem_tau1`, `Rest.sem_tauG`,
+`Out.Denotes` and the `taus` lemmas above.
+-/
 def Rest.extraTaus {EIn β : Type u} {E : EIn → Type u} : Rest T C t E β → Nat
   | .nil => 0
   | .cons _ _ k => 2 * k.extraTaus + 1
@@ -419,7 +490,7 @@ theorem Rest.sem_tau1 (r : Rest T C t E β) (x : CTree E C β) :
   induction r with
   | nil => rfl
   | cons d s k ih =>
-    show k.sem (s.sem (d.sem (CTree.tau1 x))) = _
+    simp only [Rest.sem]
     rw [Handler.sem_tau1, Seg.sem_tau1, Seg.sem_tau1, ih, ih, taus_add]
     simp only [Rest.extraTaus]
     congr 1
@@ -600,8 +671,10 @@ termination_by _ _ _ _ s r => (sizeOf r, sizeOf s)
 theorem adm_wf : WellFounded (@Adm TIn CIn t T C) :=
   ⟨fun ⟨c, s, r⟩ => acc_code c s r ⟨acc_ret s r, visAcc_all r⟩⟩
 
-instance (priority := high) : WellFoundedRelation (St T C t) := ⟨Adm, adm_wf⟩
+instance : WellFoundedRelation (St T C t) := ⟨Adm, adm_wf⟩
 
+-- `match h : st.adm` binds `h` for `decreasing_by`, which the linter does not count as a use. Keep
+-- the name: renaming it to `_h` breaks the termination proof.
 set_option linter.unusedVariables false in
 /-- One observable step: finitely many administrative steps, then an output. -/
 def St.step (st : St T C t) : Out T C t :=
@@ -639,8 +712,6 @@ theorem admissible_le {γ : Type v} [CCPO γ] (y : γ) : admissible (fun x : γ 
 
 section run
 variable {TIn CIn t : Type u} {T : TIn → Type u} {C : CIn → Type u}
-
-local instance nonempty_of_ccpo {γ : Type v} [CCPO γ] : Nonempty γ := ⟨bot⟩
 
 /--
 Run a CTree: a silent step is skipped, a choice `c` is resolved by `fh c`, a result `r` gives
@@ -711,9 +782,7 @@ theorem run_le_runSt (st : St T C t) (m : Nat) :
       | tau i k =>
         obtain ⟨m', hm⟩ := hs
         rw [hm]
-        rcases i with ⟨⟨⟩⟩ | c
-        · simp only [CTree.unfold_tauG]; exact ih _ _
-        · simp only [CTree.unfold_tauG]; exact ih _ _
+        rcases i with ⟨⟨⟩⟩ | c <;> (simp only [CTree.unfold_tauG]; exact ih _ _)
       | vis i k => rw [hs]; simp only [CTree.unfold_vis]; exact PartialOrder.rel_refl
       | skip st' =>
         obtain ⟨m', hm⟩ := hs
@@ -738,9 +807,7 @@ theorem runSt_le_run (st : St T C t) :
     | tau i k =>
       obtain ⟨m, hm⟩ := hs
       rw [hm, run]
-      rcases i with ⟨⟨⟩⟩ | c
-      · simp only [CTree.unfold_tauG, run_taus]; exact ih _
-      · simp only [CTree.unfold_tauG, run_taus]; exact ih _
+      rcases i with ⟨⟨⟩⟩ | c <;> (simp only [CTree.unfold_tauG, run_taus]; exact ih _)
     | vis i k => rw [hs, run]; simp only [CTree.unfold_vis]; exact PartialOrder.rel_refl
     | skip st' =>
       obtain ⟨m, hm⟩ := hs
