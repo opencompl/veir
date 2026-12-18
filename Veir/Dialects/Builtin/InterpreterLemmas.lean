@@ -195,6 +195,26 @@ theorem CTree.Sim.bind_interpretUnrealizedConversionCastCTree_addr_reg_iff
     (after (#[.addr (memory.ptrFromInt (.val a.val))], memory, none)) other := by
   simp
 
+/-!
+# Simulation lemmas for the cast of a byte to an integer
+-/
+
+/-- A target that casts a byte to an integer simulates the source whatever bits it chooses. -/
+theorem CTree.Sim.bind_map_byteToIntCTree_iff {X Y Z : Type} {RR : Y → Z → Prop}
+    {w : Nat} (b : Data.LLVM.Byte w) (f : Data.LLVM.Int w → X) (k : X → FunctionTree Y) (u : FunctionTree Z) :
+    CTree.Sim RR (CTree.bind (f <$> Builtin.byteToIntCTree b) k) u ↔
+      ∀ bits, CTree.Sim RR (k (f (b.freezeWith bits))) u := by
+  unfold Builtin.byteToIntCTree Data.LLVM.Byte.freezeWith
+  split <;> simp [CTree.choose_def, CTree.tau_def, Functor.map, Data.LLVM.Byte.fillPoison]
+
+/-- A source that casts a byte to an integer simulates a value it can choose bits for. -/
+theorem CTree.Sim.pure_map_byteToIntCTree_iff {X Y : Type} {RR : X → Y → Prop}
+    {w : Nat} (b : Data.LLVM.Byte w) (f : Data.LLVM.Int w → Y) (x : X) :
+    CTree.Sim RR (pure x : FunctionTree X) (f <$> Builtin.byteToIntCTree b) ↔
+      ∃ bits, RR x (f (b.freezeWith bits)) := by
+  unfold Builtin.byteToIntCTree Data.LLVM.Byte.freezeWith
+  split <;> simp [CTree.choose_def, CTree.tau_def, Functor.map, Data.LLVM.Byte.fillPoison]
+
 end
 
 end Veir

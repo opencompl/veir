@@ -2,10 +2,12 @@ module
 
 public import Veir.Pass
 import Veir.Passes.GlobalISel.MachineIRBuilder
-import Veir.DataLayout.RISCV64
+import all Veir.DataLayout.RISCV64
+import all Veir.Interfaces.DataLayoutInterfaces
+import all Veir.Dialects.LLVM.OpInfo
 import Veir.Interfaces.ConstantLikeInterfaces
 import Veir.Interfaces.FunctionInterfaces
-import Veir.Passes.InstructionSelection.Common
+import all Veir.Passes.InstructionSelection.Common
 import Veir.Passes.LLVMToGMIR.Aggregates
 import Veir.Passes.LLVMToGMIR.Branches
 import Veir.Passes.LLVMToGMIR.Switches
@@ -375,6 +377,51 @@ def loadMemOperand? (type : TypeAttr) (props : LoadProperties) : Option MachineM
   memOperand? type props.alignment props.syncscope props.volatile_ props.nontemporal
     props.invariant
 
+/-- What `loadMemOperand?` accepts, and the memory operand it builds. -/
+theorem loadMemOperand?_some {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
+    (h : loadMemOperand? type props = some mmo) :
+    mmo.alignment.toNat = Llvm.accessAlignment .riscv64 props.alignment type.val % 2 ^ 64 ∧
+    ((∃ w s, (w = 1 ∨ w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64) ∧
+        type.val = .integerType ⟨w, s⟩ ∧ mmo.size.toNat = w) ∨
+     (∃ p, type.val = .llvmPointerType p ∧ mmo.size.toNat = 64)) := by
+  obtain ⟨t, ht⟩ := type
+  simp only [loadMemOperand?, memOperand?, memAccessWidth?] at h
+  cases t
+  case integerType it =>
+    obtain ⟨w, sg⟩ := it
+    by_cases h1 : w = 1
+    · subst h1
+      simp [Option.bind_eq_some_iff, DataLayout.riscv64,
+        DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+        Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+        -Attribute.llvmPointerType_eq_of] at h ⊢
+      split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+    · split at h
+      · grind
+      · simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+          DataLayout.queryRISCV64, DataLayout.scalarInfo, DataLayout.rv64IntegerAlignment,
+          Llvm.accessAlignment, DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+          -Attribute.llvmPointerType_eq_of] at h ⊢
+        obtain ⟨a, b, ⟨hw8, sz, ⟨_, ⟨hw0, rfl⟩, rfl⟩, hsz, rfl, rfl⟩, -, h⟩ := h
+        simp [guard, failure] at hw8 hsz
+        have hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by omega
+        rcases hw with rfl | rfl | rfl | rfl <;>
+          (split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind)
+  case llvmPointerType pt =>
+    simp [Option.bind_eq_some_iff, DataLayout.getTypeSize, DataLayout.riscv64,
+      DataLayout.queryRISCV64, DataLayout.scalarInfo, Llvm.accessAlignment,
+      DataLayout.getTypeABIAlignment, -Attribute.integerType_eq_of,
+      -Attribute.llvmPointerType_eq_of] at h ⊢
+    obtain ⟨a, b, ⟨-, rfl, rfl⟩, -, h⟩ := h
+    split at h <;> simp [guard, failure, Option.bind_eq_some_iff] at h <;> grind
+  all_goals grind
+
+/-- The `g_load` of an integer reads as many bits as the integer has. -/
+theorem loadMemOperand?_size {type : TypeAttr} {props : LoadProperties} {mmo : MachineMemOperand}
+    (h : loadMemOperand? type props = some mmo) (w : Nat) (s : IntegerType.Signedness)
+    (ht : type.val = .integerType ⟨w, s⟩) : mmo.size.toNat = w := by
+  grind [loadMemOperand?_some h]
+
 /-- The memory operand of the `g_store` for an `llvm.store` of a value of `type` (see
   `memOperand?`). -/
 def storeMemOperand? (type : TypeAttr) (props : StoreProperties) : Option MachineMemOperand :=
@@ -548,45 +595,37 @@ def lowerIntToPtr : Puddle.Pattern OpCode :=
 def g_inttoptr := lowerIntToPtr.compile
 
 /--
-  The integer type with the same width as the byte type `type`.
-  Returns `none` if `type` is not a byte type.
--/
-def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
-  let type ← type.cast? LLVM.ByteType
-  return IntegerType.signless type.bitwidth
-
-/--
-  `lOp` on bytes -> `gOp` on integers of the same widths, between `builtin.unrealized_conversion_cast`s.
+  `llvm.trunc` on bytes -> `gmir.g_trunc` on integers of the same widths, between
+  `builtin.unrealized_conversion_cast`s.
   LLVM converts all byte types to integer types of the same width when translating to gMIR
   (see `getLLTForType`); this mirrors that conversion.
+  The `g_trunc` has no `nsw` or `nuw` flag: `llvm.trunc` ignores them on bytes, and a `g_trunc`
+  that kept them would be poison where the `trunc` of the byte is not.
 -/
-def lowerUnaryByteOp (lOp : Llvm) (gOp : GMIR)
-    (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
-    Puddle.Pattern OpCode :=
+def lowerByteTrunc : Puddle.Pattern OpCode :=
   Puddle.Pattern.Builder
     (do
       let operandType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
       let resultType ← Puddle.MatchProg.type (Attr := LLVM.ByteType)
       let operand ← Puddle.MatchProg.value operandType
-      let root ← Puddle.MatchProg.root (.llvm lOp) #[operand] #[resultType]
-      return (operandType, resultType, operand, root))
-    (fun (operandType, resultType, operand, root) => do
+      let _ ← Puddle.MatchProg.root (.llvm .trunc) #[operand] #[resultType]
+      return (operandType, resultType, operand))
+    (fun (operandType, resultType, operand) => do
       let intOperandType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
           operandType TypeAttr.intOfByte?
       let intResultType ← Puddle.CreateProg.applyNative (Outputs := Puddle.Handle OpCode .type)
           resultType TypeAttr.intOfByte?
       let castOp ← Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast)
           #[operand] #[intOperandType]
-      let props ← Puddle.CreateProg.applyNative root.properties (fun p => some (cast h p))
-      let newOp ← Puddle.CreateProg.operation (.gmir gOp) #[castOp.res[0]!]
-          #[intResultType] (.inr props)
+      let newOp ← Puddle.CreateProg.operation (.gmir .g_trunc) #[castOp.res[0]!]
+          #[intResultType] (.inl { nsw := false, nuw := false })
       Puddle.CreateProg.operation (.builtin .unrealized_conversion_cast) #[newOp.res[0]!]
           #[resultType])
     (fun castBackOp => castBackOp)
 
 /--
   `llvm.mlir.poison` (byte) -> `gmir.g_poison` on the integer of the same width, cast back to the
-  byte type, as in `lowerUnaryByteOp`. An integer poison casts to a wholly poison byte
+  byte type, as in `lowerByteTrunc`. An integer poison casts to a wholly poison byte
   (see `LLVM.Byte.fromInt`).
 -/
 def lowerBytePoison : Puddle.Pattern OpCode :=
@@ -605,11 +644,11 @@ def lowerBytePoison : Puddle.Pattern OpCode :=
 
 def g_bytePoison := lowerBytePoison.compile
 
-def g_truncByte := (lowerUnaryByteOp .trunc .g_trunc).compile
+def g_truncByte := lowerByteTrunc.compile
 
 /--
   A shift of a byte by an integer amount -> `gOp` on the integer of the same width, between
-  `builtin.unrealized_conversion_cast`s, as in `lowerUnaryByteOp`.
+  `builtin.unrealized_conversion_cast`s, as in `lowerByteTrunc`.
 -/
 def lowerByteShift (lOp : Llvm) (gOp : GMIR)
     (h : propertiesOf (OpCode.llvm lOp) = propertiesOf (OpCode.gmir gOp) := by rfl) :
@@ -638,10 +677,14 @@ def g_shlByte := (lowerByteShift .shl .g_shl).compile
 
 def g_lshrByte := (lowerByteShift .lshr .g_lshr).compile
 
-/-- Whether `opType` and `resType` are a byte and an integer type of the same width. -/
+/--
+  Whether `opType` and `resType` are a byte and an integer type of the same width. As in the
+  verifier of `llvm.bitcast` (`checkIsNonNullIntegerType`), the integer is signless and not `i0`.
+-/
 def isByteIntBitcast (opType resType : TypeAttr) : Bool :=
   match opType.val, resType.val with
-  | .byteType b, .integerType i | .integerType i, .byteType b => b.bitwidth = i.bitwidth
+  | .byteType b, .integerType i | .integerType i, .byteType b =>
+    b.bitwidth = i.bitwidth && i.bitwidth ≠ 0 && i.signedness = .signless
   | _, _ => false
 
 /--
@@ -663,15 +706,6 @@ def lowerByteIntBitcast : Puddle.Pattern OpCode :=
     (fun castOp => castOp)
 
 def byteIntBitcast := lowerByteIntBitcast.compile
-
-/--
-  Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
-  The round trip from a byte freezes its poison bits, so it is not folded.
--/
-def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
-  match inputType.val, interType.val with
-  | .integerType i, .byteType b => i.bitwidth = b.bitwidth && 0 < i.bitwidth
-  | _, _ => false
 
 def intToByteRoundTrip := (reconcilePairingCast isIntToByteRoundTrip).compile
 

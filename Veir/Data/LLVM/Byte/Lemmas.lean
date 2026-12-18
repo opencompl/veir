@@ -2,6 +2,7 @@ module
 
 public import Veir.Data.LLVM.Byte.Bitblast
 import all Veir.Data.LLVM.Byte.Basic
+import all Veir.Data.LLVM.Int.Bitblast
 import all Veir.Data.LLVM.Byte.Bitblast
 import Veir.ForLean
 
@@ -281,6 +282,31 @@ theorem eq_of_isRefinedBy_of_poison_eq_zero {w : Nat} {b b' : Byte w} (h : b ⊒
   simp only [h₀, BitVec.and_allOnes, Byte.fillPoison] at hv hp
   cases b; cases b'; simp_all; grind
 
+
+/- # freezeWith -/
+
+/-- An integer cast to a byte and back is unchanged, at a nonzero width, whatever bits the cast
+back chooses. -/
+@[simp, grind ., grind =]
+theorem freezeWith_fromInt {w : Nat} {x : Int w} {bits : BitVec w} (h : 0 < w) :
+    (Byte.fromInt x).freezeWith bits = x := by
+  cases x <;> simp [freezeWith, fillPoison, Byte.fromInt, Int.isPoison, show ¬ w = 0 by omega]
+
+/-- `llvm.trunc` of a byte, through the integer of its bits, without the flags that LLVM ignores on
+bytes, whatever bits the cast to the integer chooses. -/
+theorem isRefinedBy.trunc_fromInt_trunc_freezeWith {w w' : Nat} (h : w > w') (b : Byte w) (bits : BitVec w) :
+    Byte.isRefinedBy (b.trunc w')
+      (Byte.fromInt ((b.freezeWith bits).trunc w' false false h)) := by
+  simp only [isRefinedBy, poison_trunc, val_trunc, fromInt, freezeWith, fillPoison,
+    BitVec.ofNat_eq_ofNat]
+  grind
+
+/-- A `Byte` converted to an `Int` is refined by the byte frozen with any choice of bits. -/
+@[grind .]
+theorem toInt_isRefinedBy_freezeWith {w : Nat} (hw : 0 < w) (b : Byte w) (bits : BitVec w) :
+    Int.isRefinedBy b.toInt (b.freezeWith bits) := by
+  simp only [Byte.toInt, freezeWith, fillPoison]
+  grind
 
 end Veir.Data.LLVM.Byte
 

@@ -107,6 +107,18 @@ def OperationPtr.IsVerifiedIntegerUnop
   ∃ integerType,
     (op.getResult 0).getType! ctx.raw = .of IntegerType integerType
 
+/-- The result of a verified integer unary operation has the type of its operand. -/
+theorem OperationPtr.IsVerifiedIntegerUnop.operandType_eq_resultType {ctx : WfIRContext OpInfo}
+    {op : OperationPtr} {operandType resultType : TypeAttr} (h : op.IsVerifiedIntegerUnop ctx)
+    (hops : op.getOperandTypes! ctx.raw = #[operandType])
+    (hres : op.getResultTypes! ctx.raw = #[resultType]) : operandType = resultType := by
+  obtain ⟨hn, hm, -, -, heq, -⟩ := h
+  have hget := OperationPtr.getResultTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
+    (by omega)
+  have hget' := OperationPtr.getOperandTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
+    (by omega)
+  grind
+
 /-- Extract structural facts from a successful `verifyIntegerUnop` check. -/
 theorem OperationPtr.verifyIntegerUnop_eq_ok
     {ctx : WfIRContext OpInfo} {op : OperationPtr}

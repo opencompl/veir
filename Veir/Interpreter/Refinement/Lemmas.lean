@@ -269,6 +269,12 @@ theorem RuntimeValue.singleton_isRefinedBy_iff {v : RuntimeValue} {b : Array Run
     #[v] ⊒ b ↔ ∃ w, b = #[w] ∧ v ⊒ w := by
   cases b; grind [arrayIsRefinedBy, List.length_eq_one_iff]
 
+/-- Integers of the same width refine each other as their values do. -/
+@[simp, grind =]
+theorem RuntimeValue.int_isRefinedBy_int {w : Nat} (a b : Data.LLVM.Int w) :
+    RuntimeValue.int w a ⊒ RuntimeValue.int w b ↔ a ⊒ b := by
+  simp [RuntimeValue.isRefinedBy]
+
 /--
 A register runtime value can only be refined by itself, so operand arrays that consist purely of
 registers are refined only by themselves.
