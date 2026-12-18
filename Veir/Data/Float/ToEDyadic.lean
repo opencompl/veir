@@ -1,17 +1,17 @@
 module
 
-import Veir.Data.Float.Encoding
-public import Veir.Data.Float.ToExtRat
+public import Veir.Data.Float.Encoding
 public import Veir.Data.Float.EDyadic.Basic
+public import Veir.Data.Float.Sign
 
-namespace Veir.Data.Float.PackedFloat
+namespace Veir.Data.Float.FloatValue
 
 public section
 
-open IEEE (bias)
+variable {format : FloatFormat}
 
 /--
-Convert a `PackedFloat e s` to its precise mathematical value as an `EDyadic`,
+Convert a `FloatValue` to its precise mathematical value as an `EDyadic`,
 following the IEEE-754 interpretation:
 - biased exponent `allOnes` with non-zero significand → `nan`
 - biased exponent `allOnes` with zero significand → signed `infinity`
@@ -23,19 +23,18 @@ following the IEEE-754 interpretation:
 
 Unlike `toExtRat`, this preserves the sign of `±0`.
 -/
-def toEDyadic {e s : Nat} (pf : PackedFloat e s) : EDyadic :=
-  if pf.state = .nan then .nan
-  else if pf.state = .infinite then .infinity pf.sign
-  else if pf.state = .zero then .zero pf.sign
+def toEDyadic [format.IsIEEE] (value : FloatValue format) : EDyadic :=
+  if value.state = .nan then .nan
+  else if value.state = .infinite then .infinity value.sign
+  else if value.state = .zero then .zero value.sign
   else
     -- normal, subnormal.
-    EDyadic.ofDyadic pf.sign
-      (Dyadic.ofIntWithPrec (signToInt pf.sign * sig) prec)
+    EDyadic.ofDyadic value.sign
+      (Dyadic.ofIntWithPrec (signToInt value.sign * sig) prec)
   where
-    sig := pf.sig.toNat  + 2 ^ s * (decide (pf.state = .normal)).toNat
-    prec := (bias e : Int) + (s : Int) - (Nat.max pf.ex.toNat 1)
-
+    sig := value.mantissa.toNat + 2 ^ format.mantissa * (decide (value.state = .normal)).toNat
+    prec := (format.bias : Int) + (format.mantissa : Int) - (Nat.max value.exponent.toNat 1)
 
 end
 
-end Veir.Data.Float.PackedFloat
+end Veir.Data.Float.FloatValue

@@ -120,6 +120,41 @@ def exponent (value : FloatValue format) : BitVec format.exponent :=
 def mantissa (value : FloatValue format) : BitVec format.mantissa :=
   BitVec.truncate format.mantissa value.toBits
 
+/-- The value with the given sign bit, biased exponent and mantissa. -/
+def ofFields (sign : Bool) (exponent : BitVec format.exponent)
+    (mantissa : BitVec format.mantissa) : FloatValue format :=
+  .ofBits (BitVec.ofBool sign ++ exponent ++ mantissa)
+
+@[simp]
+theorem sign_ofFields (sign : Bool) (exponent : BitVec format.exponent)
+    (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).sign = sign := by
+  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
+      (BitVec.ofBool sign ++ exponent ++ mantissa).getLsbD (e + m) = sign := by
+    intro e m sign exponent mantissa
+    simp [BitVec.getElem_append]
+    omega
+  exact key sign exponent mantissa
+
+@[simp]
+theorem exponent_ofFields (sign : Bool) (exponent : BitVec format.exponent)
+    (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).exponent = exponent := by
+  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
+      BitVec.truncate e ((BitVec.ofBool sign ++ exponent ++ mantissa) >>> m) = exponent := by
+    intro e m sign exponent mantissa
+    ext i hi
+    simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
+  exact key sign exponent mantissa
+
+@[simp]
+theorem mantissa_ofFields (sign : Bool) (exponent : BitVec format.exponent)
+    (mantissa : BitVec format.mantissa) : (ofFields sign exponent mantissa).mantissa = mantissa := by
+  have key : ∀ {e m : Nat} (sign : Bool) (exponent : BitVec e) (mantissa : BitVec m),
+      BitVec.truncate m (BitVec.ofBool sign ++ exponent ++ mantissa) = mantissa := by
+    intro e m sign exponent mantissa
+    ext i hi
+    simp [BitVec.truncate_eq_setWidth, BitVec.getElem_setWidth, BitVec.getLsbD_append, hi]
+  exact key sign exponent mantissa
+
 /-- Reinterpret the bit pattern at a format that is equal to `format`. -/
 def cast (h : format = format') (value : FloatValue format) : FloatValue format' :=
   .ofBits (value.toBits.cast (by rw [h]))
@@ -234,16 +269,24 @@ def ofScientific (format : FloatFormat)
 
 end FloatValue
 
+@[expose]
 def FloatFormat.f16 : FloatFormat := { exponent := 5, mantissa := 10, bias := 15, canonicalName := "f16" }
+@[expose]
 def FloatFormat.f32 : FloatFormat := { exponent := 8, mantissa := 23, bias := 127, canonicalName := "f32" }
+@[expose]
 def FloatFormat.f64 : FloatFormat := { exponent := 11, mantissa := 52, bias := 1023, canonicalName := "f64" }
+@[expose]
 def FloatFormat.bf16 : FloatFormat := { exponent := 8, mantissa := 7, bias := 127, canonicalName := "bf16" }
+@[expose]
 def FloatFormat.f80 : FloatFormat :=
   { exponent := 15, mantissa := 64, bias := 16383, explicitLeadingBit := true, canonicalName := "f80" }
+@[expose]
 def FloatFormat.f128 : FloatFormat := { exponent := 15, mantissa := 112, bias := 16383, canonicalName := "f128" }
+@[expose]
 def FloatFormat.f8E5M2 : FloatFormat := { exponent := 5, mantissa := 2, bias := 15, canonicalName := "f8E5M2" }
 
 -- FN (finite only). No infinity, non-standard NaN.
+@[expose]
 def FloatFormat.f8E4M3FN : FloatFormat := {
   exponent := 4,
   mantissa := 3,
@@ -253,6 +296,7 @@ def FloatFormat.f8E4M3FN : FloatFormat := {
 }
 
 -- UZ (unsigned zero). No -0.0, 0x80 repurposed as NaN.
+@[expose]
 def FloatFormat.f8E4M3FNUZ : FloatFormat := {
   exponent := 4,
   mantissa := 3,
