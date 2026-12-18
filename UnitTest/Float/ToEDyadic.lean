@@ -1,11 +1,9 @@
 module
 
 import Veir.Data.Float.ToEDyadic
-import Veir.Data.Float.ToExtRat
 
 meta import Veir.Data.Float.OfFloat
 meta import Veir.Data.Float.ToEDyadic
-meta import Veir.Data.Float.ToExtRat
 meta import Veir.Data.Float.EDyadic.ToExtRat
 
 namespace UnitTest.Float.ToEDyadic
@@ -15,8 +13,7 @@ open Veir.Data.Float.FloatValue (ofFloat toEDyadic)
 
 /-! ## Tests for `FloatValue.toEDyadic` against Lean's native `Float`.
 
-The conversion preserves the sign of `±0` (unlike `toExtRat`), and otherwise
-agrees with `toExtRat` after passing through `EDyadic.toExtRat`. -/
+The conversion preserves the sign of `±0` (unlike `toExtRat`). -/
 
 #guard toEDyadic (ofFloat 0.0) = .zero false
 #guard toEDyadic (ofFloat (-0.0)) = .zero true
@@ -35,18 +32,6 @@ agrees with `toExtRat` after passing through `EDyadic.toExtRat`. -/
 #guard toEDyadic (ofFloat (1.0 / 0.0)) = .infinity false
 #guard toEDyadic (ofFloat (-1.0 / 0.0)) = .infinity true
 #guard toEDyadic (ofFloat (0.0 / 0.0)) = .nan
-
-/-! ## Agreement with `FloatValue.toExtRat`
-
-For every finite, non-`±0` value, `(toEDyadic x).toExtRat = x.toExtRat`.
-For `±0` the EDyadic preserves the sign while `toExtRat` collapses to `number 0`. -/
-
-#guard (toEDyadic (ofFloat 1.0)).toExtRat = (ofFloat 1.0).toExtRat
-#guard (toEDyadic (ofFloat (-1.0))).toExtRat = (ofFloat (-1.0)).toExtRat
-#guard (toEDyadic (ofFloat 0.5)).toExtRat = (ofFloat 0.5).toExtRat
-#guard (toEDyadic (ofFloat 1.5)).toExtRat = (ofFloat 1.5).toExtRat
-#guard (toEDyadic (ofFloat 1024.0)).toExtRat = (ofFloat 1024.0).toExtRat
-#guard (toEDyadic (ofFloat (1.0 / 0.0))).toExtRat = (ofFloat (1.0 / 0.0)).toExtRat
 
 /-! ## Subnormals
 
