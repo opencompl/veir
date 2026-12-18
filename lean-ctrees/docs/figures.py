@@ -205,12 +205,21 @@ def pair(title, a, b, note, moves=None, rule=None, sems=None):
             y += h + 10
         f.h = y + 6
     if rule:
+        ls = ["St.adm     " + RULES[rule]] + (["adm_sound  " + SOUND[rule]] if sems else [])
         y = f.h + 8
-        f.box(20, y - 4, f.w - 40, 40, "grey-bg", "grey", 1)
-        f.p.append(f'<text x="34" y="{y + 21}" font-family="{MONO}" font-size="{FS - 1}" '
-                   f'class="f-ink">{escape("St.adm  " + RULES[rule])}</text>')
-        f.h = y + 52
+        f.box(20, y - 4, f.w - 40, 16 + 24 * len(ls), "grey-bg", "grey", 1)
+        mono(f, 34, y + 21, ls, size=FS - 2, gap=24)
+        f.h = y + 24 + 24 * len(ls)
     return f.svg(title)
+
+
+SOUND = {  # the arm of adm_sound's proof for each rule
+    "bind": "| ⟨.bind c f, s, r⟩ => rfl",
+    "enter": "| ⟨.interp h c, s, r⟩ => rfl",
+    "event": "| ⟨.vis i k, s, .cons (.interp h) s' r⟩ => by simp only [St.sem, …, Seg.sem_vis, Handler.sem_vis, …]",
+    "leave": "| ⟨.ret v, .nil, .cons d s r⟩ => by simp only [St.sem, …, Handler.sem_ret]",
+    "answer": "| ⟨.ret v, .resume kont s0 d s, r⟩ => ⟨r.extraTaus, … Seg.sem_tau1, ← Rest.sem_tau1⟩",
+}
 
 
 S = {
@@ -351,9 +360,9 @@ def fig_p_chain():
     """How the theorems combine into run_den."""
     f = Fig(1100, 300)
     f.text(20, 30, "From one step to the whole run", 19, anchor="start", bold=True)
-    boxes = [(40, 70, "adm_sound", ["each step: .inr keeps the tree,", ".inl shows its head node"]),
+    boxes = [(40, 70, "adm_sound", ["each step: .inr keeps the tree,", ".inl shows its first node"]),
              (40, 190, "adm_wf", ["the .inr steps", "cannot go on forever"]),
-             (400, 130, "step_sound", ["St.step's output", "is the tree's head node"]),
+             (400, 130, "step_sound", ["St.step's output", "is the tree's first node"]),
              (740, 70, "run_sem", ["runSt st", "= CTree.run st.sem"]),
              (740, 190, "run_den", ["c.run = CTree.run c.den", "(st = ⟨c, .nil, .nil⟩)"])]
     for x, y, n, ls in boxes:
@@ -366,6 +375,33 @@ def fig_p_chain():
     f.arrow(890, 160, 890, 188, "tree", sw=2.2)
     return f.svg("theorem chain")
 
+
+def fig_p_path():
+    """The run of machine.md: what the machine shows, against the tree c.den."""
+    f = Fig(1240, 330)
+    f.text(20, 30, "The run of machine.md: most steps are .inr; the .inl steps spell out the tree", 19,
+           anchor="start", bold=True)
+    xs = [130 + i * 76 for i in range(15)]
+    y = 110
+    f.text(20, y + 5, "machine", FS - 2, "muted", anchor="start")
+    f.text(20, 247, "c.den", FS - 2, "muted", anchor="start")
+    out = {7: (".skip", "τ"), 8: (".skip", "τ τ"), 13: (".ret 5009", "ret 5009")}
+    for i in range(14):
+        f.circle(xs[i], y, 17, "code-bg", "code", 1.6)
+        f.text(xs[i], y + 5, "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭"[i], FS - 1, "code")
+        hot = i in out
+        f.arrow(xs[i] + 19, y, xs[i + 1] - 19, y, "key" if hot else "grey", sw=2.6 if hot else 1.4)
+    for i, (o, node) in out.items():
+        x = (xs[i] + xs[i + 1]) / 2
+        f.text(x, y - 28, o, FS - 2, "key", bold=True)
+        f.line(x, y + 8, x, 222, "key", 1.2)
+        w = 36 + 10 * len(node)
+        f.box(x - w / 2, 224, w, 34, "tree-bg", "tree", 1.8)
+        f.text(x, 247, node, FS, "tree", bold=True)
+    f.lines(130, 300, ["grey: .inr, the stack moves and the tree stays.   orange: .inl, the next piece of the tree.",
+                       "The whole program's tree is τ τ τ ret 5009: the τs the handlers add, then the result."],
+            FS - 2, "ink", anchor="start", gap=20)
+    return f.svg("the run against the tree")
 
 if __name__ == "__main__":
     out = sys.argv[1]
