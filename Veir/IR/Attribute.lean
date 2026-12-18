@@ -567,13 +567,31 @@ end LLVM
 namespace CudaTile
 
 /--
+  An element type of Tile IR: `i1`–`i64`, `f16`–`f64`, `bf16`, `f8E4M3FN` or `f8E5M2`.
+-/
+inductive NumberType where
+| integer (type : IntegerType)
+| float (type : FloatType)
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/-- Integer widths allowed by `CudaTile_AnyInt`; integers are signless. -/
+def NumberType.integerWidths : List Nat := [1, 8, 16, 32, 64]
+
+/-- Float types allowed by `CudaTile_AnyFloat`, without `tf32` and `f8E8M0FNU` (not in `FloatType`). -/
+def NumberType.floatTypes : List FloatType := [.f16, .f32, .f64, .bf16, .f8E4M3FN, .f8E5M2]
+
+/-- Whether a number type is a Tile IR element type. -/
+def NumberType.isValid : NumberType → Bool
+  | .integer i => i.signedness == .signless && integerWidths.contains i.bitwidth
+  | .float f => floatTypes.contains f
+
+/--
   An elemental pointer type represents a single location in global device memory.
   Pointers are typed, i.e., they carry the type they point to.
 -/
-
 structure PointerType where
-  pointeeType : IntegerType
-deriving Inhabited, Repr, DecidableEq, Hashable
+  pointeeType : NumberType
+deriving Repr, DecidableEq, Hashable
 
 end CudaTile
 
@@ -1238,6 +1256,11 @@ instance : ToString LLVM.PointerType where
   toString type :=
     if type.addressSpace == 0 then "!llvm.ptr"
     else s!"!llvm.ptr<{type.addressSpace}>"
+
+instance : ToString CudaTile.NumberType where
+  toString
+  | .integer i => toString i
+  | .float f => toString f
 
 instance : ToString CudaTile.PointerType where
   toString ptr := s!"!cuda_tile.ptr<{ptr.pointeeType}>"

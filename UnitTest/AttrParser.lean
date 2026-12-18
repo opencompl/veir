@@ -497,7 +497,7 @@ macro "#assert " e:term : command =>
 #assert (testAttrWithAliases "array<!int: 1, 2>" [("int", (IntegerType.signless 32))]
   = .ok (DenseArrayAttr.mk (IntegerType.signless 32) #[1, 2]))
 #assert (testTypeWithAliases "!cuda_tile.ptr<!int>" [("int", (IntegerType.signless 32))]
-  = .ok (CudaTile.PointerType.mk (IntegerType.signless 32)))
+  = .ok (CudaTile.PointerType.mk (.integer (IntegerType.signless 32))))
 #assert (testTypeWithAliases "!hw.modty<input a : !int>" [("int", (IntegerType.signless 32))]
   = .ok (HW.ModuleType.mk #[{ dir := .input, name := "a", type := (IntegerType.signless 32) }]))
 -- An alias for another kind of type is rejected at the alias with the position's own message.
@@ -856,12 +856,23 @@ macro "#assert " e:term : command =>
 #assert ToString.toString (VectorKindAttr.mk "add") == "#vector.kind<add>"
 
 /-! ## CUDA Pointer type -/
-#assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))
-#assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (IntegerType.signless 32))
-#assert expectErrorType "!cuda_tile.ptr<16>" "integer type expected" (some 15)
+-- Tile IR number types currently supported by VeIR.
+#assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (.integer (IntegerType.signless 1)))
+#assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (.integer (IntegerType.signless 32)))
+#assert expectSuccessType "!cuda_tile.ptr<i64>" (CudaTile.PointerType.mk (.integer (IntegerType.signless 64)))
+#assert expectSuccessType "!cuda_tile.ptr<f32>" (CudaTile.PointerType.mk (.float .f32))
+#assert expectSuccessType "!cuda_tile.ptr<bf16>" (CudaTile.PointerType.mk (.float .bf16))
+#assert expectSuccessType "!cuda_tile.ptr<f8E4M3FN>" (CudaTile.PointerType.mk (.float .f8E4M3FN))
+#assert expectErrorType "!cuda_tile.ptr<16>" "not a Tile IR elemental type" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<i3>" "not a Tile IR elemental type" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<si32>" "not a Tile IR elemental type" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<tf32>" "not a Tile IR elemental type" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<f80>" "not a Tile IR elemental type" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<!llvm.ptr>" "not a Tile IR elemental type" (some 15)
 -- A `!cuda_tile.ptr<...>` may appear as a (parenthesized) function-type input. See #675.
 #assert expectSuccessType "(!cuda_tile.ptr<i1>) -> ()"
-  (FunctionType.mk #[(CudaTile.PointerType.mk (IntegerType.signless 1) : Attribute)] #[] (isVarArg := false))
+  (FunctionType.mk #[(CudaTile.PointerType.mk (.integer (IntegerType.signless 1)) : Attribute)] #[]
+    (isVarArg := false))
 #assert expectSuccessType "!io.address" Io.AddressType.mk
 #assert expectSuccessType "(!io.address) -> ()"
   (FunctionType.mk #[(Io.AddressType.mk : Attribute)] #[] (isVarArg := false))

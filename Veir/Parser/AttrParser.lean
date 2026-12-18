@@ -821,23 +821,6 @@ partial def parseOptionalPDLTypeType : AttrParserM (Option TypeAttr) := do
   return some PDL.TypeType.mk
 
 /--
-  Parse cuda-tile's pointer type, if present
-  Its syntax is `!cuda_tile.ptr<type>`, where type will be a CudaTileNumberType
-  At present, this is just integer types.
--/
-partial def parseOptionalCudaTilePointerType : AttrParserM (Option TypeAttr) := do
-  let token ← peekToken
-  let .exclamationIdent := token.kind | return none
-  let input := (← getThe ParserState).input
-  let typeName := { token.slice with start := token.slice.start + 1 }.of input
-  if typeName ≠ "cuda_tile.ptr".toByteArray then return none
-  let _ ← consumeToken
-  parsePunctuation "<"
-  let intTy ← parseIntegerType
-  parsePunctuation ">"
-  return some (CudaTile.PointerType.mk intTy)
-
-/--
   Parse the IO address type `!io.address`, if present.
 -/
 partial def parseOptionalIoAddressType : AttrParserM (Option TypeAttr) := do
@@ -1430,6 +1413,32 @@ partial def parseOptionalSeqImmutableType : AttrParserM (Option TypeAttr) := do
   let inner ← parseType "expected the wrapped type of a '!seq.immutable'"
   parsePunctuation ">"
   return some (Seq.ImmutableType.mk inner)
+
+/--
+  Parse cuda-tile's pointer type, if present.
+  Its syntax is `!cuda_tile.ptr<type>`, where `type` is a Tile IR number type.
+-/
+partial def parseOptionalCudaTilePointerType : AttrParserM (Option TypeAttr) := do
+  let token ← peekToken
+  let .exclamationIdent := token.kind | return none
+  let input := (← getThe ParserState).input
+  let typeName := { token.slice with start := token.slice.start + 1 }.of input
+  if typeName ≠ "cuda_tile.ptr".toByteArray then return none
+  let _ ← consumeToken
+  parsePunctuation "<"
+  let errorMsg := "not a Tile IR elemental type"
+  let startPos ← getPos
+  let elementType ← parseType errorMsg
+  let numberType : CudaTile.NumberType ← match elementType.val with
+    | .integerType i => pure (.integer i)
+    | .floatType f => pure (.float f)
+    | _ => throwAt startPos errorMsg
+  if !numberType.isValid then
+    throwAt startPoserrorMsg
+  parsePunctuation ">"
+  return some (CudaTile.PointerType.mk numberType h)
+  else
+    throwAt startPos errorMsg
 
 /--
   Parse a type, if present.
