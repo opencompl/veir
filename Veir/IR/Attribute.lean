@@ -303,6 +303,16 @@ structure CapturesAttr where
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
+  CIRCT's inner symbol attribute, e.g. `#hw<innerSym@reg>`: a name for a value inside a
+  module, by which it can be referred to from outside it.
+
+  The body, starting with `innerSym`, is kept as a string until VeIR acts on inner symbols.
+-/
+structure HW.InnerSymAttr where
+  value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
   LLVM target features attribute, e.g. `#llvm.target_features<["+cmov", "+sse"]>`.
 -/
 structure TargetFeaturesAttr where
@@ -836,6 +846,8 @@ inductive Attribute
 | memoryEffectsAttr (attr : MemoryEffectsAttr)
 /-- LLVM loop annotation attribute -/
 | loopAnnotationAttr (attr : LoopAnnotationAttr)
+/-- CIRCT hw inner symbol attribute -/
+| hwInnerSymAttr (attr : HW.InnerSymAttr)
 /-- LLVM target features attribute -/
 | targetFeaturesAttr (attr : TargetFeaturesAttr)
 /-- LLVM captures attribute -/
@@ -1097,6 +1109,9 @@ instance : ToString MemoryEffectsAttr where
 
 instance : ToString LoopAnnotationAttr where
   toString attr := s!"#llvm.loop_annotation<{attr.value}>"
+
+instance : ToString HW.InnerSymAttr where
+  toString attr := s!"#hw<{attr.value}>"
 
 instance : ToString TargetFeaturesAttr where
   toString attr := s!"#llvm.target_features<{attr.value}>"
@@ -1397,6 +1412,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .constantRangeAttr attr => ToString.toString attr
   | .memoryEffectsAttr attr => ToString.toString attr
   | .loopAnnotationAttr attr => ToString.toString attr
+  | .hwInnerSymAttr attr => ToString.toString attr
   | .targetFeaturesAttr attr => ToString.toString attr
   | .capturesAttr attr => ToString.toString attr
   | .dlSpecAttr attr => ToString.toString attr
@@ -1934,6 +1950,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case loopAnnotationAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case hwInnerSymAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case targetFeaturesAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case capturesAttr x =>
@@ -2073,6 +2091,7 @@ def isType (attr : Attribute) : Bool :=
   | .constantRangeAttr _ => false
   | .memoryEffectsAttr _ => false
   | .loopAnnotationAttr _ => false
+  | .hwInnerSymAttr _ => false
   | .targetFeaturesAttr _ => false
   | .capturesAttr _ => false
   | .dlSpecAttr _ => false
@@ -2169,6 +2188,8 @@ theorem isType_constantRange attr : (Attribute.of ConstantRangeAttr attr).isType
 theorem isType_memoryEffects attr : (Attribute.of MemoryEffectsAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_loopAnnotation attr : (Attribute.of LoopAnnotationAttr attr).isType = false := by rfl
+@[simp, grind =]
+theorem isType_hwInnerSym attr : (Attribute.of HW.InnerSymAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_targetFeatures attr : (Attribute.of TargetFeaturesAttr attr).isType = false := by rfl
 @[simp, grind =]

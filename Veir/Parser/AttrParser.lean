@@ -683,6 +683,23 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
     parsePunctuation ">"
     return some (toAttr body)
 
+  /- CIRCT's `hw` dialect spells its attributes `#hw<mnemonic...>`. Of those, VeIR knows the
+     inner symbol `#hw<innerSym...>`, whose body it keeps verbatim. -/
+  if dialectName = "hw".toByteArray && (← peekToken).kind == .less then
+    parsePunctuation "<"
+    let bodyStart := (← peekToken).slice.start
+    let isInnerSym ← parseOptionalKeyword "innerSym".toByteArray
+    let body ← parseUnregisteredAttrBody (startPos := bodyStart)
+    let endPos := (← peekToken).slice.stop
+    parsePunctuation ">"
+    if isInnerSym then
+      return some (HW.InnerSymAttr.mk body : Attribute)
+    if !(← getThe AttrParserState).allowUnregisteredDialect then
+      throwAt startPos s!"attribute '#hw<{body}>' is not registered. \
+        Consider using --allow-unregistered-dialect."
+    let value := (Slice.mk startPos endPos).of (← getThe ParserState).input
+    return some (UnregisteredAttr.mk (String.fromUTF8! value) false none)
+
   if !(← getThe AttrParserState).allowUnregisteredDialect then
     throwAt startPos s!"attribute '#{String.fromUTF8! dialectName}' is not registered. \
       Consider using --allow-unregistered-dialect."
