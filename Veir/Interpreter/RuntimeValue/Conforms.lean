@@ -148,7 +148,6 @@ theorem Conforms.tensor {shape elements} {ty : TypeAttr} :
       elements.size = t.numElements ∧
       ∃ h : t.elementType.isType,
         ∀ i : Fin elements.size, Conforms elements[i] ⟨t.elementType, h⟩ := by
-  simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject]
   constructor
   · intro hc
     unfold Conforms at hc
@@ -156,10 +155,16 @@ theorem Conforms.tensor {shape elements} {ty : TypeAttr} :
     rename_i t _ heq
     cases heq
     obtain ⟨h, hshape, hsize, hall⟩ := hc
-    exact ⟨t, rfl, hshape, hsize, h, hall⟩
+    refine ⟨t, ?_, hshape, hsize, h, hall⟩
+    refine Eq.trans ?_ (TypeAttr.mk_of t (Attribute.isType_tensorType t))
+    exact Subtype.ext (Attribute.of_def (Attr := TensorType) t).symm
   · rintro ⟨t, rfl, hshape, hsize, h, hall⟩
-    simp only [Conforms]
-    exact ⟨h, hshape, hsize, hall⟩
+    subst hshape
+    rw [Conforms.tensorType]
+    refine ⟨elements, rfl, hsize, h, ?_⟩
+    intro e he
+    obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp he
+    exact hall ⟨i, hi⟩
 
 @[expose]
 def ArrayConforms (source : Array RuntimeValue) (target : Array TypeAttr) : Prop :=
