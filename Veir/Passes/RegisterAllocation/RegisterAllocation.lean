@@ -1,8 +1,8 @@
 module
 
 public import Veir.Pass
-import Veir.Passes.RegisterAllocation.RegisterAllocator
-import Veir.Passes.RegisterAllocation.RegisterPhysicalRename
+import Veir.Passes.RegisterAllocation.VirtualAllocation
+import Veir.Passes.RegisterAllocation.PhysicalRenaming
 import Veir.Passes.RegisterAllocation.Helper
 
 namespace Veir
