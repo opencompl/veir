@@ -62,7 +62,7 @@ theorem Arith.tryFold_addui_extended_correct
     rw [opType]
     simp [FoldDecision.resolveAll, FoldDecision.resolve, Veir.interpretOp', Arith.interpretOp',
       LLVM.Int.cast_self, LLVM.Int.add_zero, Interp.isRefinedBy, OperationResult.isRefinedBy,
-      RuntimeValue.isRefinedBy, LLVM.Int.uaddOverflowFlag_zero]
+      LLVM.Int.uaddOverflowFlag_zero]
 
 /-- Every `arith` fold table entry is correct. The case analysis is exhaustive:
 adding a table entry without a proof breaks this theorem. -/
