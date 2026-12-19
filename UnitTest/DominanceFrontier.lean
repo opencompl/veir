@@ -13,7 +13,7 @@ private structure Query where
 
 private def run (mlir : String) (queries : Array Query) : String :=
   runWithAnalyses mlir #[] fun top _ ctx => Id.run do
-    let dfCtx := Veir.DominanceAnalysis top .empty ctx
+    let dfCtx := Veir.DominanceAnalysis top ctx
     let .ok names := recoverNames top ctx mlir
       | return #["failed to recover block names"]
     let mut report := #[]
@@ -176,7 +176,7 @@ private def nested : String := r#""func.func"() <{sym_name = "f", function_type 
 #guard_msgs in
 #eval! runWithAnalyses r#""test.test"() ({}) : () -> ()"# #[]
   fun top _ ctx =>
-    let dfCtx := Veir.DominanceAnalysis top .empty ctx
+    let dfCtx := Veir.DominanceAnalysis top ctx
     let frontier := DominanceFrontier.compute (top.getRegion! ctx.raw 0) dfCtx ctx
     if frontier.blocks.isEmpty && (frontier.iterated #[]).isEmpty then #[]
     else #["expected an empty frontier for an empty region"]
