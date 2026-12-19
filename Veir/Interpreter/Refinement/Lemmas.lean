@@ -14,11 +14,79 @@ open Veir.Data.LLVM (Ptr)
 
 variable {OpInfo : Type} [HasOpInfo OpInfo]
 
+/-! ## Constructor equations for `isRefinedBy`
+
+Simplification lemmas for `isRefinedBy` for the constructor cases. -/
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_int_iff {bw bw' : Nat} {s : Data.LLVM.Int bw}
+    {t : Data.LLVM.Int bw'} :
+    RuntimeValue.int bw s ⊒ .int bw' t ↔ ∃ h : bw = bw', s.cast h ⊒ t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_byte_iff {bw bw' : Nat} {s : Data.LLVM.Byte bw}
+    {t : Data.LLVM.Byte bw'} :
+    RuntimeValue.byte bw s ⊒ .byte bw' t ↔ ∃ h : bw = bw', s.cast h ⊒ t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_addr_iff {s t : Data.LLVM.Ptr} :
+    RuntimeValue.addr s ⊒ .addr t ↔ s ⊒ t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_reg_iff {s t : Data.RISCV.Reg} :
+    RuntimeValue.reg s ⊒ .reg t ↔ s = t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_felt_iff {ft ft' : FeltType} {s t : Nat} :
+    RuntimeValue.felt ft s ⊒ .felt ft' t ↔ ft = ft' ∧ s = t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_float_iff {ty ty' : FloatType}
+    {s : Data.LLVM.Float ty.format} {t : Data.LLVM.Float ty'.format} :
+    RuntimeValue.float ty s ⊒ .float ty' t ↔
+      ∃ (h : ty = ty'), s ⊒ h ▸ t := by
+  rw [RuntimeValue.isRefinedBy.eq_def]
+
+/--
+  Same-shape tensors refine exactly when their flat elements refine pointwise.
+  Differently shaped tensors never refine.
+-/
+@[simp, grind =]
+theorem RuntimeValue.isRefinedBy_tensor_iff {sShape tShape : Array Nat}
+    {xs ys : Array RuntimeValue} :
+    RuntimeValue.tensor sShape xs ⊒ .tensor tShape ys ↔
+      sShape = tShape ∧ xs ⊒ ys := by
+  rw [RuntimeValue.isRefinedBy, RuntimeValue.arrayIsRefinedBy]
+  constructor
+  · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i hi => by simpa [getElem!_pos, hi] using h ⟨i, hi⟩⟩
+  · rintro ⟨rfl, hsize, h⟩; exact ⟨rfl, hsize, fun i => by simpa [getElem!_pos, i.isLt] using h i.val i.isLt⟩
+
+/-- When the source is a tensor, characterize refinement to an arbitrary target value. -/
+@[simp low, grind =]
+theorem RuntimeValue.isRefinedBy_tensor_other_iff {sShape : Array Nat} {xs : Array RuntimeValue}
+    (tv : RuntimeValue) :
+    RuntimeValue.tensor sShape xs ⊒ tv ↔
+      ∃ xt,
+        tv = RuntimeValue.tensor sShape xt ∧
+          xs.size = xt.size ∧
+            ∀ i : Fin xs.size, isRefinedBy xs[i] xt[i.val]! := by
+  cases tv <;> grind [RuntimeValue.isRefinedBy]
+
 /-! ## Reflexivity  -/
 
 @[simp, grind .]
 theorem RuntimeValue.isRefinedBy_refl (v : RuntimeValue) : v ⊒ v := by
-  cases v <;> grind [RuntimeValue.isRefinedBy]
+  cases v
+  case tensor shape xs =>
+    rw [RuntimeValue.isRefinedBy]
+    exact ⟨rfl, rfl, fun i => by simpa using RuntimeValue.isRefinedBy_refl xs[i]⟩
+  all_goals grind [RuntimeValue.isRefinedBy]
+termination_by v
 
 @[simp, grind .]
 theorem RuntimeValue.arrayIsRefinedBy_refl (a : Array RuntimeValue) : a ⊒ a := by
@@ -135,9 +203,18 @@ theorem Interp.isRefinedBy_refl_operationResult
 
 theorem RuntimeValue.isRefinedBy_trans {v₁ v₂ v₃ : RuntimeValue}
     (h12 : v₁ ⊒ v₂) (h23 : v₂ ⊒ v₃) : v₁ ⊒ v₃ := by
-  cases v₁ <;>
-    grind [RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy_trans,
+  cases v₁
+  case tensor sShape xs =>
+    cases v₂ <;> cases v₃ <;>
+      unfold RuntimeValue.isRefinedBy at h12 h23 ⊢ <;> try contradiction
+    next tShape ys uShape zs =>
+      refine ⟨h12.1.trans h23.1, h12.2.1.trans h23.2.1, fun i => ?_⟩
+      have hi : i.val < ys.size := by omega
+      apply RuntimeValue.isRefinedBy_trans (h12.2.2 i)
+      simpa [getElem!_pos, hi] using h23.2.2 ⟨i.val, hi⟩
+  all_goals grind [RuntimeValue.isRefinedBy, LLVM.Int.isRefinedBy_trans,
       cases RuntimeValue, LLVM.Byte.isRefinedBy_trans, LLVM.Float.isRefinedBy_trans]
+termination_by v₁
 
 theorem MemoryByte.isRefinedBy_trans {b1 b2 b3 : MemoryByte}
     (h12 : b1 ⊒ b2) (h23 : b2 ⊒ b3) : b1 ⊒ b3 := by
@@ -281,10 +358,25 @@ theorem RuntimeValue.eq_of_arrayIsRefinedBy_of_regs {a b : Array RuntimeValue}
 theorem RuntimeValue.Conforms.of_isRefinedBy {source target : RuntimeValue}
     {type : TypeAttr} (hConforms : source.Conforms type) (hRefined : source ⊒ target) :
     target.Conforms type := by
-  obtain ⟨attr, hattr⟩ := type
-  cases source <;> cases target <;> simp only [RuntimeValue.isRefinedBy] at hRefined <;>
-    cases attr <;>
-    simp_all only [RuntimeValue.Conforms, Ptr.isRefinedBy, dite_false_right, true_and] <;> grind
+  cases source with
+  | tensor sShape xs =>
+    obtain ⟨ys, rfl, hsize, helems⟩ := (isRefinedBy_tensor_other_iff target).mp hRefined
+    rw [Conforms.tensor] at hConforms ⊢
+    obtain ⟨t, htype, hshape, hnum, h, hxs⟩ := hConforms
+    refine ⟨t, htype, hshape, hsize.symm.trans hnum, h, fun i => ?_⟩
+    have hi : i.val < xs.size := by omega
+    exact RuntimeValue.Conforms.of_isRefinedBy (hxs ⟨i, hi⟩)
+      (by simpa [getElem!_pos, i.isLt] using helems ⟨i, hi⟩)
+  | _ =>
+    cases target <;> unfold RuntimeValue.isRefinedBy at hRefined <;>
+      (try exact hRefined.elim) <;>
+      unfold RuntimeValue.Conforms at hConforms ⊢ <;>
+      split at hConforms <;> (try exact hConforms.elim) <;> rename_i heq <;> cases heq
+    all_goals first
+      | trivial
+      | (obtain ⟨rfl, -⟩ := hRefined; exact hConforms)
+      | (obtain ⟨rfl, rfl⟩ := hRefined; exact hConforms)
+termination_by source
 
 /-- A runtime value `tv` that refines an I/O address runtime value `v` is equal to it. -/
 theorem RuntimeValue.ioAddr_of_isRefinedBy {v : Nat} {tv : RuntimeValue}
@@ -357,7 +449,8 @@ section GreatestLowerBound
 open Veir.Data.LLVM
 
 /-- The least value both refine to, if there is one. -/
-@[expose] def RuntimeValue.glb? : RuntimeValue → RuntimeValue → Option RuntimeValue
+@[expose] def RuntimeValue.glb? (c d : RuntimeValue) : Option RuntimeValue :=
+  match c, d with
   | .int w x, .int w' y =>
     if h : w = w' then ((x.cast h).glb? y).map (.int w') else none
   | .byte w x, .byte w' y =>
@@ -365,12 +458,29 @@ open Veir.Data.LLVM
   | .addr p, .addr q => (p.glb? q).map .addr
   | .float ty x, .float ty' y =>
     if h : ty = ty' then ((h ▸ x : Data.LLVM.Float ty'.format).glb? y).map (.float ty') else none
+  | .tensor sShape xs, .tensor tShape ys =>
+    if sShape = tShape ∧ xs.size = ys.size then
+      (Array.ofFnM fun i : Fin xs.size => glb? xs[i] ys[i.val]!).map (.tensor sShape)
+    else none
   | c, d => if c = d then some c else none
+termination_by c
 
 /-- `RuntimeValue.glb?` is a lower bound: what it returns refines both values. -/
 theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = some m) :
     c ⊒ m ∧ d ⊒ m := by
-  cases c <;> cases d <;> simp only [RuntimeValue.glb?] at h
+  cases c <;> cases d <;> unfold RuntimeValue.glb? at h
+  case tensor.tensor sShape xs tShape ys =>
+    split at h
+    · next hs =>
+        obtain ⟨rfl, hsizeEq⟩ := hs
+        simp only [Option.map_eq_some_iff, Array.ofFnM_option_eq_some_iff] at h
+        obtain ⟨ms, ⟨hsize, hm⟩, rfl⟩ := h
+        have elem (i : Fin xs.size) := RuntimeValue.glb?_isRefinedBy (hm i)
+        rw [RuntimeValue.isRefinedBy, RuntimeValue.isRefinedBy]
+        refine ⟨⟨rfl, hsize, fun i => (elem i).1⟩, ⟨rfl, hsizeEq.symm.trans hsize, fun i => ?_⟩⟩
+        have hi : i.val < xs.size := by omega
+        simpa [getElem!_pos, hi] using (elem ⟨i, hi⟩).2
+    · cases h
   case int.int w x w' y =>
     split at h
     · next hw =>
@@ -378,6 +488,7 @@ theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = som
       simp only [Data.LLVM.Int.cast_self, Option.map_eq_some_iff] at h
       obtain ⟨m, hm, rfl⟩ := h
       obtain ⟨hx, hy⟩ := LLVM.Int.glb?_isRefinedBy hm
+      rw [RuntimeValue.isRefinedBy, RuntimeValue.isRefinedBy]
       exact ⟨⟨rfl, by simpa using hx⟩, ⟨rfl, by simpa using hy⟩⟩
     · cases h
   case byte.byte w x w' y =>
@@ -387,11 +498,14 @@ theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = som
       simp only [Byte.cast_self, Option.map_eq_some_iff] at h
       obtain ⟨m, hm, rfl⟩ := h
       obtain ⟨hx, hy⟩ := Byte.glb?_isRefinedBy hm
+      rw [RuntimeValue.isRefinedBy, RuntimeValue.isRefinedBy]
       exact ⟨⟨rfl, by simpa using hx⟩, ⟨rfl, by simpa using hy⟩⟩
     · cases h
   case addr.addr p q =>
     obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact LLVM.Ptr.glb?_isRefinedBy hm
+    have := LLVM.Ptr.glb?_isRefinedBy hm
+    rw [RuntimeValue.isRefinedBy, RuntimeValue.isRefinedBy]
+    exact this
   case float.float ty x ty' y =>
     split at h
     · next hty =>
@@ -405,6 +519,7 @@ theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = som
       cases h; cases he <;>
         exact ⟨RuntimeValue.isRefinedBy_refl _, RuntimeValue.isRefinedBy_refl _⟩
     · cases h
+termination_by c
 
 /--
 `RuntimeValue.glb?` is the greatest lower bound: every value that refines both refines what
@@ -412,21 +527,45 @@ theorem RuntimeValue.glb?_isRefinedBy {c d m : RuntimeValue} (h : c.glb? d = som
 -/
 theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d ⊒ e) :
     ∃ m, c.glb? d = some m ∧ m ⊒ e := by
-  cases c <;> cases d <;> cases e <;> simp only [RuntimeValue.isRefinedBy] at hc hd <;>
+  cases c <;> cases d <;> cases e <;> unfold RuntimeValue.isRefinedBy at hc hd <;>
     (try exact hc.elim) <;> (try exact hd.elim)
+  case tensor.tensor.tensor sShape xs tShape ys uShape zs =>
+    obtain ⟨rfl, hsizeC, hcElem⟩ := hc
+    obtain ⟨rfl, hsizeD, hdElem⟩ := hd
+    have hs : xs.size = ys.size := hsizeC.trans hsizeD.symm
+    have elem (i : Fin xs.size) :
+        ∃ m, xs[i].glb? ys[i.val]! = some m ∧ m ⊒ zs[i.val]! := by
+      have hi : i.val < ys.size := by omega
+      exact RuntimeValue.glb?_greatest (hcElem i) (by
+        simpa [getElem!_pos, hi] using hdElem ⟨i.val, hi⟩)
+    obtain ⟨ms, hm⟩ := Array.exists_ofFnM_option_eq_some_iff.mpr
+      (fun i => let ⟨m, hm, _⟩ := elem i; ⟨m, hm⟩)
+    obtain ⟨hsize, hget⟩ := Array.ofFnM_option_eq_some_iff.mp hm
+    refine ⟨_, by simp only [RuntimeValue.glb?, ↓reduceIte, hs, and_self, hm, Option.map_some]; rfl, ?_⟩
+    rw [RuntimeValue.isRefinedBy]
+    refine ⟨rfl, hsize.symm.trans hsizeC, fun i => ?_⟩
+    obtain ⟨m, he, hme⟩ := elem ⟨i, by omega⟩
+    have : m = ms[i.val]! := Option.some.inj (he.symm.trans (hget ⟨i, by omega⟩))
+    simpa [this] using hme
   case int.int.int w x w' y we z =>
     obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
     simp only [Data.LLVM.Int.cast_self] at hx hy
     obtain ⟨m, hm, hme⟩ := LLVM.Int.glb?_greatest hx hy
-    exact ⟨.int _ m, by simp [RuntimeValue.glb?, hm], rfl, by simpa using hme⟩
+    refine ⟨.int _ m, by simp [RuntimeValue.glb?, hm], ?_⟩
+    rw [RuntimeValue.isRefinedBy]
+    exact ⟨rfl, by simpa using hme⟩
   case byte.byte.byte w x w' y we z =>
     obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
     simp only [Byte.cast_self] at hx hy
     obtain ⟨m, hm, hme⟩ := Byte.glb?_greatest hx hy
-    exact ⟨.byte _ m, by simp [RuntimeValue.glb?, hm], rfl, by simpa using hme⟩
+    refine ⟨.byte _ m, by simp [RuntimeValue.glb?, hm], ?_⟩
+    rw [RuntimeValue.isRefinedBy]
+    exact ⟨rfl, by simpa using hme⟩
   case addr.addr.addr p q r =>
     obtain ⟨m, hm, hme⟩ := LLVM.Ptr.glb?_greatest hc hd
-    exact ⟨.addr m, by simp [RuntimeValue.glb?, hm], hme⟩
+    refine ⟨.addr m, by simp [RuntimeValue.glb?, hm], ?_⟩
+    rw [RuntimeValue.isRefinedBy]
+    exact hme
   case reg.reg.reg =>
     subst hc; subst hd; exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
   case ioAddr.ioAddr.ioAddr =>
@@ -435,17 +574,27 @@ theorem RuntimeValue.glb?_greatest {c d e : RuntimeValue} (hc : c ⊒ e) (hd : d
     obtain ⟨rfl, rfl⟩ := hc; obtain ⟨rfl, rfl⟩ := hd
     exact ⟨_, by simp [RuntimeValue.glb?], RuntimeValue.isRefinedBy_refl _⟩
   case float.float.float =>
-    split at hc <;> split at hd <;> (try exact hc.elim) <;> (try exact hd.elim)
-    subst_vars
-    obtain ⟨m, hm, hme⟩ := LLVM.Float.glb?_greatest hc hd
+    obtain ⟨rfl, hx⟩ := hc; obtain ⟨rfl, hy⟩ := hd
+    obtain ⟨m, hm, hme⟩ := LLVM.Float.glb?_greatest hx hy
     exact ⟨.float _ m, by simp [RuntimeValue.glb?, hm],
       by simpa [RuntimeValue.isRefinedBy] using hme⟩
+termination_by c
 
 /-- Two runtime values that refine each other are equal. -/
 theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) (h₂ : d ⊒ c) :
     c = d := by
-  cases c <;> cases d <;> simp only [RuntimeValue.isRefinedBy] at h₁ h₂ <;>
+  cases c <;> cases d <;> unfold RuntimeValue.isRefinedBy at h₁ h₂ <;>
     (try exact h₁.elim) <;> (try exact h₂.elim)
+  case tensor.tensor sShape xs tShape ys =>
+    obtain ⟨rfl, hsize, h⟩ := h₁
+    obtain ⟨-, -, h'⟩ := h₂
+    congr 1
+    apply Array.ext hsize
+    intro i hi hj
+    have forward := h ⟨i, hi⟩
+    have backward := h' ⟨i, hj⟩
+    simp only [getElem!_pos, hi, hj] at forward backward
+    exact RuntimeValue.isRefinedBy_antisymm forward backward
   case int.int w x w' y =>
     obtain ⟨rfl, h₁⟩ := h₁; obtain ⟨_, h₂⟩ := h₂
     simp only [Data.LLVM.Int.cast_self] at h₁ h₂
@@ -459,9 +608,8 @@ theorem RuntimeValue.isRefinedBy_antisymm {c d : RuntimeValue} (h₁ : c ⊒ d) 
   case ioAddr.ioAddr => rw [h₁]
   case felt.felt => obtain ⟨rfl, rfl⟩ := h₁; rfl
   case float.float =>
-    split at h₁ <;> (try exact h₁.elim)
-    subst_vars
-    simp only [dite_true] at h₂
+    obtain ⟨rfl, h₁⟩ := h₁; obtain ⟨_, h₂⟩ := h₂
     rw [LLVM.Float.isRefinedBy_antisymm h₁ h₂]
+termination_by c
 
 end GreatestLowerBound
