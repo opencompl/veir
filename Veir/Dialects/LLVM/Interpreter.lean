@@ -64,8 +64,8 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
         return (#[.addr (.val ⟨UInt64.ofBitVec address⟩)], mem, none)
     | .addr (.val p) => return (#[.addr (.val p)], mem, none)
     | _ => fail
-  /- `vscale` is only known when a program runs, and is interpreted here (and not in  `Llvm.interpretOp'`) to
-    avoid constant folding, which would fix the `vscale`. -/
+  /- `vscale` is only known when a program runs, and is interpreted here (and not in
+     `Llvm.interpretOp'`) to avoid constant folding, which would fix the `vscale`. -/
   | .intr__vscale =>
     match resultTypes.toList, operands.toList with
     | [⟨.integerType intType, _⟩], [] =>
