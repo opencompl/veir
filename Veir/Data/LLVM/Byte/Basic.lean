@@ -99,6 +99,22 @@ def bitextract (x : Byte w) (offset : Int 32) (w' : Nat) : Byte w' :=
       ⟨(x.val >>> off.toNat).truncate w', (x.poison >>> off.toNat).truncate w', by
         simp [←BitVec.setWidth_and, ←BitVec.ushiftRight_and_distrib, x.h]⟩
 
+/--
+`bitinsert`: `base` with the bits starting at `offset` replaced by `x` (bit 0 is the
+least significant). Poison if the offset is poison or `x` runs past the end of `base`.
+-/
+def bitinsert (base : Byte w) (x : Byte w') (offset : Int 32) : Byte w :=
+  match offset with
+  | .poison => allPoison
+  | .val off =>
+    if off.toNat + w' > w then
+      allPoison
+    else
+      let mask : BitVec w := (BitVec.allOnes w').setWidth w <<< off.toNat
+      let poison := (base.poison &&& ~~~mask) ||| (x.poison.setWidth w <<< off.toNat)
+      let val := (base.val &&& ~~~mask) ||| (x.val.setWidth w <<< off.toNat)
+      ⟨val &&& ~~~poison, poison, by simp [BitVec.and_assoc]⟩
+
 def freeze (x : Byte w) : Byte w :=
   ⟨x.val, 0#w, by grind⟩
 
