@@ -40,6 +40,7 @@ structure HWInstanceProperties where
   argNames : ArrayAttr
   resultNames : ArrayAttr
   parameters : ArrayAttr
+  innerSym : Option HW.InnerSymAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 def HWModuleProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
@@ -76,7 +77,13 @@ def HWInstanceProperties.fromAttrDict
   let some parameters := attrDict["parameters".toUTF8]? | throw "hw.instance: requires attribute 'parameters'"
   let .arrayAttr parameters := parameters | throw s!"hw.instance: expected 'parameters' to be an array attribute, but got {parameters}"
 
-  return { instanceName, moduleName, argNames, resultNames, parameters }
+  let innerSym ← match attrDict["inner_sym".toUTF8]? with
+    | none => pure none
+    | some (.hwInnerSymAttr innerSym) => pure (some innerSym)
+    | some other =>
+      throw s!"hw.instance: expected 'inner_sym' to be an inner symbol, but got {other}"
+
+  return { instanceName, moduleName, argNames, resultNames, parameters, innerSym }
 
 end
 

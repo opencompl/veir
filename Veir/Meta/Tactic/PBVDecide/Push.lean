@@ -47,8 +47,9 @@ Create simp set with the hypotheses bounding each width by the blast width.
 meta def addWidthBounds (simp : SimpTheoremsArray) : TranslateM SimpTheoremsArray := do
   let mut simp := simp
   for (_wexpr, widthInfo) in (← get).widthInfos do
-    simp ← simp.addTheorem (.other widthInfo.hypWidthLeBoundNote.name)
-        (mkFVar widthInfo.hypWidthLeBoundNote)
+    if let some boundHyp := widthInfo.hypWidthLeBoundNote then
+      simp ← simp.addTheorem (.other boundHyp.name)
+          (.fvar boundHyp)
   return simp
 
 /--
@@ -82,6 +83,7 @@ public meta def liftToBlastWidth (g : MVarId) : TranslateM MVarId := g.withConte
   -- lifted again.
   let eqThms ← addLiftThms g (← read).blastWidth <| ← addWidthBounds #[]
   let g ← applySimp g eqThms { decide := false, singlePass := true }
+  trace[pbv_decide.goal] m!"after lifting to the blast width:{indentD g}"
   -- Create simp set to push the `setWidth`s in
   let thms := ← addPushTheorems g (← read).blastWidth
            <| ← addBvInfos g
@@ -89,6 +91,7 @@ public meta def liftToBlastWidth (g : MVarId) : TranslateM MVarId := g.withConte
            <| ← addWidthBounds #[]
   -- Run push simp
   let g ← applySimp g thms
+  trace[pbv_decide.goal] m!"after pushing the `setWidth`s:{indentD g}"
   -- Mask any remaining setWidths
   let mut thms := ← addWidthBounds #[]
   thms ← thms.addTheorem (.decl ``Veir.Data.PBV.setWidth_toMask) (mkConst ``Veir.Data.PBV.setWidth_toMask)

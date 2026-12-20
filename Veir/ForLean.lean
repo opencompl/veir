@@ -1377,10 +1377,3 @@ theorem toByteArrayLE_extract_eq_iff {a b : BitVec 64} :
     all_goals simp [← UInt8.toBitVec_inj, ← BitVec.toNat_inj, Nat.shiftRight_eq_div_pow] <;> omega
 
 end BitVec
-
-namespace Rat
-
-/-- `2` raised to a (possibly negative) integer power as a `Rat`. -/
-def twoPow (k : Int) : Rat := 2 ^ k
-
-end Rat

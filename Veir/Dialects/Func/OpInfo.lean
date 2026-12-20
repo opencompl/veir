@@ -17,7 +17,7 @@ inductive Func where
 | return
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Func.propertiesOf (op : Func) : Type :=
 match op with
 | .func => FuncFuncProperties
@@ -32,6 +32,7 @@ def Func.fromAttrDict
   case call => exact FuncCallProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Func.toAttrDict
     (op : Func) (props : Func.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -47,7 +48,7 @@ def Func.toAttrDict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Func.getEffects
     (op : Func) (_props : Func.propertiesOf op) : MemoryEffects :=
   match op with
@@ -57,6 +58,7 @@ def Func.getEffects
 def Func.isConstantLike (_op : Func) : Bool :=
   false
 
+@[single_eq]
 def Func.isIsolatedFromAbove (op : Func) : Bool :=
   match op with
   | .func => true
@@ -65,7 +67,7 @@ def Func.isIsolatedFromAbove (op : Func) : Bool :=
 def Func.hasSSADominance (_op : Func) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def Func.isTerminator (op : Func) : Bool :=
   match op with
   | .return => true
@@ -80,11 +82,13 @@ instance : IsOpCode Func where
   fromAttrDict := Func.fromAttrDict
   toAttrDict := Func.toAttrDict
 
+@[single_eq]
 def Func.symbolInterface? (op : Func) : Option (SymbolOpInterface (Func.propertiesOf op)) :=
   match op with
   | .func => some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def Func.functionInterface? (op : Func) : Option (FunctionOpInterface (Func.propertiesOf op)) :=
   match op with
   | .func =>
@@ -99,6 +103,7 @@ def Func.callInterface : CallOpInterface FuncCallProperties where
   getCallableForCallee? props _ := some (.symbol props.callee)
   getArgOperands _ operands := operands
 
+@[single_eq]
 def Func.callOpInterface? (op : Func) : Option (CallOpInterface (Func.propertiesOf op)) :=
   match op with
   | .call => some Func.callInterface
@@ -128,7 +133,7 @@ def OperationPtr.verifyFuncReturnTypes {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of a `func` operation in any operation-info type
 containing the `func` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Func.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Func] (opType : Func) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

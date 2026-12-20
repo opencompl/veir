@@ -15,7 +15,7 @@ public section
   A type family that maps an operation code to the type of its properties.
   For operations that do not have any properties, the type is `Unit`.
 -/
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def _propertiesOf (opCode : OpCode) : Type :=
 match opCode with
 | .arith op => Arith.propertiesOf op
@@ -50,7 +50,7 @@ match opCode with
   What are the memory effects of an operation with this opcode and these
   properties?
 -/
-@[get_effects]
+@[single_eq, get_effects]
 def OpCode.getEffects (opCode : OpCode) (props : _propertiesOf opCode) : MemoryEffects :=
   match opCode, props with
   | .arith op, props => Arith.getEffects op props
@@ -82,6 +82,7 @@ def OpCode.getEffects (opCode : OpCode) (props : _propertiesOf opCode) : MemoryE
   | .smt op, props => SMT.getEffects op props
 
 /-- Delegate folding to the operation's dialect-local `HasOpInfo` instance. -/
+@[single_eq]
 def OpCode.tryFold (opCode : OpCode) (props : _propertiesOf opCode)
     (resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
     Option (Array FoldDecision) :=
@@ -117,6 +118,7 @@ def OpCode.tryFold (opCode : OpCode) (props : _propertiesOf opCode)
 /--
   Return the kind of the region with the given index inside this operation.
 -/
+@[single_eq]
 def OpCode.getRegionKind (opCode : OpCode) (index : Nat) : RegionKind :=
   match opCode with
   | .arith op => HasOpInfo.getRegionKind op index
@@ -151,6 +153,7 @@ def OpCode.getRegionKind (opCode : OpCode) (index : Nat) : RegionKind :=
   Whether definitions in the indexed region of this opcode must dominate
   their uses.
 -/
+@[single_eq]
 def OpCode.hasSSADominance (opCode : OpCode) (index : Nat) : Bool :=
   match opCode with
   | .arith op => Arith.hasSSADominance op index
@@ -186,6 +189,7 @@ def OpCode.hasSSADominance (opCode : OpCode) (index : Nat) : Bool :=
   that each of its blocks ends in a terminator. Dialects that do not say
   otherwise inherit the `HasOpInfo` default of `false`.
 -/
+@[single_eq]
 def OpCode.hasNoTerminator (opCode : OpCode) (index : Nat) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.hasNoTerminator op index
@@ -217,6 +221,7 @@ def OpCode.hasNoTerminator (opCode : OpCode) (index : Nat) : Bool :=
   | .smt op => HasOpInfo.hasNoTerminator op index
 
 /-- Whether this opcode carries MLIR's `IsolatedFromAbove` trait. -/
+@[single_eq]
 def OpCode.isIsolatedFromAbove (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.isIsolatedFromAbove op
@@ -248,6 +253,7 @@ def OpCode.isIsolatedFromAbove (opCode : OpCode) : Bool :=
   | .smt op => HasOpInfo.isIsolatedFromAbove op
 
 /-- Whether this opcode carries MLIR's `SymbolTable` trait. -/
+@[single_eq]
 def OpCode.isSymbolTable (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.isSymbolTable op
@@ -282,7 +288,7 @@ def OpCode.isSymbolTable (opCode : OpCode) : Bool :=
   Does this OpCode count as an MLIR basic block terminator? Dialects that do
   not say otherwise inherit the `HasOpInfo` default of `false`.
 -/
-@[is_terminator]
+@[single_eq, is_terminator]
 def OpCode.isTerminator (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.isTerminator op
@@ -321,6 +327,7 @@ def OpCode.isTerminator (opCode : OpCode) : Bool :=
   This is the analogue of MLIR's `ConstantLike` op trait, which likewise
   covers `llvm.mlir.poison`: poison is a perfectly good constant.
 -/
+@[single_eq]
 def OpCode.isConstantLike (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => Arith.isConstantLike op
@@ -355,6 +362,7 @@ def OpCode.isConstantLike (opCode : OpCode) : Bool :=
   Does an operation with this opcode produce a wholly poisoned result whenever
   any one of its operands is wholly poison?
 -/
+@[single_eq]
 def OpCode.propagatesPoison (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.propagatesPoison op
@@ -385,6 +393,7 @@ def OpCode.propagatesPoison (opCode : OpCode) : Bool :=
   | .tensor op => HasOpInfo.propagatesPoison op
   | .smt op => SMT.propagatesPoison op
 
+@[single_eq]
 def Properties.fromAttrDict (opCode : OpCode) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (_propertiesOf opCode) :=
   match opCode with
@@ -419,6 +428,7 @@ def Properties.fromAttrDict (opCode : OpCode) (attrDict : Std.HashMap ByteArray 
 /--
   Converts the properties of an operation into a dictionary of attributes.
 -/
+@[single_eq]
 def Properties.toAttrDict
     (opCode : OpCode) (props : _propertiesOf opCode) :
     Std.HashMap ByteArray Attribute :=
@@ -459,6 +469,7 @@ instance : IsOpCode OpCode where
   toAttrDict := Properties.toAttrDict
 
 /-- Symbol-interface information assembled from the registered dialects. -/
+@[single_eq]
 def OpCode.symbolInterface? (opCode : OpCode) : Option (SymbolOpInterface (_propertiesOf opCode)) :=
   match opCode with
   | .arith op => HasOpInfo.symbolInterface? op
@@ -490,6 +501,7 @@ def OpCode.symbolInterface? (opCode : OpCode) : Option (SymbolOpInterface (_prop
   | .smt op => HasOpInfo.symbolInterface? op
 
 /-- Function-interface information assembled from the registered dialects. -/
+@[single_eq]
 def OpCode.functionInterface? (opCode : OpCode) : Option (FunctionOpInterface (_propertiesOf opCode)) :=
   match opCode with
   | .arith op => HasOpInfo.functionInterface? op
@@ -535,6 +547,7 @@ theorem OpCode.functionInterface_getSymName_isSome {opCode : OpCode}
   cases opCode <;> exact HasOpInfo.functionInterface_getSymName_isSome h hs
 
 /-- Branch-interface information assembled from the registered dialects. -/
+@[single_eq]
 def OpCode.branchOpInterface?
     (opCode : OpCode) : Option (BranchOpInterface (_propertiesOf opCode)) :=
   match opCode with
@@ -567,6 +580,7 @@ def OpCode.branchOpInterface?
   | .smt op => HasOpInfo.branchOpInterface? op
 
 /-- Call-interface information assembled from the registered dialects. -/
+@[single_eq]
 def OpCode.callOpInterface?
     (opCode : OpCode) : Option (CallOpInterface (_propertiesOf opCode)) :=
   match opCode with
@@ -601,6 +615,7 @@ def OpCode.callOpInterface?
 #generate_has_dialect_instances OpCode
 
 /-- Unconditional-branch replacements assembled from the registered dialects. -/
+@[single_eq]
 def OpCode.unconditionalBranch? (opCode : OpCode) (props : propertiesOf opCode) :
     Option (OpKind OpCode) :=
   match opCode, props with
@@ -637,7 +652,7 @@ where
     let ⟨branch, branchProps⟩ ← HasOpInfo.unconditionalBranch? op props
     return Materialized.of branch branchProps
 
-@[expose]
+@[expose, single_eq]
 def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
     (ctx : WfIRContext OpCode) (opIn : op.InBounds ctx.raw) : Except String Unit :=
   match opCode with
@@ -671,6 +686,7 @@ def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
   | .smt opType => SMT.verifyLocalInvariants opType op ctx opIn
 
 /-- Delegate commutativity to the operation's dialect-local `HasOpInfo` instance. -/
+@[single_eq]
 def OpCode.isCommutative (opCode : OpCode) : Bool :=
   match opCode with
   | .arith op => HasOpInfo.isCommutative op
@@ -727,6 +743,7 @@ Ask the dialect of `opCode` how to represent a folded
 constant. Dialects without a materializer, and values a dialect cannot
 represent, decline to fold.
 -/
+@[single_eq]
 def OpCode.materializeConstant (opCode : OpCode) (value : RuntimeValue)
     (type : TypeAttr) : Option (Materialized OpCode) := do
   let materialized ←

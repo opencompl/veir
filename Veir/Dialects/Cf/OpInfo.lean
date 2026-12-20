@@ -19,7 +19,7 @@ inductive Cf where
 | cond_br
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Cf.propertiesOf (op : Cf) : Type :=
 match op with
 | .cond_br => CondBrProperties
@@ -32,6 +32,7 @@ def Cf.fromAttrDict
   case cond_br => exact CondBrProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Cf.toAttrDict
     (op : Cf) (props : Cf.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -69,10 +70,12 @@ instance : IsOpCode Cf where
   fromAttrDict := Cf.fromAttrDict
   toAttrDict := Cf.toAttrDict
 
+@[single_eq]
 def Cf.unconditionalBranch? (op : Cf) (_props : Cf.propertiesOf op) : Option (OpKind Cf) :=
   match op with
   | .br | .cond_br => some ⟨.br, ()⟩
 
+@[single_eq]
 def Cf.branchOpInterface? (op : Cf) : Option (BranchOpInterface (Cf.propertiesOf op)) :=
   match op with
   | .br =>
@@ -96,6 +99,7 @@ def Cf.branchOpInterface? (op : Cf) : Option (BranchOpInterface (Cf.propertiesOf
 Verify the local invariants of a `cf` operation in any operation-info type
 containing the `cf` dialect.
 -/
+@[single_eq]
 def Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInfo Cf]
     (opType : Cf) (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -111,6 +115,7 @@ def Cf.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect OpInf
       throw "Expected 0 or 2 branch weights"
     op.verifyCondBranchOperandSegmentSizes ctx opIn props.operandSegmentSizes 1
 
+@[single_eq]
 def Cf.interpretOp' (opType : Veir.Cf) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     : Interp ((Array RuntimeValue) × Option ControlFlowAction) :=

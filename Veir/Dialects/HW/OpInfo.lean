@@ -20,7 +20,7 @@ inductive HW where
 | instance
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def HW.propertiesOf (op : HW) : Type :=
 match op with
 | .constant => HWConstantProperties
@@ -29,8 +29,7 @@ match op with
 | _ => Unit
 
 /--
-We chose not to add support for `inner_sym` and `doNotPrint` for `instance`
-because we don't have support for circt::hw::InnerSymAttr and mlir::UnitAttr yet.
+We chose not to add support for `doNotPrint` for `instance` yet.
 -/
 def HW.fromAttrDict
     (op : HW) (attrDict : Std.HashMap ByteArray Attribute) :
@@ -41,6 +40,7 @@ def HW.fromAttrDict
   case «instance» => exact HWInstanceProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def HW.toAttrDict
     (op : HW) (props : HW.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -56,12 +56,15 @@ def HW.toAttrDict
     let dict := dict.insert "parameters".toUTF8 (.arrayAttr props.parameters)
     dict
   | .instance => Id.run do
-    let dict := Std.HashMap.emptyWithCapacity 5
+    let dict := Std.HashMap.emptyWithCapacity 6
     let dict := dict.insert "instanceName".toUTF8 (.stringAttr props.instanceName)
     let dict := dict.insert "moduleName".toUTF8 (.flatSymbolRefAttr props.moduleName)
     let dict := dict.insert "argNames".toUTF8 (.arrayAttr props.argNames)
     let dict := dict.insert "resultNames".toUTF8 (.arrayAttr props.resultNames)
     let dict := dict.insert "parameters".toUTF8 (.arrayAttr props.parameters)
+    let dict := match props.innerSym with
+      | some innerSym => dict.insert "inner_sym".toUTF8 (.hwInnerSymAttr innerSym)
+      | none => dict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
@@ -70,11 +73,13 @@ def HW.getEffects
     (_op : HW) (_props : HW.propertiesOf _op) : MemoryEffects :=
   .none
 
+@[single_eq]
 def HW.isConstantLike (op : HW) : Bool :=
   match op with
   | .constant => true
   | _ => false
 
+@[single_eq]
 def HW.isIsolatedFromAbove (op : HW) : Bool :=
   match op with
   | .module => true
@@ -85,18 +90,20 @@ An `hw.module` body is a graph region, as in CIRCT's `HWModuleOp::getRegionKind`
 netlist rather than a schedule, and its registers close feedback loops: a `seq.firreg` takes the
 value its own output feeds into, so no ordering of the body satisfies SSA dominance.
 -/
+@[single_eq]
 def HW.getRegionKind (op : HW) (_index : Nat) : RegionKind :=
   match op with
   | .module => .Graph
   | _ => .SSACFG
 
 /-- The dominance counterpart of `HW.getRegionKind`: an `hw.module` body is unordered. -/
+@[single_eq]
 def HW.hasSSADominance (op : HW) (_index : Nat) : Bool :=
   match op with
   | .module => false
   | _ => true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def HW.isTerminator (op : HW) : Bool :=
   match op with
   | .output => true
@@ -115,6 +122,7 @@ instance : IsOpCode HW where
 Verify the local invariants of an `hw` operation in any operation-info type
 containing the `hw` dialect.
 -/
+@[single_eq]
 def HW.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo HW] (opType : HW) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -140,6 +148,7 @@ def HW.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
 
 /-- Materialize integer results as `hw.constant`. -/
+@[single_eq]
 def HW.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo HW]
     (_op : HW) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -149,6 +158,7 @@ def HW.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo
     else none
   | _, _ => none
 
+@[single_eq]
 def HW.interpretOp' (opType : Veir.HW) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=
@@ -161,6 +171,7 @@ def HW.interpretOp' (opType : Veir.HW) (properties : propertiesOf opType)
       (.val (Veir.Data.HW.constant (BitVec.ofInt bw.bitwidth properties.value.value)).val)], none)
   | _ => none
 
+@[single_eq]
 def HW.symbolInterface? (op : HW) : Option (SymbolOpInterface (HW.propertiesOf op)) :=
   match op with
   | .module => some { getSymName := fun props => some props.sym_name }

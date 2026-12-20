@@ -725,6 +725,7 @@ def lowerMulh (signed : Bool) : Pattern OpCode :=
     (fun trunc => trunc)
 
 /-- The pattern that lowers `opcode`, if it can be lowered. -/
+@[single_eq]
 def lower? : GMIR → Option (LocalRewritePattern OpCode)
   | .g_store => lowerStore
   | opcode => Option.map Puddle.Pattern.interpret <|
@@ -756,6 +757,7 @@ def lower? : GMIR → Option (LocalRewritePattern OpCode)
   | _ => none
 
 /-- Widens type group `typeIdx` of `opcode` to `width` bits. -/
+@[single_eq]
 def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
     Option (LocalRewritePattern OpCode)
   | .g_brcond, .type 0, width => widenBrcondCondition width
@@ -836,6 +838,7 @@ def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
   | _, _, _ => none
 
 /-- Narrows type group `typeIdx` of `opcode` to `width` bits. -/
+@[single_eq]
 def narrowScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) → Option (Pattern OpCode)
   | .g_add, .type 0, width => narrowAddSub true width
   | .g_sub, .type 0, width => narrowAddSub false width

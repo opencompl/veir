@@ -24,6 +24,7 @@ public inductive BoundaryCoercion where
   | cirToStd
 
 /-- The type a boundary value of type `t` is coerced to, or `none` to leave it alone. -/
+@[single_eq]
 public def BoundaryCoercion.target : BoundaryCoercion → TypeAttr → Option TypeAttr
   | .riscvReg, t =>
     match t.val with
@@ -43,6 +44,7 @@ public def BoundaryCoercion.target : BoundaryCoercion → TypeAttr → Option Ty
 
 /-- The return-terminator opcode paired with a function op (`func.return` for
     `func.func`, `llvm.return` for `llvm.func`, `cir.return` for `cir.func`). -/
+@[single_eq]
 def returnOpCodeFor : OpCode → OpCode
   | .llvm .func => .llvm .return
   | .cir .func => .cir .return

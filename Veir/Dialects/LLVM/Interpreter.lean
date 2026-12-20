@@ -41,6 +41,7 @@ multiplied. It is a parameter of its own and not part of the data layout: a targ
 fix it, it only has to be a positive power of two that stays the same while a program runs.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
+@[single_eq]
 def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
