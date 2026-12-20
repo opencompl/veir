@@ -1434,11 +1434,9 @@ partial def parseOptionalCudaTilePointerType : AttrParserM (Option TypeAttr) := 
     | .floatType f => pure (.float f)
     | _ => throwAt startPos errorMsg
   if !numberType.isValid then
-    throwAt startPoserrorMsg
-  parsePunctuation ">"
-  return some (CudaTile.PointerType.mk numberType h)
-  else
     throwAt startPos errorMsg
+  parsePunctuation ">"
+  return some (CudaTile.PointerType.mk numberType)
 
 /--
   Parse a type, if present.

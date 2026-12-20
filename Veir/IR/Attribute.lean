@@ -591,7 +591,7 @@ def NumberType.isValid : NumberType → Bool
 -/
 structure PointerType where
   pointeeType : NumberType
-deriving Repr, DecidableEq, Hashable
+deriving Inhabited, Repr, DecidableEq, Hashable
 
 end CudaTile
 
