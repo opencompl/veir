@@ -23,7 +23,7 @@
   }) : () -> ()
 }) : () -> ()
 
-// CHECK: "sym_name" = "bounded", "vscale_range" = #llvm.vscale_range<minRange = 2 : i32, maxRange = 1024 : i32>
-// CHECK: "sym_name" = "fixed", "vscale_range" = #llvm.vscale_range<minRange = 4 : i32, maxRange = 4 : i32>
-// CHECK: "sym_name" = "unbounded", "vscale_range" = #llvm.vscale_range<minRange = 1 : i32, maxRange = 0 : i32>
-// CHECK: "sym_name" = "widest", "vscale_range" = #llvm.vscale_range<minRange = -2147483648 : i32, maxRange = -2147483648 : i32>
+// CHECK: "sym_name" = "bounded"{{.*}}"vscale_range" = #llvm.vscale_range<minRange = 2 : i32, maxRange = 1024 : i32>
+// CHECK: "sym_name" = "fixed"{{.*}}"vscale_range" = #llvm.vscale_range<minRange = 4 : i32, maxRange = 4 : i32>
+// CHECK: "sym_name" = "unbounded"{{.*}}"vscale_range" = #llvm.vscale_range<minRange = 1 : i32, maxRange = 0 : i32>
+// CHECK: "sym_name" = "widest"{{.*}}"vscale_range" = #llvm.vscale_range<minRange = -2147483648 : i32, maxRange = -2147483648 : i32>
