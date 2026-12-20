@@ -642,7 +642,7 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
 /--
   Parse the body of a `#llvm.vscale_range` attribute, such as
   `<minRange = 2 : i32, maxRange = 1024 : i32>`. As in MLIR, both parameters are required,
-  and they come in any order.
+  they are of type `i32`, and they come in any order.
 -/
 def parseVScaleRangeAttr : AttrParserM VScaleRangeAttr := do
   let parseParam : AttrParserM (ByteArray × IntegerAttr) := do
@@ -656,6 +656,8 @@ def parseVScaleRangeAttr : AttrParserM VScaleRangeAttr := do
       | throwAt valuePos s!"expected an integer for '{String.fromUTF8! name}'"
     let some value := value.cast? IntegerAttr
       | throwAt valuePos s!"expected an integer for '{String.fromUTF8! name}'"
+    if value.type ≠ IntegerType.signless 32 then
+      throwAt valuePos s!"expected '{String.fromUTF8! name}' to be of type i32"
     return (name, value)
   let startPos ← getPos
   parsePunctuation "<"

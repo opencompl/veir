@@ -990,25 +990,24 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
 /--
   Check the `vscale_range` attribute of an `llvm.func`, if it has one, as LLVM's verifier does:
   both bounds are powers of two, the minimum is positive, and it is not above the maximum
-  unless that one is 0, which stands for no upper bound.
+  unless that one is 0, which stands for no upper bound. The bounds are unsigned in LLVM, so
+  `2147483648 : i32`, which the attribute holds as a negative value, is 2^31 here.
 -/
 def Llvm.verifyVScaleRange (extra : DictionaryAttr) : Except String Unit := do
   let some (_, attr) := extra.entries.find? (fun (k, _) => k == "vscale_range".toUTF8)
     | pure ()
   let .vscaleRangeAttr range := attr
     | throw s!"llvm.func: expected 'vscale_range' to be a vscale range attribute, but got {attr}"
-  let min := range.minRange.value
-  let max := range.maxRange.value
-  if min ≤ 0 then
+  let min := (BitVec.ofInt 32 range.minRange.value).toNat
+  let max := (BitVec.ofInt 32 range.maxRange.value).toNat
+  if min = 0 then
     throw "llvm.func: 'vscale_range' minimum must be greater than 0"
-  if ¬ min.toNat.isPowerOfTwo then
+  if ¬ min.isPowerOfTwo then
     throw "llvm.func: 'vscale_range' minimum must be power-of-two value"
-  if max < 0 then
-    throw "llvm.func: 'vscale_range' maximum must not be negative"
   if max ≠ 0 then
     if min > max then
       throw "llvm.func: 'vscale_range' minimum cannot be greater than maximum"
-    if ¬ max.toNat.isPowerOfTwo then
+    if ¬ max.isPowerOfTwo then
       throw "llvm.func: 'vscale_range' maximum must be power-of-two value"
 
 /--
