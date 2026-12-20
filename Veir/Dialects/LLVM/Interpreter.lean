@@ -69,7 +69,7 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
   | .intr__vscale =>
     match resultTypes.toList, operands.toList with
     | [⟨.integerType intType, _⟩], [] =>
-      /- LLVM requires `vscale` to be a positive power of two. -/
+      /- In LLVM `vscale` must be a positive power of two. -/
       if ¬ vscale.isPowerOfTwo then fail else
       return (#[.int intType.bitwidth (Llvm.vscaleValue vscale intType.bitwidth)], mem, none)
     | _, _ => fail
