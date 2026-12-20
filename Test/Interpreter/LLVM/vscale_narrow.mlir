@@ -1,6 +1,6 @@
 // RUN: not veir-interpret %s 2>&1 | filecheck %s --check-prefix=INTERP
 // RUN: CTREE_CHECK
-// NO_CROSS_CHECK: the result is the `vscale` of the target, which each tool chooses on its own.
+// NO_CROSS_CHECK: the result is the `vscale` the program runs with, which each tool chooses on its own.
 
 // The result is poison if `vscale` does not fit in the result type: an `i1`
 // cannot hold the 2 of RV64, while an `i2` can.

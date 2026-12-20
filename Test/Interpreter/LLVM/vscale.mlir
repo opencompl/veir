@@ -1,6 +1,6 @@
 // RUN: not veir-interpret %s 2>&1 | filecheck %s --check-prefix=INTERP
 // RUN: CTREE_CHECK
-// NO_CROSS_CHECK: the result is the `vscale` of the target, which each tool chooses on its own.
+// NO_CROSS_CHECK: the result is the `vscale` the program runs with, which each tool chooses on its own.
 
 // `llvm.vscale` returns the `vscale` the program runs with, 2 on RV64: the V
 // extension guarantees `VLEN >= 128`, and `vscale` is `VLEN / 64`. Only the

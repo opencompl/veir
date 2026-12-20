@@ -1,7 +1,7 @@
 // RUN: veir-opt %s -p=canonicalize,dce | filecheck %s
 
 // `vscale` is unknown when compiling: `llvm.vscale` has no operand to wait
-// for, but it must not be evaluated to the `vscale` of one target.
+// for, but it must not be evaluated to the `vscale` of one run.
 
 "builtin.module"() ({
   "llvm.func"() <{sym_name = "f", function_type = !llvm.func<i64 ()>}> ({

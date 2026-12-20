@@ -1427,7 +1427,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "Expected result type to match vector element type"
     pure ()
   | .intr__vscale => do
-    /- `llvm.vscale()` returns the target's `vscale`, as any integer type. -/
+    /- `llvm.vscale()` returns the `vscale` the program runs with, as any integer type. -/
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyPlainOpCounts ctx opIn 0 1
     ((op.getResult 0).getType! ctx.raw).verifyIntegerType
