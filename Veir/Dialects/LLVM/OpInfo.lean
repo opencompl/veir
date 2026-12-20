@@ -100,6 +100,8 @@ inductive Llvm where
 | intr__fabs
 | freeze
 | bitcast
+| bitinsert
+| bitextract
 | inttoptr
 | ptrtoint
 | intr__smax
@@ -476,7 +478,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   | .trunc, _ | .sext, _ | .zext, _
   | .getelementptr, _ | .insertelement, _ | .insertvalue, _ | .extractvalue, _
   | .br, _ | .cond_br, _ | .switch, _ | .return, _
-  | .freeze, _ | .bitcast, _
+  | .freeze, _ | .bitcast, _ | .bitextract, _ | .bitinsert, _
   | .inttoptr, _ | .ptrtoint, _
   | .intr__smax, _ | .intr__smin, _ | .intr__umax, _ | .intr__umin, _
   | .intr__scmp, _ | .intr__ucmp, _
@@ -573,7 +575,7 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .func
   | .module_flags
   | .comdat | .comdat_selector
-  | .freeze => false
+  | .freeze | .bitextract | .bitinsert => false
 
 @[single_eq]
 def Llvm.tryFold (op : Llvm) (_properties : Llvm.propertiesOf op)
@@ -1478,6 +1480,44 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyResultTypeMatches ctx ((op.getOperand! ctx.raw 0).getType! ctx.raw)
       "llvm.freeze: Expected result type to match operand type"
     pure ()
+  | .bitextract => do
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 2 1
+    let srcType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let .byteType _ := srcType.val
+      | throw "llvm.bitextract: Expected operand 0 to have byte type"
+    let offsetType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 32) then
+      throw s!"llvm.bitextract: Expected operand 1 to have type i32, but got {offsetType}"
+    let resType := (op.getResult 0).getType! ctx.raw
+    match resType.val with
+    | .integerType _ | .byteType _ => pure ()
+    | _ => throw "llvm.bitextract: Expected integer or byte result type"
+    match Attribute.bitwidthOfType resType.val, Attribute.bitwidthOfType srcType.val with
+    | some resBits, some srcBits =>
+      if resBits > srcBits then
+        throw "llvm.bitextract: Expected result type to be no wider than operand 0 type"
+    | _, _ => pure ()
+  | .bitinsert => do
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 3 1
+    let baseType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let .byteType _ := baseType.val
+      | throw "llvm.bitinsert: Expected operand 0 to have byte type"
+    let valType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    match valType.val with
+    | .integerType _ | .byteType _ => pure ()
+    | _ => throw "llvm.bitinsert: Expected operand 1 to have integer or byte type"
+    let offsetType := (op.getOperand! ctx.raw 2).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 32) then
+      throw s!"llvm.bitinsert: Expected operand 2 to have type i32, but got {offsetType}"
+    match Attribute.bitwidthOfType valType.val, Attribute.bitwidthOfType baseType.val with
+    | some valBits, some baseBits =>
+      if valBits > baseBits then
+        throw "llvm.bitinsert: Expected operand 1 type to be no wider than operand 0 type"
+    | _, _ => pure ()
+    op.verifyResultTypeMatches ctx baseType
+      "llvm.bitinsert: Expected result type to match operand 0 type"
   | .bitcast => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyPlainOpCounts ctx opIn 1 1
