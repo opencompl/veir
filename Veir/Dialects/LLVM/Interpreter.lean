@@ -35,7 +35,7 @@ def Llvm.defaultVscale : Nat := 2
 /--
 Interprets an LLVM operation using CTrees.
 
-`vscale` is the scaling factorof a scalable vector.
+`vscale` is the scaling factor of a scalable vector.
 In LLVM, it has to be a positive power of two that stays the same while a program runs,
 and is only known at runtime.
 -/
