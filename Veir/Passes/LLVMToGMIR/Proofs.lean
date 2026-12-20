@@ -50,13 +50,10 @@ open Puddle.CTree
 open _root_.CTree
 
 attribute [local puddle]
-  OperationResult.isRefinedBy Veir.interpretOp' Veir.CTree.interpretOp' CTree.CanInterpretTo
-  GMIR.interpretOp' GMIR.interpretOpCTree Llvm.interpretOp' Llvm.interpretOpCTree
-  Builtin.interpretOpCTree Builtin.interpretUnrealizedConversionCastCTree
+  Veir.CTree.interpretOp' Llvm.interpretOp' Llvm.interpretOpCTree
 
-attribute [local simp] GMIR.isTerminator GMIR.getEffects Llvm.isTerminator Llvm.getEffects
-  Builtin.getEffects CTree.Sim.bind_map_byteToIntCTree_iff CTree.Sim.pure_map_byteToIntCTree_iff
-  TypeAttr.intOfByte?_of isIntToByteRoundTrip_iff
+attribute [local simp]
+  CTree.Sim.bind_map_byteToIntCTree_iff CTree.Sim.pure_map_byteToIntCTree_iff
 
 /-- A type that `isIntegerOrPointer` accepts is an integer or a pointer type. -/
 theorem forall_isIntegerOrPointer_iff (P : TypeAttr → Prop) :
@@ -78,17 +75,6 @@ attribute [local llvm_to_gmir_pattern] createConstant createConstantWith reconci
   lowerIntegerFreeze lowerPtrToInt lowerIntToPtr lowerBytePoison lowerByteIntBitcast
   lowerByteTrunc
 
-attribute [local grind =] RuntimeValue.int_isRefinedBy_int
-
-attribute [local grind inj] IsTypeAttr.of_injective
-
-attribute [local grind .]
-  Data.LLVM.Int.shl_shiftAmount Data.LLVM.Int.lshr_shiftAmount Data.LLVM.Int.ashr_shiftAmount
-  Data.LLVM.Int.sshlSat_shiftAmount Data.LLVM.Int.ushlSat_shiftAmount
-  Data.LLVM.Int.fshl_funnelShiftAmount Data.LLVM.Int.fshr_funnelShiftAmount
-  Data.LLVM.Int.isRefinedBy_resizeCount
-  Data.LLVM.Int.abs_isRefinedBy_abs_false
-
 attribute [local grind →]
   IsFromVerifiedOp.llvm_icmp_resultType
   IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
@@ -97,7 +83,6 @@ attribute [local grind →]
 
 /- `Sym.simp` does not reduce projections of constructors by itself. -/
 theorem fst_mk {α β} (a : α) (b : β) : (a, b).fst = a := rfl
-theorem snd_mk {α β} (a : α) (b : β) : (a, b).snd = b := rfl
 
 /- `Sym.simp` cannot unfold the projection `IsAttr.inject`, so `Attribute.of` is unfolded per type. -/
 theorem of_integerType (a : IntegerType) : Attribute.of IntegerType a = .integerType a := rfl
@@ -115,30 +100,20 @@ stuck `match` and the body of every quantifier, as `simp` does.
 register_sym_simp toGMIRSym where
   pre := control_branches >> forall_one
   post := ground >> rewrite [
-    TypeAttr.of_typeAttr, OperationResult.isRefinedBy, CTree.interpretOp',
-    GMIR.interpretOpCTree, GMIR.interpretOp', ne_eq, Interp.liftOption_none, cast_eq,
-    Interp.pure_eq, dite_not, CTree.ret_pure, Llvm.interpretOpCTree, Llvm.interpretOp',
-    Sim.monadLift_right_iff, Sim.bind_monadLift_left_iff, Sim.pure, Subeffect.mapEff_eq_inr,
-    Subeffect.mapEff_eq_self, HasUB.isUB_inr, HasUB.isUB_ube, sim_ub, Subeffect.mapEff_eq_inl,
-    HasUB.isUB_inl, ErrorEIn.isUB, sim_fail, forall_eq, LLT.forall_isSome_ofType?_iff,
-    RuntimeValue.Conforms.integerType, exists_imp, forall_eq_apply_imp_iff,
-    RuntimeValue.Conforms.llvmPointerType, implies_true, and_self,
-    RuntimeValue.Conforms.floatType, and_true, List.size_toArray, List.length_cons,
-    List.length_nil, Nat.zero_add, Nat.lt_add_one, getElem?_pos, List.getElem_toArray,
-    List.getElem_cons_zero, TypeAttr.of_val, dite_eq_ite, ite_self,
-    forall_isIntegerOrPointer_iff, TypeAttr.forall_of_eq_imp_iff, Data.LLVM.Int.cast_self,
-    getElem!_pos, IntegerType.forall_bitwidth_eq_implies_iff, selectNonzero_one,
-    RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl,
-    ControlFlowAction.optionIsRefinedBy_refl, ge_iff_le, Interp.bind_ub,
-    RuntimeValue.arrayIsRefinedBy_cons, RuntimeValue.int_isRefinedBy_int,
-    Data.LLVM.Int.abs_isRefinedBy_abs_false, Data.LLVM.Int.fshl_funnelShiftAmount,
-    Data.LLVM.Int.fshr_funnelShiftAmount, forall_const, Sim.monadLift_ok, bind_pure_comp,
-    CTree.bind_pure, Sim.monadLift_fail, Option.bind_none, TypeAttr.intOfByte?_of,
-    Option.pure_def, Option.bind_eq_bind, Option.bind_some, Builtin.interpretOpCTree,
-    Builtin.interpretUnrealizedConversionCastCTree, ite_not, LLVM.Byte.fromInt_poison,
-    RuntimeValue.Conforms.byteType, CanInterpretTo, Interp.map_ok, isIntToByteRoundTrip_iff,
-    and_imp, fst_mk, snd_mk, of_integerType, of_llvmPointerType, of_byteType, of_floatType,
-    of_registerType] with self
+    TypeAttr.of_typeAttr, OperationResult.isRefinedBy, CTree.interpretOp', GMIR.interpretOpCTree,
+    GMIR.interpretOp', Interp.pure_eq, Llvm.interpretOpCTree, Llvm.interpretOp',
+    Sim.monadLift_right_iff, Sim.bind_monadLift_left_iff, Subeffect.mapEff_eq_inr, HasUB.isUB_inr,
+    HasUB.isUB_ube, sim_ub, Subeffect.mapEff_eq_inl, HasUB.isUB_inl, ErrorEIn.isUB, sim_fail,
+    forall_eq, LLT.forall_isSome_ofType?_iff, RuntimeValue.Conforms.integerType, exists_imp,
+    forall_eq_apply_imp_iff, RuntimeValue.Conforms.llvmPointerType,
+    RuntimeValue.Conforms.floatType, List.size_toArray, List.length_cons, List.length_nil,
+    getElem?_pos, List.getElem_toArray, List.getElem_cons_zero, TypeAttr.of_val,
+    forall_isIntegerOrPointer_iff, TypeAttr.forall_of_eq_imp_iff, getElem!_pos,
+    IntegerType.forall_bitwidth_eq_implies_iff, bind_pure_comp, CTree.bind_pure,
+    TypeAttr.intOfByte?_of, Option.pure_def, Option.bind_eq_bind, Option.bind_some,
+    Builtin.interpretOpCTree, Builtin.interpretUnrealizedConversionCastCTree,
+    RuntimeValue.Conforms.byteType, CanInterpretTo, isIntToByteRoundTrip_iff, and_imp, fst_mk,
+    of_integerType, of_llvmPointerType, of_byteType, of_floatType, of_registerType] with self
   maxSteps := 100000
 
 /-- Reduce the validity of a pattern to a goal over the values of the matched operations, and
@@ -448,7 +423,7 @@ theorem load_valid : Puddle.CTree.Pattern.Valid lowerLoad_pattern := by
     next r hok =>
       rw [g_load_eq_ok_of_load_eq_ok hmmo _ _ _ mem hok]
       obtain ⟨_, _, _, _, _, rfl⟩ := Llvm.interpretOp'_load_eq_ok_iff.mp hok
-      simp [puddle, RuntimeValue.arrayIsRefinedBy_refl, MemoryState.isRefinedBy_refl]
+      simp [puddle]
     all_goals simp
   all_goals simp [puddle, hmmo]
 
