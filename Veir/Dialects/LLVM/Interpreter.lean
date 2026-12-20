@@ -21,8 +21,8 @@ open Veir.Data
 namespace Veir
 
 /--
-The result of `llvm.vscale` as an integer of `w` bits, on a target whose `vscale` is `vscale`:
-poison if the value does not fit in the result type, as in LLVM.
+The result of `llvm.vscale` as an integer of `w` bits, on a target whose `vscale` is `vscale`. It is
+poison if the value does not fit in the result type.
 -/
 def Llvm.vscaleValue (vscale w : Nat) : LLVM.Int w :=
   if vscale < 2 ^ w then .val (BitVec.ofNat w vscale) else .poison
