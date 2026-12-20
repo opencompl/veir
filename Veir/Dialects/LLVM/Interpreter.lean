@@ -28,8 +28,7 @@ def Llvm.vscaleValue (vscale w : Nat) : LLVM.Int w :=
   if vscale < 2 ^ w then .val (BitVec.ofNat w vscale) else .poison
 
 /--
-The `vscale` a program is interpreted with unless another is given: 2, the smallest one RV64
-with the V extension allows, as it requires `VLEN ≥ 128` and `vscale` is `VLEN / 64`.
+Unless otherwise specified, default `vscale` is 2, the smallest one allowed by RV64 and RVV.
 -/
 def Llvm.defaultVscale : Nat := 2
 
