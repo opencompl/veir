@@ -28,6 +28,8 @@ open Veir.Data.Float.FloatValue (ofEDyadic ofFloat toEDyadic)
 
 #guard (ofEDyadic (format := .f64) .nan).state = .nan
 
+#guard ofEDyadic (format := .f64) .nan = .ofBits 0x7ff8000000000000#_
+
 #guard ofEDyadic (format := .f64) (.zero false) =
   FloatValue.ofFields (sign := false) (exponent := 0#11) (mantissa := 0#52)
 #guard ofEDyadic (format := .f64) (.zero true) =
