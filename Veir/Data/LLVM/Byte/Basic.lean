@@ -85,6 +85,19 @@ def lshr (x : Byte w) (y : Int w) (exact := false) : Byte w :=
     ⟨x.val >>> y', x.poison >>> y', by (
       simp [←BitVec.ushiftRight_and_distrib, x.h]
     )⟩
+/--
+`bitextract`: the `w'` bits of `x` starting at bit `offset` (bit 0 is the least
+significant). Poison if the offset is poison or the bits run past the end of `x`.
+-/
+def bitextract (x : Byte w) (offset : Int 32) (w' : Nat) : Byte w' :=
+  match offset with
+  | .poison => allPoison
+  | .val off =>
+    if off.toNat + w' > w then
+      allPoison
+    else
+      ⟨(x.val >>> off.toNat).truncate w', (x.poison >>> off.toNat).truncate w', by
+        simp [←BitVec.setWidth_and, ←BitVec.ushiftRight_and_distrib, x.h]⟩
 
 def freeze (x : Byte w) : Byte w :=
   ⟨x.val, 0#w, by grind⟩
