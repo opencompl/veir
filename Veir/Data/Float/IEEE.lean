@@ -1,5 +1,37 @@
 module
 
+public import Veir.Data.Float.Basic
+
+namespace Veir.Data.Float.FloatFormat
+
+public section
+
+/--
+A format with the IEEE 754 encoding: the leading bit of the significand is implied, there are
+infinities, NaNs and a negative zero, and the exponent has the IEEE bias.
+-/
+class IsIEEE (format : FloatFormat) : Prop where
+  /-- A NaN needs a nonzero trailing significand. -/
+  mantissa_pos : 0 < format.mantissa := by decide
+  /-- Normal numbers need a biased exponent that is neither zero nor all ones. -/
+  two_le_exponent : 2 ≤ format.exponent := by decide
+  explicitLeadingBit_eq_false : format.explicitLeadingBit = false := by decide
+  hasInf_eq_true : format.hasInf = true := by decide
+  hasNaN_eq_true : format.hasNaN = true := by decide
+  hasNegZero_eq_true : format.hasNegZero = true := by decide
+  bias_eq : format.bias = 2 ^ (format.exponent - 1) - 1 := by decide
+
+instance : FloatFormat.f16.IsIEEE := {}
+instance : FloatFormat.bf16.IsIEEE := {}
+instance : FloatFormat.f32.IsIEEE := {}
+instance : FloatFormat.f64.IsIEEE := {}
+instance : FloatFormat.f128.IsIEEE := {}
+instance : FloatFormat.f8E5M2.IsIEEE := {}
+
+end
+
+end Veir.Data.Float.FloatFormat
+
 namespace Veir.Data.Float.IEEE
 
 public section
