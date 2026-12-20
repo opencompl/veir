@@ -988,9 +988,9 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
     throw s!"'{opName}' op expected alignment for atomic access"
 
 /--
-  If `vscale_range` attribute is present,
-  both bounds must be powers of two, the minimum must be positive, and not greater than the maximum (`0` means unbounded).
-    The bounds are unsigned..
+  If `vscale_range` attribute is present, both bounds must be powers of two, 
+  the minimum must be positive, and not greater than the maximum (`0` means unbounded).
+    The bounds are unsigned.
 -/
 def Llvm.verifyVScaleRange (extra : DictionaryAttr) : Except String Unit := do
   let some (_, attr) := extra.entries.find? (fun (k, _) => k == "vscale_range".toUTF8)
