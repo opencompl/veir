@@ -35,10 +35,9 @@ def Llvm.defaultVscale : Nat := 2
 /--
 Interprets an LLVM operation using CTrees.
 
-`vscale` is the factor by which the length of a scalable vector such as `vector<[4]xi32>` is
-multiplied. It is a parameter of its own and not part of the data layout: a target does not
-fix it, it only has to be a positive power of two that stays the same while a program runs.
-Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
+`vscale` is the scaling factorof a scalable vector.
+In LLVM, it has to be a positive power of two that stays the same while a program runs,
+and is only known at runtime.
 -/
 @[single_eq]
 def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
