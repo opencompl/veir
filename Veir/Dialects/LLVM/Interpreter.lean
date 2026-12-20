@@ -21,7 +21,7 @@ open Veir.Data
 namespace Veir
 
 /--
-The result of `llvm.vscale` as an integer of `w` bits, on a target whose `vscale` is `vscale`. It is
+The result of `llvm.vscale` as an integer of `w` bits, in a program that runs with `vscale`. It is
 poison if the value does not fit in the result type.
 -/
 def Llvm.vscaleValue (vscale w : Nat) : LLVM.Int w :=
@@ -34,6 +34,7 @@ def Llvm.defaultVscale : Nat := 2
 
 /--
 Interprets an LLVM operation using CTrees.
+Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 
 `vscale` is the scaling factor of a scalable vector.
 In LLVM, it has to be a positive power of two that stays the same while a program runs,
