@@ -988,10 +988,9 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
     throw s!"'{opName}' op expected alignment for atomic access"
 
 /--
-  Check the `vscale_range` attribute of an `llvm.func`, if it has one, as LLVM's verifier does:
-  both bounds are powers of two, the minimum is positive, and it is not above the maximum
-  unless that one is 0, which stands for no upper bound. The bounds are unsigned in LLVM, so
-  `2147483648 : i32`, which the attribute holds as a negative value, is 2^31 here.
+  If `vscale_range` attribute is present,
+  both bounds must be powers of two, the minimum must be positive, and not greater than the maximum (`0` means unbounded).
+    The bounds are unsigned..
 -/
 def Llvm.verifyVScaleRange (extra : DictionaryAttr) : Except String Unit := do
   let some (_, attr) := extra.entries.find? (fun (k, _) => k == "vscale_range".toUTF8)
