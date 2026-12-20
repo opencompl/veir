@@ -59,7 +59,7 @@
 // CHECK-NEXT:          "test.nested"() <{"ty" = !llvm.array<2 x !llvm.struct<(i32, !llvm.array<3 x i8>, !llvm.struct<(!llvm.ptr)>)>>}> : () -> ()
 // CHECK-NEXT:          "test.empty"() <{"ty" = !llvm.struct<()>}> : () -> ()
 // CHECK-NEXT:          "test.packed_named"() <{"ty" = !llvm.struct<"packed.s", packed (i8, i64)>}> : () -> ()
-// CHECK-NEXT:          "test.escaped"() <{"ty" = !llvm.struct<"a\"b", (i8)>}> : () -> ()
+// CHECK-NEXT:          "test.escaped"() <{"ty" = !llvm.struct<"a\22b", (i8)>}> : () -> ()
 // CHECK-NEXT:          "test.recursive"() <{"ty" = !llvm.struct<"node", (!llvm.ptr, !llvm.struct<"node">)>}> : () -> ()
 // CHECK-NEXT:          "test.address_space"() <{"ty" = !llvm.struct<(!llvm.ptr<1>, i32)>}> : () -> ()
 // CHECK-NEXT:          "test.scalable"() <{"ty" = !llvm.struct<(vector<[4]xi32>)>}> : () -> ()

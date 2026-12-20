@@ -220,33 +220,6 @@ def parseKeyword (keyword : ByteArray) (errorMsg : String := s!"expected keyword
     throwAtCurrentPos errorMsg
 
 /--
-  Parse an identifier with a specific prefix, if present.
-  Return the identifier without the prefix on success.
--/
-def parseOptionalPrefixedKeyword (prefixKind : TokenKind)
-    (_ : prefixKind.isPrefixedIdentifier := by grind) : M (Option ByteArray) := do
-  let {kind := k, slice := slice} ← peekToken
-  if k == prefixKind then
-    let ident := {slice with start := slice.start + 1}.of ((← get).input)
-    let _ ← consumeToken
-    return ident
-  else
-    return none
-
-/--
-  Parse an identifier with a specific prefix.
-  Return the identifier without the prefix on success, otherwise raise the
-  given error.
--/
-def parsePrefixedKeyword (prefixKind : TokenKind)
-    (h : prefixKind.isPrefixedIdentifier := by grind)
-    (errorMsg : String := s!"expected keyword with prefix '{prefixKind.startingSigil}'") :
-      M ByteArray := do
-  match ← parseOptionalPrefixedKeyword prefixKind with
-  | some ident => return ident
-  | none => throwAtCurrentPos errorMsg
-
-/--
   Process escape sequences in a string literal byte array.
   Supported escapes: `\\`, `\"`, `\n`, `\t`, and `\HH` (hex byte).
 -/
@@ -295,6 +268,38 @@ private def processEscapes (input : ByteArray) (basePos : Nat) : Except ParserEr
     i := i + 3
   return result
 
+/-- Decode a quoted string slice, including the quoted part of an `@` identifier. -/
+private def decodeStringLiteral (slice : Slice) : M ByteArray := do
+  let start := slice.start.byteOffset + 1
+  let raw := (← get).input.extract start (slice.stop.byteOffset - 1)
+  ofExcept (processEscapes raw start)
+
+/--
+  Parse an identifier with a specific prefix, if present.
+  Return the identifier without the prefix, decoding quoted symbol names.
+-/
+def parseOptionalPrefixedKeyword (prefixKind : TokenKind)
+    (_ : prefixKind.isPrefixedIdentifier := by grind) : M (Option ByteArray) := do
+  let some token ← parseOptionalToken prefixKind | return none
+  let name := {token.slice with start := token.slice.start + 1}
+  let input := (← get).input
+  if prefixKind == .atIdent && input.getD name.start.byteOffset 0 == '"'.toUInt8 then
+    return some (← decodeStringLiteral name)
+  return some (name.of input)
+
+/--
+  Parse an identifier with a specific prefix.
+  Return the identifier without the prefix on success, otherwise raise the
+  given error.
+-/
+def parsePrefixedKeyword (prefixKind : TokenKind)
+    (h : prefixKind.isPrefixedIdentifier := by grind)
+    (errorMsg : String := s!"expected keyword with prefix '{prefixKind.startingSigil}'") :
+      M ByteArray := do
+  match ← parseOptionalPrefixedKeyword prefixKind with
+  | some ident => return ident
+  | none => throwAtCurrentPos errorMsg
+
 /--
   Parse optionally a (byte) string literal.
   If the next token is a string literal, consume it and return its raw bytes
@@ -302,13 +307,8 @@ private def processEscapes (input : ByteArray) (basePos : Nat) : Except ParserEr
   Handles escape sequences: `\\`, `\"`, `\n`, `\t`, and `\HH`.
 -/
 def parseOptionalStringLiteral : M (Option ByteArray) := do
-  match ← parseOptionalToken .stringLit with
-  | some token =>
-    let slice : Slice := {start := token.slice.start + 1, stop := { byteOffset := token.slice.stop.byteOffset - 1 }} -- remove quotes
-    let raw := slice.of ((← get).input)
-    let processed ← ofExcept (processEscapes raw (token.slice.start.byteOffset + 1))
-    return some processed
-  | none => return none
+  let some token ← parseOptionalToken .stringLit | return none
+  return some (← decodeStringLiteral token.slice)
 
 /--
   Parse a (byte) string literal.

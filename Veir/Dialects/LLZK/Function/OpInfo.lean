@@ -159,8 +159,7 @@ private def OperationPtr.verifyModuleFunctionCall {OpInfo : Type} [IsOpCode OpIn
       | some .«def» =>
         let candidateProps : LLZK.Function.propertiesOf .«def» :=
           candidate.getProperties! ctx.raw LLZK.Function.«def»
-        let candidateName := "@" ++ String.fromUTF8! candidateProps.sym_name.value
-        if candidateName = props.callee.value then
+        if candidateProps.sym_name.value = props.callee.value then
           if target.isSome then
             throw s!"function.call: callee '{props.callee}' is ambiguous because the symbol is defined more than once"
           target := some candidate

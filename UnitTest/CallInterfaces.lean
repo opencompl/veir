@@ -14,8 +14,8 @@ private def parseCallee? (s : String) : Option (CallInterfaceCallable ValuePtr) 
 
 -- A direct call names its callee with a symbol.
 
-#guard parseCallee? r#""func.call"() <{callee = @f}> : () -> ()"# = some (.symbol ⟨"@f"⟩)
-#guard parseCallee? r#""llvm.call"() <{callee = @f}> : () -> ()"# = some (.symbol ⟨"@f"⟩)
+#guard parseCallee? r#""func.call"() <{callee = @f}> : () -> ()"# = some (.symbol ⟨"f".toUTF8⟩)
+#guard parseCallee? r#""llvm.call"() <{callee = @f}> : () -> ()"# = some (.symbol ⟨"f".toUTF8⟩)
 
 -- An operation which is not a call.
 
@@ -26,8 +26,8 @@ private def parseCallee? (s : String) : Option (CallInterfaceCallable ValuePtr) 
 /-- A function `f` calling itself directly, and indirectly through its address. -/
 private def parsed := parseSourceString! r#""builtin.module"() ({
   "llvm.func"() <{sym_name = "f", function_type = !llvm.func<void ()>}> ({
-    %0 = "llvm.mlir.addressof"() <{global_name = @f}> : () -> !llvm.ptr
-    "llvm.call"() <{callee = @f}> : () -> ()
+    %0 = "llvm.mlir.addressof"() <{global_name = @"\66"}> : () -> !llvm.ptr
+    "llvm.call"() <{callee = @"\66"}> : () -> ()
     "llvm.call"(%0) : (!llvm.ptr) -> ()
     "llvm.return"() : () -> ()
   }) : () -> ()

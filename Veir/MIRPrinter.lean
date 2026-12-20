@@ -3,7 +3,6 @@ module
 public import Veir.GlobalOpInfo
 public import Veir.Interfaces.FunctionInterfaces
 import Veir.IR.DenseElementsAttr
-import Veir.IR.SymbolRef
 import Std.Data.TreeMap.Raw.Basic
 
 
@@ -67,8 +66,10 @@ private def llvmQuoted (bytes : ByteArray) : String := Id.run do
   return result.push '"'
 
 /-- An LLVM global identifier, also usable as a MIR global operand. -/
-private def llvmSymbol (name : String) : String :=
-  if isBareName name then "@" ++ name else "@" ++ llvmQuoted name.toUTF8
+private def llvmSymbol (name : ByteArray) : String :=
+  match String.fromUTF8? name with
+  | some s => if isBareName s then "@" ++ s else "@" ++ llvmQuoted name
+  | none => "@" ++ llvmQuoted name
 
 /-- The LLVM IR linkage and visibility keywords, each followed by a space, of a
     symbol with linkage `linkage` and other properties `extra`. A symbol with
@@ -122,10 +123,6 @@ private def yamlName (name : String) : String := Id.run do
     else if c.toNat == 0x2029 then result := result ++ "\\u2029"
     else result := result.push c
   return result.push '"'
-
-/-- Canonical symbol name, matching the decoded `sym_name` of a definition. -/
-private def symbolName (ref : FlatSymbolRefAttr) : String :=
-  String.fromUTF8! ref.getName?.get!
 
 /-- The physical-register MIR name (e.g. `$x0`) named by a register type
     carrying an index, if any. -/
@@ -462,11 +459,11 @@ def planEdges (ctx : IRContext OpCode) (blocks : Array BlockPtr) : EdgePlan := I
 
 /-- The decoded callee symbol name of a direct `riscv_cf.call`;
     `none` when indirect. -/
-def callee? (ctx : IRContext OpCode) (op : OperationPtr) : Option String :=
+def callee? (ctx : IRContext OpCode) (op : OperationPtr) : Option ByteArray :=
   let opType := op.getOpType! ctx
   let d := Properties.toAttrDict opType (op.getProperties! ctx opType)
   match d["callee".toUTF8]? with
-  | some (.flatSymbolRefAttr c) => some (symbolName c)
+  | some (.flatSymbolRefAttr c) => some c.value
   | _ => none
 
 /-- Register-passed argument and result capacity of the standard calling
@@ -571,7 +568,7 @@ def emitRegular (ctx : IRContext OpCode) (fr : Frame) (op : OperationPtr) : IO U
     | .zextb => IO.println s!"    {res} = ANDI {v 0}, 255"
     | .la =>
       let props := op.getProperties! ctx Riscv.la
-      IO.println s!"    {res} = PseudoLLA {llvmSymbol (symbolName props.symbol)}"
+      IO.println s!"    {res} = PseudoLLA {llvmSymbol props.symbol.value}"
     -- memory: loads (result ← mem[base + imm])
     | .ld  => IO.println s!"    {res} = LD {v 0}, {imm}{volatileMemOperandSuffix true 64 volatile_}"
     | .lw  => IO.println s!"    {res} = LW {v 0}, {imm}{volatileMemOperandSuffix true 32 volatile_}"
@@ -765,11 +762,11 @@ def calls (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Array OperationPt
     (collectOps ctx (b.getFirstOp! ctx)).filter (·.getOpType! ctx == .riscv_cf .call)
 
 /-- The decoded symbols named by the `riscv.la` ops in `blocks`. -/
-def laSymbols (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Array String :=
+def laSymbols (ctx : IRContext OpCode) (blocks : Array BlockPtr) : Array ByteArray :=
   blocks.flatMap fun b =>
     (collectOps ctx (b.getFirstOp! ctx)).filterMap fun op =>
       if op.getOpType! ctx == .riscv .la then
-        some (symbolName (op.getProperties! ctx Riscv.la).symbol)
+        some (op.getProperties! ctx Riscv.la).symbol.value
       else
         none
 
@@ -994,7 +991,7 @@ private def InitializerConstant.insert (c replacement : InitializerConstant) :
 /-- Emit LLVM constant expressions where they exist; only aggregate operations need
     evaluation here. LLVM's parser and data emitter handle folding, layout and relocations. -/
 private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
-    (args : Array InitializerConstant) (resultType : Attribute) (symbols : Array String) :
+    (args : Array InitializerConstant) (resultType : Attribute) (symbols : Array ByteArray) :
     Except String InitializerValue := do
   match op.getOpType! ctx, args.toList with
   | .llvm .mlir__constant, [] =>
@@ -1007,7 +1004,7 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
   | .llvm .mlir__poison, [] => return .atom "poison"
   | .llvm .mlir__addressof, [] =>
     let .llvmPointerType _ := resultType | throw "expected pointer type"
-    let name := symbolName (op.getProperties! ctx Llvm.mlir__addressof).global_name
+    let name := (op.getProperties! ctx Llvm.mlir__addressof).global_name.value
     if !symbols.contains name then throw s!"unknown symbol {llvmSymbol name}"
     return .atom (llvmSymbol name)
   | .llvm .getelementptr, base :: _ =>
@@ -1061,7 +1058,7 @@ private def initializerOperation (ctx : IRContext OpCode) (op : OperationPtr)
 /-- Translate a single-block initializer to a constant. Symbol addresses refer to the
     module inventory, never to the referenced global's initializer. -/
 private def regionInitializer (ctx : IRContext OpCode) (global : OperationPtr)
-    (type : Attribute) (symbols : Array String) : Except String (Option String) := do
+    (type : Attribute) (symbols : Array ByteArray) : Except String (Option String) := do
   let some block := (global.getRegion! ctx 0).getFirstBlock! ctx | return none
   if (block.getNextBlock! ctx).isSome || block.getNumArguments! ctx != 0 then
     throw "initializer must have one block with no arguments"
@@ -1093,10 +1090,10 @@ private def regionInitializer (ctx : IRContext OpCode) (global : OperationPtr)
 
 /-- Print a global in the embedded IR module, leaving data emission to LLVM.
     Unsupported initializers are errors, so definitions cannot silently disappear. -/
-def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array String) :
+def printGlobal (ctx : IRContext OpCode) (op : OperationPtr) (symbols : Array ByteArray) :
     IO Unit := do
   let props := op.getProperties! ctx Llvm.mlir__global
-  let name := llvmSymbol (String.fromUTF8! props.sym_name.value)
+  let name := llvmSymbol props.sym_name.value
   if props.isThreadLocal then
     throw (IO.userError s!"global {name}: thread-local globals are unsupported")
   if props.linkage.value == "extern_weak" then
@@ -1138,27 +1135,27 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   for op in funcOps do
     let some funcOp := FunctionOp.of? op ctx | continue
     if let .error e := checkFunction ctx funcOp (reachableBlocks ctx funcOp) then
-      throw (IO.userError s!"function {llvmSymbol (String.fromUTF8! funcOp.getSymName.value)}: {e}")
+      throw (IO.userError s!"function {llvmSymbol funcOp.getSymName.value}: {e}")
   let funcs := funcOps.filterMap fun op => do
     let funcOp ← FunctionOp.of? op ctx
     if funcOp.isExternal then
       none
     else
-      pure (String.fromUTF8! funcOp.getSymName.value, reachableBlocks ctx funcOp)
+      pure (funcOp.getSymName.value, reachableBlocks ctx funcOp)
   -- Symbol properties reach the object file only through the stub IR module, so
   -- each stub carries its function's linkage, visibility, section and alignment.
-  let keywords : Std.HashMap String (String × String) := funcOps.foldl (init := {}) fun m op =>
+  let keywords : Std.HashMap ByteArray (String × String) := funcOps.foldl (init := {}) fun m op =>
     match FunctionOp.of? op ctx with
-    | some funcOp => m.insert (String.fromUTF8! funcOp.getSymName.value) (functionKeywords ctx op)
+    | some funcOp => m.insert funcOp.getSymName.value (functionKeywords ctx op)
     | none => m
   let globals := globalOps.map fun op =>
-    String.fromUTF8! (op.getProperties! ctx Llvm.mlir__global).sym_name.value
+    (op.getProperties! ctx Llvm.mlir__global).sym_name.value
   let defined := funcs.map (·.1) ++ globals
   -- Keep declarations even when their only use is in an initializer. As with
   -- direct callees, these need only a stub signature: references are opaque pointers.
   let mut externs := funcOps.filterMap fun op => do
     let funcOp ← FunctionOp.of? op ctx
-    if funcOp.isExternal then some (String.fromUTF8! funcOp.getSymName.value) else none
+    if funcOp.isExternal then some funcOp.getSymName.value else none
   let symbols := defined ++ externs
   for (_, blocks) in funcs do
     for c in (calls ctx blocks).filterMap (callee? ctx) ++ laSymbols ctx blocks do
@@ -1182,7 +1179,9 @@ def printMIR (ctx : IRContext OpCode) (funcOps globalOps : Array OperationPtr) :
   IO.println "  !0 = !{i32 1, !\"target-abi\", !\"lp64d\"}"
   IO.println "..."
   for (name, blocks) in funcs do
-    try printFunction ctx name blocks
+    let some yamlFunctionName := String.fromUTF8? name
+      | throw (IO.userError s!"function {llvmSymbol name}: MIR YAML requires a UTF-8 function name")
+    try printFunction ctx yamlFunctionName blocks
     catch e => throw (IO.userError s!"function {llvmSymbol name}: {e}")
 
 end Veir.MIRPrinter

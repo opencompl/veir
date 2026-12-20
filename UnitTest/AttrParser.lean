@@ -899,10 +899,18 @@ macro "#assert " e:term : command =>
 /-! ### The register class is part of the type -/
 #assert (RegisterType.mk .int none : TypeAttr) ≠ (RegisterType.mk .stack none : TypeAttr)
 
-/-! ## Flat symbol reference attribute -/
-#assert expectSuccessAttr "@foo" (FlatSymbolRefAttr.mk "@foo")
-#assert expectSuccessAttr "@printf" (FlatSymbolRefAttr.mk "@printf")
-#assert expectSuccessAttr "@\"my.func\"" (FlatSymbolRefAttr.mk "@\"my.func\"")
+/-! ## Symbol reference attributes -/
+#assert expectSuccessAttr "@foo" (FlatSymbolRefAttr.mk "foo".toUTF8)
+#assert expectSuccessAttr r#"@"foo""# (FlatSymbolRefAttr.mk "foo".toUTF8)
+#assert expectSuccessAttr r#"@"f\6Fo""# (FlatSymbolRefAttr.mk "foo".toUTF8)
+#assert expectSuccessAttr r#"@"my.func""# (FlatSymbolRefAttr.mk "my.func".toUTF8)
+#assert expectSuccessAttr r#"@"\00\ff""# (FlatSymbolRefAttr.mk ⟨#[0, 255]⟩)
+#assert expectSuccessAttr r#"@"\61"::@"b\n\t\"\\""#
+  (SymbolRefAttr.mk ⟨"a".toUTF8⟩ #[⟨"b\n\t\"\\".toUTF8⟩])
+#assert (testAttr r#"@"a\t\n\"\\""#).map Attribute.toString = .ok r#"@"a\09\0A\22\\""#
+#assert expectRoundTripAttr r#"@"""#
+#assert expectRoundTripAttr r#"@foo::@"a b"::@"\00\FF\0A\09\22\\""#
+#assert expectErrorAttr r#"@"\q""# "unknown escape in string literal" none
 #assert expectMissingAttr "foo"
 
 /-! ## HW Module type -/

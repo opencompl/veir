@@ -8,7 +8,6 @@ public import CTree.Sim
 
 public import Veir.Interpreter.Interp
 public import Veir.Interpreter.RuntimeValue
-public import Veir.IR.SymbolRef
 
 public section
 
@@ -131,9 +130,7 @@ def interpretCall {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [Ca
     (operands : Array RuntimeValue) (mem : MemoryState)
     : CTree E C (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
   let callee ← match callOpInterface.getCallableForCallee? properties operands with
-    | some (.symbol ref) => do
-      let some name := ref.getName? | fail
-      pure name
+    | some (.symbol ref) => pure ref.value
     | some (.value (.addr (.val ptr))) => do
       let some callee := mem.globalAt? ptr | ub
       pure callee

@@ -718,7 +718,7 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
 -/
 def parseOptionalFlatSymbolRefAttr : AttrParserM (Option FlatSymbolRefAttr) := do
   let some name ← parseOptionalPrefixedKeyword .atIdent | return none
-  return some (FlatSymbolRefAttr.mk ("@" ++ String.fromUTF8! name))
+  return some (FlatSymbolRefAttr.mk name)
 
 /--
   Parse a symbol reference attribute, if present: a flat reference `@root`,

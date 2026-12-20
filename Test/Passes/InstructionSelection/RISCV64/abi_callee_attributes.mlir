@@ -21,7 +21,7 @@
   }) : () -> ()
   // CHECK-LABEL: "sym_name" = "caller"
   // CHECK: "llvm.call"(%{{.*}}) <{"callee" = @byval}> : (!llvm.ptr) -> ()
-  // CHECK-NEXT: "llvm.call"(%{{.*}}) <{"callee" = @"byv\61l"}> : (!llvm.ptr) -> ()
+  // CHECK-NEXT: "llvm.call"(%{{.*}}) <{"callee" = @byval}> : (!llvm.ptr) -> ()
   // CHECK-NEXT: "llvm.call"() <{"callee" = @ghc}> : () -> ()
   // CHECK-NEXT: "llvm.call"(%{{.*}}) <{"callee" = @discardable}> : (!llvm.ptr) -> ()
   // CHECK-NEXT: "llvm.call"(%{{.*}}) <{"callee" = @"nonutf8\FF"}> : (!llvm.ptr) -> ()

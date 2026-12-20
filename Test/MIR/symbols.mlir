@@ -1,6 +1,5 @@
 // RUN: veir2mir %s | filecheck %s
 
-// References use raw MLIR spelling; definitions contain decoded string bytes.
 // Quoted and escaped references must resolve to the same function, and LLVM
 // identifiers and YAML scalars need their own escaping.
 "builtin.module"() ({
@@ -12,6 +11,7 @@
     "riscv_cf.call"() <{callee = @"quote\"slash\\line\n\t\01"}> : () -> ()
     "riscv_cf.call"() <{callee = @"123"}> : () -> ()
     "riscv_cf.call"() <{callee = @"caf\C3\A9"}> : () -> ()
+    "riscv_cf.call"() <{callee = @"external\ff"}> : () -> ()
     "riscv_cf.call"() <{callee = @"external name"}> : () -> ()
     "riscv_cf.call"() <{callee = @"external\20name"}> : () -> ()
     "riscv_cf.return"() : () -> ()
@@ -46,7 +46,8 @@
 // CHECK: define i64 @"caf\C3\A9"()
 // CHECK-NEXT: ret i64 0
 // CHECK-NEXT: }
-// Only one declaration, and none for locally defined functions.
+// One declaration per external name, including names with non-UTF-8 bytes.
+// CHECK-NEXT: declare void @"external\FF"()
 // CHECK-NEXT: declare void @"external name"()
 // CHECK-NEXT: attributes #0 =
 
@@ -59,6 +60,7 @@
 // CHECK: PseudoCALL target-flags(riscv-call) @"quote\22slash\5Cline\0A\09\01",
 // CHECK: PseudoCALL target-flags(riscv-call) @"123",
 // CHECK: PseudoCALL target-flags(riscv-call) @"caf\C3\A9",
+// CHECK: PseudoCALL target-flags(riscv-call) @"external\FF",
 // CHECK: PseudoCALL target-flags(riscv-call) @"external name",
 // CHECK: PseudoCALL target-flags(riscv-call) @"external name",
 

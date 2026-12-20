@@ -33,12 +33,11 @@ meta import Veir.Meta.Deriving
 namespace Veir
 public section
 
-/--
-  We print `ByteArray`s as UTF-8 strings, as all the `ByteArray`s we are manipulating are
-  UTF-8 encoded strings.
--/
+/-- Show byte strings as text when they are valid UTF-8. -/
 private local instance : Repr ByteArray where
-  reprPrec ba _ := repr (String.fromUTF8! ba)
+  reprPrec ba _ := match String.fromUTF8? ba with
+    | some s => repr s
+    | none => repr ba.data
 
 /-! ## Attribute definitions -/
 
@@ -365,14 +364,11 @@ def FloatAttr.sign (attr : FloatAttr) : Bool :=
 
 /--
   An attribute containing a string.
-  The string is stored as a `ByteArray` as unicode is not supported.
+  The value holds the decoded bytes, which need not be valid UTF-8.
 -/
 structure StringAttr where
   value : ByteArray
-deriving Inhabited, DecidableEq, Hashable
-
-instance : Repr StringAttr where
-  reprPrec attr _ := "StringAttr.mk " ++ repr (String.fromUTF8! attr.value)
+deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
   A unit attribute that carries no information, but the information that it exists.
@@ -410,15 +406,14 @@ deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
   A flat symbol reference attribute, e.g., `@foo` or `@"my.func"`.
-  The value stores the raw text including the `@` prefix.
+  The value holds the decoded name bytes, without the `@` prefix or quotes.
 -/
 structure FlatSymbolRefAttr where
-  value : String
+  value : ByteArray
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
   A symbol reference with nested references, e.g. `@comdat::@selector`.
-  The root and each nested reference keep their raw text including the `@`.
 -/
 structure SymbolRefAttr where
   root : FlatSymbolRefAttr
@@ -1155,16 +1150,14 @@ instance : ToString RegisterType where
 instance : ToString RegisterAttr where
   toString attr := s!"{attr.value} : !riscv.reg"
 
+/-- MLIR doubles backslashes and prints quotes and non-printable bytes as \HH. -/
 def escapeStringLiteral (b : ByteArray) : String := Id.run do
   let mut result := ""
   for byte in b do
     if byte == '\\'.toUInt8 then result := result ++ "\\\\"
-    else if byte == '"'.toUInt8 then result := result ++ "\\\""
-    else if byte == '\n'.toUInt8 then result := result ++ "\\n"
-    else if byte == '\t'.toUInt8 then result := result ++ "\\t"
-    else if byte >= 0x20 && byte < 0x7F then result := result.push (Char.ofNat byte.toNat)
+    else if byte >= 0x20 && byte < 0x7F && byte != '"'.toUInt8 then
+      result := result.push (Char.ofNat byte.toNat)
     else
-      /- LLVM convention: encode hex as \HH. -/
       result := result.push '\\'
       result := result.push (byte >>> 4).toHexDigit
       result := result.push (byte &&& 0x0F).toHexDigit
@@ -1189,10 +1182,16 @@ instance : ToString DenseElementsAttr where
   toString attr := s!"dense<{attr.value}> : {attr.type}"
 
 instance : ToString FlatSymbolRefAttr where
-  toString attr := attr.value
+  toString attr :=
+    let name := attr.value
+    if (name.getD 0 0).isAlphaOrUnderscore && name.data.all (fun c =>
+        c.isAlphaOrUnderscore || c.isDigit || c == '$'.toUInt8 || c == '.'.toUInt8) then
+      "@" ++ String.fromUTF8! name
+    else
+      s!"@{StringAttr.mk name}"
 
 instance : ToString SymbolRefAttr where
-  toString attr := attr.nested.foldl (fun acc n => acc ++ "::" ++ n.value) attr.root.value
+  toString attr := attr.nested.foldl (fun acc n => acc ++ "::" ++ toString n) (toString attr.root)
 
 instance : ToString ModArithType where
   toString type := s!"!mod_arith.int<{type.modulus}>"

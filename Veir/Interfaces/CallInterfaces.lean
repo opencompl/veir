@@ -1,7 +1,6 @@
 module
 
 public import Veir.Interfaces.SymbolInterfaces
-public import Veir.IR.SymbolRef
 
 /-!
 # CallOpInterface
@@ -56,7 +55,7 @@ def getArgOperands (callOp : CallOp ctx op) : Array ValuePtr :=
 /-- Returns the operation defining the callee of the call. -/
 def resolveCallable? (callOp : CallOp ctx op) : Option OperationPtr := do
   match ← callOp.getCallableForCallee? with
-  | .symbol ref => op.lookupNearestSymbolFrom? ctx ⟨← ref.getName?⟩
+  | .symbol ref => op.lookupNearestSymbolFrom? ctx ⟨ref.value⟩
   | .value value => value.definingOp?
 
 end CallOp

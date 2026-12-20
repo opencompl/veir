@@ -60,18 +60,8 @@ def printNewline : OpPrinter OpCode Unit := do
   (IO.println "" : IO Unit)
 
 /-- Print a symbol reference `@name`, escaping when it is not a bare identifier. -/
-def printSymbolName (sym : ByteArray) : OpPrinter OpCode Unit := do
-  let s := String.fromUTF8! sym
-  let isAsciiAlpha (c : Char) : Bool :=
-    ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z')
-  let isBare : Bool :=
-    !s.isEmpty &&
-    (isAsciiAlpha s.front || s.front == '_') &&
-    s.all (fun c => isAsciiAlpha c || ('0' ≤ c && c ≤ '9') || c == '_' || c == '.' || c == '$')
-  if isBare then
-    printString s!"@{s}"
-  else
-    printString s!"@\"{escapeStringLiteral sym}\""
+def printSymbolName (sym : ByteArray) : OpPrinter OpCode Unit :=
+  printString (toString (FlatSymbolRefAttr.mk sym))
 
 /-- Print a type. -/
 def printType (t : Attribute) : OpPrinter OpCode Unit :=

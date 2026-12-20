@@ -10,8 +10,8 @@
   "llvm.mlir.global"() <{addr_space = 0 : i32, constant, global_type = !llvm.array<4 x i8>, linkage = #llvm.linkage<private>, sym_name = ".str.1", value = dense<[104, 105, 33, 0]> : tensor<4xi8>}> ({
   }) : () -> ()
   // A name carrying a byte MLIR will not print: clang's `\01` prefix, which
-  // asks the backend not to mangle. `sym_name` holds it decoded, the reference
-  // holds it escaped, and the two still have to meet.
+  // asks the backend not to mangle. Both the definition and the reference
+  // decode the escape to the same byte.
   "llvm.func"() <{function_type = !llvm.func<i32 ()>, linkage = #llvm.linkage<external>, sym_name = "\01_lstat"}> ({
     %z = "llvm.mlir.constant"() <{value = 0 : i32}> : () -> i32
     "llvm.return"(%z) : (i32) -> ()

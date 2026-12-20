@@ -3,7 +3,6 @@ module
 public import Veir.Pass
 public import Veir.PatternRewriter.Basic
 import Veir.DataLayout.RISCV64
-import Veir.IR.SymbolRef
 import Veir.Passes.Matching.GMIR.Basic
 import Veir.Passes.Matching.LLVM.Basic
 import Veir.Passes.InstructionSelection.Common
@@ -227,8 +226,7 @@ private partial def lookupGlobal? (ctx : IRContext OpCode) (op : OperationPtr)
   is not thread-local or external weak, or one that cannot be resolved in an enclosing module. -/
 private def isLaAddressable (ctx : IRContext OpCode) (op : OperationPtr) : Option Unit := do
   let properties := op.getProperties! ctx GMIR.g_global_value
-  let some name := properties.global_name.getName? | none
-  if let some global := lookupGlobal? ctx op name then
+  if let some global := lookupGlobal? ctx op properties.global_name.value then
     -- An undefined weak symbol resolves to zero, which a PC-relative `la`
     -- cannot always reach. Leave it until GOT-based address lowering is supported.
     if global.isThreadLocal || global.linkage.value = "extern_weak" then none
@@ -870,9 +868,9 @@ def memIntrinsicCallPattern (opType : Llvm) : Pattern OpCode :=
         else pure srcCast.res[0]!
       let lenCast ← CreateProg.operation (.builtin .unrealized_conversion_cast) #[len] #[regType]
       let callee : FlatSymbolRefAttr := ⟨match opType with
-        | .intr__memset => "@memset"
-        | .intr__memmove => "@memmove"
-        | _ => "@memcpy"⟩
+        | .intr__memset => "memset".toUTF8
+        | .intr__memmove => "memmove".toUTF8
+        | _ => "memcpy".toUTF8⟩
       CreateProg.operation (.riscv_cf .call) #[dstCast.res[0]!, srcReg, lenCast.res[0]!] #[]
         (.inl (RISCVCallProperties.mk (some callee))))
     (fun call => call)

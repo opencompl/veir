@@ -1,7 +1,7 @@
 module
 
 public import Veir.ForLean
-public import Veir.IR.SymbolRef
+public import Veir.IR.Attribute
 public import Veir.Interpreter.RuntimeValue.Basic
 public import Veir.Interpreter.Interp
 public import Std.Data.ExtHashMap
@@ -97,8 +97,8 @@ def MemoryState.pointerToGlobal (mem : MemoryState) (symbol : ByteArray) : Optio
 
 /-- The pointer to the global named by `ref`, if the memory has it. -/
 def MemoryState.pointerToGlobalRef (mem : MemoryState) (ref : FlatSymbolRefAttr) :
-    Option Pointer := do
-  mem.pointerToGlobal (← ref.getName?)
+    Option Pointer :=
+  mem.pointerToGlobal ref.value
 
 /-- The decoded name of the global whose object starts at `p`, if any. -/
 def MemoryState.globalAt? (mem : MemoryState) (p : Pointer) : Option ByteArray :=

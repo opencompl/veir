@@ -127,36 +127,6 @@ private def WfIRContext.graphRegionsHaveAtMostOneBlock (ctx : WfIRContext OpCode
       true
 
 /--
-  Decode the escapes MLIR writes inside a quoted name: `\\` and `\"` for the two
-  characters that would otherwise end the literal, and `\HH` for any byte it
-  will not print, which is how clang's `\01` no-mangle prefix survives. `none`
-  if the text holds an escape of some other shape.
--/
-private def decodeSymbolEscapes (acc : ByteArray) : List Char → Option ByteArray
-  | [] => some acc
-  | '\\' :: '\\' :: rest => decodeSymbolEscapes (acc.push 0x5c) rest
-  | '\\' :: '"' :: rest => decodeSymbolEscapes (acc.push 0x22) rest
-  | '\\' :: hi :: lo :: rest => do
-    let hi ← Char.hexDigit? hi
-    let lo ← Char.hexDigit? lo
-    decodeSymbolEscapes (acc.push (hi * 16 + lo)) rest
-  | '\\' :: _ => none
-  | c :: rest => decodeSymbolEscapes (acc ++ c.toString.toUTF8) rest
-
-/--
-  The bytes a symbol reference names, `@` included. MLIR spells a name that is
-  not a bare identifier as `@"..."`, with the escapes above; a `sym_name` holds
-  the same name unquoted and decoded. Reducing the reference to those bytes is
-  what lets it match the definition it names -- `@".str.1"` finds `.str.1`, and
-  `@"\01_lstat"` finds the name whose first byte is `0x01`.
--/
-private def symbolRefBytes (name : String) : Option ByteArray :=
-  if name.length ≥ 3 && name.startsWith "@\"" && name.endsWith "\"" then
-    decodeSymbolEscapes "@".toUTF8 ((name.drop 2).dropEnd 1).toString.toList
-  else
-    some name.toUTF8
-
-/--
   Check the module-wide invariants needed by LLVM global references: global
   names are unique, and every `llvm.mlir.addressof` names a
   global, alias, or function. Function references remain valid after lowering
@@ -169,24 +139,24 @@ private def WfIRContext.verifyLLVMGlobalSymbols (ctx : WfIRContext OpCode) :
   for op in ctx.raw.operations.keys do
     if op.getOpType! ctx.raw = .llvm .mlir__global then
       let props := op.getProperties! ctx.raw Llvm.mlir__global
-      let symbolName := "@".toUTF8 ++ props.sym_name.value
+      let symbolName := props.sym_name.value
       if globals.contains symbolName then
-        let displayName := String.fromUTF8? symbolName |>.getD "<non-UTF8 global symbol>"
+        let displayName := FlatSymbolRefAttr.mk symbolName
         throw s!"llvm.mlir.global: duplicate global symbol '{displayName}'"
       globals := globals.insert symbolName op
     if op.getOpType! ctx.raw = .llvm .func then
       let props := op.getProperties! ctx.raw Llvm.func
-      functions := functions.insert ("@".toUTF8 ++ props.sym_name.value)
+      functions := functions.insert props.sym_name.value
     if op.getOpType! ctx.raw = .riscv_cf .func then
       let props := op.getProperties! ctx.raw Riscv_Cf.func
-      functions := functions.insert ("@".toUTF8 ++ props.sym_name.value)
+      functions := functions.insert props.sym_name.value
   /- Aliases share the symbol table with globals and functions; check them
      after both are known so the order of traversal does not matter. -/
   let mut aliases : Std.HashSet ByteArray := Std.HashSet.emptyWithCapacity
   for op in ctx.raw.operations.keys do
     if op.getOpType! ctx.raw = .llvm .mlir__alias then
       let props := op.getProperties! ctx.raw Llvm.mlir__alias
-      let symbolName := "@".toUTF8 ++ props.sym_name.value
+      let symbolName := props.sym_name.value
       if globals.contains symbolName || functions.contains symbolName || aliases.contains symbolName then
         let displayName := String.fromUTF8? props.sym_name.value |>.getD "<non-UTF8 symbol>"
         throw s!"llvm.mlir.alias: redefinition of symbol named '{displayName}'"
@@ -194,10 +164,10 @@ private def WfIRContext.verifyLLVMGlobalSymbols (ctx : WfIRContext OpCode) :
   for op in ctx.raw.operations.keys do
     if op.getOpType! ctx.raw = .llvm .mlir__addressof then
       let props := op.getProperties! ctx.raw Llvm.mlir__addressof
-      let symbolName := (symbolRefBytes props.global_name.value).getD ByteArray.empty
+      let symbolName := props.global_name.value
       if !globals.contains symbolName && !functions.contains symbolName
           && !aliases.contains symbolName then
-        throw s!"llvm.mlir.addressof: symbol '{props.global_name.value}' does not name an \
+        throw s!"llvm.mlir.addressof: symbol '{props.global_name}' does not name an \
           llvm.mlir.global, llvm.mlir.alias or llvm.func/riscv_cf.func"
 
 private def WfIRContext.verifyLLVMAliasInitializers (ctx : WfIRContext OpCode) :
@@ -209,17 +179,6 @@ private def WfIRContext.verifyLLVMAliasInitializers (ctx : WfIRContext OpCode) :
         throw "llvm.mlir.alias: ops with side effects are not allowed in alias initializers"
     | none => pure ()
 
-/-- The decoded bytes of a symbol reference, with nested references joined by `::`. -/
-@[single_eq]
-private def symbolRefAttrBytes : Attribute → Option ByteArray
-  | .flatSymbolRefAttr f => symbolRefBytes f.value
-  | .symbolRefAttr s => do
-    let mut bytes ← symbolRefBytes s.root.value
-    for n in s.nested do
-      bytes := bytes ++ "::".toUTF8 ++ (← symbolRefBytes n.value)
-    return bytes
-  | _ => none
-
 /--
   Check the comdat invariants MLIR enforces through its symbol tables: a
   `llvm.comdat` body holds only `llvm.comdat_selector` operations with distinct
@@ -228,7 +187,7 @@ private def symbolRefAttrBytes : Attribute → Option ByteArray
 -/
 private def WfIRContext.verifyLLVMComdats (ctx : WfIRContext OpCode) :
     Except String Unit := do
-  let mut selectors : Std.HashSet ByteArray := Std.HashSet.emptyWithCapacity
+  let mut selectors : Std.HashSet SymbolRefAttr := Std.HashSet.emptyWithCapacity
   for op in ctx.raw.operations.keys do
     let parent? := op.getParentOp! ctx.raw
     let comdatParent? := parent?.filter (fun parent => parent.getOpType! ctx.raw = .llvm .comdat)
@@ -236,11 +195,12 @@ private def WfIRContext.verifyLLVMComdats (ctx : WfIRContext OpCode) :
       throw "llvm.comdat: only comdat selector symbols can appear in a comdat region"
     if op.getOpType! ctx.raw = .llvm .comdat_selector then
       let props := op.getProperties! ctx.raw Llvm.comdat_selector
-      let name := "@".toUTF8 ++ props.sym_name.value
-      let key := match comdatParent? with
+      let name := FlatSymbolRefAttr.mk props.sym_name.value
+      let key : SymbolRefAttr := match comdatParent? with
         | some parent =>
-          "@".toUTF8 ++ (parent.getProperties! ctx.raw Llvm.comdat).sym_name.value ++ "::".toUTF8 ++ name
-        | none => name
+          let root := (parent.getProperties! ctx.raw Llvm.comdat).sym_name
+          ⟨⟨root.value⟩, #[name]⟩
+        | none => ⟨name, #[]⟩
       if selectors.contains key then
         throw s!"llvm.comdat_selector: redefinition of symbol named \
           '{String.fromUTF8? props.sym_name.value |>.getD "<non-UTF8 symbol>"}'"
@@ -255,8 +215,10 @@ private def WfIRContext.verifyLLVMComdats (ctx : WfIRContext OpCode) :
     let some extra := extra? | continue
     let some (_, attr) := extra.entries.find? (fun (k, _) => k == "comdat".toUTF8) | continue
     let opName := String.fromUTF8! opType.name
-    let some ref := symbolRefAttrBytes attr
-      | throw s!"{opName}: expected 'comdat' to be a symbol reference, but got {attr}"
+    let ref : SymbolRefAttr ← match attr with
+      | .flatSymbolRefAttr f => pure ⟨f, #[]⟩
+      | .symbolRefAttr s => pure s
+      | _ => throw s!"{opName}: expected 'comdat' to be a symbol reference, but got {attr}"
     if !selectors.contains ref then
       throw s!"{opName}: expected comdat symbol"
 
