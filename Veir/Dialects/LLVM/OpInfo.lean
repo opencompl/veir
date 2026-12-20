@@ -1865,7 +1865,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .int _ .poison => Interp.ub none
     | _ => none
   | .mlir__addressof => do
-    let some p := mem.pointerToGlobal properties.global_name.value | none
+    let some p := mem.pointerToGlobalRef properties.global_name | none
     return (#[.addr (.val p)], mem, none)
   | .alloca => do
     let [.int _ (.val count)] := operands.toList | none

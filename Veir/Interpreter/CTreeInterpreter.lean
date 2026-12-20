@@ -181,8 +181,8 @@ def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
 
 end
 
-/-- Maps the symbol of each function, such as `@f`, to its function. -/
-abbrev FunctionMap := Std.HashMap String OperationPtr
+/-- Maps each decoded function name to its function. -/
+abbrev FunctionMap := Std.HashMap ByteArray OperationPtr
 
 /--
 Interpret the function calls of `tree` by running the callees in `functions` with `interpOpCode`.
