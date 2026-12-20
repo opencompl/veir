@@ -971,6 +971,30 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
     throw s!"'{opName}' op expected alignment for atomic access"
 
 /--
+  Check the `vscale_range` attribute of an `llvm.func`, if it has one, as LLVM's verifier does:
+  both bounds are powers of two, the minimum is positive, and it is not above the maximum
+  unless that one is 0, which stands for no upper bound.
+-/
+def Llvm.verifyVScaleRange (extra : DictionaryAttr) : Except String Unit := do
+  let some (_, attr) := extra.entries.find? (fun (k, _) => k == "vscale_range".toUTF8)
+    | pure ()
+  let .vscaleRangeAttr range := attr
+    | throw s!"llvm.func: expected 'vscale_range' to be a vscale range attribute, but got {attr}"
+  let min := range.minRange.value
+  let max := range.maxRange.value
+  if min ≤ 0 then
+    throw "llvm.func: 'vscale_range' minimum must be greater than 0"
+  if ¬ min.toNat.isPowerOfTwo then
+    throw "llvm.func: 'vscale_range' minimum must be power-of-two value"
+  if max < 0 then
+    throw "llvm.func: 'vscale_range' maximum must not be negative"
+  if max ≠ 0 then
+    if min > max then
+      throw "llvm.func: 'vscale_range' minimum cannot be greater than maximum"
+    if ¬ max.toNat.isPowerOfTwo then
+      throw "llvm.func: 'vscale_range' maximum must be power-of-two value"
+
+/--
 Verify the local invariants of an `llvm` operation in any operation-info type
 containing the `llvm` dialect.
 -/
@@ -1440,6 +1464,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .func => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyOpCounts ctx opIn 0 0 1 0
+    Llvm.verifyVScaleRange (op.getProperties! ctx.raw Llvm.func).extra
   | .fadd | .fsub | .fmul | .fdiv | .frem => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyFloatBinop ctx opIn

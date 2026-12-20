@@ -28,13 +28,24 @@ def Llvm.vscaleValue (vscale w : Nat) : LLVM.Int w :=
   if vscale < 2 ^ w then .val (BitVec.ofNat w vscale) else .poison
 
 /--
+The `vscale` a program is interpreted with unless another is given: 2, the smallest one RV64
+with the V extension allows, as it requires `VLEN ≥ 128` and `vscale` is `VLEN / 64`.
+-/
+def Llvm.defaultVscale : Nat := 2
+
+/--
 Interprets an LLVM operation using CTrees.
+
+`vscale` is the factor by which the length of a scalable vector such as `vector<[4]xi32>` is
+multiplied. It is a parameter of its own and not part of the data layout: a target does not
+fix it, it only has to be a positive power of two that stays the same while a program runs.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
 def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout := .riscv64)
+    (vscale : Nat := Llvm.defaultVscale)
     : CTree E FreezeC (((Array RuntimeValue) × MemoryState × Option ControlFlowAction)) :=
   match opType with
   | .freeze => do
@@ -60,8 +71,9 @@ def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
   | .intr__vscale =>
     match resultTypes.toList, operands.toList with
     | [⟨.integerType intType, _⟩], [] =>
-      if layout.vscale = 0 then fail else
-      return (#[.int intType.bitwidth (Llvm.vscaleValue layout.vscale intType.bitwidth)], mem, none)
+      /- LLVM requires `vscale` to be a positive power of two. -/
+      if ¬ vscale.isPowerOfTwo then fail else
+      return (#[.int intType.bitwidth (Llvm.vscaleValue vscale intType.bitwidth)], mem, none)
     | _, _ => fail
   | .call => interpretCall Llvm.callInterface properties operands mem
   | other =>
