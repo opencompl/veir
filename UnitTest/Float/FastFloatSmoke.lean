@@ -12,33 +12,33 @@ namespace UnitTest.Float.FastFloatSmoke
 
 open Veir.Data.Float
 
-/-! # Smoke test: `FastFloat 8 23 .RNE` against native `Float32`
+/-! # Smoke test: `FastFloat .f32 .RNE` against native `Float32`
 
 Enumerates a representative sample of `Float32` values — all five
 specials, the boundary subnormal/normal values, and 50
 logarithmically-spaced points across the dynamic range — and verifies
 that for every input pair, each of `add`/`sub`/`mul`/`div` performed
-through `FastFloat 8 23 .RNE` produces the same `Float32` bit pattern as
+through `FastFloat .f32 .RNE` produces the same `Float32` bit pattern as
 the native `Float32` operation. NaNs are compared as
 `isNaN ↔ isNaN` (their bit patterns may differ across paths).
 
 Total cost: with 59 values, every operator runs over `59 × 59 = 3481`
 pairs at elaboration. -/
 
-/-- Round-trip a `FastFloat 8 23 mode`'s underlying `Float` to `Float32`. -/
+/-- Round-trip a `FastFloat .f32 mode`'s underlying `Float` to `Float32`. -/
 private def fastToFloat32 {mode : RoundingMode}
-    (x : FastFloat 8 23 mode) : Float32 :=
+    (x : FastFloat .f32 mode) : Float32 :=
   FloatValue.toFloat32
     (FloatValue.round mode
       (FloatValue.ofFloat x.value))
 
-/-- Run `op` on `Float32` inputs via the `FastFloat 8 23 .RNE` path. -/
+/-- Run `op` on `Float32` inputs via the `FastFloat .f32 .RNE` path. -/
 private def viaFast
-    (op : ∀ {e s : Nat} {m : RoundingMode},
-      FastFloat e s m → FastFloat e s m → FastFloat e s m)
+    (op : ∀ {format : FloatFormat} [format.IsIEEE] {m : RoundingMode},
+      FastFloat format m → FastFloat format m → FastFloat format m)
     (a b : Float32) : Float32 :=
-  let af : FastFloat 8 23 .RNE := FastFloat.ofFloat32 a
-  let bf : FastFloat 8 23 .RNE := FastFloat.ofFloat32 b
+  let af : FastFloat .f32 .RNE := FastFloat.ofFloat32 a
+  let bf : FastFloat .f32 .RNE := FastFloat.ofFloat32 b
   fastToFloat32 (op af bf)
 
 /-- Equality on `Float32` results: bit-equal, or both NaN. -/

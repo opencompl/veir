@@ -12,9 +12,9 @@ namespace UnitTest.Float.FastFloat
 
 open Veir.Data.Float
 
-/-! ## `FastFloat 8 23 .RNE` against native `Float32`
+/-! ## `FastFloat .f32 .RNE` against native `Float32`
 
-`FastFloat 8 23 .RNE` simulates IEEE-754 single-precision (the same
+`FastFloat .f32 .RNE` simulates IEEE-754 single-precision (the same
 shape as `Float32`) by rounding every result to single-precision width
 under round-to-nearest-ties-to-even. This file uses native `Float32`
 results as a golden reference: for each input pair, the bit pattern
@@ -25,19 +25,19 @@ We narrow `FastFloat`'s underlying `Float` back to `Float32` by routing
 through `FloatValue` (this is the round-trip that defines
 `FastFloat`'s precision contract). -/
 
-/-- Convert the underlying `Float` of a `FastFloat 8 23 mode` to a `Float32`
+/-- Convert the underlying `Float` of a `FastFloat .f32 mode` to a `Float32`
 via `FloatValue`. -/
-def fastToFloat32 {mode : RoundingMode} (x : FastFloat 8 23 mode) : Float32 :=
+def fastToFloat32 {mode : RoundingMode} (x : FastFloat .f32 mode) : Float32 :=
   FloatValue.toFloat32 (FloatValue.ofFloat x.value
     |> FloatValue.round mode)
 
-/-- The simulated value via `FastFloat 8 23 .RNE`. -/
+/-- The simulated value via `FastFloat .f32 .RNE`. -/
 def simF32
-    (op : ∀ {e s : Nat} {m : RoundingMode},
-      FastFloat e s m → FastFloat e s m → FastFloat e s m)
+    (op : ∀ {format : FloatFormat} [format.IsIEEE] {m : RoundingMode},
+      FastFloat format m → FastFloat format m → FastFloat format m)
     (a b : Float32) : Float32 :=
-  let af : FastFloat 8 23 .RNE := FastFloat.ofFloat32 a
-  let bf : FastFloat 8 23 .RNE := FastFloat.ofFloat32 b
+  let af : FastFloat .f32 .RNE := FastFloat.ofFloat32 a
+  let bf : FastFloat .f32 .RNE := FastFloat.ofFloat32 b
   fastToFloat32 (op af bf)
 
 /-- Bit-pattern equality on `Float32` (treats `NaN` bit patterns as ordered). -/

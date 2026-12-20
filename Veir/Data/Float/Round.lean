@@ -26,7 +26,7 @@ widths change.
 -/
 def round {format format' : FloatFormat} [format.IsIEEE] [format'.IsIEEE]
     (mode : RoundingMode) (value : FloatValue format) : FloatValue format' :=
-  ofEDyadic (value.toEDyadic.round mode format'.exponent format'.mantissa)
+  ofEDyadic (value.toEDyadic.round mode format')
 
 end
 
