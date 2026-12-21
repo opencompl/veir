@@ -19,6 +19,7 @@ import UnitTest.ConstantValue
 import UnitTest.Evaluate
 import UnitTest.Interp
 import UnitTest.RuntimeValueSimp
+import UnitTest.VectorValue
 import UnitTest.FoldDecision
 import UnitTest.SideEffectInterfaces
 import UnitTest.RegionKindInterfaces
