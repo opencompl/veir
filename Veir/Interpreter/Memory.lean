@@ -1,6 +1,7 @@
 module
 
 public import Veir.ForLean
+public import Veir.IR.SymbolRef
 public import Veir.Interpreter.RuntimeValue.Basic
 public import Veir.Interpreter.Interp
 public import Std.Data.ExtHashMap
@@ -47,8 +48,8 @@ def MemoryByte.poisoned : MemoryByte := ⟨0, 0xff⟩
 structure MemoryState where
   bytes : Std.ExtHashMap UInt64 MemoryByte
   objects : Array MemoryObject
-  /-- The object of each global and function, by its symbol, such as `@g`. -/
-  globals : Std.HashMap String Nat := {}
+  /-- The index in `objects` of each global and function, keyed by its decoded name. -/
+  globals : Std.HashMap ByteArray Nat := {}
 
 /--
   Object 0 is the null object at address 0. It holds no bytes, so every access
@@ -89,13 +90,18 @@ def MemoryState.decode (_mem : MemoryState) (addr : UInt64) : Pointer :=
   ⟨addr⟩
 
 /-- The pointer to the start of the object of the global `symbol`, if the memory has it. -/
-def MemoryState.pointerToGlobal (mem : MemoryState) (symbol : String) : Option Pointer := do
+def MemoryState.pointerToGlobal (mem : MemoryState) (symbol : ByteArray) : Option Pointer := do
   let i ← mem.globals[symbol]?
   let obj ← mem.objects[i]?
   return ⟨obj.base⟩
 
-/-- The global whose object starts at `p`, if the memory has one. -/
-def MemoryState.globalAt? (mem : MemoryState) (p : Pointer) : Option String :=
+/-- The pointer to the global named by `ref`, if the memory has it. -/
+def MemoryState.pointerToGlobalRef (mem : MemoryState) (ref : FlatSymbolRefAttr) :
+    Option Pointer := do
+  mem.pointerToGlobal (← ref.getName?)
+
+/-- The decoded name of the global whose object starts at `p`, if any. -/
+def MemoryState.globalAt? (mem : MemoryState) (p : Pointer) : Option ByteArray :=
   mem.globals.keys.find? (mem.pointerToGlobal · = some p)
 
 /--

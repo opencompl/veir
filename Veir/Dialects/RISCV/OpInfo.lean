@@ -140,7 +140,7 @@ inductive Riscv where
 | la
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Riscv.propertiesOf (op : Riscv) : Type :=
 match op with
 | .li => RISCVImmediateProperties
@@ -194,6 +194,7 @@ def Riscv.fromAttrDict
   case la => exact RISCVSymbolProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Riscv.toAttrDict
     (op : Riscv) (props : Riscv.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -216,7 +217,7 @@ def Riscv.toAttrDict
       "symbol".toUTF8 (.flatSymbolRefAttr props.symbol)
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Riscv.getEffects (op : Riscv) (props : Riscv.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .ld, props | .lw, props | .lwu, props
@@ -255,6 +256,7 @@ def Riscv.getEffects (op : Riscv) (props : Riscv.propertiesOf op) : MemoryEffect
   | .seqz, _ | .snez, _ | .sltz, _ | .sgtz, _
   | .la, _ => .none
 
+@[single_eq]
 def Riscv.isCommutative : Riscv → Bool
   | .add | .and | .or | .xor | .xnor
   | .mul | .mulh | .mulhu
@@ -262,6 +264,7 @@ def Riscv.isCommutative : Riscv → Bool
   | .addw | .mulw => true
   | _ => false
 
+@[single_eq]
 def Riscv.isConstantLike (op : Riscv) : Bool :=
   match op with
   | .li | .lui => true
@@ -272,6 +275,7 @@ def Riscv.hasSSADominance (_op : Riscv) (_index : Nat) : Bool :=
 
 #generate_dialect Riscv
 
+@[single_eq]
 def Riscv.tryFold (op : Riscv) (properties : Riscv.propertiesOf op)
     (_resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
     Option (Array FoldDecision) :=
@@ -292,6 +296,7 @@ Materialize register-valued fold results as `riscv.li`. A register always holds
 64 bits and so does a RISC-V immediate, so the register value *is* the immediate:
 there is no width to reconcile.
 -/
+@[single_eq]
 def Riscv.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo Riscv]
     (_op : Riscv) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -534,7 +539,7 @@ def riscvLoad (mem : MemoryState) (eaddr : BitVec 64) (bytes : Nat) (ext : LoadE
     | .zeroExt => val.setWidth 64
   return (extended, mem)
 
-@[expose]
+@[expose, single_eq]
 def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     (mem : MemoryState)
@@ -927,7 +932,7 @@ def Riscv.interpretOp' (opType : Veir.Riscv) (properties : propertiesOf opType)
     let mem ← mem.store p ((UInt64.ofBitVec val).toByteArrayLE.extract 0 1)
     return (#[], mem, none)
   | .la => do
-    let some p := mem.pointerToGlobal properties.symbol.value | none
+    let some p := mem.pointerToGlobalRef properties.symbol | none
     return (#[.reg (LLVM.Int.toReg (Data.LLVM.Ptr.toInt (.val p)))], mem, none)
 
 instance : HasOpInfo Riscv where

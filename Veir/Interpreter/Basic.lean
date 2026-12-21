@@ -39,7 +39,7 @@ variable {ctx : WfIRContext OpInfo}
   If any error occurs during interpretation (e.g., unknown operation, missing variable),
   returns `none`.
 -/
-@[expose]
+@[expose, single_eq]
 def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout := .riscv64)

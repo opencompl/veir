@@ -24,6 +24,7 @@ namespace Veir
 Interprets an LLVM operation using CTrees.
 Fallback to the `Interp` based interpreter for operations that do not rely on non-determinism.
 -/
+@[single_eq]
 def Llvm.interpretOpCTree {EIn : Type} {E : EIn → Type}
     [CallE -< E] [ErrorE -< E] [UBE -< E] (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)

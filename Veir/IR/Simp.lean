@@ -1,5 +1,6 @@
 module
 
+public meta import Veir.Meta.SingleEq
 import Lean
 public import Lean.Meta.Tactic.Simp.SimpTheorems
 public import Lean.Meta.Tactic.Simp.Simproc

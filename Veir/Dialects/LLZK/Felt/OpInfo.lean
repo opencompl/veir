@@ -38,12 +38,13 @@ inductive Felt where
 | shr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Felt.propertiesOf (op : Felt) : Type :=
 match op with
 | .const => FeltConstProperties
 | _ => Unit
 
+@[single_eq]
 def Felt.fromAttrDict
     (op : Felt) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (Felt.propertiesOf op) :=
@@ -53,6 +54,7 @@ def Felt.fromAttrDict
   | .neg | .inv | .bit_and | .bit_or | .bit_xor | .bit_not | .shl | .shr =>
     expectNoProperties "felt" attrDict
 
+@[single_eq]
 def Felt.toAttrDict
     (op : Felt) (props : Felt.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -67,10 +69,12 @@ def Felt.getEffects
     (_op : Felt) (_props : Felt.propertiesOf _op) : MemoryEffects :=
   .none
 
+@[single_eq]
 def Felt.isCommutative : Felt → Bool
   | .add | .mul | .bit_and | .bit_or | .bit_xor => true
   | _ => false
 
+@[single_eq]
 def Felt.isConstantLike (op : Felt) : Bool :=
   match op with
   | .const => true
@@ -145,7 +149,7 @@ def OperationPtr.verifyFeltConstOp {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of a `felt` operation in any operation-info type
 containing the `felt` dialect.
 -/
-@[expose]
+@[expose, single_eq]
 def Felt.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Felt] (opType : Felt) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -179,6 +183,7 @@ private def Felt.resultField? (resultTypes : Array TypeAttr) : Option (FeltType 
   return (fieldType, prime)
 
 /-- Interpret the field-native Felt operations supported by the core interpreter. -/
+@[single_eq]
 def Felt.interpretOp' (opType : Veir.Felt) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
     (_blockOperands : Array BlockPtr) :

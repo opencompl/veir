@@ -14,7 +14,7 @@
 
 // CHECK:      "builtin.module"() ({
 // CHECK-NEXT:   ^{{.*}}():
-// CHECK-NEXT:     "llvm.func"() <{"CConv" = #llvm.cconv<ccc>, "function_type" = !llvm.func<i64 (i64)>, "linkage" = #llvm.linkage<external>, "sym_name" = "store_load", "visibility_" = 0 : i64}> ({
+// CHECK-NEXT:     "llvm.func"() <{"CConv" = #llvm.cconv<ccc>{{(, "dll_storage_class" = 0 : i64)?}}, "function_type" = !llvm.func<i64 (i64)>, "linkage" = #llvm.linkage<external>, "sym_name" = "store_load", "visibility_" = 0 : i64}> ({
 // CHECK-NEXT:       ^{{.*}}(%[[ARG:.*]] : i64):
 // CHECK-NEXT:         %[[C1:.*]] = "llvm.mlir.constant"() <{"value" = 1 : i64}> : () -> i64
 // CHECK-NEXT:         %[[PTR:.*]] = "llvm.alloca"(%[[C1]]) <{"alignment" = 0 : i64, "elem_type" = i64}> : (i64) -> !llvm.ptr

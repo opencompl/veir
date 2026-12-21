@@ -20,7 +20,7 @@ inductive Riscv_Stack where
 | alloca
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Riscv_Stack.propertiesOf (op : Riscv_Stack) : Type :=
 match op with
 | .alloca => RISCVStackAllocaProperties
@@ -31,6 +31,7 @@ def Riscv_Stack.fromAttrDict
   cases op
   exact RISCVStackAllocaProperties.fromAttrDict attrDict
 
+@[single_eq]
 def Riscv_Stack.toAttrDict
     (op : Riscv_Stack) (props : Riscv_Stack.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -64,6 +65,7 @@ instance : IsOpCode Riscv_Stack where
 Verify the local invariants of a `riscv_stack` operation in any operation-info
 type containing the `riscv_stack` dialect.
 -/
+@[single_eq]
 def Riscv_Stack.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Riscv_Stack] (opType : Riscv_Stack) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -81,6 +83,7 @@ def Riscv_Stack.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       throw "alignment must be a positive power of two"
     pure ()
 
+@[single_eq]
 def Riscv_Stack.interpretOp' (opType : Veir.Riscv_Stack) (properties : propertiesOf opType)
     (_resultTypes : Array TypeAttr) (_operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     (mem : MemoryState)

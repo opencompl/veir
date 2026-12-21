@@ -827,6 +827,15 @@ macro "#assert " e:term : command =>
   (MemoryEffectsAttr.mk "other = readwrite, argMem = readwrite, inaccessibleMem = none, \
     errnoMem = readwrite, targetMem0 = none, targetMem1 = none")
 
+/-! ## LLVM captures -/
+#assert expectSuccessAttr
+  "#llvm.captures<address_is_null, ret: address, provenance>"
+  (CapturesAttr.mk "address_is_null, ret: address, provenance")
+-- none case (alias of deprecated llvm.nocapture)
+#assert expectSuccessAttr
+  "#llvm.captures<none>"
+  (CapturesAttr.mk "none")
+
 /-! ## LLVM loop annotations -/
 #assert expectSuccessAttr "#llvm.loop_annotation<mustProgress = true>"
   (LoopAnnotationAttr.mk "mustProgress = true")
@@ -845,6 +854,16 @@ macro "#assert " e:term : command =>
 #assert expectRoundTripAttr "#vector.kind<add>"
 #assert expectRoundTripAttr "#vector.kind<xor>"
 #assert ToString.toString (VectorKindAttr.mk "add") == "#vector.kind<add>"
+
+/-! ## CIRCT hw inner symbols -/
+#assert expectSuccessAttr "#hw<innerSym@reg>" (HW.InnerSymAttr.mk "innerSym@reg")
+#assert expectSuccessAttr "#hw<innerSym[<@x,1,public>, <@y,0,private>]>"
+  (HW.InnerSymAttr.mk "innerSym[<@x,1,public>, <@y,0,private>]")
+#assert expectErrorAttr "#hw<innerSymGarbage@x>"
+  "attribute '#hw<innerSymGarbage@x>' is not registered. \
+    Consider using --allow-unregistered-dialect." (some 0)
+#assert expectSuccessAttr "#hw<innerSymGarbage@x>"
+  (UnregisteredAttr.mk "#hw<innerSymGarbage@x>" false none) (allowUnregisteredDialect := true)
 
 /-! ## CUDA Pointer type -/
 #assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))

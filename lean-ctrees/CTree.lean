@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 import CTree.Order
+import CTree.Rel
 import CTree.Tower
+import CTree.LTS
 import CTree.Effect
 import CTree.Defs
 import CTree.UB

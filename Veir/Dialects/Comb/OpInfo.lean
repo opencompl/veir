@@ -37,7 +37,7 @@ inductive Comb where
 | xor
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Comb.propertiesOf (op : Comb) : Type :=
 match op with
 | .extract => CombExtractProperties
@@ -52,6 +52,7 @@ def Comb.fromAttrDict
   case icmp => exact CombIcmpProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Comb.toAttrDict
     (op : Comb) (props : Comb.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -98,6 +99,7 @@ def Comb.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
 Verify the local invariants of a `comb` operation in any operation-info type
 containing the `comb` dialect.
 -/
+@[single_eq]
 def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Comb] (opType : Comb) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -130,19 +132,11 @@ def Comb.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyPlainOpCounts ctx opIn 3 1
     pure ()
 
+@[single_eq]
 def Comb.interpretOp' (opType : Veir.Comb) (properties : propertiesOf opType)
-    (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
+    (_operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Option ((Array RuntimeValue) × Option ControlFlowAction) :=
   match opType with
-  | .add => do
-    let l : List _ := operands.toList
-    let .int w fst := l[0]! | none
-    let some nl := l.mapM (
-        fun e => do
-          let .int w' val := e | none
-          if h : w' ≠ w then none else
-          return val.cast (by simpa using h)) | none
-    return (#[.int w (Veir.Data.Comb.add nl)], none)
   | _ => none
 
 instance : HasOpInfo Comb where

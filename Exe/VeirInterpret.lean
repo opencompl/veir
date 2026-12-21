@@ -24,7 +24,7 @@ open Veir
 private def isZeroArgMainFunc (ctx : IRContext OpCode) (op : OperationPtr) : Bool :=
   match FunctionOp.of? op ctx with
   | some funcOp =>
-    String.fromUTF8! funcOp.getSymName.value == "main" && funcOp.getNumArguments == 0
+    funcOp.getSymName.value == "main".toUTF8 && funcOp.getNumArguments == 0
   | none => false
 
 /-- Scan the module's top-level ops for entry points. -/
@@ -63,13 +63,13 @@ def resolveEntryPoint (ctx : IRContext OpCode) (moduleOp : OperationPtr) :
     IO.Process.exit 1
 
 /-- The value of an interpretation that must succeed before `main` can run. -/
-private def expectOk (what : String) : Interp α → IO α
+private def expectOk (what : StringAttr) : Interp α → IO α
   | .ok a => pure a
   | .ub _ => do
     IO.println "Undefined behavior"
     IO.Process.exit 0
   | .fail _ => do
-    IO.eprintln s!"error: failed to initialize {what}"
+    IO.eprintln s!"error: failed to initialize @{what}"
     IO.Process.exit 1
 
 /--
@@ -87,22 +87,22 @@ partial def allocateGlobals (ctx : WfIRContext OpCode) (op : Option OperationPtr
   let (mem, pending, functions) ← match op.getOpType! raw with
     | .llvm .mlir__global => do
       let props : LLVMGlobalProperties := op.getProperties! raw (OpCode.llvm .mlir__global)
-      let name := "@" ++ String.fromUTF8! props.sym_name.value
+      let name := props.sym_name
       let some size := DataLayout.riscv64.getTypeAllocSize props.global_type.val
-        | IO.eprintln s!"error: cannot size global {name}"; IO.Process.exit 1
+        | IO.eprintln s!"error: cannot size global @{name}"; IO.Process.exit 1
       -- The new object is the last one.
       let index := mem.objects.size
       let (mem, ptr) ← expectOk name (mem.alloc size.toUInt64)
-      pure ({ mem with globals := mem.globals.insert name index }, pending.push (op, ptr),
+      pure ({ mem with globals := mem.globals.insert name.value index }, pending.push (op, ptr),
         functions)
     | _ =>
       match FunctionOp.of? op raw with
       | some funcOp =>
-        let name := "@" ++ String.fromUTF8! funcOp.getSymName.value
+        let name := funcOp.getSymName
         let index := mem.objects.size
         let (mem, _) ← expectOk name (mem.alloc 0)
-        pure ({ mem with globals := mem.globals.insert name index }, pending,
-          functions.insert name op)
+        pure ({ mem with globals := mem.globals.insert name.value index }, pending,
+          functions.insert name.value op)
       | none => pure (mem, pending, functions)
   allocateGlobals ctx (op.getNextOp! raw) mem pending functions
 
@@ -116,13 +116,13 @@ def initializeGlobal (ctx : WfIRContext OpCode) (functions : CTree.FunctionMap)
     IO MemoryState := do
   let raw : IRContext OpCode := ctx
   let props : LLVMGlobalProperties := op.getProperties! raw (OpCode.llvm .mlir__global)
-  let name := "@" ++ String.fromUTF8! props.sym_name.value
+  let name := props.sym_name
   match props.value with
   | some (.integerAttr a) =>
     let bw := a.type.bitwidth
     expectOk name (mem.llvmStore ptr (.int bw (.val (BitVec.ofInt bw a.value))))
   | some (.stringAttr str) => expectOk name (mem.store ptr str.value)
-  | some _ => IO.eprintln s!"error: unsupported value of global {name}"; IO.Process.exit 1
+  | some _ => IO.eprintln s!"error: unsupported value of global @{name}"; IO.Process.exit 1
   | none =>
     if hop : ¬op.InBounds ctx.raw then pure mem
     else if h : op.getNumRegions ctx.raw ≠ 1 then pure mem

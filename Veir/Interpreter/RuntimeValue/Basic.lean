@@ -28,6 +28,7 @@ inductive RuntimeValue where
   poison independently of the others.
 -/
 | vec (bitwidth : Nat) (lanes : Array (Data.LLVM.Int bitwidth))
+| ioAddr (id : Nat)
 deriving Inhabited, BEq, DecidableEq
 
 instance : ToString RuntimeValue where
@@ -39,6 +40,7 @@ instance : ToString RuntimeValue where
     | .reg val => ToString.toString val
     | .felt fieldType val => s!"{val} : {fieldType}"
     | .vec _ lanes => "<" ++ ", ".intercalate (lanes.toList.map ToString.toString) ++ ">"
+    | .ioAddr id => s!"ioAddr({id})"
 
 /--
   Whether a runtime value is wholly poison. A `byte` is wholly poison when

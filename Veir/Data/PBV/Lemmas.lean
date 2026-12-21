@@ -52,6 +52,9 @@ theorem twoPow_ne_zero {o k : Nat} (h : k < o) : twoPow o k ≠ 0#o := by
     Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by lia) h)] at hn
   exact absurd hn (Nat.ne_of_gt (Nat.two_pow_pos k))
 
+theorem setWidth_allOnes_of_lt {w v : Nat} (h : v < w) :
+  (BitVec.allOnes w).setWidth v = BitVec.allOnes v := by grind
+
 /-! ### Leading and trailing zeros -/
 
 /-- Zero-extending a nonzero bitvector keeps it nonzero. -/

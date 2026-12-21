@@ -23,7 +23,7 @@ inductive Mod_Arith where
 | sub
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Mod_Arith.propertiesOf (op : Mod_Arith) : Type :=
 match op with
 | .constant => ModArithConstantProperties
@@ -36,6 +36,7 @@ def Mod_Arith.fromAttrDict
   case constant => exact ModArithConstantProperties.fromAttrDict attrDict
   all_goals exact .ok ()
 
+@[single_eq]
 def Mod_Arith.toAttrDict
     (op : Mod_Arith) (props : Mod_Arith.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -50,10 +51,12 @@ def Mod_Arith.getEffects
     (_op : Mod_Arith) (_props : Mod_Arith.propertiesOf _op) : MemoryEffects :=
   .none
 
+@[single_eq]
 def Mod_Arith.isCommutative : Mod_Arith → Bool
   | .add | .mul => true
   | _ => false
 
+@[single_eq]
 def Mod_Arith.isConstantLike (op : Mod_Arith) : Bool :=
   match op with
   | .constant => true
@@ -125,6 +128,7 @@ def OperationPtr.verifyModArithConstantOp {OpInfo : Type} [IsOpCode OpInfo]
 Verify the local invariants of a `mod_arith` operation in any operation-info
 type containing the `mod_arith` dialect.
 -/
+@[single_eq]
 def Mod_Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Mod_Arith] (opType : Mod_Arith) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -145,6 +149,7 @@ private def ModArith.binaryOperands (bw : Nat) (operands : Array RuntimeValue) :
   else
     none
 
+@[single_eq]
 def ModArith.interpretOp' (opType : Veir.Mod_Arith) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Interp ((Array RuntimeValue) × Option ControlFlowAction) :=
