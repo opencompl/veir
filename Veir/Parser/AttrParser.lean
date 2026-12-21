@@ -68,21 +68,22 @@ def AttrParserM.run' (self : AttrParserM α)
   re-lex the suffix so the following dimension or element type can be parsed
   normally.
 -/
-private def parseShapeSeparator : AttrParserM Unit := do
+private def parseShapeSeparator (errorMsg : String := "expected keyword 'x'") :
+    AttrParserM Unit := do
   let token ← peekToken
   let input := (← getThe ParserState).input
   if token.kind != .bareIdent || input.getD token.slice.start.byteOffset 0 != 'x'.toUInt8 then
-    throwAtCurrentPos "expected keyword 'x'"
+    throwAtCurrentPos errorMsg
   resetToken (token.slice.start + 1)
 
 /--
-Parse one decimal shape dimension, if present.
+  Parse the leading decimal digits of an integer token, if the current token is
+  an integer literal. The returned location is the start of that token.
 
-Numbers in the form `0x...` are parsed as `0`, since `x` is the separator for the next
-dimension, rather than a hexadecimal prefix. Zero-sized dimensions are only accepted if
-`allowZero` is set, as they are valid for tensors but not for vectors.
+  A spelling such as `0x8` yields `0`, because `x` starts the following shape
+  separator rather than a hexadecimal prefix.
 -/
-private def parseOptionalShapeDimension (allowZero := false) : AttrParserM (Option Nat) := do
+private def parseOptionalDecimalPrefix : AttrParserM (Option (Nat × Location)) := do
   let token ← peekToken
   let .intLit := token.kind | return none
   let spelling := token.slice.of (← getThe ParserState).input
@@ -94,10 +95,20 @@ private def parseOptionalShapeDimension (allowZero := false) : AttrParserM (Opti
       break
   let decimalSpelling := spelling.extract 0 decimalLength
   let some dimension := (String.fromUTF8? decimalSpelling).bind String.toNat?
-    | throwAtCurrentPos "dimension must be a decimal integer"
-  if dimension = 0 && !allowZero then
-    throwAt token.slice.start "0 is not a supported dimension"
+    | throwAt token.slice.start "dimension must be a decimal integer"
   resetToken (token.slice.start + decimalLength)
+  return some (dimension, token.slice.start)
+
+/--
+Parse one decimal shape dimension, if present.
+
+Zero-sized dimensions are only accepted if `allowZero` is set, as they are
+valid for tensors but not for vectors.
+-/
+private def parseOptionalShapeDimension (allowZero := false) : AttrParserM (Option Nat) := do
+  let some (dimension, pos) ← parseOptionalDecimalPrefix | return none
+  if dimension = 0 && !allowZero then
+    throwAt pos "0 is not a supported dimension"
   return some dimension
 
 /--
@@ -838,23 +849,6 @@ partial def parseOptionalPDLTypeType : AttrParserM (Option TypeAttr) := do
   return some PDL.TypeType.mk
 
 /--
-  Parse cuda-tile's pointer type, if present
-  Its syntax is `!cuda_tile.ptr<type>`, where type will be a CudaTileNumberType
-  At present, this is just integer types.
--/
-partial def parseOptionalCudaTilePointerType : AttrParserM (Option TypeAttr) := do
-  let token ← peekToken
-  let .exclamationIdent := token.kind | return none
-  let input := (← getThe ParserState).input
-  let typeName := { token.slice with start := token.slice.start + 1 }.of input
-  if typeName ≠ "cuda_tile.ptr".toByteArray then return none
-  let _ ← consumeToken
-  parsePunctuation "<"
-  let intTy ← parseIntegerType
-  parsePunctuation ">"
-  return some (CudaTile.PointerType.mk intTy)
-
-/--
   Parse the IO address type `!io.address`, if present.
 -/
 partial def parseOptionalIoAddressType : AttrParserM (Option TypeAttr) := do
@@ -1148,6 +1142,75 @@ inductive LLVMFuncParam
 
 /-- The error for an opaque LLVM struct, which VeIR rejects. -/
 private def opaqueStructError := "opaque LLVM struct types are not supported"
+
+/--
+  Parse one CUDA Tile shape dimension, if present.
+
+  Zero and negative dimensions are accepted here so that verification can emit
+  the same diagnostics as Tile IR.
+-/
+private def parseOptionalCudaTileDimension : AttrParserM (Option Int) := do
+  let negative := (← parseOptionalToken .minus).isSome
+  let some (dimension, pos) ← parseOptionalDecimalPrefix
+    | if negative then
+        throwAtCurrentPos "expected integer value"
+      else
+        return none
+  let limit := if negative then 9223372036854775808 else 9223372036854775807
+  if dimension > limit then
+    throwAt pos "integer value too large"
+  let value : Int := dimension
+  return some (if negative then -value else value)
+
+/--
+  Parse a CUDA Tile dimension list. Each dimension is followed by `x`, as in
+  `8x4x`. Rank-0 tiles omit the list. Each returned position is the start of
+  the corresponding dimension, including a leading minus sign.
+-/
+private def parseCudaTileDimensionList : AttrParserM (Array Int × Array Location) := do
+  let mut rawShape := #[]
+  let mut dimPositions := #[]
+  repeat
+    let dimPos := (← peekToken).slice.start
+    let some dim ← parseOptionalCudaTileDimension | break
+    rawShape := rawShape.push dim
+    dimPositions := dimPositions.push dimPos
+    parseShapeSeparator "expected 'x' in dimension list"
+  return (rawShape, dimPositions)
+
+/--
+  Check a parsed CUDA Tile shape and convert it to a static shape.
+  The checks follow Tile IR order and report the original dimension positions.
+-/
+private def verifyCudaTileShape (rawShape : Array Int) (dimPositions : Array Location) :
+    AttrParserM (Array Nat) := do
+  let shapeText := String.intercalate ", " (rawShape.toList.map toString)
+  let mut shape := #[]
+  let mut numElems : Nat := 1
+  for (dim, dimPos) in rawShape.zip dimPositions do
+    if dim ≤ 0 then
+      throwAt dimPos s!"all dimensions must be positive constants, got {shapeText}"
+    let dimNat := dim.toNat
+    if !decide dimNat.isPowerOfTwo then
+      throwAt dimPos s!"all dimensions must be powers of two, got {shapeText}"
+    if numElems > CudaTile.maxTileNumElements / dimNat then
+      throwAt dimPos s!"tile would exceed the maximum of {CudaTile.maxTileNumElements} elements"
+    numElems := numElems * dimNat
+    shape := shape.push dimNat
+  return shape
+
+/--
+  Diagnostic used when a CUDA Tile pointer or tile body does not contain a type.
+  Tile IR reports an unknown bare mnemonic separately from any other missing type.
+-/
+private def cudaTileExpectedTypeMsg : AttrParserM String := do
+  let token ← peekToken
+  match token.kind with
+  | .bareIdent =>
+    let name := String.fromUTF8! (token.slice.of (← getThe ParserState).input)
+    return s!"unknown type: {name}"
+  | _ =>
+    return "expected valid keyword"
 
 mutual
 
@@ -1449,6 +1512,60 @@ partial def parseOptionalSeqImmutableType : AttrParserM (Option TypeAttr) := do
   return some (Seq.ImmutableType.mk inner)
 
 /--
+  Parse a CUDA Tile pointer type `!cuda_tile.ptr<E>`, or `ptr<E>` when `short`,
+  if present. The pointee is parsed as a general type so that integer, float,
+  and alias spellings are accepted, then checked against the pointees VeIR
+  currently represents. A failed check uses the Tile IR pointee diagnostic. A
+  following comma is rejected because pointer access attributes are not yet
+  supported.
+-/
+partial def parseOptionalCudaTilePointerType (short := false) :
+    AttrParserM (Option TypeAttr) := do
+  if !(← parseOptionalTypeName "cuda_tile.ptr" short) then return none
+  parsePunctuation "<" "expected '<'"
+  let pointeePos := (← peekToken).slice.start
+  let pointee ← parseType (← cudaTileExpectedTypeMsg)
+  if !CudaTile.PointerType.isValidPointeeType pointee.val then
+    -- Copied error msg from Tile IR, even though the part after the colon seems weirdly cutoff
+    throwAt pointeePos
+      "failed to verify 'pointeeType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64"
+  if ← parseOptionalPunctuation "," then
+    throwAtCurrentPos "cuda_tile pointer access attributes are not yet supported"
+  parsePunctuation ">" "expected '>'"
+  return some (CudaTile.PointerType.mk pointee)
+
+/--
+  Parse a CUDA Tile tile type `!cuda_tile.tile<MxNxE>`, if present.
+  Rank-0 tiles omit the dimension list. After parsing, the element type and
+  shape are checked in the same order as Tile IR. A nested pointer may omit the
+  `!cuda_tile.` prefix, as in `!cuda_tile.tile<8xptr<i32>>`. The element type is
+  checked against the tile element types VeIR currently accepts, and failures
+  use the Tile IR diagnostics.
+-/
+partial def parseOptionalCudaTileTileType : AttrParserM (Option TypeAttr) := do
+  if !(← parseOptionalTypeName "cuda_tile.tile" false) then return none
+  parsePunctuation "<" "expected '<'"
+  let (rawShape, dimPositions) ← parseCudaTileDimensionList
+  let elementTypePos := (← peekToken).slice.start
+  /- Parse the tile element type. Ordinary spellings such as `f32` and
+     `!cuda_tile.ptr<i32>` are tried first. If that fails, accept the nested
+     short form `ptr<...>`, which Tile IR prints without the dialect prefix.
+     Any other input is rejected with the Tile IR missing-type diagnostic. -/
+  let elementType ← do
+    if let some type ← parseOptionalType then
+      pure type
+    else if let some pointerType ← parseOptionalCudaTilePointerType true then
+      pure pointerType
+    else
+      throwAtCurrentPos (← cudaTileExpectedTypeMsg)
+  if !CudaTile.TileType.isValidElementType elementType.val then
+    throwAt elementTypePos
+      "failed to verify 'elementType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64 or Pointer type or i4 or A not-yet-resolved (parametric) dtype usable as an element type"
+  let shape ← verifyCudaTileShape rawShape dimPositions
+  parsePunctuation ">" "expected '>'"
+  return some (CudaTile.TileType.mk shape elementType)
+
+/--
   Parse a type, if present.
 -/
 partial def parseOptionalType : AttrParserM (Option TypeAttr) := do
@@ -1491,8 +1608,10 @@ partial def parseOptionalType : AttrParserM (Option TypeAttr) := do
       return some llvmParameterlessType
   if let some llvmTargetType ← parseOptionalUnregisteredType "llvm.target" then
     return some llvmTargetType
-  if let some cudaTilePointerType := ← parseOptionalCudaTilePointerType then
+  if let some cudaTilePointerType ← parseOptionalCudaTilePointerType then
     return some cudaTilePointerType
+  if let some cudaTileTileType ← parseOptionalCudaTileTileType then
+    return some cudaTileTileType
   if let some ioAddressType := ← parseOptionalIoAddressType then
     return some ioAddressType
   if let some hwModuleType ← parseOptionalHWModuleType then

@@ -577,13 +577,11 @@ end LLVM
 namespace CudaTile
 
 /--
-  An elemental pointer type represents a single location in global device memory.
-  Pointers are typed, i.e., they carry the type they point to.
+  The maximum number of elements of a CUDA Tile tile.
+  This matches `cuda_tile::maxTileNumElements` in
+  `include/cuda_tile/Dialect/CudaTile/IR/Types.h` of the CUDA Tile project.
 -/
-
-structure PointerType where
-  pointeeType : IntegerType
-deriving Inhabited, Repr, DecidableEq, Hashable
+def maxTileNumElements : Nat := 16777216
 
 end CudaTile
 
@@ -786,6 +784,29 @@ structure Seq.ImmutableType where
   innerType : Attribute
 
 /--
+  A CUDA Tile pointer type `!cuda_tile.ptr<E>`.
+
+  The parser accepts a pointee only when VeIR can represent it and
+  `CudaTile.PointerType.isValidPointeeType` holds. A rejected pointee uses the
+  Tile IR diagnostic, which lists the Tile IR pointee types.
+-/
+structure CudaTile.PointerType where
+  pointeeType : Attribute
+
+/--
+  A CUDA Tile tile type `!cuda_tile.tile<MxNxE>`.
+
+  A tile is a statically shaped value. Rank-0 tiles omit the dimension list,
+  as in `!cuda_tile.tile<f32>`. The element type is an `Attribute` because a
+  tile may contain a numeric type or a pointer. Shape and element-type
+  invariants are not proof-enforced; the parser rejects tiles that fail the
+  current VeIR checks.
+-/
+structure CudaTile.TileType where
+  shape : Array Nat
+  elementType : Attribute
+
+/--
   An attribute from an unknown dialect, kept as its source text.
   It can be either a type attribute or a non-type attribute.
 
@@ -912,8 +933,10 @@ inductive Attribute
 | llvmStructType (type : LLVM.StructType)
 /-- LLVM function type -/
 | llvmFunctionType (type : LLVMFunctionType)
-/-- Cuda Tile pointer type -/
+/-- CUDA Tile pointer type -/
 | cudaTilePointerType (type : CudaTile.PointerType)
+/-- CUDA Tile tile type -/
+| cudaTileTileType (type : CudaTile.TileType)
 /-- IO address type -/
 | ioAddressType (type : Io.AddressType)
 /-- CIRCT hw module type -/
@@ -946,11 +969,13 @@ end
 derive_mutual_repr for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  Seq.ImmutableType, UnregisteredAttr, Attribute
+  Seq.ImmutableType, CudaTile.PointerType, CudaTile.TileType, UnregisteredAttr,
+  Attribute
 derive_mutual_hashable for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
-  Seq.ImmutableType, UnregisteredAttr, Attribute
+  Seq.ImmutableType, CudaTile.PointerType, CudaTile.TileType, UnregisteredAttr,
+  Attribute
 
 instance : Inhabited VectorType where
   default := { shape := #[], elementType := .integerType (IntegerType.signless 0) }
@@ -975,6 +1000,12 @@ instance : Inhabited Match.OptionalType where
 
 instance : Inhabited Seq.ImmutableType where
   default := { innerType := .integerType (IntegerType.signless 1) }
+
+instance : Inhabited CudaTile.PointerType where
+  default := { pointeeType := .integerType (IntegerType.signless 32) }
+
+instance : Inhabited CudaTile.TileType where
+  default := { shape := #[], elementType := .floatType FloatType.f32 }
 
 def ArrayAttr.empty : ArrayAttr := { value := #[] }
 
@@ -1034,6 +1065,14 @@ theorem Match.OptionalType.sizeOf_innerType {t : Match.OptionalType} :
 theorem Seq.ImmutableType.sizeOf_innerType {t : Seq.ImmutableType} :
     sizeOf t.innerType < sizeOf t := by
   grind [cases Seq.ImmutableType]
+
+theorem CudaTile.PointerType.sizeOf_pointeeType {t : CudaTile.PointerType} :
+    sizeOf t.pointeeType < sizeOf t := by
+  grind [cases CudaTile.PointerType]
+
+theorem CudaTile.TileType.sizeOf_elementType {t : CudaTile.TileType} :
+    sizeOf t.elementType < sizeOf t := by
+  grind [cases CudaTile.TileType]
 
 theorem UnregisteredAttr.sizeOf_type {a : UnregisteredAttr} (h : a.type = some t) :
     sizeOf t < sizeOf a := by
@@ -1254,9 +1293,6 @@ instance : ToString LLVM.PointerType where
     if type.addressSpace == 0 then "!llvm.ptr"
     else s!"!llvm.ptr<{type.addressSpace}>"
 
-instance : ToString CudaTile.PointerType where
-  toString ptr := s!"!cuda_tile.ptr<{ptr.pointeeType}>"
-
 instance : ToString Io.AddressType where
   toString _ := "!io.address"
 
@@ -1385,6 +1421,12 @@ partial def Match.OptionalType.toString (type : Match.OptionalType) : String :=
 partial def Seq.ImmutableType.toString (type : Seq.ImmutableType) : String :=
   s!"!seq.immutable<{Attribute.toString type.innerType}>"
 
+partial def CudaTile.PointerType.toString (type : CudaTile.PointerType) : String :=
+  s!"!cuda_tile.ptr<{Attribute.toString type.pointeeType}>"
+
+partial def CudaTile.TileType.toString (type : CudaTile.TileType) : String :=
+  shapedTypeToString "!cuda_tile.tile" type.shape (Attribute.toString type.elementType)
+
 partial def UnregisteredAttr.toString (attr : UnregisteredAttr) : String :=
   match _h : attr.type with
   | none => attr.value
@@ -1447,7 +1489,8 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .llvmArrayType type => type.toString
   | .llvmStructType type => type.toString
   | .llvmFunctionType type => type.toString
-  | .cudaTilePointerType type => ToString.toString type
+  | .cudaTilePointerType type => type.toString
+  | .cudaTileTileType type => type.toString
   | .ioAddressType type => ToString.toString type
   | .hwModuleType type => ToString.toString type
   | .pdlRangeType type => ToString.toString type
@@ -1498,6 +1541,12 @@ instance : ToString Match.OptionalType where
 
 instance : ToString Seq.ImmutableType where
   toString := Seq.ImmutableType.toString
+
+instance : ToString CudaTile.PointerType where
+  toString := CudaTile.PointerType.toString
+
+instance : ToString CudaTile.TileType where
+  toString := CudaTile.TileType.toString
 
 instance : ToString UnregisteredAttr where
   toString := UnregisteredAttr.toString
@@ -1874,6 +1923,25 @@ decreasing_by
   have := @Seq.ImmutableType.sizeOf_innerType
   grind
 
+def CudaTile.PointerType.decEq (t1 t2 : CudaTile.PointerType) : Decidable (t1 = t2) :=
+  match Attribute.decEq t1.pointeeType t2.pointeeType with
+  | isTrue _ => isTrue (by grind [cases CudaTile.PointerType])
+  | isFalse _ => isFalse (by grind)
+termination_by sizeOf t1
+decreasing_by
+  have := @CudaTile.PointerType.sizeOf_pointeeType
+  grind
+
+def CudaTile.TileType.decEq (t1 t2 : CudaTile.TileType) : Decidable (t1 = t2) :=
+  if hshape : t1.shape = t2.shape then
+    match Attribute.decEq t1.elementType t2.elementType with
+    | isTrue _ => isTrue (by grind [cases CudaTile.TileType])
+    | isFalse _ => isFalse (by grind)
+  else
+    isFalse (by grind)
+termination_by sizeOf t1
+decreasing_by exact CudaTile.TileType.sizeOf_elementType
+
 def UnregisteredAttr.decEq (attr1 attr2 : UnregisteredAttr) : Decidable (attr1 = attr2) :=
   let type1 := attr1.type
   let type2 := attr2.type
@@ -2017,7 +2085,9 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
   case llvmFunctionType x =>
     exact IsAttr.decEqAgainst x attr2 (LLVMFunctionType.decEq x)
   case cudaTilePointerType x =>
-    exact IsAttr.decEqAgainst x attr2 (decEq x)
+    exact IsAttr.decEqAgainst x attr2 (CudaTile.PointerType.decEq x)
+  case cudaTileTileType x =>
+    exact IsAttr.decEqAgainst x attr2 (CudaTile.TileType.decEq x)
   case ioAddressType x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case hwModuleType x =>
@@ -2057,6 +2127,8 @@ instance : DecidableEq ArrayAttr := ArrayAttr.decEq
 instance : DecidableEq DictionaryAttr := DictionaryAttr.decEq
 instance : DecidableEq UnregisteredAttr := UnregisteredAttr.decEq
 instance : DecidableEq Seq.ImmutableType := Seq.ImmutableType.decEq
+instance : DecidableEq CudaTile.PointerType := CudaTile.PointerType.decEq
+instance : DecidableEq CudaTile.TileType := CudaTile.TileType.decEq
 
 /-!
   ## TypeAttr definition
@@ -2127,6 +2199,7 @@ def isType (attr : Attribute) : Bool :=
   | .llvmStructType _ => true
   | .llvmFunctionType _ => true
   | .cudaTilePointerType _ => true
+  | .cudaTileTileType _ => true
   | .ioAddressType _ => true
   | .hwModuleType _ => true
   | .pdlRangeType _ => true
@@ -2232,6 +2305,8 @@ theorem isType_llvmFunctionType type : (Attribute.of LLVMFunctionType type).isTy
 @[simp, grind =]
 theorem isType_cudaTilePointerType type : (Attribute.of CudaTile.PointerType type).isType = true := by rfl
 @[simp, grind =]
+theorem isType_cudaTileTileType type : (Attribute.of CudaTile.TileType type).isType = true := by rfl
+@[simp, grind =]
 theorem isType_ioAddressType type : (Attribute.of Io.AddressType type).isType = true := by rfl
 @[simp, grind =]
 theorem isType_hwModuleType type : (Attribute.of HW.ModuleType type).isType = true := by rfl
@@ -2272,6 +2347,48 @@ def VectorType.isScalableDim (type : VectorType) (i : Nat) : Bool :=
 /-- Whether `type` may be a tensor element type. As in MLIR, tensors and functions are not. -/
 def TensorType.isValidElementType (type : Attribute) : Bool :=
   !(type matches .tensorType _ | .functionType _)
+
+/--
+  Whether `type` is a CUDA Tile numeric type that VeIR can currently represent.
+
+  The fundamental types are the signless integers `i1`, `i8`, `i16`, `i32`, and
+  `i64`, together with `f16`, `f32`, and `f64`. The alternative floating-point
+  types currently represented in VeIR are `bf16`, `f8E4M3FN`, and `f8E5M2`.
+  `i4` is excluded here because it is a tile element type but not a pointer
+  pointee. Formats such as `tf32` and `f4E2M1FN` are omitted until VeIR has
+  corresponding `FloatType` constructors.
+-/
+def CudaTile.isValidNumberType (type : Attribute) : Bool :=
+  match type with
+  | .integerType t =>
+    t.signedness == .signless &&
+      (t.bitwidth == 1 || t.bitwidth == 8 || t.bitwidth == 16 ||
+        t.bitwidth == 32 || t.bitwidth == 64)
+  | .floatType t =>
+    t == FloatType.f16 || t == FloatType.f32 || t == FloatType.f64 ||
+      t == FloatType.bf16 || t == FloatType.f8E4M3FN || t == FloatType.f8E5M2
+  | _ => false
+
+/--
+  Whether `type` may be the pointee of a CUDA Tile pointer in VeIR.
+  Nested pointers are not allowed. The accepted types are those listed by
+  `CudaTile.isValidNumberType`.
+-/
+def CudaTile.PointerType.isValidPointeeType (type : Attribute) : Bool :=
+  CudaTile.isValidNumberType type
+
+/--
+  Whether `type` may be a CUDA Tile tile element type in VeIR.
+
+  The accepted elements are the numeric types VeIR currently represents, `i4`,
+  and pointers to valid pointees.
+-/
+def CudaTile.TileType.isValidElementType (type : Attribute) : Bool :=
+  CudaTile.isValidNumberType type ||
+    (match type with
+    | .integerType t => t.signedness == .signless && t.bitwidth == 4
+    | .cudaTilePointerType p => CudaTile.PointerType.isValidPointeeType p.pointeeType
+    | _ => false)
 
 /--
   An attribute that can be used as a type annotation for SSA values.
@@ -2492,6 +2609,7 @@ type_attribute_instance LLVM.PointerType => Attribute.llvmPointerType
 type_attribute_instance LLVM.ArrayType => Attribute.llvmArrayType
 type_attribute_instance LLVM.StructType => Attribute.llvmStructType
 type_attribute_instance CudaTile.PointerType => Attribute.cudaTilePointerType
+type_attribute_instance CudaTile.TileType => Attribute.cudaTileTileType
 type_attribute_instance Io.AddressType => Attribute.ioAddressType
 type_attribute_instance HW.ModuleType => Attribute.hwModuleType
 type_attribute_instance PDL.RangeType => Attribute.pdlRangeType
