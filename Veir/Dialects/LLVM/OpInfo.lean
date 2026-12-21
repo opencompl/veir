@@ -1971,7 +1971,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     let result ← Llvm.bitcastValue mem val type
     return (#[result], mem, none)
   | .bitextract => do
-    let [.byte w x, .int bw off] := operands.toList | none
+    let [.byte _ x, .int bw off] := operands.toList | none
     if h : bw ≠ 32 then none else
     let off := off.cast (by simp at h; exact h)
     let [type] := resultTypes.toList | none
