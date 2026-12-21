@@ -1,6 +1,8 @@
 module
 
+public import UnitTest.Float.Compare
 public import UnitTest.Float.EDyadic
+public import UnitTest.Float.Encoding
 public import UnitTest.Float.FastFloat
 public import UnitTest.Float.FastFloatSmoke
 public import UnitTest.Float.IEEE

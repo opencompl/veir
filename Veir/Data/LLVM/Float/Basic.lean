@@ -1,8 +1,10 @@
 module
 
 public import Veir.Data.Float.Basic
+public import Veir.Data.Float.Compare
 public import Veir.Data.Float.OfInt
 public import Veir.Data.LLVM.Int.Basic
+public import Veir.Data.LLVM.FloatPred
 
 namespace Veir.Data.LLVM
 
@@ -80,7 +82,7 @@ theorem glb?_greatest {f g e : Float format} (hf : f ⊒ e) (hg : g ⊒ e) :
   grind [glb?, isRefinedBy, cases Float]
 
 /-!
-  ## Conversions
+  ## Conversions and comparisons
 -/
 
 /-- `sitofp`: the signed integer `x`, rounded to the nearest value of `format`, ties to even. -/
@@ -95,6 +97,17 @@ def sitofp {w : Nat} [format.IsIEEE] (x : Int w) : Float format := Id.run do
 def uitofp {w : Nat} [format.IsIEEE] (x : Int w) (nneg : Bool) : Float format := Id.run do
   let .val x := x | .poison
   if nneg && x.msb then .poison else .val (.ofInt .RNE x.toNat)
+
+/--
+`fcmp`: whether `p` holds for `x` and `y`. With `nnan`, a NaN operand makes the result poison;
+with `ninf`, an infinite one does.
+-/
+def fcmp [format.IsIEEE] (x y : Float format) (p : FloatPred) (nnan ninf : Bool) : Int 1 :=
+    Id.run do
+  let .val x := x | .poison
+  let .val y := y | .poison
+  if nnan && (x.isNaN || y.isNaN) || ninf && (x.isInfinite || y.isInfinite) then .poison
+  else .val (BitVec.ofBool (p.eval (x.compare y)))
 
 end Float
 end

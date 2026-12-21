@@ -65,6 +65,14 @@ def state [format.IsIEEE] (value : FloatValue format) : State :=
     else .subnormal
   else .normal
 
+/-- Whether the value is a NaN. -/
+def isNaN [format.IsIEEE] (value : FloatValue format) : Bool :=
+  value.state matches .nan
+
+/-- Whether the value is positive or negative infinity. -/
+def isInfinite [format.IsIEEE] (value : FloatValue format) : Bool :=
+  value.state matches .infinite
+
 end FloatValue
 
 end
