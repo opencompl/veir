@@ -20,22 +20,22 @@ def packOfOdd [format.IsIEEE] (n k : Int) : FloatValue format :=
   -- Sign extracted from the integer numerator.
   let sign : Bool := decide (n < 0)
   -- Biased exponent of the value in the target format.
-  let biasedEx : Int := biasedExp e n k
+  let biasedEx : Int := biasedExp format n k
   -- Boundary between normal and overflow regimes.
-  let maxEx : Int := (maxBiasedExponent e : Int)
+  let maxEx : Int := (maxBiasedExponent format : Int)
   if (minBiasedExponent : Int) ≤ biasedEx ∧ biasedEx ≤ maxEx then
     -- Normal range. Align `|n|` so its leading bit lands at position `s`,
     -- giving the full significand (with hidden bit) in `[2^s, 2^(s+1))`.
-    let alignedSig : Nat := n.natAbs <<< normalSigShift s n
+    let alignedSig : Nat := n.natAbs <<< normalSigShift format n
     -- Mask out the implicit hidden bit to obtain the stored trailing
     -- significand (equivalent to `alignedSig - 2^s` since bit `s` is set).
-    let trailingSig : Nat := alignedSig &&& trailingSigMask s
+    let trailingSig : Nat := alignedSig &&& trailingSigMask format
     FloatValue.ofFields sign (BitVec.ofInt e biasedEx) (BitVec.ofNat s trailingSig)
   else if biasedEx ≤ 0 then
     -- Subnormal range. Stored exponent is zero; shift `|n|` into the
     -- subnormal grid so its value matches `|n| * 2^(-k)` at the scale
     -- `2^(-bias - s + 1)`.
-    let subnormalSig : Nat := n.natAbs <<< (subnormalSigShift e s k).toNat
+    let subnormalSig : Nat := n.natAbs <<< (subnormalSigShift format k).toNat
     FloatValue.ofFields sign 0#e (BitVec.ofNat s subnormalSig)
   else
     -- Overflow: biased exponent exceeds `maxBiasedExponent`; saturate.

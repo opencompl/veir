@@ -8,7 +8,12 @@ namespace Veir.Data.Float
 
 public section
 
-open IEEE (bias maxBiasedExponent)
+open IEEE (maxBiasedExponent)
+
+/-!
+In the docstrings below, `s` is the mantissa width (`format.mantissa`) and `bias` is the
+exponent bias (`format.bias`).
+-/
 
 /-- IEEE-754 rounding modes. -/
 inductive RoundingMode
@@ -119,29 +124,29 @@ precision `prec`: `mag >>> (k - prec)`. -/
 private def computeTruncatedMag (mag : Nat) (k prec : Int) : Nat :=
   mag >>> (k - prec).toNat
 
-/-- The largest finite representable floating point in `(e, s)`,
+/-- The largest finite representable floating point in `format`,
 encoded as a `Dyadic`.
 
-Recall that `maxBiasedExponent e - bias e` represents the highest exponent we can use to represent a normal number, i.e., a number that is not overflowing/underflowing.
+Recall that `maxBiasedExponent - bias` represents the highest exponent we can use to represent a normal number, i.e., a number that is not overflowing/underflowing.
 
-= 1.111111111111 * 2 ^ (maxBiasedExponent e - bias e)
+= 1.111111111111 * 2 ^ (maxBiasedExponent - bias)
   +--s bits--+
-= (2^(s+1) - 1) / 2^-s * 2^(maxBiasedExponent e - bias e)
-= (2^(s+1) - 1) * 2^((maxBiasedExponent e - bias e) - s)
-= (2^(s+1) - 1) * 2^(-(s - (maxBiasedExponent e - bias e)))
+= (2^(s+1) - 1) / 2^s * 2^(maxBiasedExponent - bias)
+= (2^(s+1) - 1) * 2^((maxBiasedExponent - bias) - s)
+= (2^(s+1) - 1) * 2^(-(s - (maxBiasedExponent - bias)))
 -/
-private def maxFiniteDyadic (e s : Nat) : Dyadic :=
-  Dyadic.ofIntWithPrec ((2 : Int)^(s+1) - 1)
-    ((s : Int) - (maxBiasedExponent e - bias e : Int))
+private def maxFiniteDyadic (format : FloatFormat) [format.IsIEEE] : Dyadic :=
+  Dyadic.ofIntWithPrec ((2 : Int)^(format.mantissa+1) - 1)
+    ((format.mantissa : Int) - (maxBiasedExponent format - format.bias : Int))
 
 /-- If the exponent needed to represent `mag · 2^(-k)` is strictly larger than the largest
 exponent, then we have an overflow. -/
-private def isOverflow (mag : Nat) (k : Int) (e : Nat) : Bool :=
-  (bias e : Int) + (mag.log2 : Int) - k > maxBiasedExponent e
+private def isOverflow (mag : Nat) (k : Int) (format : FloatFormat) [format.IsIEEE] : Bool :=
+  (format.bias : Int) + (mag.log2 : Int) - k > maxBiasedExponent format
 
 /-- We compute the `lower` of a non-negative number for `x = mag · 2^(-k) ≥ 0` as
 the *greatest lower bound* of the input, i.e., the greatest representable value `≤ x`.
-We write it in format `(e, s)`, as an `EDyadic`.
+We write it in `format`, as an `EDyadic`.
 
 - if `x` overflows (`≥ maxFinite`): `lower = +maxFinite`.
 - if `x` is nonzero finite and already at target precision (`k ≤ prec`): `lower = x`
@@ -149,9 +154,10 @@ We write it in format `(e, s)`, as an `EDyadic`.
 - if `x` underflows, i.e., the truncation is zero: `lower = +0`, recall that both `-0` and `+0` map to the
   real `0`, and we pick `+0` as `+0` is the greatest value `≤ 0`.
 -/
-private def computeLowerNonneg (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if isOverflow mag k e then
-    EDyadic.ofDyadic false (maxFiniteDyadic e s)
+private def computeLowerNonneg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if isOverflow mag k format then
+    EDyadic.ofDyadic false (maxFiniteDyadic format)
   else if k ≤ prec then
     EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (mag : Int) k)
   else
@@ -194,14 +200,15 @@ private def computeUpperNonnegMag (mag : Nat) (k prec : Int) : Nat :=
   - If the the upper `mag` is too large, then we have an overflow, and we return `+infinity`.
   - Otherwise, we return the upper candidate `mag` at target precision.
 -/
-private def computeUpperNonneg (mag : Nat) (k prec : Int) (e _s : Nat) : EDyadic :=
-  if isOverflow mag k e then
+private def computeUpperNonneg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if isOverflow mag k format then
     .infinity false
   else if k ≤ prec then
     EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (mag : Int) k)
   else
     let roundedAway := computeUpperNonnegMag mag k prec
-    if isOverflow roundedAway prec e then .infinity false
+    if isOverflow roundedAway prec format then .infinity false
     else EDyadic.ofDyadic false (Dyadic.ofIntWithPrec (roundedAway : Int) prec)
 
 /-! ## Full Lower and Upper
@@ -212,22 +219,26 @@ are obtained by symmetry through `EDyadic.neg`:
 -/
 
 /-- Compute `lower` on negative numbers by using `lower (-y) =  -(upper(+y))`. -/
-private def computeLowerNeg (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  -(computeUpperNonneg mag k prec e s)
+private def computeLowerNeg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  -(computeUpperNonneg mag k prec format)
 
 /-- Compute `upper` on negative numbers by using `upper (-y) =  -(lower(+y))`. -/
-private def computeUpperNeg (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  -(computeLowerNonneg mag k prec e s)
+private def computeUpperNeg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  -(computeLowerNonneg mag k prec format)
 
 /-- Compute `lower` for any number, depending on the sign. -/
-private def computeLower (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeLowerNeg mag k prec e s
-  else computeLowerNonneg mag k prec e s
+private def computeLower
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if sign then computeLowerNeg mag k prec format
+  else computeLowerNonneg mag k prec format
 
 /-- Compute `upper` for any number, depending on the sign. -/
-private def computeUpper (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeUpperNeg mag k prec e s
-  else computeUpperNonneg mag k prec e s
+private def computeUpper
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if sign then computeUpperNeg mag k prec format
+  else computeUpperNonneg mag k prec format
 
 /-! ## Position predicates: lower-half, tie-break, parity
 
@@ -243,22 +254,25 @@ These predicates classify `x`'s position within the interval `[lower, upper]`.
 /-- Nonneg `x`: When `x` is finite, `x` is in the lower half iff the guard bit is zero.
 For overflow inputs, the abstract definition says that `x` is *never* in the lower half.
 -/
-private def computeIsLowerHalfNonneg (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if isOverflow mag k e then false
+private def computeIsLowerHalfNonneg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : Bool :=
+  if isOverflow mag k format then false
   else ! computeGuardBit mag k prec
 
 /-- Neg `x`: `x` is not in the lower half iff `-x` is in the lower half. -/
-private def computeIsLowerHalfNeg (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  ! computeIsLowerHalfNonneg mag k prec e
+private def computeIsLowerHalfNeg
+    (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : Bool :=
+  ! computeIsLowerHalfNonneg mag k prec format
 
 /--  `x` is strictly in the lower half of the interval `[lower, upper]`. -/
-def computeIsLowerHalf (sign : Bool) (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if sign then computeIsLowerHalfNeg mag k prec e
-  else computeIsLowerHalfNonneg mag k prec e
+def computeIsLowerHalf
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : Bool :=
+  if sign then computeIsLowerHalfNeg mag k prec format
+  else computeIsLowerHalfNonneg mag k prec format
 
 /-- A tie: `x` is exactly at the midpoint of `[lower, upper]`. Overflows are never ties. -/
-def computeIsTieBreak (mag : Nat) (k prec : Int) (e : Nat) : Bool :=
-  if isOverflow mag k e then false
+def computeIsTieBreak (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : Bool :=
+  if isOverflow mag k format then false
   else computeGuardBit mag k prec && ! computeStickyBit mag k prec
 
 /-- Whether the significand of `lower x` is even. -/
@@ -279,19 +293,19 @@ already encode. Their integration-level behaviour is exercised in
 
 /-- Round toward `+∞`: always pick `upper`. -/
 private def computeRoundRTP
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  computeUpper sign mag k prec e s
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  computeUpper sign mag k prec format
 
 /-- Round toward `−∞`: always pick `lower`. -/
 private def computeRoundRTN
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  computeLower sign mag k prec e s
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  computeLower sign mag k prec format
 
 /-- Round toward zero: pick the approximant whose magnitude is smaller. -/
 private def computeRoundRTZ
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign then computeUpper sign mag k prec e s
-  else computeLower sign mag k prec e s
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if sign then computeUpper sign mag k prec format
+  else computeLower sign mag k prec format
 
 /-! ## Nearest rounders: RNE, RNA, and the per-mode dispatcher
 
@@ -303,51 +317,51 @@ exercised in `UnitTest.Float.EDyadic.Round`. -/
 
 /-- Round-to-nearest, tie to even. -/
 private def computeRoundRNE
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if ! computeIsLowerHalf sign mag k prec e && ! computeIsTieBreak mag k prec e then
-    computeUpper sign mag k prec e s
-  else if computeIsTieBreak mag k prec e && computeIsUpperEven sign mag k prec then
-    computeUpper sign mag k prec e s
-  else if computeIsTieBreak mag k prec e && computeIsLowerEven sign mag k prec then
-    computeLower sign mag k prec e s
-  else if computeIsLowerHalf sign mag k prec e then
-    computeLower sign mag k prec e s
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if ! computeIsLowerHalf sign mag k prec format && ! computeIsTieBreak mag k prec format then
+    computeUpper sign mag k prec format
+  else if computeIsTieBreak mag k prec format && computeIsUpperEven sign mag k prec then
+    computeUpper sign mag k prec format
+  else if computeIsTieBreak mag k prec format && computeIsLowerEven sign mag k prec then
+    computeLower sign mag k prec format
+  else if computeIsLowerHalf sign mag k prec format then
+    computeLower sign mag k prec format
   else
     -- Unreachable given the partition of cases, default `computeLower`
-    computeLower sign mag k prec e s
+    computeLower sign mag k prec format
 
 /-- Round-to-nearest, tie away from zero. -/
 private def computeRoundRNA
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
-  if sign = false && ! computeIsLowerHalf sign mag k prec e then
-    computeUpper sign mag k prec e s
-  else if sign = false && computeIsLowerHalf sign mag k prec e then
-    computeLower sign mag k prec e s
-  else if sign = true && ! computeIsLowerHalf sign mag k prec e
-        && ! computeIsTieBreak mag k prec e then
-    computeUpper sign mag k prec e s
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
+  if sign = false && ! computeIsLowerHalf sign mag k prec format then
+    computeUpper sign mag k prec format
+  else if sign = false && computeIsLowerHalf sign mag k prec format then
+    computeLower sign mag k prec format
+  else if sign = true && ! computeIsLowerHalf sign mag k prec format
+        && ! computeIsTieBreak mag k prec format then
+    computeUpper sign mag k prec format
   else if sign = true
-        && (computeIsLowerHalf sign mag k prec e || computeIsTieBreak mag k prec e) then
-    computeLower sign mag k prec e s
+        && (computeIsLowerHalf sign mag k prec format || computeIsTieBreak mag k prec format) then
+    computeLower sign mag k prec format
   else
-    computeLower sign mag k prec e s
+    computeLower sign mag k prec format
 
 /-- Dispatcher: select the per-mode rounder. -/
 private def computeRoundByMode (mode : RoundingMode)
-    (sign : Bool) (mag : Nat) (k prec : Int) (e s : Nat) : EDyadic :=
+    (sign : Bool) (mag : Nat) (k prec : Int) (format : FloatFormat) [format.IsIEEE] : EDyadic :=
   match mode with
-  | .RNE => computeRoundRNE sign mag k prec e s
-  | .RNA => computeRoundRNA sign mag k prec e s
-  | .RTP => computeRoundRTP sign mag k prec e s
-  | .RTN => computeRoundRTN sign mag k prec e s
-  | .RTZ => computeRoundRTZ sign mag k prec e s
+  | .RNE => computeRoundRNE sign mag k prec format
+  | .RNA => computeRoundRNA sign mag k prec format
+  | .RTP => computeRoundRTP sign mag k prec format
+  | .RTN => computeRoundRTN sign mag k prec format
+  | .RTZ => computeRoundRTZ sign mag k prec format
 
-/-! ## Public surface: `round` to target format `(e, s)` -/
+/-! ## Public surface: `round` to a target format -/
 
 /--
 We compute `prec`, the number of bits to the right of the point used
-when rounding `x = n · 2^(-k)` into format `(e, s)`. The rounded value
-is of the form `mag · 2^(-prec)` for an *integer* `mag`.
+when rounding `x = n · 2^(-k)` into `format`. The rounded value is of the form
+`mag · 2^(-prec)` for an *integer* `mag`.
 
 First we read off the exponent of `x`. We normalize the significand
 into `[1, 2)` by writing `mag = n / 2^(n.natAbs.log2)`, so that `mag ∈ [1, 2)`,
@@ -362,51 +376,52 @@ x = n · 2^(-k) =
 
 - Case 2: `x` is subnormal.
   These are the smallest numbers we can represent. The exponent can drop no
-  further, so it is pinned to `1 - bias e - s`.
-    -prec = 1 - bias e - s
-     prec = bias e + s - 1
+  further, so it is pinned to `1 - bias - s`.
+    -prec = 1 - bias - s
+     prec = bias + s - 1
 
 `prec` grows as `x` gets smaller, but the subnormals are the largest
-precision, so `bias e + s - 1` is a cap on the precision.
-So, we cap the normal precision at `bias e + s - 1` to get the final formula.
+precision, so `bias + s - 1` is a cap on the precision.
+So, we cap the normal precision at `bias + s - 1` to get the final formula.
 -/
-private def targetPrec (x : Dyadic) (e s : Nat) : Int :=
+private def targetPrec (x : Dyadic) (format : FloatFormat) : Int :=
   match x with
   | .zero => 0  -- unused: callers exclude zero
   | .ofOdd n k _ =>
     -- Case 1 (normal): precision implied by the exponent of `x`.
-    let normalPrec := (k : Int) - n.natAbs.log2 + s
+    let normalPrec := (k : Int) - n.natAbs.log2 + format.mantissa
     -- Case 2 (subnormal): the finest grid the format offers, capping the precision.
-    let subnormalPrec := (bias e : Int) + (s : Int) - 1
+    let subnormalPrec := (format.bias : Int) + (format.mantissa : Int) - 1
     -- `x` is subnormal exactly when its normal precision would exceed the cap.
     if normalPrec > subnormalPrec then subnormalPrec else normalPrec
 
 /--
-Round nonzero `x` per IEEE-754 mode `mode` in target format `(e, s)`.
+Round nonzero `x` per IEEE-754 mode `mode` in the target `format`.
 Since zeros have ambiguous signs, we do not allow `x` to be zero,
 and instead require the caller to handle zero as a special case.
 -/
-def round (mode : RoundingMode) (x : Dyadic) (e s : Nat)
+def round (mode : RoundingMode) (x : Dyadic) (format : FloatFormat) [format.IsIEEE]
     (hne : x ≠ .zero := by first | decide | native_decide) : EDyadic :=
   match x, hne with
   | .zero, hne => absurd rfl hne
   | .ofOdd n k hn, _ =>
     let value : Dyadic := .ofOdd n k hn
     let sign : Bool := decide (n < 0)
-    let prec : Int := targetPrec value e s
-    computeRoundByMode mode sign n.natAbs k prec e s
+    let prec : Int := targetPrec value format
+    computeRoundByMode mode sign n.natAbs k prec format
 
 end Dyadic
 
 namespace EDyadic
 
 /--
-Round `x` per IEEE-754 mode `mode` in target format `(e, s)`: finite nonzero
+Round `x` per IEEE-754 mode `mode` in the target `format`: finite nonzero
 values are rounded with `Dyadic.round`, and NaN, ±∞ and ±0 pass through unchanged.
 -/
-def round (mode : RoundingMode) (x : EDyadic) (e s : Nat) : EDyadic :=
+def round (mode : RoundingMode) (x : EDyadic) (format : FloatFormat) [format.IsIEEE] :
+    EDyadic :=
   match x with
-  | .nonzeroFinite d hne => Dyadic.round mode d e s hne
+  | .nonzeroFinite d hne => Dyadic.round mode d format hne
   | special => special
 
 end EDyadic
