@@ -21,6 +21,23 @@ class IsIEEE (format : FloatFormat) : Prop where
   hasNegZero_eq_true : format.hasNegZero = true := by decide
   bias_eq : format.bias = 2 ^ (format.exponent - 1) - 1 := by decide
 
+instance (format : FloatFormat) : Decidable format.IsIEEE :=
+  if h₁ : 0 < format.mantissa then
+  if h₂ : 2 ≤ format.exponent then
+  if h₃ : format.explicitLeadingBit = false then
+  if h₄ : format.hasInf = true then
+  if h₅ : format.hasNaN = true then
+  if h₆ : format.hasNegZero = true then
+  if h₇ : format.bias = 2 ^ (format.exponent - 1) - 1 then
+    isTrue ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩
+  else isFalse (h₇ ·.bias_eq)
+  else isFalse (h₆ ·.hasNegZero_eq_true)
+  else isFalse (h₅ ·.hasNaN_eq_true)
+  else isFalse (h₄ ·.hasInf_eq_true)
+  else isFalse (h₃ ·.explicitLeadingBit_eq_false)
+  else isFalse (h₂ ·.two_le_exponent)
+  else isFalse (h₁ ·.mantissa_pos)
+
 instance : FloatFormat.f16.IsIEEE := {}
 instance : FloatFormat.bf16.IsIEEE := {}
 instance : FloatFormat.f32.IsIEEE := {}

@@ -8,6 +8,7 @@ public import Veir.Data.Float.FastFloat
 public import Veir.Data.Float.IEEE
 public import Veir.Data.Float.OfEDyadic
 public import Veir.Data.Float.OfFloat
+public import Veir.Data.Float.OfInt
 public import Veir.Data.Float.Round
 public import Veir.Data.Float.Sign
 public import Veir.Data.Float.State
