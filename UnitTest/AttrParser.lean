@@ -865,13 +865,93 @@ macro "#assert " e:term : command =>
 #assert expectSuccessAttr "#hw<innerSymGarbage@x>"
   (UnregisteredAttr.mk "#hw<innerSymGarbage@x>" false none) (allowUnregisteredDialect := true)
 
-/-! ## CUDA Pointer type -/
+/-! ## CUDA Tile types -/
 #assert expectSuccessType "!cuda_tile.ptr<i1>" (CudaTile.PointerType.mk (IntegerType.signless 1))
 #assert expectSuccessType "!cuda_tile.ptr<i32>" (CudaTile.PointerType.mk (IntegerType.signless 32))
-#assert expectErrorType "!cuda_tile.ptr<16>" "integer type expected" (some 15)
+#assert expectSuccessType "!cuda_tile.ptr<f32>" (CudaTile.PointerType.mk FloatType.f32)
+#assert expectSuccessType "!cuda_tile.ptr<bf16>" (CudaTile.PointerType.mk FloatType.bf16)
+#assert expectSuccessType "!cuda_tile.ptr<f8E5M2>" (CudaTile.PointerType.mk FloatType.f8E5M2)
+#assert expectErrorType "!cuda_tile.ptr<16>" "expected valid keyword" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<>" "expected valid keyword" (some 15)
+#assert expectErrorType "!cuda_tile.ptr<BadPointee>" "unknown type: BadPointee" (some 15)
+#assert expectErrorType "!cuda_tile.ptr" "expected '<'" (some 14)
+#assert expectErrorType "!cuda_tile.ptr<f32 extra>" "expected '>'" (some 19)
+#assert expectErrorType "!cuda_tile.ptr<i4>"
+  "failed to verify 'pointeeType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64"
+  (some 15)
+#assert expectErrorType "!cuda_tile.ptr<si32>"
+  "failed to verify 'pointeeType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64"
+  (some 15)
+#assert expectErrorType "!cuda_tile.ptr<f80>"
+  "failed to verify 'pointeeType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64"
+  (some 15)
+#assert expectErrorType "!cuda_tile.ptr<!cuda_tile.ptr<f32>>"
+  "failed to verify 'pointeeType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64"
+  (some 15)
+#assert expectErrorType "!cuda_tile.ptr<f32, none>"
+  "cuda_tile pointer access attributes are not yet supported" (some 20)
 -- A `!cuda_tile.ptr<...>` may appear as a (parenthesized) function-type input. See #675.
 #assert expectSuccessType "(!cuda_tile.ptr<i1>) -> ()"
   (FunctionType.mk #[(CudaTile.PointerType.mk (IntegerType.signless 1) : Attribute)] #[] (isVarArg := false))
+#assert expectSuccessType "!cuda_tile.tile<f32>" (CudaTile.TileType.mk #[] FloatType.f32)
+#assert expectSuccessType "!cuda_tile.tile<8x4xi32>"
+  (CudaTile.TileType.mk #[8, 4] (IntegerType.signless 32))
+#assert expectSuccessType "!cuda_tile.tile<i4>" (CudaTile.TileType.mk #[] (IntegerType.signless 4))
+#assert expectSuccessType "!cuda_tile.tile<!cuda_tile.ptr<f32>>"
+  (CudaTile.TileType.mk #[] (CudaTile.PointerType.mk FloatType.f32))
+#assert expectSuccessType "!cuda_tile.tile<8x!cuda_tile.ptr<i32>>"
+  (CudaTile.TileType.mk #[8] (CudaTile.PointerType.mk (IntegerType.signless 32)))
+-- Nested CUDA Tile types may omit the `!cuda_tile.` prefix, matching Tile IR.
+#assert expectSuccessType "!cuda_tile.tile<ptr<f32>>"
+  (CudaTile.TileType.mk #[] (CudaTile.PointerType.mk FloatType.f32))
+#assert expectSuccessType "!cuda_tile.tile<8xptr<i32>>"
+  (CudaTile.TileType.mk #[8] (CudaTile.PointerType.mk (IntegerType.signless 32)))
+#assert expectSuccessType "!cuda_tile.tile<8x4xptr<i32>>"
+  (CudaTile.TileType.mk #[8, 4] (CudaTile.PointerType.mk (IntegerType.signless 32)))
+#assert expectMissingType "ptr<i32>"
+#assert expectMissingType "tile<8xptr<i32>>"
+#assert expectErrorType "!cuda_tile.tile<ptr>" "expected '<'" (some 19)
+#assert expectSuccessAttr "!cuda_tile.tile<8xf32>" (CudaTile.TileType.mk #[8] FloatType.f32)
+#assert ToString.toString (CudaTile.TileType.mk #[8, 4] FloatType.f32 : CudaTile.TileType) ==
+  "!cuda_tile.tile<8x4xf32>"
+#assert ToString.toString (CudaTile.TileType.mk #[] FloatType.f32 : CudaTile.TileType) ==
+  "!cuda_tile.tile<f32>"
+#assert ToString.toString
+    (CudaTile.PointerType.mk FloatType.f32 : CudaTile.PointerType) == "!cuda_tile.ptr<f32>"
+#assert expectErrorType "!cuda_tile.tile<3xf32>"
+  "all dimensions must be powers of two, got 3" (some 16)
+#assert expectErrorType "!cuda_tile.tile<5x5xf32>"
+  "all dimensions must be powers of two, got 5, 5" (some 16)
+#assert expectErrorType "!cuda_tile.tile<0xf32>"
+  "all dimensions must be positive constants, got 0" (some 16)
+#assert expectErrorType "!cuda_tile.tile<-1xf32>"
+  "all dimensions must be positive constants, got -1" (some 16)
+#assert expectErrorType "!cuda_tile.tile<-xi32>" "expected integer value" (some 17)
+#assert expectErrorType "!cuda_tile.tile<1x0x2xf32>"
+  "all dimensions must be positive constants, got 1, 0, 2" (some 18)
+#assert expectErrorType "!cuda_tile.tile<3x0xf32>"
+  "all dimensions must be powers of two, got 3, 0" (some 16)
+#assert expectErrorType "!cuda_tile.tile<33554432xf32>"
+  "tile would exceed the maximum of 16777216 elements" (some 16)
+#assert expectErrorType "!cuda_tile.tile<8x>" "expected valid keyword" (some 18)
+#assert expectErrorType "!cuda_tile.tile<>" "expected valid keyword" (some 16)
+#assert expectErrorType "!cuda_tile.tile<8xf>" "unknown type: f" (some 18)
+#assert expectErrorType "!cuda_tile.tile<8xBadTileElem>" "unknown type: BadTileElem" (some 18)
+#assert expectErrorType "!cuda_tile.tile<8 4xf32>" "expected 'x' in dimension list" (some 18)
+#assert expectErrorType "!cuda_tile.tile<8xf32 trailing>" "expected '>'" (some 22)
+#assert expectErrorType "!cuda_tile.tile<9223372036854775808xf32>"
+  "integer value too large" (some 16)
+#assert expectErrorType "!cuda_tile.tile<8xtensor<4xf32>>"
+  "failed to verify 'elementType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64 or Pointer type or i4 or A not-yet-resolved (parametric) dtype usable as an element type"
+  (some 18)
+#assert expectErrorType "!cuda_tile.tile<8xsi32>"
+  "failed to verify 'elementType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64 or Pointer type or i4 or A not-yet-resolved (parametric) dtype usable as an element type"
+  (some 18)
+#assert expectErrorType "!cuda_tile.tile<3xi28>"
+  "failed to verify 'elementType': f16 or bf16 or f32 or tf32 or f64 or f8E4M3FN or f8E5M2 or f8E8M0FNU or f4E2M1FN or f8E5M3FNU or i1 or i8 or i16 or i32 or i64 or Pointer type or i4 or A not-yet-resolved (parametric) dtype usable as an element type"
+  (some 18)
+#assert expectErrorType "!cuda_tile.tile<?xf32>" "expected valid keyword" (some 16)
+#assert expectErrorType "!cuda_tile.tile<*xf32>" "expected valid keyword" (some 16)
 #assert expectSuccessType "!io.address" Io.AddressType.mk
 #assert expectSuccessType "(!io.address) -> ()"
   (FunctionType.mk #[(Io.AddressType.mk : Attribute)] #[] (isVarArg := false))
