@@ -1970,6 +1970,25 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     let [⟨type, _⟩] := resultTypes.toList | none
     let result ← Llvm.bitcastValue mem val type
     return (#[result], mem, none)
+  | .bitextract => do
+    let [.byte _ x, .int bw off] := operands.toList | none
+    if h : bw ≠ 32 then none else
+    let off := off.cast (by simp at h; exact h)
+    let [type] := resultTypes.toList | none
+    match type.val with
+    | .integerType resType =>
+      return (#[.int resType.bitwidth (LLVM.Byte.bitextract x off resType.bitwidth).toInt], mem, none)
+    | .byteType resType =>
+      return (#[.byte resType.bitwidth (LLVM.Byte.bitextract x off resType.bitwidth)], mem, none)
+    | _ => none
+  | .bitinsert => do
+    let [.byte w base, v, .int bw off] := operands.toList | none
+    if h : bw ≠ 32 then none else
+    let off := off.cast (by simp at h; exact h)
+    match v with
+    | .int _ i => return (#[.byte w (LLVM.Byte.bitinsert base (LLVM.Byte.fromInt i) off)], mem, none)
+    | .byte _ b => return (#[.byte w (LLVM.Byte.bitinsert base b off)], mem, none)
+    | _ => none
   | .inttoptr => do
     let [.int bw val] := operands.toList | none
     let [type] := resultTypes.toList | none
