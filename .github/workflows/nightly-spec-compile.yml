@@ -1,0 +1,113 @@
+name: Nightly SPEC CPU 2026 compile
+
+# Compiles the C and C++ benchmarks of SPEC CPU 2026 with `Tools/vcc`, to track
+# how much of the suite VeIR can compile. It builds only; nothing is run.
+#
+# SPEC is licensed, and lives only in the image of the `veir-spec` runner
+# profile; see `.github/docker/namespace-spec-image.Dockerfile`. That is why:
+#
+# - This workflow has no `pull_request` trigger, and must never get one: a pull
+#   request from a fork could copy `/opt/spec` off the runner.
+# - Compiler output stays on the runner. `runcpu`'s own report, which names
+#   benchmarks and build directories but quotes no source, goes to the job log;
+#   the per-benchmark `make.out` files, whose diagnostics quote SPEC's sources,
+#   are not printed or uploaded, since this repository's logs and artifacts are
+#   public. Reproduce a failure on a machine with a SPEC install instead.
+#
+# Making the SPEC image, once per SPEC release:
+#
+#   1. Install SPEC into a folder, in a Linux container of the runners'
+#      architecture so that `install.sh` picks Linux tools:
+#        docker run --rm --platform linux/amd64 -v <iso>:/iso:ro \
+#          -v "$PWD/spec:/opt/spec" ubuntu:24.04 \
+#          bash -c 'cd /iso && ./install.sh -d /opt/spec'
+#   2. Trim it to what building needs:
+#        rm -rf spec/benchspec/CPU/*/data spec/Docs spec/result
+#   3. Push it to the workspace's private registry, with a new tag each time:
+#        printf 'FROM scratch\nCOPY spec /opt/spec\n' > Dockerfile
+#        nsc build . --name spec-cpu2026:v1 --platform linux/amd64 --push
+#   4. A pushed image expires after a few hours. Keep it, using the digest
+#      that `nsc registry describe nscr.io/<workspace>/spec-cpu2026:v1` prints:
+#        nsc registry update-image-expiration spec-cpu2026@<digest> \
+#          --expire-at 2036-01-01T00:00:00Z
+#   5. Update the tag in the profile's Dockerfile and apply it.
+
+on:
+  schedule:
+    # Clear of the 03:00 image rebuild and the 06:00 `nightly-veir-tests.yml`.
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  spec-compile:
+    runs-on: namespace-profile-veir-spec
+    # The large C++ benchmarks (`723.llvm_r`, `721.gcc_r`, `735.gem5_r`) are
+    # thousands of files each, every one through `veir-opt`.
+    timeout-minutes: 360
+
+    steps:
+      - uses: namespacelabs/nscloud-checkout-action@c79409f8642d7fca9c1169a97f84d7ada5de1f9e # v9.0.2
+
+      # The checkout wipes the workspace, so create the build directories
+      # before binding the cache volume. Otherwise the action skips them with
+      # "Some cache paths missing" and still reports success.
+      - name: Create the build directories
+        run: mkdir -p .lake ExArray/.lake lean-ctrees/.lake
+
+      - name: Set up caches
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
+        with:
+          path: |
+            ~/.elan
+            ${{ github.workspace }}/.lake
+            ${{ github.workspace }}/ExArray/.lake
+            ${{ github.workspace }}/lean-ctrees/.lake
+
+      - name: Install the Lean toolchain
+        run: elan toolchain install "$(cat lean-toolchain)"
+
+      # `vcc` runs with `--no-build`, so the executables it calls are built
+      # here, once, rather than checked by Lake on every compile.
+      - name: Build the executables vcc runs
+        run: lake build --iofail veir-opt veir2mir
+
+      - name: Report the toolchain
+        run: Tools/vcc --version
+
+      # `runcpu` reports one "Build successes" and one "Build errors" line per
+      # suite, which the summary below collects. Its exit status is not used:
+      # with `ignore_errors` a failed benchmark is expected, and what would make
+      # this job fail is `runcpu` reporting on no benchmark at all.
+      - name: Compile the C and C++ benchmarks
+        run: |
+          cp .github/spec/veir.cfg "$SPEC/config/veir.cfg"
+          cd "$SPEC"
+          . ./shrc
+          runcpu --config=veir \
+            --define veir="$GITHUB_WORKSPACE" \
+            --define build_ncpus="$(nproc)" \
+            --output_root="$RUNNER_TEMP/spec-output" \
+            intrate fprate ^722 ^749 ^765 \
+            | tee "$RUNNER_TEMP/runcpu.out" || true
+
+      - name: Summarize
+        run: |
+          summary=$(grep -E '^ *Build (successes|errors)' "$RUNNER_TEMP/runcpu.out" || true)
+          if [ -z "${summary}" ]; then
+            echo "runcpu reported on no benchmark; see the step above"
+            exit 1
+          fi
+          {
+            echo '### SPEC CPU 2026 build with vcc'
+            echo '```'
+            echo "${summary}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "${summary}"
