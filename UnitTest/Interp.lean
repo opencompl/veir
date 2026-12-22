@@ -17,7 +17,7 @@ partial_fixpoint
 example : diverge 0 = .ub none := by
   apply diverge.fixpoint_induct 0 (motive := fun f => f = .ub none)
   · exact Interp.admissible_of_ub _ rfl
-  · intro f ih
+  · intro f _ ih
     exact ih
 
 /-- `ub` is below every outcome. -/

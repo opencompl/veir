@@ -35,9 +35,19 @@ def Conforms (val : RuntimeValue) (ty : TypeAttr) : Prop :=
   | .ioAddr _, ⟨.ioAddressType _, _⟩ => True
   | _, _ => False
 
-instance : Decidable (Conforms val ty) := by
+/-
+Decides `Conforms`. This is a separate `def`, whose body is not exported, rather than the body of
+the instance, which is: `split` refers to a splitter that is private to this module, so an
+importer could not unfold the instance.
+
+TODO: Once a Lean release includes leanprover/lean4#17377, which makes such splitters public,
+build the instance with `split` again and remove `decideConforms`.
+-/
+def decideConforms (val : RuntimeValue) (ty : TypeAttr) : Decidable (Conforms val ty) := by
   unfold Conforms
   split <;> infer_instance
+
+instance : Decidable (Conforms val ty) := decideConforms val ty
 
 @[simp, grind =]
 theorem Conforms.integerType :
