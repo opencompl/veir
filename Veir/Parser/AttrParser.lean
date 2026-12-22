@@ -1156,6 +1156,8 @@ private def parseOptionalCudaTileDimension : AttrParserM (Option Int) := do
         throwAtCurrentPos "expected integer value"
       else
         return none
+  -- Tile IR parses dimensions with `parseOptionalDecimalInteger<int64_t>`.
+  -- These limits are `INT64_MAX` and the magnitude of `INT64_MIN`.
   let limit := if negative then 9223372036854775808 else 9223372036854775807
   if dimension > limit then
     throwAt pos "integer value too large"
