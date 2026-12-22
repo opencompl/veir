@@ -19,8 +19,9 @@ syntax (name := forallOne) "forall_one" : sym_simproc
 
 /--
 `control_branches` is `control` that also simplifies the branches of an `if` or `match` whose
-condition or discriminants are stuck. A branch is still not visited when the term reduces to
-another one, so the unfolding of an interpreter on a concrete opcode stays cheap.
+condition or discriminants are stuck (`Sym.Simp.reduceControl`). A branch is still not visited
+when the term reduces to another one, so the unfolding of an interpreter on a concrete opcode
+stays cheap.
 -/
 syntax (name := controlBranches) "control_branches" : sym_simproc
 
@@ -52,13 +53,8 @@ public meta def simpForallOne : Simproc := fun e => do
 @[sym_simproc Lean.Parser.Sym.Simp.forallOne]
 public meta def elabSimprocForallOne : SymSimprocElab := fun _ => return simpForallOne
 
-/-- The simproc behind `control_branches`. -/
-public meta def simpControlBranches : Simproc := fun e => do
-  match (← simpControl e) with
-  | .rfl _ cd => return mkRflResultCD cd
-  | .step e' h _ cd => return .step e' h (contextDependent := cd)
-
+/-- `control_branches` is the builtin `Sym.Simp.reduceControl`, which has no `sym_simproc` syntax. -/
 @[sym_simproc Lean.Parser.Sym.Simp.controlBranches]
-public meta def elabSimprocControlBranches : SymSimprocElab := fun _ => return simpControlBranches
+public meta def elabSimprocControlBranches : SymSimprocElab := fun _ => return reduceControl
 
 end Veir.Meta

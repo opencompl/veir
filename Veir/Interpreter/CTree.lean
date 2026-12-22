@@ -485,16 +485,6 @@ theorem bind_iff {X} (t : CTree E C X) (k : X → CTree E C R)
     · generalize hs : Interp.ub (α := X) none = s at ht
       induction ht <;> grind
 
-/-- A target that lifts the source's own interpretation `S`, then continues with `m` and `k`,
-simulates the source when the continuation simulates each successful outcome. -/
-theorem Sim.match_bind_monadLift {α β γ : Type} {R : γ → α → Prop} (S : Interp α) (m : α → FunctionTree β)
-    (k : β → FunctionTree γ) (hk : ∀ v, S = .ok v → Sim R (CTree.bind (m v) k) (pure v : FunctionTree α)) :
-    ∀ v, S = .ok v →
-      Sim R (CTree.bind (CTree.bind (monadLift S : FunctionTree α) m) k) (pure v : FunctionTree α) := by
-  rintro v rfl
-  rw [Sim.monadLift_ok]
-  simpa using hk v rfl
-
 /-- Mapping transforms successful outcomes and propagates failure or UB. -/
 @[grind =]
 theorem map_iff {X} (f : X → R) (t : CTree E C X) (r : Interp R) :
