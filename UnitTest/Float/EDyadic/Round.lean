@@ -14,6 +14,10 @@ namespace UnitTest.Float.EDyadic.Round
 open Veir.Data.Float
 open Veir.Data.Float.FloatValue (ofEDyadic ofFloat)
 
+/- `Dyadic.round` discharges its nonzero precondition with `native_decide` when `decide` cannot,
+as for the values of `asDyadic` below. -/
+set_option trustEvalAsAxioms true
+
 /-! ## Identity on representable values
 
 A nonzero `Dyadic` whose precision already fits in the target format

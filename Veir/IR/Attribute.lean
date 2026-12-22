@@ -947,7 +947,7 @@ derive_mutual_repr for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
   Seq.ImmutableType, UnregisteredAttr, Attribute
-derive_mutual_hashable for
+deriving instance Hashable for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
   Seq.ImmutableType, UnregisteredAttr, Attribute

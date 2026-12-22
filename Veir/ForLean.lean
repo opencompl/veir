@@ -99,14 +99,10 @@ theorem extend_size (ba : ByteArray) (n : Nat) (val : UInt8) :
   case succ n h =>
     grind [Nat.fold_succ, size_push, extend]
 
-@[simp]
-def replicate (n : Nat) (v : UInt8) : ByteArray :=
-  (ByteArray.emptyWithCapacity n).extend n v
-
 @[simp, grind =]
 theorem replicate_size (n : Nat) (v : UInt8) :
     (ByteArray.replicate n v).size = n := by
-  simp
+  simp [ByteArray.replicate, ByteArray.size]
 
 @[inline]
 def getD (ba : ByteArray) (i : Nat) (default : UInt8) : UInt8 :=

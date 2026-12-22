@@ -189,6 +189,7 @@ private def nativeRootGuard (expectNsw : Bool) : Pattern OpCode :=
     pure
     (fun x => x)
 
+set_option trustEvalAsAxioms true in
 example : (nativeRootGuard false).StructurallyWellFormed := by native_decide
 
 example : (nativeRootGuard false).matcher.ConstrainsRoot := by cbv

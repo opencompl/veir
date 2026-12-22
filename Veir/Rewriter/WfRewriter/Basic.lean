@@ -218,7 +218,6 @@ def WfRewriter.replaceValue (ctx: WfIRContext OpInfo) (oldValue: ValuePtr) (newV
     replaceValue ⟨ctx, by grind [Rewriter.replaceUse_WellFormed]⟩ oldValue newValue
   termination_by (ValuePtr.defUseArray oldValue ctx.raw ctx.wellFormed oldIn).size
   decreasing_by
-    rename_i oldCtx
     rw [ValuePtr.defUseArray_Rewriter_replaceUse_oldValue] <;>
       grind [ValuePtr.defUseArray_contains_operand_use]
 
