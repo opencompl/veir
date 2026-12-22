@@ -33,7 +33,6 @@ Common tasks are wrapped in the [`Makefile`](Makefile): `make build` to build an
 `make tests` to run the tests. Run `make` to list every target.
 
 Lake builds ExArray's native C code with Lean's bundled LLVM toolchain.
-Non-Nix builds need GMP development headers and `pkg-config` (or `pkgconf`).
 
 With Nix, `nix develop` enters a development shell containing Lean's toolchain
 manager and all native and Python dependencies needed by those Make targets.
