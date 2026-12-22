@@ -11,4 +11,14 @@ def main : IO Unit := do
   let d := ExArray.empty.push 42 (by decide)
   unless d.uget 0 (by simp only [d, ExArray.push_size]; decide) == 42 && d.usize == 1 do
     throw (IO.userError "push check failed")
+  -- Values wider than 8 bytes, and 8-byte values that do not fit a boxed `Nat`, take the
+  -- arbitrary-precision path of `buffed_ex_array_read` and `buffed_ex_array_blit`.
+  let big : Nat := 0x0123456789ABCDEFFEDCBA9876543210
+  let e := (ExArray.empty.extend 20).blitNat 2 16 big
+  unless e.readNat 2 16 == big && e.readNat 2 8 == big % 2 ^ 64
+      && e.readNat 10 8 == big / 2 ^ 64 && e.read64 2 == 0xFEDCBA9876543210 do
+    throw (IO.userError "wide read/write check failed")
+  let f := (ExArray.empty.extend 12).blitNat 0 12 big
+  unless f.readNat 0 12 == big % 2 ^ 96 do
+    throw (IO.userError "partial-chunk read/write check failed")
   IO.println "ExArray tests passed"
