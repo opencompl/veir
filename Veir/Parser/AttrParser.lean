@@ -640,6 +640,39 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
     ("vector.kind".toByteArray, fun body => (VectorKindAttr.mk body : Attribute)) ]
 
 /--
+  Parse the body of a `#llvm.vscale_range` attribute, such as
+  `<minRange = 2 : i32, maxRange = 1024 : i32>`. As in MLIR, both parameters are required,
+  they are of type `i32`, and they come in any order.
+-/
+def parseVScaleRangeAttr : AttrParserM VScaleRangeAttr := do
+  let parseParam : AttrParserM (ByteArray × IntegerAttr) := do
+    let namePos ← getPos
+    let name ← parseIdentifier "expected 'minRange' or 'maxRange'"
+    if name != "minRange".toByteArray && name != "maxRange".toByteArray then
+      throwAt namePos s!"unknown 'vscale_range' parameter '{String.fromUTF8! name}'"
+    parsePunctuation "="
+    let valuePos ← getPos
+    let some value ← parseOptionalNumericAttr
+      | throwAt valuePos s!"expected an integer for '{String.fromUTF8! name}'"
+    let some value := value.cast? IntegerAttr
+      | throwAt valuePos s!"expected an integer for '{String.fromUTF8! name}'"
+    if value.type ≠ IntegerType.signless 32 then
+      throwAt valuePos s!"expected '{String.fromUTF8! name}' to be of type i32"
+    return (name, value)
+  let startPos ← getPos
+  parsePunctuation "<"
+  let (name1, value1) ← parseParam
+  parsePunctuation ","
+  let (name2, value2) ← parseParam
+  parsePunctuation ">"
+  if name1 == name2 then
+    throwAt startPos s!"'vscale_range' gives '{String.fromUTF8! name1}' twice"
+  if name1 == "minRange".toByteArray then
+    return { minRange := value1, maxRange := value2 }
+  else
+    return { minRange := value2, maxRange := value1 }
+
+/--
   Resolve a just-consumed `#name` as an attribute alias. Returns `none` when the name denotes a
   dialect attribute instead, i.e. it contains a `.` or is directly followed by `<body>`.
 -/
@@ -672,6 +705,9 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
 
   if dialectName = "llvm.fastmath".toByteArray then do
     return ← parseFloatFastMathFlagsAttr
+
+  if dialectName = "llvm.vscale_range".toByteArray then do
+    return some (← parseVScaleRangeAttr : Attribute)
 
   if dialectName = "arith.overflow".toByteArray then do
     let (nsw, nuw) ← parseIntegerOverflowFlags

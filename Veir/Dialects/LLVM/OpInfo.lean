@@ -55,6 +55,7 @@ inductive Llvm where
 | intr__fshr
 | intr__assume
 | intr__vector__reduce__or
+| intr__vscale
 | mul
 | sdiv
 | udiv
@@ -484,6 +485,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   | .intr__scmp, _ | .intr__ucmp, _
   | .intr__abs, _
   | .intr__vector__reduce__or, _
+  | .intr__vscale, _
   | .intr__sadd__sat, _ | .intr__uadd__sat, _
   | .intr__ssub__sat, _ | .intr__usub__sat, _
   | .intr__sshl__sat, _ | .intr__ushl__sat, _
@@ -571,6 +573,7 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .intr__vastart | .intr__vaend | .va_arg
   | .intr__memset | .intr__memcpy | .intr__memmove
   | .insertelement
+  | .intr__vscale
   | .getelementptr | .insertvalue | .extractvalue | .call | .call_intrinsic | .return
   | .func
   | .module_flags
@@ -985,6 +988,28 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
     throw s!"'{opName}' op unsupported ordering '{ordering}'"
   if alignment.value = 0 then
     throw s!"'{opName}' op expected alignment for atomic access"
+
+/--
+  If `vscale_range` attribute is present, both bounds must be powers of two, 
+  the minimum must be positive, and not greater than the maximum (`0` means unbounded).
+    The bounds are unsigned.
+-/
+def Llvm.verifyVScaleRange (extra : DictionaryAttr) : Except String Unit := do
+  let some (_, attr) := extra.entries.find? (fun (k, _) => k == "vscale_range".toUTF8)
+    | pure ()
+  let .vscaleRangeAttr range := attr
+    | throw s!"llvm.func: expected 'vscale_range' to be a vscale range attribute, but got {attr}"
+  let min := (BitVec.ofInt 32 range.minRange.value).toNat
+  let max := (BitVec.ofInt 32 range.maxRange.value).toNat
+  if min = 0 then
+    throw "llvm.func: 'vscale_range' minimum must be greater than 0"
+  if ¬ min.isPowerOfTwo then
+    throw "llvm.func: 'vscale_range' minimum must be power-of-two value"
+  if max ≠ 0 then
+    if min > max then
+      throw "llvm.func: 'vscale_range' minimum cannot be greater than maximum"
+    if ¬ max.isPowerOfTwo then
+      throw "llvm.func: 'vscale_range' maximum must be power-of-two value"
 
 /--
 Verify the local invariants of an `llvm` operation in any operation-info type
@@ -1403,6 +1428,12 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     if resultType.val ≠ vecType.elementType then
       throw "Expected result type to match vector element type"
     pure ()
+  | .intr__vscale => do
+    /- `llvm.vscale()` returns the `vscale` the program runs with, as any integer type. -/
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 0 1
+    ((op.getResult 0).getType! ctx.raw).verifyIntegerType
+      "Expected result to have integer type"
   | .getelementptr => do
     op.checkIsNonNullIntegerType ctx opIn
     let props := op.getProperties! ctx.raw Llvm.getelementptr
@@ -1451,6 +1482,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .func => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyOpCounts ctx opIn 0 0 1 0
+    Llvm.verifyVScaleRange (op.getProperties! ctx.raw Llvm.func).extra
   | .fadd | .fsub | .fmul | .fdiv | .frem => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyFloatBinop ctx opIn
