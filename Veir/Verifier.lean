@@ -11,6 +11,7 @@ public import Veir.IR.Dominance
 public import Veir.Dominance.Basic
 
 import all Veir.Verifier.Basic
+import all Veir.IR.Attribute
 import all Veir.Dialects.Arith.OpInfo
 import all Veir.Dialects.LLVM.OpInfo
 import all Veir.Dialects.ModArith.OpInfo
@@ -1256,6 +1257,49 @@ theorem OperationPtr.Verified.func_func {op : OperationPtr} {opInBounds}
     verifyNonOperandCounts, ← getOpType!_eq_getOpType, opType, ne_eq, bind, Except.bind, throw,
     throwThe, MonadExceptOf.throw, pure, Except.pure, ite_not] at opVerify
   grind
+
+/-!
+## Types of verified operations
+
+What `IsFromVerifiedOp` says about the declared types of an operation.
+-/
+
+/-- The result of a verified `llvm.icmp` is an `i1`. -/
+theorem IsFromVerifiedOp.llvm_icmp_resultType {operandTypes : Array TypeAttr}
+    {resultType : TypeAttr} {props : propertiesOf (OpCode.llvm .icmp)}
+    (h : IsFromVerifiedOp (.llvm .icmp) operandTypes #[resultType] props) :
+    ∃ i : IntegerType, resultType = .of IntegerType i ∧ i.bitwidth = 1 := by
+  obtain ⟨ctx, op, hin, hverified, hop, -, hres, -⟩ := h
+  obtain ⟨hn, -, -, -, ⟨i, hi, hw⟩, -⟩ := hverified.llvm_icmp hop
+  have hget := OperationPtr.getResultTypes!.getElem!_eq (ctx := ctx.raw) (op := op) (index := 0)
+    (by omega)
+  rw [hres] at hget
+  simp at hget
+  exact ⟨i, Subtype.ext (by rw [hget, hi]; rfl), hw⟩
+
+/-- The result of a verified `llvm.intr.ctlz` has the type of its operand. -/
+theorem IsFromVerifiedOp.llvm_intr__ctlz_operandType_eq_resultType
+    {operandType resultType : TypeAttr} {props : propertiesOf (OpCode.llvm .intr__ctlz)}
+    (h : IsFromVerifiedOp (.llvm .intr__ctlz) #[operandType] #[resultType] props) :
+    operandType = resultType := by
+  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
+  exact (hverified.llvm_intr__ctlz hop).operandType_eq_resultType hops hres
+
+/-- The result of a verified `llvm.intr.cttz` has the type of its operand. -/
+theorem IsFromVerifiedOp.llvm_intr__cttz_operandType_eq_resultType
+    {operandType resultType : TypeAttr} {props : propertiesOf (OpCode.llvm .intr__cttz)}
+    (h : IsFromVerifiedOp (.llvm .intr__cttz) #[operandType] #[resultType] props) :
+    operandType = resultType := by
+  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
+  exact (hverified.llvm_intr__cttz hop).operandType_eq_resultType hops hres
+
+/-- The result of a verified `llvm.intr.ctpop` has the type of its operand. -/
+theorem IsFromVerifiedOp.llvm_intr__ctpop_operandType_eq_resultType
+    {operandType resultType : TypeAttr} {props : propertiesOf (OpCode.llvm .intr__ctpop)}
+    (h : IsFromVerifiedOp (.llvm .intr__ctpop) #[operandType] #[resultType] props) :
+    operandType = resultType := by
+  obtain ⟨ctx, op, hin, hverified, hop, hops, hres, -⟩ := h
+  exact (hverified.llvm_intr__ctpop hop).operandType_eq_resultType hops hres
 
 end
 end Veir

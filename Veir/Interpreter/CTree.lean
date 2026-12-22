@@ -194,6 +194,13 @@ theorem Sim.monadLift_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [Erro
     (monadLift (Interp.fail location) : CTree E C α) = fail := by
   rfl
 
+/-- Lifting a successful outcome returns its value. -/
+@[simp]
+theorem Sim.monadLift_ok {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (value : α) :
+    (monadLift (Interp.ok value) : CTree E C α) = pure value := by
+  rfl
+
 theorem Sim.bind_monadLift_left_iff {EIn CIn C'In} {E : EIn → Type}
     {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [ErrorE -< E] [UBE -< E]
     (relation : α → γ → Prop) (source : CTree E C' γ)
@@ -437,8 +444,6 @@ theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : Interp R) :
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
     · exact .fail
     · exact .ub
-
-
 
 /-- Lifting an `Interp` computation preserves its successful outcome. -/
 @[simp, grind =]

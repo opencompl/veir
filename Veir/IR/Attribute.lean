@@ -2520,5 +2520,47 @@ instance : IsTypeAttr TypeAttr where
 @[simp, grind norm]
 theorem TypeAttr.of_typeAttr (type : TypeAttr) : TypeAttr.of TypeAttr type = type := by rfl
 
+/-- An integer type is not an LLVM pointer type. -/
+theorem TypeAttr.of_integerType_ne_of_llvmPointerType {i : IntegerType} {p : LLVM.PointerType} :
+    TypeAttr.of IntegerType i ≠ TypeAttr.of LLVM.PointerType p := by
+  grind
+
+/-! ## Byte and integer types of the same width -/
+
+/--
+  The integer type with the same width as the byte type `type`.
+  Returns `none` if `type` is not a byte type.
+-/
+def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
+  let type ← type.cast? LLVM.ByteType
+  return IntegerType.signless type.bitwidth
+
+/-- The integer type of a byte type. -/
+@[simp, grind =]
+theorem TypeAttr.intOfByte?_of (b : LLVM.ByteType) :
+    (TypeAttr.of LLVM.ByteType b).intOfByte? = some (IntegerType.signless b.bitwidth) := by
+  simp [TypeAttr.intOfByte?, TypeAttr.cast?, Attribute.cast?, TypeAttr.of, Attribute.of, IsAttr.inject,
+    IsAttr.project,
+    -Attribute.integerType_eq_of]
+
+/--
+  Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
+  The round trip from a byte freezes its poison bits, so it is not folded.
+-/
+def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
+  match inputType.val, interType.val with
+  | .integerType i, .byteType b => i.bitwidth = b.bitwidth && 0 < i.bitwidth
+  | _, _ => false
+
+/-- The int/byte round trip: an integer type and a byte type of the same nonzero width. -/
+theorem isIntToByteRoundTrip_iff (a b : TypeAttr) :
+    isIntToByteRoundTrip a b = true ↔
+      ∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ i.bitwidth = bt.bitwidth ∧
+        0 < i.bitwidth := by
+  simp only [isIntToByteRoundTrip]
+  rcases a with ⟨a, _⟩ <;> rcases b with ⟨b, _⟩
+  grind
+
 end
+
 end Veir
