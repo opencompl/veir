@@ -79,7 +79,7 @@ the functions below use to interpret the operations of a region.
 abbrev OpCodeInterpreter {EIn : Type} (E : EIn → Type) :=
   (opType : OpCode) → propertiesOf opType → Array TypeAttr → Array RuntimeValue →
     Array BlockPtr → MemoryState → Array RegionPtr →
-    CTree E FreezeC (Array RuntimeValue × MemoryState × Option ControlFlowAction)
+    CTree E ChoiceC (Array RuntimeValue × MemoryState × Option ControlFlowAction)
 
 section
 
@@ -162,7 +162,7 @@ def interpretCFG (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
 def interpretRegion (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
     (values : Array RuntimeValue) {ctx : WfIRContext OpCode} (state : InterpreterState ctx)
     (inBounds : region.InBounds ctx.raw := by grind)
-    : CTree E FreezeC (InterpreterState ctx × Array RuntimeValue) :=
+    : CTree E ChoiceC (InterpreterState ctx × Array RuntimeValue) :=
   CTree.mrec (E := RunRegionE ctx (InterpreterState ctx)) (fun ⟨region, values, state, inBounds⟩ =>
     interpretCFG interpOpCode region values state inBounds) ⟨region, values, state, inBounds⟩
 
@@ -170,7 +170,7 @@ def interpretRegion (interpOpCode : OpCodeInterpreter E) (region : RegionPtr)
 def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
     (values : Array RuntimeValue) (mem : MemoryState) {ctx : WfIRContext OpCode}
     (opIn : op.InBounds ctx.raw := by grind)
-    : CTree E FreezeC (MemoryState × Array RuntimeValue) := do
+    : CTree E ChoiceC (MemoryState × Array RuntimeValue) := do
   let some funcOp := FunctionOp.of? op ctx.raw | fail
   if h : op.getNumRegions ctx.raw ≠ 1 then
     fail
@@ -190,7 +190,7 @@ Calling a symbol that is not a function is undefined behavior.
 -/
 def resolveCalls {EIn : Type} {E : EIn → Type} [ErrorE -< E] [UBE -< E]
     (interpOpCode : OpCodeInterpreter (CallE ⊕ₑ E)) (functions : FunctionMap)
-    {ctx : WfIRContext OpCode} (tree : CTree (CallE ⊕ₑ E) FreezeC α) : CTree E FreezeC α :=
+    {ctx : WfIRContext OpCode} (tree : CTree (CallE ⊕ₑ E) ChoiceC α) : CTree E ChoiceC α :=
   CTree.interp_mrec (E := CallE) (fun ⟨callee, arguments, memory⟩ => do
     let some funcPtr := functions[callee]? | ub
     if h : funcPtr.InBounds ctx.raw then
