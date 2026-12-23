@@ -5,6 +5,7 @@ public import UnitTest.Float.FastFloat
 public import UnitTest.Float.FastFloatSmoke
 public import UnitTest.Float.IEEE
 public import UnitTest.Float.OfEDyadic
+public import UnitTest.Float.OfInt
 public import UnitTest.Float.ToEDyadic
 public import UnitTest.Float.ToExtRat
 import Veir.Data.Float.Encoding

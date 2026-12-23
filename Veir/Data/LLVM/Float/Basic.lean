@@ -1,6 +1,8 @@
 module
 
 public import Veir.Data.Float.Basic
+public import Veir.Data.Float.OfInt
+public import Veir.Data.LLVM.Int.Basic
 
 namespace Veir.Data.LLVM
 
@@ -76,6 +78,23 @@ theorem glb?_isRefinedBy {f g m : Float format} (h : f.glb? g = some m) : f ⊒ 
 theorem glb?_greatest {f g e : Float format} (hf : f ⊒ e) (hg : g ⊒ e) :
     ∃ m, f.glb? g = some m ∧ m ⊒ e := by
   grind [glb?, isRefinedBy, cases Float]
+
+/-!
+  ## Conversions
+-/
+
+/-- `sitofp`: the signed integer `x`, rounded to the nearest value of `format`, ties to even. -/
+def sitofp {w : Nat} [format.IsIEEE] (x : Int w) : Float format := Id.run do
+  let .val x := x | .poison
+  .val (.ofInt .RNE x.toInt)
+
+/--
+`uitofp`: the unsigned integer `x`, rounded to the nearest value of `format`, ties to even. With
+`nneg`, a negative `x` is poison.
+-/
+def uitofp {w : Nat} [format.IsIEEE] (x : Int w) (nneg : Bool) : Float format := Id.run do
+  let .val x := x | .poison
+  if nneg && x.msb then .poison else .val (.ofInt .RNE x.toNat)
 
 end Float
 end
