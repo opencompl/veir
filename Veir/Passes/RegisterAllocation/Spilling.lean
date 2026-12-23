@@ -7,7 +7,7 @@ import Std.Data.HashSet
 
 namespace Veir
 
-namespace RegisterSpilling
+namespace Spilling
 
 /-!
   Pass that ensure that all blocks can be allocated in `availableRegisters` by inserting spills and reloads.
@@ -232,17 +232,17 @@ def spillBlock (ctx : WfIRContext OpCode) (block : BlockPtr)
   let (ctx, state) ← spillOps ctx { loadedValues } lastUses numRegisters (block.getFirstOp! ctx.raw)
   return (ctx, state.slots)
 
-end RegisterSpilling
+end Spilling
 
 def RegisterSpillingPass.impl (ctx : WfIRContext OpCode) (op : OperationPtr)
   (_ : op.InBounds ctx.raw) : ExceptT String IO (WfIRContext OpCode) := do
   let funcs ← allocatableFunctions ctx op
   for (_, entry) in funcs do
-    RegisterSpilling.checkSpillable ctx entry
+    Spilling.checkSpillable ctx entry
   let mut ctx := ctx
   for (_, entry) in funcs do
-      let numRegisters := RegisterSpilling.numAvailableRegisters ctx entry
-      (ctx, _) ← RegisterSpilling.spillBlock ctx entry numRegisters
+      let numRegisters := Spilling.numAvailableRegisters ctx entry
+      (ctx, _) ← Spilling.spillBlock ctx entry numRegisters
   return ctx
 
 public def RegisterSpillingPass : Pass OpCode :=
