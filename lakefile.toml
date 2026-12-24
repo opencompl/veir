@@ -22,6 +22,11 @@ root = "Veir"
 name = "UnitTest"
 root = "UnitTest"
 
+# The driver behind `veir-opt`.
+[[lean_lib]]
+name = "VeirOptDriver"
+roots = ["Exe.VeirOpt.Driver"]
+
 [[lean_exe]]
 name = "veir-opt"
 root = "Exe.VeirOpt"
