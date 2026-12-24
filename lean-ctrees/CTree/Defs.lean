@@ -15,7 +15,8 @@ with "Vis" nodes for various kinds of runtime effects, and "Tau"/"Br"/"Choice" (
 for (demonic) nondeterministic choices happening.
 
 The first implementation of CTrees is in Rocq (https://doi.org/10.1017/S0956796825100105).
-The present implementation makes slightly different design choices in how nondeterminism is handled.
+The present implementation makes slightly different design choices, for instance
+in how nondeterminism is handled and in how an LTS is built from a CTree.
 -/
 
 /-! Definitions and monotonicity proofs are partly adapted from the ones in Coinductive and EffectSSA. -/
@@ -26,10 +27,11 @@ open Coinductive Lean.Order
 open Subeffect (mapEff mapCont)
 
 /--
-Type of the unary choice.
-It is used to encode ITree-style tau nodes.
+Type of the basic CTree choices: nullary and unary choices.
+It is used to encode respectively a stuck empty state and ITree-style tau nodes.
 -/
-inductive C1In : Type u where
+inductive C01In : Type u where
+| c0
 | c1
 
 /--
@@ -37,8 +39,9 @@ The only case of the unary choice gives a unit result.
 ITree-style tau nodes only have a single child.
 -/
 @[expose]
-def C1 (c : C1In.{u}) : Type u :=
+def C01 (c : C01In.{u}) : Type u :=
   match c with
+  | .c0 => PEmpty
   | .c1 => PUnit
 
 
@@ -48,12 +51,12 @@ def C1 (c : C1In.{u}) : Type u :=
 /--
 The basic coinductive functor for CTree, with constructor resp. for leaves (`ret`),
 for n-ary nondeterministic choices (`tau`), and for n-ary events/effects (`vis`).
-In the `tau` case, the `C1` effect for a unary choice is hardcoded.
+In the `tau` case, nullary and unary choices are hardcoded with `C01`.
 -/
 inductive CTreeF {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u)
     (R : Type v) (CTree : Type w) : Type (max u v w) where
   | ret (r : R)
-  | tau (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → CTree)
+  | tau (i : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) i → CTree)
   | vis (i : EIn) (k : E i → CTree)
 
 /--
@@ -68,7 +71,7 @@ Auxiliary definition to encode CTree as a polynomial functor
 -/
 inductive CTreeF.In {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u) (α : Type u) : Type u where
   | ret (r : α)
-  | tau (i : C1In ⊕ CIn)
+  | tau (i : C01In ⊕ CIn)
   | vis (i : EIn)
 
 /--
@@ -77,7 +80,7 @@ CTree as a polynomial functor
 instance {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u) (α : Type u) : PF (CTreeF E C α) where
   P := ⟨CTreeF.In E C α, fun
     | .ret _ => PEmpty
-    | .tau i => (C1 ⊕ₑ C) i
+    | .tau i => (C01 ⊕ₑ C) i
     | .vis i => E i⟩
   unpack
     | .ret r => .obj (.ret r) nofun
@@ -124,16 +127,24 @@ def CTree.ret (r : R) : CTree E C R := CTree.fold (.ret r)
 An n-ary choice that generates τ transitions.
 This is the general case that covers both the hardcoded `tau1` choice and user-provided `tau` choices.
 -/
-def CTree.tauG (i : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) i → CTree E C R) : CTree E C R := CTree.fold (.tau i k)
+def CTree.tauG (i : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) i → CTree E C R) : CTree E C R := CTree.fold (.tau i k)
 
 /--
 A custom n-ary choice that generates τ transitions
 -/
+@[expose]
 def CTree.tau (i : CIn) (k : C i → CTree E C R) : CTree E C R := CTree.fold (.tau (.inr i) k)
+
+/--
+An empty state
+-/
+@[expose, reducible]
+def CTree.empty : CTree E C R := CTree.tauG (.inl .c0) λ x => by contradiction
 
 /--
 A unary choice that generates a τ transition
 -/
+@[expose]
 def CTree.tau1 (t : CTree E C R) : CTree E C R := CTree.tauG (.inl .c1) λ _ => t
 
 /--
@@ -195,13 +206,13 @@ theorem approx_fold_ret_succ (r : R) n :
     approx_ret_succ r n
 
 @[simp, grind =]
-theorem approx_tau_succ i (k : (C1 ⊕ₑ C) i → CTree E C R) n :
+theorem approx_tau_succ i (k : (C01 ⊕ₑ C) i → CTree E C R) n :
   (CTree.tauG i k).approx (n + 1) = CTreeF.tau i (fun c => (k c).approx n) := by
     simp only [CTree.tauG, CTree.fold, CoInd.fold, PF.map, PF.pack, PF.unpack]
     rfl
 
 @[simp]
-theorem approx_fold_tau_succ i (k : (C1 ⊕ₑ C) i → CTree E C R) n :
+theorem approx_fold_tau_succ i (k : (C01 ⊕ₑ C) i → CTree E C R) n :
   (CTree.fold (CTreeF.tau i k)).approx (n + 1) = CTreeF.tau i (fun c => (k c).approx n) :=
     approx_tau_succ i k n
 
@@ -240,7 +251,7 @@ theorem ret_eq_vis (r : R) i (k : E i → CTree E C R) :
 grind_pattern ret_eq_vis => CTree.ret (E := E) (C := C) r, CTree.vis i k where
   guard CTree.ret (E := E) (C := C) r = CTree.vis i k
 
-theorem ret_eq_tauG (r : R) i (k : (C1 ⊕ₑ C) i → CTree E C R) :
+theorem ret_eq_tauG (r : R) i (k : (C01 ⊕ₑ C) i → CTree E C R) :
     ¬ CTree.ret r = CTree.tauG i k := by
   intros h
   have h := eq_fold h
@@ -269,7 +280,7 @@ theorem vis_eq_vis' i (k k' : E i → CTree E C R) :
 grind_pattern vis_eq_vis' => CTree.vis (E := E) (C := C) i k, CTree.vis i k' where
   guard CTree.vis (E := E) (C := C) i k = CTree.vis i k'
 
-theorem vis_eq_tauG i i' (k : E i → CTree E C R) (k' : (C1 ⊕ₑ C) i' → CTree E C R) :
+theorem vis_eq_tauG i i' (k : E i → CTree E C R) (k' : (C01 ⊕ₑ C) i' → CTree E C R) :
     ¬ CTree.vis i k = CTree.tauG i' k' := by
   intros h
   have h := eq_fold h
@@ -279,7 +290,7 @@ grind_pattern vis_eq_tauG => CTree.vis (E := E) (C := C) i k, CTree.tauG i' k' w
   guard CTree.vis (E := E) (C := C) i k = CTree.tauG i' k'
 
 theorem tauG_eq_tauG i i'
-    (k : (C1 ⊕ₑ C) i → CTree E C R) (k' : (C1 ⊕ₑ C) i' → CTree E C R) :
+    (k : (C01 ⊕ₑ C) i → CTree E C R) (k' : (C01 ⊕ₑ C) i' → CTree E C R) :
     CTree.tauG i k = CTree.tauG i' k' → i = i' := by
   intros h
   have h := eq_fold h
@@ -289,7 +300,7 @@ theorem tauG_eq_tauG i i'
 grind_pattern tauG_eq_tauG => CTree.tauG (E := E) (C := C) i k, CTree.tauG i' k' where
   guard CTree.tauG (E := E) (C := C) i k = CTree.tauG i' k'
 
-theorem tauG_eq_tauG' i (k k' : (C1 ⊕ₑ C) i → CTree E C R) :
+theorem tauG_eq_tauG' i (k k' : (C01 ⊕ₑ C) i → CTree E C R) :
     CTree.tauG i k = CTree.tauG i k' → k = k' := by
   intros h
   have h := eq_fold h
@@ -305,7 +316,7 @@ theorem unfold_ret (r : R) :
     simp [CTree.ret, CTree.fold, CTree.unfold]
 
 @[simp, grind =]
-theorem unfold_tauG i (k : (C1 ⊕ₑ C) i → CTree E C R) :
+theorem unfold_tauG i (k : (C01 ⊕ₑ C) i → CTree E C R) :
   CTree.unfold (CTree.tauG i k) = CTreeF.tau i k := by
     simp [CTree.tauG, CTree.fold, CTree.unfold]
 
@@ -342,7 +353,7 @@ theorem vis_mono α [PartialOrder α] i (f : α → E i → CTree E C R) :
     grind [CoInd.leN_le]
 
 @[simp]
-theorem tauG_monoN (i : C1In ⊕ CIn) (t1 t2 : (C1 ⊕ₑ C) i → CTree E C R) n :
+theorem tauG_monoN (i : C01In ⊕ CIn) (t1 t2 : (C01 ⊕ₑ C) i → CTree E C R) n :
   (∀ o, CoIndN.le _ ((t1 o).approx n) ((t2 o).approx n)) →
   CoIndN.le _ ((CTree.tauG i t1).approx (n + 1)) ((CTree.tauG i t2).approx (n + 1))
  := by
@@ -353,7 +364,7 @@ theorem tauG_monoN (i : C1In ⊕ CIn) (t1 t2 : (C1 ⊕ₑ C) i → CTree E C R) 
     grind [coherent1]
 
 @[partial_fixpoint_monotone]
-theorem tauG_mono α [PartialOrder α] i (f : α → (C1 ⊕ₑ C) i → CTree E C R) :
+theorem tauG_mono α [PartialOrder α] i (f : α → (C01 ⊕ₑ C) i → CTree E C R) :
   monotone f →
   monotone (λ x => CTree.tauG i (f x)) := by
     intro hf t1 t2 hle

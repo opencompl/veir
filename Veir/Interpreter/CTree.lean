@@ -235,7 +235,7 @@ inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Typ
   /-- A tree that returns `r` returns `r`. -/
   | ret (r : R) : MayReturn (CTree.ret r) r
   /-- A choice returns what one of its branches returns. -/
-  | tau (c : C1In ⊕ CIn) k : ∀ x {r : R}, MayReturn (k x) r → MayReturn (CTree.tauG c k) r
+  | tau (c : C01In ⊕ CIn) k : ∀ x {r : R}, MayReturn (k x) r → MayReturn (CTree.tauG c k) r
   /-- A visible effect returns what its continuation returns on one of the answers. -/
   | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R} :
       MayReturn (k x) r → MayReturn (CTree.vis e k) r
@@ -256,7 +256,7 @@ theorem pure_iff (v r : R) : MayReturn (pure v : CTree E C R) r ↔ r = v := by
 
 /-- A generic choice node returns what one of its branches returns. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R) (r : R) :
+theorem tauG_iff (c : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) c → CTree E C R) (r : R) :
     MayReturn (CTree.tauG c k) r ↔ ∃ x, MayReturn (k x) r := by
   constructor
   · intro h
@@ -356,7 +356,7 @@ inductive PureOrErr {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
     [ErrorE -< E] [UBE -< E] :
   CTree E C R → Prop where
 | ret (r : R) : PureOrErr (CTree.ret r)
-| tau (c : C1In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
+| tau (c : C01In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
 | fail {k} : PureOrErr (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k)
 | ub {k} : PureOrErr (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k)
 
@@ -378,7 +378,7 @@ If the `CTree` is `PureOrErr`, then `CanInterpretTo t` represents the exact set 
 inductive PureOrErr.CanInterpretTo {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
     [ErrorE -< E] [UBE -< E] : CTree E C R → Interp R → Prop where
 | ret (r : R) : CanInterpretTo (CTree.ret r) (.ok r)
-| tau (c : C1In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
+| tau (c : C01In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
 | fail {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k) (.fail none)
 | ub {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k) (.ub none)
 
@@ -400,7 +400,7 @@ theorem pure_iff (v : R) (r : Interp R) :
 
 /-- A generic choice node can produce an outcome iff one of its branches can. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R)
+theorem tauG_iff (c : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) c → CTree E C R)
     (r : Interp R) :
     CanInterpretTo (CTree.tauG c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
   constructor

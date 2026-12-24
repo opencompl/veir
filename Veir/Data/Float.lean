@@ -1,6 +1,7 @@
 module
 
 public import Veir.Data.Float.Basic
+public import Veir.Data.Float.Compare
 public import Veir.Data.Float.EDyadic
 public import Veir.Data.Float.Encoding
 public import Veir.Data.Float.ExtRat

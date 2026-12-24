@@ -64,6 +64,26 @@ def FloatPred.toNat : FloatPred → Nat
   | .uno => 14
   | ._true => 15
 
+/-- Whether `p` holds for two operands in the order `o`, which is `none` if either is a NaN. -/
+def FloatPred.eval (p : FloatPred) (o : Option Ordering) : Bool :=
+  match p with
+  | ._false => false
+  | .oeq => o == some .eq
+  | .ogt => o == some .gt
+  | .oge => o == some .gt || o == some .eq
+  | .olt => o == some .lt
+  | .ole => o == some .lt || o == some .eq
+  | .one => o == some .lt || o == some .gt
+  | .ord => o.isSome
+  | .ueq => o == none || o == some .eq
+  | .ugt => o == none || o == some .gt
+  | .uge => o == none || o == some .gt || o == some .eq
+  | .ult => o == none || o == some .lt
+  | .ule => o == none || o == some .lt || o == some .eq
+  | .une => o == none || o == some .lt || o == some .gt
+  | .uno => o == none
+  | ._true => true
+
 end
 
 end Veir.Data.LLVM

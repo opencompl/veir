@@ -774,6 +774,8 @@ def widenScalar? : GMIR → (typeIdx : TypeGroup) → (width : Nat) →
   -- The high bits matter for the comparison, and sign extension preserves both the signed and
   -- the unsigned order.
   | .g_icmp, .type 1, width => widenTypeGroup .g_icmp (.type 1) .g_sext width
+  -- Sign extension keeps the signed value that is converted.
+  | .g_sitofp, .type 1, width => widenTypeGroup .g_sitofp (.type 1) .g_sext width
   -- The high bits of the selected values never reach the low bits of the result.
   | .g_select, .type 0, width => widenTypeGroup .g_select (.type 0) .g_anyext width
   -- The condition is true when it is nonzero, so its high bits must be zero, as with LLVM's
