@@ -47,6 +47,7 @@ inductive GMIR where
 | g_sext_inreg
 | g_constant
 | g_fconstant
+| g_sitofp
 | g_inttoptr
 | g_ptrtoint
 | g_ptr_add
@@ -107,7 +108,7 @@ def GMIR.propertiesOf : GMIR → Type
   | .g_global_value => LLVMAddressOfProperties
   | .g_load | .g_store => MachineMemOperand
   | .g_brcond => GMIRBrCondProperties
-  | .g_select | .g_anyext | .g_sext
+  | .g_select | .g_anyext | .g_sext | .g_sitofp
   | .g_and | .g_xor | .g_srem | .g_urem
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -134,7 +135,7 @@ def GMIR.fromAttrDict
   case g_load => exact MachineMemOperand.fromAttrDict "gmir.g_load" attrDict
   case g_store => exact MachineMemOperand.fromAttrDict "gmir.g_store" attrDict
   case g_brcond => exact GMIRBrCondProperties.fromAttrDict attrDict
-  case g_select | g_anyext | g_sext
+  case g_select | g_anyext | g_sext | g_sitofp
      | g_and | g_xor | g_srem | g_urem
      | g_inttoptr | g_ptrtoint | g_ptr_add | g_bswap | g_bitreverse | g_brev8
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_sshlsat | g_ushlsat
@@ -164,7 +165,7 @@ def GMIR.toAttrDict
   | .g_load | .g_store => props.toAttrDict
   | .g_brcond => (Std.HashMap.emptyWithCapacity 1).insert
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
-  | .g_select | .g_anyext | .g_sext
+  | .g_select | .g_anyext | .g_sext | .g_sitofp
   | .g_and | .g_xor | .g_srem | .g_urem
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -266,7 +267,7 @@ def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_select =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 1, .type 0, .type 0] }
-  | .g_anyext | .g_sext | .g_zext | .g_trunc
+  | .g_anyext | .g_sext | .g_zext | .g_trunc | .g_sitofp
   | .g_inttoptr | .g_ptrtoint | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison
   | .g_ctpop =>
     { outOperandList := #[.type 0]
@@ -424,6 +425,12 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let some resType := resultTypes[0]? | none
     let .floatType _ := resType.val | none
     return (#[.float properties.value.type (.val properties.value.value)], mem, none)
+  | .g_sitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if _ : ty.format.IsIEEE then return (#[.float ty (Data.LLVM.Float.sitofp val)], mem, none)
+    else none
   | .g_poison => do
     let some resType := resultTypes[0]? | none
     match resType.val with
@@ -829,6 +836,9 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .g_trunc =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyTruncTypes ctx opIn (allowByte := false)
+  | .g_sitofp =>
+    opPtr.checkIsNonNullIntegerType ctx opIn
+    opPtr.verifyIntToFloatTypes ctx opIn
   | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -954,7 +964,7 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
 
 @[single_eq]
 def GMIR.propagatesPoison : GMIR → Bool
-  | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
+  | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc | .g_sitofp
   | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
