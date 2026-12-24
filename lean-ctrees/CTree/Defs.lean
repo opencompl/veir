@@ -576,19 +576,6 @@ instance : LawfulMonad (CTree E C) := LawfulMonad.mk' (CTree E C)
   (pure_bind := by simp [pure, Bind.bind])
   (bind_assoc := bind_assoc)
 
-instance : MonoBind (CTree E C) where
-  bind_mono_left := by
-    intros
-    rw [Bind.bind]
-    apply bind_mono (λ x => x) <;> grind [monotone]
-  bind_mono_right := by
-    intro _ _ a _ _ _
-    rw [Bind.bind]
-    apply bind_mono (λ x => a) (λ x => x)
-    · grind [monotone]
-    · grind [monotone]
-    · intro _; grind
-
 @[simp, grind =]
 theorem CTree.ret_pure (r : R) : CTree.ret (E := E) (C := C) r = pure r := by
   rfl
