@@ -1880,6 +1880,15 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     if h: bw' ≠ bw then none else
     let rhs := rhs.cast (by simpa using h)
     return (#[.int bw (LLVM.Int.select cond lhs rhs)], mem, none)
+  | .fcmp => do
+    let [.float ty lhs, .float ty' rhs] := operands.toList | none
+    if h : ty' ≠ ty then none else
+    let rhs := (by simpa using h : ty' = ty) ▸ rhs
+    if _ : ty.format.IsIEEE then
+      let flags := properties.fastmathFlags
+      let result := LLVM.Float.fcmp lhs rhs properties.predicate flags.nnan flags.ninf
+      return (#[.int 1 result], mem, none)
+    else none
   | .return => do
     return (#[], mem, some (.return operands))
   | .unreachable =>
