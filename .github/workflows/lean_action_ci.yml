@@ -120,6 +120,12 @@ jobs:
       - name: Run filecheck tests
         run: uv run lit Test/ -v
 
+      # Not default targets, so no other step builds the rules or their proofs.
+      - name: Build and test the InstCombine rule table
+        run: |
+          lake build --iofail VeirInstCombine veir-opt-instcombine
+          uv run lit Test/Passes/InstCombine -v -Dinstcombine=1
+
       - name: Build the ExArray package
         working-directory: ExArray
         run: lake build
