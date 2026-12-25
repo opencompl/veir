@@ -173,18 +173,6 @@ example (a : BitVec (w + w)) (b : BitVec w) (hw4 : w + w ≤ 4):
   := by
   pbv_decide 4
 
--- Width term containing subtraction induces unnecessary bounding obligation on
--- the subtrahend
-/--
-`grind` could not prove the following : v ≤ 4
----
-error: unsolved goals
--/
-#guard_msgs(error, warning, substring := true) in
-example {v w : Nat} (x : BitVec (w - v)) (hw : w ≤ 4) :
-    x + 0 = x := by
-  pbv_decide 4
-
 -- Extracting at a symbolic offset induces spurious bound requirement
 /--
 warning: `grind` could not prove the following : s ≤ 4
@@ -208,6 +196,17 @@ Consider the following assignment:
 example (u v : Nat) (h : u + v ≤ 4) (hu : u = 4) (y z : BitVec v) :
     y = z := by
   pbv_decide 2
+
+-- SshiftRight by `w - 1` (encoded as v) equals negation of normal shift right
+-- `v` is abstracted since it is not introduces as a mask anywhere
+/--
+error: `pbv_decide` found a spurious counterexample.
+  The following expressions were abstracted as opaque variables:
+    - BitVec.ofNatClamp 9 v
+-/
+#guard_msgs(error, substring := true) in
+example {w v : Nat} (a : BitVec w) (h : v + 1 = w) (hw : w ≤ 4):
+  (a.sshiftRight v) = -(a >>> v) := by pbv_decide 8
 
 /-! ## Confirmed counterexamples -/
 

@@ -100,6 +100,8 @@ inductive Llvm where
 | intr__fabs
 | freeze
 | bitcast
+| bitinsert
+| bitextract
 | inttoptr
 | ptrtoint
 | intr__smax
@@ -125,7 +127,7 @@ inductive Llvm where
 | intr__umul__with__overflow
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Llvm.propertiesOf (op : Llvm) : Type :=
 match op with
 | .mlir__constant => LLVMConstantProperties
@@ -221,6 +223,7 @@ def Llvm.fromAttrDict
       else .error "LLVM overflow intrinsics have empty properties"
   all_goals exact .ok ()
 
+@[single_eq]
 def Llvm.toAttrDict
     (op : Llvm) (props : Llvm.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -452,7 +455,7 @@ def Llvm.toAttrDict
     dict
   | _ => Std.HashMap.emptyWithCapacity 0
 
-@[get_effects]
+@[single_eq, get_effects]
 def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .alloca, _ => .allocate
@@ -475,7 +478,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   | .trunc, _ | .sext, _ | .zext, _
   | .getelementptr, _ | .insertelement, _ | .insertvalue, _ | .extractvalue, _
   | .br, _ | .cond_br, _ | .switch, _ | .return, _
-  | .freeze, _ | .bitcast, _
+  | .freeze, _ | .bitcast, _ | .bitextract, _ | .bitinsert, _
   | .inttoptr, _ | .ptrtoint, _
   | .intr__smax, _ | .intr__smin, _ | .intr__umax, _ | .intr__umin, _
   | .intr__scmp, _ | .intr__ucmp, _
@@ -494,6 +497,7 @@ def Llvm.getEffects (op : Llvm) (props : Llvm.propertiesOf op) : MemoryEffects :
   -- For everything else: be conservative!
   | _, _ => .unknown
 
+@[single_eq]
 def Llvm.isCommutative : Llvm → Bool
   | .add | .mul | .and | .or | .xor
   | .intr__smax | .intr__smin | .intr__umax | .intr__umin
@@ -502,23 +506,27 @@ def Llvm.isCommutative : Llvm → Bool
   | .fadd | .fmul => true
   | _ => false
 
+@[single_eq]
 def Llvm.isConstantLike (op : Llvm) : Bool :=
   match op with
   | .mlir__constant | .mlir__poison | .mlir__undef | .mlir__zero | .mlir__addressof => true
   | _ => false
 
+@[single_eq]
 def Llvm.isIsolatedFromAbove (op : Llvm) : Bool :=
   match op with
   | .mlir__global | .mlir__alias | .func | .comdat => true
   | _ => false
 
 /-- As in MLIR, a `llvm.comdat` is a symbol table for the selectors it lists. -/
+@[single_eq]
 def Llvm.isSymbolTable (op : Llvm) : Bool :=
   match op with
   | .comdat => true
   | _ => false
 
 /-- A `llvm.comdat` body only lists selectors, so it ends without a terminator. -/
+@[single_eq]
 def Llvm.hasNoTerminator (op : Llvm) (_index : Nat) : Bool :=
   match op with
   | .comdat => true
@@ -527,7 +535,7 @@ def Llvm.hasNoTerminator (op : Llvm) (_index : Nat) : Bool :=
 def Llvm.hasSSADominance (_op : Llvm) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def Llvm.isTerminator (op : Llvm) : Bool :=
   match op with
   | .br | .cond_br | .switch | .return | .unreachable => true
@@ -536,6 +544,7 @@ def Llvm.isTerminator (op : Llvm) : Bool :=
 #generate_dialect Llvm
 
 /-- Operations whose result is poison whenever any operand is poison. -/
+@[single_eq]
 def Llvm.propagatesPoison : Llvm → Bool
   | .and | .or | .xor | .add | .sub | .mul | .sdiv | .udiv | .srem | .urem
   | .shl | .lshr | .ashr | .icmp | .trunc | .sext | .zext | .bitcast
@@ -566,8 +575,9 @@ def Llvm.propagatesPoison : Llvm → Bool
   | .func
   | .module_flags
   | .comdat | .comdat_selector
-  | .freeze => false
+  | .freeze | .bitextract | .bitinsert => false
 
+@[single_eq]
 def Llvm.tryFold (op : Llvm) (_properties : Llvm.propertiesOf op)
     (_resultTypes : Array TypeAttr) (constantOperands : Array (Option RuntimeValue)) :
     Option (Array FoldDecision) :=
@@ -583,12 +593,14 @@ instance : IsOpCode Llvm where
   fromAttrDict := Llvm.fromAttrDict
   toAttrDict := Llvm.toAttrDict
 
+@[single_eq]
 def Llvm.symbolInterface? (op : Llvm) : Option (SymbolOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .func | .mlir__global | .mlir__alias | .comdat | .comdat_selector =>
     some { getSymName := fun props => some props.sym_name }
   | _ => none
 
+@[single_eq]
 def Llvm.functionInterface? (op : Llvm) : Option (FunctionOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .func =>
@@ -616,6 +628,7 @@ def Llvm.callInterface : CallOpInterface LLVMCallProperties where
     let operands := operands.extract 0 (numOperands.getD operands.size)
     if props.callee.isSome then operands else operands.extract 1
 
+@[single_eq]
 def Llvm.callOpInterface? (op : Llvm) : Option (CallOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .call => some Llvm.callInterface
@@ -643,6 +656,7 @@ private def Llvm.getSwitchSuccessorIndexForOperands?
       return i + 1
   some 0
 
+@[single_eq]
 def Llvm.unconditionalBranch? (op : Llvm) (props : Llvm.propertiesOf op) :
     Option (OpKind Llvm) :=
   match op with
@@ -651,6 +665,7 @@ def Llvm.unconditionalBranch? (op : Llvm) (props : Llvm.propertiesOf op) :
   | .cond_br | .switch => some ⟨.br, { loop_annotation := none }⟩
   | _ => none
 
+@[single_eq]
 def Llvm.branchOpInterface? (op : Llvm) : Option (BranchOpInterface (Llvm.propertiesOf op)) :=
   match op with
   | .br =>
@@ -691,6 +706,8 @@ def RuntimeValue.storedType : RuntimeValue → Option Attribute
   | .int bw _ => some (.integerType (IntegerType.signless bw))
   | .byte bw _ => some (.byteType ⟨bw⟩)
   | .addr _ => some (.llvmPointerType .mk)
+  | .vec bw lanes =>
+    some (.vectorType { shape := #[lanes.size], elementType := .integerType (IntegerType.signless bw) })
   | _ => none
 
 /-- Whether `n` is a valid LLVM alignment: a strictly positive power of two. -/
@@ -800,6 +817,7 @@ def OperationPtr.verifyLLVMThreeWayCmp {OpInfo : Type} [IsOpCode OpInfo]
     throw s!"{instrName}: Expected result type to be at least i2"
 
 /-- The properties of a memory intrinsic, whichever of the three it is. -/
+@[single_eq]
 private def memIntrinsicProperties {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) : Option LLVMMemIntrinsicProperties :=
@@ -855,6 +873,7 @@ def OperationPtr.verifyLLVMArithWithOverflow {OpInfo : Type} [IsOpCode OpInfo]
     throw s!"result #0 must be {resultType}"
 
 /-- Whether the attribute represents an LLVM struct as text rather than parsed fields. -/
+@[single_eq]
 private def isOpaqueLLVMStruct : Attribute → Bool
   | .unregisteredAttr attr => attr.isType && attr.value.startsWith "!llvm.struct"
   | _ => false
@@ -971,6 +990,7 @@ def Llvm.verifyAtomicAccess (opName : String) (ordering : Data.LLVM.AtomicOrderi
 Verify the local invariants of an `llvm` operation in any operation-info type
 containing the `llvm` dialect.
 -/
+@[single_eq]
 def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Llvm] (opType : Llvm) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do
@@ -1462,6 +1482,44 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     op.verifyResultTypeMatches ctx ((op.getOperand! ctx.raw 0).getType! ctx.raw)
       "llvm.freeze: Expected result type to match operand type"
     pure ()
+  | .bitextract => do
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 2 1
+    let srcType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let .byteType _ := srcType.val
+      | throw "llvm.bitextract: Expected operand 0 to have byte type"
+    let offsetType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 32) then
+      throw s!"llvm.bitextract: Expected operand 1 to have type i32, but got {offsetType}"
+    let resType := (op.getResult 0).getType! ctx.raw
+    match resType.val with
+    | .integerType _ | .byteType _ => pure ()
+    | _ => throw "llvm.bitextract: Expected integer or byte result type"
+    match Attribute.bitwidthOfType resType.val, Attribute.bitwidthOfType srcType.val with
+    | some resBits, some srcBits =>
+      if resBits > srcBits then
+        throw "llvm.bitextract: Expected result type to be no wider than operand 0 type"
+    | _, _ => pure ()
+  | .bitinsert => do
+    op.checkIsNonNullIntegerType ctx opIn
+    op.verifyPlainOpCounts ctx opIn 3 1
+    let baseType := (op.getOperand! ctx.raw 0).getType! ctx.raw
+    let .byteType _ := baseType.val
+      | throw "llvm.bitinsert: Expected operand 0 to have byte type"
+    let valType := (op.getOperand! ctx.raw 1).getType! ctx.raw
+    match valType.val with
+    | .integerType _ | .byteType _ => pure ()
+    | _ => throw "llvm.bitinsert: Expected operand 1 to have integer or byte type"
+    let offsetType := (op.getOperand! ctx.raw 2).getType! ctx.raw
+    if offsetType.val ≠ .integerType (.signless 32) then
+      throw s!"llvm.bitinsert: Expected operand 2 to have type i32, but got {offsetType}"
+    match Attribute.bitwidthOfType valType.val, Attribute.bitwidthOfType baseType.val with
+    | some valBits, some baseBits =>
+      if valBits > baseBits then
+        throw "llvm.bitinsert: Expected operand 1 type to be no wider than operand 0 type"
+    | _, _ => pure ()
+    op.verifyResultTypeMatches ctx baseType
+      "llvm.bitinsert: Expected result type to match operand 0 type"
   | .bitcast => do
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyPlainOpCounts ctx opIn 1 1
@@ -1478,6 +1536,7 @@ def Llvm.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     pure ()
 
 /-- Materialize constants produced by folding LLVM dialect operations. -/
+@[single_eq]
 def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo Llvm]
     (_op : Llvm) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -1503,6 +1562,7 @@ def Llvm.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
   | _, _ => none
 
 /-- `llvm.bitcast` of `val` to `type`, which reinterprets its bits. -/
+@[single_eq]
 def Llvm.bitcastValue (mem : MemoryState) (val : RuntimeValue) (type : Attribute) :
     Interp RuntimeValue :=
   match val, type with
@@ -1542,7 +1602,7 @@ def Llvm.gepIndex (operands : Array RuntimeValue) (entry : Option Nat × Nat) :
   | some (.int _ .poison) => some (none, entry.2)
   | _ => none
 
-@[expose]
+@[expose, single_eq]
 def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState) (layout : DataLayout)
@@ -1570,6 +1630,9 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .integerType bw => return (#[.int bw.bitwidth (LLVM.Int.mlir_poison bw.bitwidth)], mem, none)
     | .llvmPointerType _ => return (#[.addr .poison], mem, none)
     | .byteType bw => return (#[.byte bw.bitwidth LLVM.Byte.allPoison], mem, none)
+    | .vectorType _ =>
+      let some poison := RuntimeValue.getPoisonForType resType | none
+      return (#[poison], mem, none)
     | .floatType ty => return (#[.float ty .poison], mem, none)
     | _ => none
   | .mlir__zero => do
@@ -1794,6 +1857,19 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     let .integerType resBw := resType.val | none
     if h: resBw.bitwidth <= w then none else
     return (#[.int resBw.bitwidth (LLVM.Int.sext val resBw.bitwidth (by omega))], mem, none)
+  | .sitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if _ : ty.format.IsIEEE then return (#[.float ty (LLVM.Float.sitofp val)], mem, none)
+    else none
+  | .uitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if _ : ty.format.IsIEEE then
+      return (#[.float ty (LLVM.Float.uitofp val properties.nneg)], mem, none)
+    else none
   | .icmp => do
     let [.int bw lhs, .int bw' rhs] := operands.toList | none
     if h: bw' ≠ bw then none else
@@ -1804,6 +1880,15 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     if h: bw' ≠ bw then none else
     let rhs := rhs.cast (by simpa using h)
     return (#[.int bw (LLVM.Int.select cond lhs rhs)], mem, none)
+  | .fcmp => do
+    let [.float ty lhs, .float ty' rhs] := operands.toList | none
+    if h : ty' ≠ ty then none else
+    let rhs := (by simpa using h : ty' = ty) ▸ rhs
+    if _ : ty.format.IsIEEE then
+      let flags := properties.fastmathFlags
+      let result := LLVM.Float.fcmp lhs rhs properties.predicate flags.nnan flags.ninf
+      return (#[.int 1 result], mem, none)
+    else none
   | .return => do
     return (#[], mem, some (.return operands))
   | .unreachable =>
@@ -1847,7 +1932,7 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     | .int _ .poison => Interp.ub none
     | _ => none
   | .mlir__addressof => do
-    let some p := mem.pointerToGlobal properties.global_name.value | none
+    let some p := mem.pointerToGlobalRef properties.global_name | none
     return (#[.addr (.val p)], mem, none)
   | .alloca => do
     let [.int _ (.val count)] := operands.toList | none
@@ -1912,6 +1997,25 @@ def Llvm.interpretOp' (opType : Veir.Llvm) (properties : propertiesOf opType)
     let [⟨type, _⟩] := resultTypes.toList | none
     let result ← Llvm.bitcastValue mem val type
     return (#[result], mem, none)
+  | .bitextract => do
+    let [.byte _ x, .int bw off] := operands.toList | none
+    if h : bw ≠ 32 then none else
+    let off := off.cast (by simp at h; exact h)
+    let [type] := resultTypes.toList | none
+    match type.val with
+    | .integerType resType =>
+      return (#[.int resType.bitwidth (LLVM.Byte.bitextract x off resType.bitwidth).toInt], mem, none)
+    | .byteType resType =>
+      return (#[.byte resType.bitwidth (LLVM.Byte.bitextract x off resType.bitwidth)], mem, none)
+    | _ => none
+  | .bitinsert => do
+    let [.byte w base, v, .int bw off] := operands.toList | none
+    if h : bw ≠ 32 then none else
+    let off := off.cast (by simp at h; exact h)
+    match v with
+    | .int _ i => return (#[.byte w (LLVM.Byte.bitinsert base (LLVM.Byte.fromInt i) off)], mem, none)
+    | .byte _ b => return (#[.byte w (LLVM.Byte.bitinsert base b off)], mem, none)
+    | _ => none
   | .inttoptr => do
     let [.int bw val] := operands.toList | none
     let [type] := resultTypes.toList | none

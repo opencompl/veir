@@ -22,6 +22,7 @@ functions using `interpretCall`, which triggers a `CallE` effect.
 
 This calls the dialect-specific interpreters, which can be either CTree-based or Interp-based.
 -/
+@[single_eq]
 def interpretOp' (opType : OpCode) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue)
     (blockOperands : Array BlockPtr) (mem : MemoryState)
@@ -180,8 +181,8 @@ def interpretFunction (interpOpCode : OpCodeInterpreter E) (op : OperationPtr)
 
 end
 
-/-- Maps the symbol of each function, such as `@f`, to its function. -/
-abbrev FunctionMap := Std.HashMap String OperationPtr
+/-- Maps each decoded function name to its function. -/
+abbrev FunctionMap := Std.HashMap ByteArray OperationPtr
 
 /--
 Interpret the function calls of `tree` by running the callees in `functions` with `interpOpCode`.

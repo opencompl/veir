@@ -69,35 +69,56 @@ theorem maskOfWidth_add_one_eq_twoPow {o w : Nat} (h : w ≤ o) :
     grind
 
 /-- A mask is `BitVec.twoPow` minus one. -/
-theorem maskOfWidth_eq_twoPow_sub_one {o w : Nat} (h : w ≤ o) :
+theorem maskOfWidth_eq_twoPow_sub_one {o w : Nat} :
     maskOfWidth o w = BitVec.twoPow o w - 1#o := by
-  apply BitVec.eq_of_toNat_eq
-  grind [maskOfWidth_add_one_eq_twoPow]
+  by_cases hw : w ≤ o
+  case pos =>
+    apply BitVec.eq_of_toNat_eq
+    grind [maskOfWidth_add_one_eq_twoPow]
+  case neg =>
+    rw [Nat.not_le] at hw
+    simp only [maskOfWidth, ← BitVec.toNat_allOnes, BitVec.ofNat_toNat, BitVec.setWidth_allOnes_of_lt hw]
+    have hs : 1#o <<< w = 0#o := by
+      ext i hi; simp; omega
+    rw [BitVec.twoPow_eq, hs, BitVec.zero_sub]
+    exact BitVec.neg_one_eq_allOnes.symm
 
 /-- A mask is an `allOnes` zero-extended to `o`. -/
-theorem maskOfWidth_eq_allOnes {o w : Nat} (h : w ≤ o) : maskOfWidth o w = BitVec.zeroExtend o (BitVec.allOnes w)
+theorem maskOfWidth_eq_allOnes {o w : Nat} : maskOfWidth o w = (BitVec.allOnes w).setWidth o
   := by
   apply BitVec.eq_of_toNat_eq
-  simp only [toNat_maskOfWidth h, BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_allOnes]
-  rw [Nat.mod_eq_of_lt (by grind [Nat.pow_le_pow_right (n := 2) (by lia) h])]
+  simp only [maskOfWidth, BitVec.toNat_setWidth, BitVec.toNat_allOnes, BitVec.toNat_ofNat]
 
 /-- The popcount of a mask is the value of the mask width. -/
 theorem toNat_cpop_maskOfWidth_eq_width {o w : Nat} (h : w ≤ o) : (BitVec.cpop (maskOfWidth o w)).toNat = w
   := by
-  simp only [maskOfWidth_eq_allOnes h, BitVec.truncate_eq_setWidth, BitVec.toNat_cpop_setWidth_eq_of_le h,
+  simp only [maskOfWidth_eq_allOnes, BitVec.toNat_cpop_setWidth_eq_of_le h,
     BitVec.cpop_allOnes, BitVec.toNat_ofNat, Nat.mod_two_pow_self]
 
-/-- Push a variable `Nat` which corresponds to a mask into a `cpop` of the mask. -/
-theorem cpop_eq_width_of_maskOfWidth {o w : Nat} {m : BitVec o} (h : w ≤ o) (hm : m = maskOfWidth o w) : m.cpop = BitVec.ofNat o w := by
+/-- The `cpop` of a mask corresponds to its width. -/
+theorem cpop_eq_width_of_maskOfWidth_of_le {o w : Nat} {m : BitVec o} (h : w ≤ o)
+    (hm : m = maskOfWidth o w) : m.cpop = BitVec.ofNat o w := by
   apply BitVec.eq_of_toNat_eq
   simp only [hm, toNat_cpop_maskOfWidth_eq_width h, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (by grind [Nat.lt_pow_self])]
+
+/-- The `cpop` of a mask corresponds to the minimum of the width and `o`. -/
+theorem cpop_eq_min_of_maskOfWidth {o w : Nat} {m : BitVec o}
+    (hm : m = maskOfWidth o w) : m.cpop = BitVec.ofNat o (min w o) := by
+  by_cases hw : w ≤ o
+  case pos =>
+    rw [Nat.min_eq_left hw]
+    exact cpop_eq_width_of_maskOfWidth_of_le hw hm
+  case neg =>
+    subst m
+    rw [Nat.min_eq_right (by grind), maskOfWidth, ← BitVec.toNat_allOnes,
+        BitVec.ofNat_toNat, BitVec.setWidth_allOnes_of_lt (by grind), BitVec.cpop_allOnes]
 
 /-- `o - w`, written with definitions the bitblaster can see. -/
 theorem toNat_ofNat_sub_cpop_maskOfWidth {o w : Nat} (h : w ≤ o) :
     (BitVec.ofNat o o - (maskOfWidth o w).cpop).toNat = o - w := by
   have ho : o < 2 ^ o := Nat.lt_two_pow_self
-  rw [cpop_eq_width_of_maskOfWidth h rfl, BitVec.toNat_sub_of_le, BitVec.toNat_ofNat,
+  rw [cpop_eq_width_of_maskOfWidth_of_le h rfl, BitVec.toNat_sub_of_le, BitVec.toNat_ofNat,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt ho, Nat.mod_eq_of_lt (by omega)]
   rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ho,
     Nat.mod_eq_of_lt (by omega)]
@@ -154,36 +175,31 @@ theorem le_of_le_of_eq_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ : BitVec o} (h
       Nat.sub_le_sub_iff_right (by grind), Nat.pow_le_pow_iff_right (by grind)]
   exact hw₁w₂
 
-/-- Adding widths becomes shfiting left of the sum of the masks popcount. -/
+/-- Mask of a width addition is the left-shift of the first mask by the popcount
+of the second, and filling the low bits with the second mask. -/
 theorem add_eq_shiftLeft_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : BitVec o}
-    (h₁ : w₁ ≤ o) (h₂ : w₂ ≤ o) (h₁₂ : w₁ + w₂ ≤ o)
     (hm₁ : m₁ = maskOfWidth o w₁) (hm₂ : m₂ = maskOfWidth o w₂)
     (hm₃ : m₃ = maskOfWidth o (w₁ + w₂)) :
-    m₃ = (1#o <<< (BitVec.cpop m₁ + BitVec.cpop m₂)) - 1#o := by
-  subst m₃
-  rw [cpop_eq_width_of_maskOfWidth h₁ hm₁, cpop_eq_width_of_maskOfWidth h₂ hm₂,
-      BitVec.ofNat_add_ofNat, BitVec.shiftLeft_ofNat_eq, BitVec.shiftLeft_eq_mul_twoPow,
-      BitVec.one_mul, Nat.mod_eq_of_lt (by grind[Nat.lt_pow_self]), maskOfWidth_eq_twoPow_sub_one h₁₂]
+    m₃ = (m₁ <<< m₂.cpop) ||| m₂ := by
+  subst m₃ m₁
+  rw [cpop_eq_min_of_maskOfWidth hm₂, BitVec.shiftLeft_ofNat_eq, Nat.mod_eq_of_lt (by grind [Nat.lt_two_pow_self]),
+      maskOfWidth_eq_allOnes, maskOfWidth_eq_allOnes, hm₂]
+  ext i hi
+  simp
+  grind
 
-/-- Subtracting widths becomes shifting right of the subtrahends popcount. -/
+/-- Mask of a width subtraction is the right-shift of the first mask by the
+popcount of the second. -/
 theorem sub_eq_shiftRight_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : BitVec o}
-    (h₁ : w₁ ≤ o) (h₂ : w₂ ≤ o)
-    (hm₁ : m₁ = maskOfWidth o w₁) (hm₂ : m₂ = maskOfWidth o w₂)
+    (h₁ : w₁ ≤ o) (hm₁ : m₁ = maskOfWidth o w₁) (hm₂ : m₂ = maskOfWidth o w₂)
     (hm₃ : m₃ = maskOfWidth o (w₁ - w₂)) :
     m₃ = m₁ >>> BitVec.cpop m₂ := by
-  subst m₃
-  by_cases h₁₂zero : w₂ ≤ w₁
-  · apply BitVec.eq_of_toNat_eq
-    rw [cpop_eq_width_of_maskOfWidth h₂ hm₂, toNat_maskOfWidth, BitVec.ushiftRight_eq', BitVec.toNat_ofNat,
-        BitVec.toNat_ushiftRight, hm₁, toNat_maskOfWidth, Nat.mod_eq_of_lt (a := w₂) (by grind[Nat.lt_two_pow_self]),
-        Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt_le]
-    all_goals grind [Nat.mul_sub_right_distrib, Nat.pow_sub_mul_pow 2 h₁₂zero]
-  · rw [cpop_eq_width_of_maskOfWidth h₂ hm₂, BitVec.ushiftRight_eq', BitVec.toNat_ofNat, Nat.mod_eq_of_lt, Nat.sub_eq_zero_of_le (by grind), maskOfWidth_zero]
-    apply BitVec.eq_of_toNat_eq
-    rw [hm₁, BitVec.toNat_ushiftRight, toNat_maskOfWidth h₁, Nat.shiftRight_eq_zero, BitVec.toNat_zero]
-    have : w₁ < w₂ := by grind
-    grind[Nat.pow_lt_pow_right (a := 2) (by decide) this]
-    grind[Nat.lt_two_pow_self]
+  subst m₃ m₁
+  rw [cpop_eq_min_of_maskOfWidth hm₂, maskOfWidth_eq_allOnes, maskOfWidth_eq_allOnes,
+      BitVec.ushiftRight_ofNat_eq, Nat.mod_eq_of_lt (by grind [Nat.lt_two_pow_self])]
+  ext i hi
+  simp
+  grind
 
 /-! ## The sign bit helpers -/
 

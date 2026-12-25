@@ -25,7 +25,7 @@ inductive Seq where
 | «yield»
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def Seq.propertiesOf (op : Seq) : Type :=
 match op with
 | .to_clock | .from_clock => Unit
@@ -38,10 +38,6 @@ match op with
 | .initial | .yield => Unit
 | .compreg => SeqCompRegProperties
 
-/--
-We chose not to add support for `inner_sym` for `compreg`
-because we don't have support for circt::hw::InnerSymAttr yet.
--/
 def Seq.fromAttrDict
     (op : Seq) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (Seq.propertiesOf op) := by
@@ -59,13 +55,14 @@ def Seq.fromAttrDict
   case initial => exact .ok ()
   case «yield» => exact .ok ()
 
+@[single_eq]
 def Seq.toAttrDict
     (op : Seq) (props : Seq.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
   match op with
   | .to_clock | .from_clock => Std.HashMap.emptyWithCapacity 0
   | .firreg => Id.run do
-    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 3
+    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 4
     let dict := dict.insert "name".toUTF8 (.stringAttr props.name)
     let dict :=
       if props.isAsync then dict.insert "isAsync".toUTF8 (.unitAttr .mk) else dict
@@ -73,9 +70,13 @@ def Seq.toAttrDict
       match props.preset with
       | some preset => dict.insert "preset".toUTF8 (.integerAttr preset)
       | none => dict
+    let dict :=
+      match props.innerSym with
+      | some innerSym => dict.insert "inner_sym".toUTF8 (.hwInnerSymAttr innerSym)
+      | none => dict
     dict
   | .firmem => Id.run do
-    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 5
+    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 6
     let dict :=
       match props.name with
       | some name => dict.insert "name".toUTF8 (.stringAttr name)
@@ -84,6 +85,10 @@ def Seq.toAttrDict
     let dict := dict.insert "writeLatency".toUTF8 (.integerAttr props.writeLatency)
     let dict := dict.insert "ruw".toUTF8 (.integerAttr props.ruw)
     let dict := dict.insert "wuw".toUTF8 (.integerAttr props.wuw)
+    let dict :=
+      match props.innerSym with
+      | some innerSym => dict.insert "inner_sym".toUTF8 (.hwInnerSymAttr innerSym)
+      | none => dict
     dict
   | .firmem__read_port => Std.HashMap.emptyWithCapacity 0
   | .firmem__write_port | .firmem__read_write_port =>
@@ -91,13 +96,17 @@ def Seq.toAttrDict
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
   | .initial | .yield => Std.HashMap.emptyWithCapacity 0
   | .compreg => Id.run do
-    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 2
+    let dict : Std.HashMap ByteArray Attribute := Std.HashMap.emptyWithCapacity 3
     let dict := match props.name with
       | some name => dict.insert "name".toUTF8 (.stringAttr name)
+      | none => dict
+    let dict := match props.innerSym with
+      | some innerSym => dict.insert "inner_sym".toUTF8 (.hwInnerSymAttr innerSym)
       | none => dict
     let dict := dict.insert "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
     dict
 
+@[single_eq]
 def Seq.propagatesPoison (op : Seq) : Bool :=
   match op with
   | .to_clock | .from_clock | .firreg | .compreg => true
@@ -110,7 +119,7 @@ def Seq.isTerminator (op : Seq) : Bool :=
   | .yield => true
   | _ => false
 
-@[get_effects]
+@[single_eq, get_effects]
 def Seq.getEffects
     (op : Seq) (_props : Seq.propertiesOf op) : MemoryEffects :=
   match op with
@@ -226,6 +235,7 @@ private def Seq.verifyFirMemMask {OpInfo : Type} [IsOpCode OpInfo] (opName : Str
 Verify the local invariants of a `seq` operation in any operation-info type
 containing the `seq` dialect.
 -/
+@[single_eq]
 def Seq.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
     [HasDialect OpInfo Seq] (opType : Seq) (op : OperationPtr)
     (ctx : WfIRContext OpInfo) (opIn : op.InBounds ctx.raw) : Except String PUnit := do

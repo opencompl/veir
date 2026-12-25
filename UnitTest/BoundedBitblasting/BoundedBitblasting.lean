@@ -15,6 +15,10 @@ example (w : Nat) (x y : BitVec w) (hw : w ≤ 4) (h : x.toNat < 3) :
     x + y = y + x := by
   pbv_decide 4
 
+example {v w : Nat} (x : BitVec (w - v)) (hw : w ≤ 4) :
+    x + 0 = x := by
+  pbv_decide 4
+
 /-- Commutativity of addition for three variables -/
 example (w : Nat) (x y z : BitVec w) (hw : w ≤ 4) :
     x + y + z = y + x + z := by
@@ -540,10 +544,6 @@ example {w v : Nat} (n : Nat) (x : BitVec w) (hwv : w ≤ v) (hv : v ≤ 4) :
     (x.sshiftRight n).signExtend v = (x.signExtend v).sshiftRight n := by
   pbv_decide 4
 
-/-- SshiftRight by `w - 1` (encoded as v) equals negation of normal shift right -/
-example {w v : Nat} (a : BitVec w) (h : v + 1 = w) (hw : w ≤ 4):
-  (a.sshiftRight v) = -(a >>> v) := by pbv_decide 8
-
 /-- Signed dividing by zero is zero -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
     x.sdiv 0#w = 0#w := by
@@ -659,6 +659,10 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
 /-- Converting to `Nat`, through `Int`, and back is the identity -/
 example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
     BitVec.ofInt w (x.toNat : Int) + y = x + y := by
+  pbv_decide 4
+
+example {w v : Nat} (h : v ≤ w) (hw : w ≤ 4) :
+    (BitVec.allOnes w).setWidth v = BitVec.allOnes v := by
   pbv_decide 4
 
 /-! ### Popcount, reverse, leading and trailing zeros -/
@@ -814,4 +818,3 @@ example {w : Nat} (x y : BitVec w) (hw : w ≤ 4) :
 /-- The first bit from the top is the sign bit -/
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) : x.getMsbD 0 = x.msb := by
   pbv_decide 4
-

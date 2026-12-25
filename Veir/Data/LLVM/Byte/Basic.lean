@@ -86,6 +86,36 @@ def lshr (x : Byte w) (y : Int w) (exact := false) : Byte w :=
       simp [←BitVec.ushiftRight_and_distrib, x.h]
     )⟩
 
+/--
+`bitextract`: the `w'` bits of `x` starting at bit `offset` (bit 0 is the least
+significant). Poison if the offset is poison or the bits run past the end of `x`.
+-/
+def bitextract (x : Byte w) (offset : Int 32) (w' : Nat) : Byte w' :=
+  match offset with
+  | .poison => allPoison
+  | .val off =>
+    if off.toNat + w' > w then
+      allPoison
+    else
+      ⟨(x.val >>> off.toNat).truncate w', (x.poison >>> off.toNat).truncate w', by
+        simp [←BitVec.setWidth_and, ←BitVec.ushiftRight_and_distrib, x.h]⟩
+
+/--
+`bitinsert`: `base` with the bits starting at `offset` replaced by `x` (bit 0 is the
+least significant). Poison if the offset is poison or `x` runs past the end of `base`.
+-/
+def bitinsert (base : Byte w) (x : Byte w') (offset : Int 32) : Byte w :=
+  match offset with
+  | .poison => allPoison
+  | .val off =>
+    if off.toNat + w' > w then
+      allPoison
+    else
+      let mask : BitVec w := (BitVec.allOnes w').setWidth w <<< off.toNat
+      let poison := (base.poison &&& ~~~mask) ||| (x.poison.setWidth w <<< off.toNat)
+      let val := (base.val &&& ~~~mask) ||| (x.val.setWidth w <<< off.toNat)
+      ⟨val &&& ~~~poison, poison, by simp [BitVec.and_assoc]⟩
+
 def freeze (x : Byte w) : Byte w :=
   ⟨x.val, 0#w, by grind⟩
 
@@ -131,6 +161,12 @@ def fromUInt64 (x : UInt64) : Byte 64 :=
 /-- Fill all poison bits with bits from `chosen`. -/
 def fillPoison {w : Nat} (b : Byte w) (chosen : BitVec w) : BitVec w :=
   b.val ||| (b.poison &&& chosen)
+
+/-- If all the bitmask is poison, then cast the byte to a poison,
+  otherwise fill all poison bits with `chosen`.
+-/
+def freezeWith {w : Nat} (b : Byte w) (chosen : BitVec w) : Int w :=
+  if b.poison = BitVec.allOnes w then .poison else .val (b.fillPoison chosen)
 
 /--
   i is refined by i' if for each bit, either i is poison, or the bits are the same and i' is not poison.

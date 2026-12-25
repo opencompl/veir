@@ -57,7 +57,8 @@ theorem llvmStore_zext_bytes (mem : Veir.MemoryState) (p : Pointer) {n : Nat} (v
     (h : n < 8 * ((n + 7) / 8)) :
     mem.llvmStore p (.int (8 * ((n + 7) / 8)) (v.zext _ false h)) = mem.llvmStore p (.int n v) := by
   have hm : 8 * ((8 * ((n + 7) / 8) + 7) / 8) = 8 * ((n + 7) / 8) := by omega
-  cases v <;> simp only [Veir.MemoryState.llvmStore, LLVM.Int.zext, Id.run] <;> rw [hm]
+  cases v <;> simp only [Veir.MemoryState.llvmStore, Veir.MemoryState.storeInt, LLVM.Int.zext,
+    Id.run] <;> rw [hm]
   simp
 
 /-- `combineExtOfTruncNoWrap true`: a sign extension undoes a non-overflowing signed truncation. -/

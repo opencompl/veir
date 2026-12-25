@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <lean/lean.h>
-#include <lean/lean_gmp.h>
 
 typedef size_t usize;
 typedef uint8_t uint8;
@@ -187,24 +186,34 @@ lean_obj_res buffed_ex_array_blit64(lean_obj_arg a, size_t offset, uint64_t x) {
     return r;
 }
 
-lean_obj_res buffed_ex_array_read(b_lean_obj_arg buf, uint64_t n, uint64_t len) {
+// `w`, the width of the result, is the implicit argument of `ExArray.read`; it is passed but unused.
+lean_obj_res buffed_ex_array_read(b_lean_obj_arg w, b_lean_obj_arg buf, uint64_t n, uint64_t len) {
     if (len < 8) { // scalar
       uint64_t res = *(uint64_t *)(buffed_ex_array_cptr(buf) + n);
       res = res & ~((uint64_t)(-1) << (len * 8));
       return lean_box(res);
     } else {
+      // Little-endian: build the `Nat` from its most significant 8-byte chunk down.
       uint8_t *p = (uint8_t *)(buffed_ex_array_cptr(buf) + n);
-      mpz_t res;
-      mpz_init(res);
-      mpz_import(res, len, -1, sizeof(uint8_t), 0, 0, p);
-      return lean_alloc_mpz(res);
+      lean_object *res = lean_box(0);
+      uint64_t i = len;
+      while (i > 0) {
+        unsigned k = i >= 8 ? 8 : (unsigned)i;
+        i -= k;
+        uint64_t chunk = 0;
+        for (unsigned j = 0; j < k; j++) {
+          chunk |= (uint64_t)p[i + j] << (8 * j);
+        }
+        lean_object *shifted = lean_nat_shiftl(res, lean_box(8 * k));
+        lean_dec(res);
+        lean_object *low = lean_uint64_to_nat(chunk);
+        res = lean_nat_lor(shifted, low);
+        lean_dec(shifted);
+        lean_dec(low);
+      }
+      return res;
     }
 }
-
-struct mpz_object {
-    lean_object m_header;
-    mpz_t       m_value;
-};
 
 // [[gnu::noinline]]
 lean_obj_res buffed_ex_array_blit(b_lean_obj_arg *w, lean_obj_arg a, size_t offset, uint64_t len, lean_obj_arg o) {
@@ -216,15 +225,15 @@ lean_obj_res buffed_ex_array_blit(b_lean_obj_arg *w, lean_obj_arg a, size_t offs
         p[i] = (uint8_t)(val >> 8*i);
       }
     } else {
-      struct mpz_object *nat = (struct mpz_object *)o;
-      mpz_t temp;
-      mpz_init(temp);
-      for (int i = 0; i < len; i++) {
-        mpz_tdiv_q_2exp(temp, nat->m_value, i * 8);
-        unsigned long val = mpz_get_ui(temp) & 0xFF;
-        p[i] = (uint8_t)val;
+      // Little-endian, 8 bytes at a time: `lean_uint64_of_nat` keeps the low 64 bits.
+      for (uint64_t i = 0; i < len; i += 8) {
+        lean_object *shifted = lean_nat_shiftr(o, lean_box(8 * i));
+        uint64_t chunk = lean_uint64_of_nat(shifted);
+        lean_dec(shifted);
+        for (uint64_t j = 0; j < 8 && i + j < len; j++) {
+          p[i + j] = (uint8_t)(chunk >> (8 * j));
+        }
       }
-      mpz_clear(temp);
     }
 
     return r;

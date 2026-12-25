@@ -109,8 +109,8 @@ abbrev FreezeC (c : FreezeCIn.{u}) : Type :=
 
 /-- A function call effect (input type), including its arguments and the memory at the call. -/
 structure CallEIn where
-  /-- The symbol of the called function, such as `@f`. -/
-  callee : String
+  /-- The decoded name of the called function. -/
+  callee : ByteArray
   arguments : Array RuntimeValue
   memory : MemoryState
 
@@ -132,8 +132,8 @@ def interpretCall {EIn CIn} {E : EIn → Type} {C : CIn → Type} {P : Type} [Ca
     : CTree E C (Array RuntimeValue × MemoryState × Option ControlFlowAction) := do
   let callee ← match callOpInterface.getCallableForCallee? properties operands with
     | some (.symbol ref) => do
-      let some name := ref.getName? >>= String.fromUTF8? | fail
-      pure ("@" ++ name)
+      let some name := ref.getName? | fail
+      pure name
     | some (.value (.addr (.val ptr))) => do
       let some callee := mem.globalAt? ptr | ub
       pure callee
@@ -194,6 +194,13 @@ theorem Sim.monadLift_fail {EIn CIn} {E : EIn → Type} {C : CIn → Type} [Erro
     (monadLift (Interp.fail location) : CTree E C α) = fail := by
   rfl
 
+/-- Lifting a successful outcome returns its value. -/
+@[simp]
+theorem Sim.monadLift_ok {EIn CIn} {E : EIn → Type} {C : CIn → Type} [ErrorE -< E] [UBE -< E]
+    (value : α) :
+    (monadLift (Interp.ok value) : CTree E C α) = pure value := by
+  rfl
+
 theorem Sim.bind_monadLift_left_iff {EIn CIn C'In} {E : EIn → Type}
     {C : CIn → Type} {C' : C'In → Type} [HasUB EIn] [ErrorE -< E] [UBE -< E]
     (relation : α → γ → Prop) (source : CTree E C' γ)
@@ -228,7 +235,7 @@ inductive CTree.MayReturn {EIn CIn R : Type} {E : EIn → Type} {C : CIn → Typ
   /-- A tree that returns `r` returns `r`. -/
   | ret (r : R) : MayReturn (CTree.ret r) r
   /-- A choice returns what one of its branches returns. -/
-  | tau (c : C1In ⊕ CIn) k : ∀ x {r : R}, MayReturn (k x) r → MayReturn (CTree.tauG c k) r
+  | tau (c : C01In ⊕ CIn) k : ∀ x {r : R}, MayReturn (k x) r → MayReturn (CTree.tauG c k) r
   /-- A visible effect returns what its continuation returns on one of the answers. -/
   | vis (e : EIn) (k : E e → CTree E C R) (x : E e) {r : R} :
       MayReturn (k x) r → MayReturn (CTree.vis e k) r
@@ -249,7 +256,7 @@ theorem pure_iff (v r : R) : MayReturn (pure v : CTree E C R) r ↔ r = v := by
 
 /-- A generic choice node returns what one of its branches returns. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R) (r : R) :
+theorem tauG_iff (c : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) c → CTree E C R) (r : R) :
     MayReturn (CTree.tauG c k) r ↔ ∃ x, MayReturn (k x) r := by
   constructor
   · intro h
@@ -349,7 +356,7 @@ inductive PureOrErr {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
     [ErrorE -< E] [UBE -< E] :
   CTree E C R → Prop where
 | ret (r : R) : PureOrErr (CTree.ret r)
-| tau (c : C1In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
+| tau (c : C01In ⊕ CIn) k : (forall x, PureOrErr (k x)) → PureOrErr (CTree.tauG c k)
 | fail {k} : PureOrErr (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k)
 | ub {k} : PureOrErr (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k)
 
@@ -371,7 +378,7 @@ If the `CTree` is `PureOrErr`, then `CanInterpretTo t` represents the exact set 
 inductive PureOrErr.CanInterpretTo {EIn CIn R} {E : EIn → Type} {C : CIn → Type}
     [ErrorE -< E] [UBE -< E] : CTree E C R → Interp R → Prop where
 | ret (r : R) : CanInterpretTo (CTree.ret r) (.ok r)
-| tau (c : C1In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
+| tau (c : C01In ⊕ CIn) k : ∀ x r, CanInterpretTo (k x) r → CanInterpretTo (CTree.tauG c k) r
 | fail {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff ErrorE E ErrorEIn.mk) k) (.fail none)
 | ub {k} : CanInterpretTo (CTree.vis (Subeffect.mapEff UBE E UBEIn.mk) k) (.ub none)
 
@@ -393,7 +400,7 @@ theorem pure_iff (v : R) (r : Interp R) :
 
 /-- A generic choice node can produce an outcome iff one of its branches can. -/
 @[simp, grind =]
-theorem tauG_iff (c : C1In ⊕ CIn) (k : (C1 ⊕ₑ C) c → CTree E C R)
+theorem tauG_iff (c : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) c → CTree E C R)
     (r : Interp R) :
     CanInterpretTo (CTree.tauG c k) r ↔ ∃ x, CanInterpretTo (k x) r := by
   constructor
@@ -437,8 +444,6 @@ theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : Interp R) :
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
     · exact .fail
     · exact .ub
-
-
 
 /-- Lifting an `Interp` computation preserves its successful outcome. -/
 @[simp, grind =]

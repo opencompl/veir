@@ -33,6 +33,7 @@ private def scalarInfo (size alignment : Nat) : DataLayoutTypeInfo :=
     preferredAlignment := alignment }
 
 /-- Layout facts for the LLVM-compatible fixed-size types supported by VeIR. -/
+@[single_eq]
 private def queryRISCV64 (type : Attribute) : Option DataLayoutTypeInfo :=
   match type with
   | .integerType { bitwidth, .. } | .byteType { bitwidth } =>

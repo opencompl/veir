@@ -1,14 +1,13 @@
 module
 
 public meta import Lean.Elab.Deriving.Repr
-public meta import Lean.Elab.Deriving.Hashable
 
 /-!
-Commands for deriving instances while sharing helpers between mutually recursive types.
+A command for deriving instances while sharing helpers between mutually recursive types.
 
-Lean's standard Repr and Hashable handlers generate the whole mutual group's helpers
-again for each requested instance. These commands accept types from a single mutual
-group and generate its helpers once.
+Lean's standard Repr handler generates the whole mutual group's helpers again for each
+requested instance. This command accepts types from a single mutual group and generates
+its helpers once.
 -/
 
 namespace Veir
@@ -51,13 +50,6 @@ Derive Repr for distinct types from a single mutual group, generating helpers on
 -/
 elab "derive_mutual_repr " "for " types:ident,+ : command =>
   deriveSharedInstances ``Repr "repr" Repr.mkMutualBlock types.getElems
-
-/--
-Derive Hashable for distinct types from a single mutual group, generating helpers only once per
-type.
--/
-elab "derive_mutual_hashable " "for " types:ident,+ : command =>
-  deriveSharedInstances ``Hashable "hash" Hashable.mkHashFuncs types.getElems
 
 end
 

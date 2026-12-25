@@ -8,8 +8,7 @@ It is implemented in C, by always keeping the backing array zero initialized.
 
 ## Dependencies
 
-Depends on the project's Lean toolchain, GMP development headers, and `pkg-config`
-(or `pkgconf`).
+Depends only on the project's Lean toolchain.
 Lake uses Lean's bundled compiler, archiver, and linker to build the native C code with
 LTO.
 Override the compiler and archiver with `LEAN_CC` and `LEAN_AR`, using tools

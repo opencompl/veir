@@ -8,7 +8,7 @@ import UnitTest.IR.Operation
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
-import UnitTest.FP
+import UnitTest.Float
 import UnitTest.Bitblasting.Bitblasting
 import UnitTest.Dominance
 import UnitTest.DataFlowFramework.DominanceFrontier
@@ -19,6 +19,7 @@ import UnitTest.ConstantValue
 import UnitTest.Evaluate
 import UnitTest.Interp
 import UnitTest.RuntimeValueSimp
+import UnitTest.VectorValue
 import UnitTest.FoldDecision
 import UnitTest.SideEffectInterfaces
 import UnitTest.RegionKindInterfaces

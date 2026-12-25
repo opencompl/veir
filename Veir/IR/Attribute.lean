@@ -5,6 +5,7 @@ public import Veir.Data.Float
 public import Lean.Elab.Command
 public import Std.Data.Iterators.Producers.Array
 
+public meta import Veir.Meta.SingleEq
 meta import Veir.Meta.Deriving
 
 /-!
@@ -288,6 +289,26 @@ deriving Inhabited, Repr, DecidableEq, Hashable
   The body is kept as a string until VeIR acts on the hints.
 -/
 structure LoopAnnotationAttr where
+  value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
+  LLVM capture attribute, e.g.
+  `llvm.captures = #llvm.captures<none>` for a pointer that cannot be captured.
+
+  The body is kept as a string until VeIR acts on the hints.
+-/
+structure CapturesAttr where
+  value : String
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
+  CIRCT's inner symbol attribute, e.g. `#hw<innerSym@reg>`: a name for a value inside a
+  module, by which it can be referred to from outside it.
+
+  The body, starting with `innerSym`, is kept as a string until VeIR acts on inner symbols.
+-/
+structure HW.InnerSymAttr where
   value : String
 deriving Inhabited, Repr, DecidableEq, Hashable
 
@@ -825,8 +846,12 @@ inductive Attribute
 | memoryEffectsAttr (attr : MemoryEffectsAttr)
 /-- LLVM loop annotation attribute -/
 | loopAnnotationAttr (attr : LoopAnnotationAttr)
+/-- CIRCT hw inner symbol attribute -/
+| hwInnerSymAttr (attr : HW.InnerSymAttr)
 /-- LLVM target features attribute -/
 | targetFeaturesAttr (attr : TargetFeaturesAttr)
+/-- LLVM captures attribute -/
+| capturesAttr (attr : CapturesAttr)
 /-- DLTI data layout spec attribute -/
 | dlSpecAttr (attr : DlSpecAttr)
 /-- Vector combining kind attribute -/
@@ -922,7 +947,7 @@ derive_mutual_repr for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
   Seq.ImmutableType, UnregisteredAttr, Attribute
-derive_mutual_hashable for
+deriving instance Hashable for
   VectorType, TensorType, FunctionType, LLVMFunctionType, CirFuncType,
   ArrayAttr, DictionaryAttr, LLVM.ArrayType, LLVM.StructType, Match.OptionalType,
   Seq.ImmutableType, UnregisteredAttr, Attribute
@@ -1085,8 +1110,14 @@ instance : ToString MemoryEffectsAttr where
 instance : ToString LoopAnnotationAttr where
   toString attr := s!"#llvm.loop_annotation<{attr.value}>"
 
+instance : ToString HW.InnerSymAttr where
+  toString attr := s!"#hw<{attr.value}>"
+
 instance : ToString TargetFeaturesAttr where
   toString attr := s!"#llvm.target_features<{attr.value}>"
+
+instance : ToString CapturesAttr where
+  toString attr := s!"#llvm.captures<{attr.value}>"
 
 instance : ToString DlSpecAttr where
   toString attr := s!"#dlti.dl_spec<{attr.value}>"
@@ -1381,7 +1412,9 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .constantRangeAttr attr => ToString.toString attr
   | .memoryEffectsAttr attr => ToString.toString attr
   | .loopAnnotationAttr attr => ToString.toString attr
+  | .hwInnerSymAttr attr => ToString.toString attr
   | .targetFeaturesAttr attr => ToString.toString attr
+  | .capturesAttr attr => ToString.toString attr
   | .dlSpecAttr attr => ToString.toString attr
   | .vectorKindAttr attr => ToString.toString attr
   | .integerAttr attr => ToString.toString attr
@@ -1917,7 +1950,11 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case loopAnnotationAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case hwInnerSymAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case targetFeaturesAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case capturesAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case dlSpecAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
@@ -2034,6 +2071,7 @@ namespace Attribute
   Determine if an attribute can be used as a type annotation for SSA
   values.
 -/
+@[single_eq]
 def isType (attr : Attribute) : Bool :=
   match attr with
   | .integerType _ => true
@@ -2053,7 +2091,9 @@ def isType (attr : Attribute) : Bool :=
   | .constantRangeAttr _ => false
   | .memoryEffectsAttr _ => false
   | .loopAnnotationAttr _ => false
+  | .hwInnerSymAttr _ => false
   | .targetFeaturesAttr _ => false
+  | .capturesAttr _ => false
   | .dlSpecAttr _ => false
   | .vectorKindAttr _ => false
   | .integerAttr _ => false
@@ -2103,6 +2143,7 @@ def isType (attr : Attribute) : Bool :=
 /--
   Returns the size, in bits, that an LLVM type would use if stored to memory.
 -/
+@[single_eq]
 def bitwidthOfType (type : Attribute) : Option Nat :=
   match type with
   | .integerType { bitwidth, .. } | .byteType { bitwidth } => some bitwidth
@@ -2147,6 +2188,8 @@ theorem isType_constantRange attr : (Attribute.of ConstantRangeAttr attr).isType
 theorem isType_memoryEffects attr : (Attribute.of MemoryEffectsAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_loopAnnotation attr : (Attribute.of LoopAnnotationAttr attr).isType = false := by rfl
+@[simp, grind =]
+theorem isType_hwInnerSym attr : (Attribute.of HW.InnerSymAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_targetFeatures attr : (Attribute.of TargetFeaturesAttr attr).isType = false := by rfl
 @[simp, grind =]
@@ -2477,5 +2520,47 @@ instance : IsTypeAttr TypeAttr where
 @[simp, grind norm]
 theorem TypeAttr.of_typeAttr (type : TypeAttr) : TypeAttr.of TypeAttr type = type := by rfl
 
+/-- An integer type is not an LLVM pointer type. -/
+theorem TypeAttr.of_integerType_ne_of_llvmPointerType {i : IntegerType} {p : LLVM.PointerType} :
+    TypeAttr.of IntegerType i ≠ TypeAttr.of LLVM.PointerType p := by
+  grind
+
+/-! ## Byte and integer types of the same width -/
+
+/--
+  The integer type with the same width as the byte type `type`.
+  Returns `none` if `type` is not a byte type.
+-/
+def TypeAttr.intOfByte? (type : TypeAttr) : Option TypeAttr := do
+  let type ← type.cast? LLVM.ByteType
+  return IntegerType.signless type.bitwidth
+
+/-- The integer type of a byte type. -/
+@[simp, grind =]
+theorem TypeAttr.intOfByte?_of (b : LLVM.ByteType) :
+    (TypeAttr.of LLVM.ByteType b).intOfByte? = some (IntegerType.signless b.bitwidth) := by
+  simp [TypeAttr.intOfByte?, TypeAttr.cast?, Attribute.cast?, TypeAttr.of, Attribute.of, IsAttr.inject,
+    IsAttr.project,
+    -Attribute.integerType_eq_of]
+
+/--
+  Whether `iN -> !llvm.byte<N> -> iN` is the identity (see `LLVM.Byte.toFrozenInt_fromInt`).
+  The round trip from a byte freezes its poison bits, so it is not folded.
+-/
+def isIntToByteRoundTrip (inputType interType : TypeAttr) : Bool :=
+  match inputType.val, interType.val with
+  | .integerType i, .byteType b => i.bitwidth = b.bitwidth && 0 < i.bitwidth
+  | _, _ => false
+
+/-- The int/byte round trip: an integer type and a byte type of the same nonzero width. -/
+theorem isIntToByteRoundTrip_iff (a b : TypeAttr) :
+    isIntToByteRoundTrip a b = true ↔
+      ∃ i, a.val = .integerType i ∧ ∃ bt, b.val = .byteType bt ∧ i.bitwidth = bt.bitwidth ∧
+        0 < i.bitwidth := by
+  simp only [isIntToByteRoundTrip]
+  rcases a with ⟨a, _⟩ <;> rcases b with ⟨b, _⟩
+  grind
+
 end
+
 end Veir

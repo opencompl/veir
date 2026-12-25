@@ -11,7 +11,7 @@ namespace Veir
   type, inserting`unrealized_conversion_cast`s to bridge to/from the original types.
 
   The coercion applied is selected by a `BoundaryCoercion` flag:
-  - `.riscvReg`: i1-, i8-, i16-, i32-, i64-, and pointer-typed boundaries become `!riscv.reg`.
+  - `.riscvReg`: `iN`-typed (`1 ≤ N ≤ 64`) and pointer-typed boundaries become `!riscv.reg`.
     `call-lowering-riscv64` applies this only to LLVM functions as its first step.
   - `.modArithToInt legalizeWidth`: `!mod_arith.int<q : iN>`-typed boundaries become `i(legalizeWidth N)`
   - `.cirToStd`: `!cir.int<s|u, N>`- and `!cir.bool`-typed boundaries become `iN` and `i1`
@@ -24,11 +24,12 @@ public inductive BoundaryCoercion where
   | cirToStd
 
 /-- The type a boundary value of type `t` is coerced to, or `none` to leave it alone. -/
+@[single_eq]
 public def BoundaryCoercion.target : BoundaryCoercion → TypeAttr → Option TypeAttr
   | .riscvReg, t =>
     match t.val with
     | .integerType x =>
-      if x.bitwidth ∈ [1, 8, 16, 32, 64] then some (RegisterType.mk : TypeAttr) else none
+      if 0 < x.bitwidth ∧ x.bitwidth ≤ 64 then some (RegisterType.mk : TypeAttr) else none
     | .llvmPointerType _ => some (RegisterType.mk : TypeAttr)
     | _ => none
   | .modArithToInt legalizeWidth, t =>
@@ -43,6 +44,7 @@ public def BoundaryCoercion.target : BoundaryCoercion → TypeAttr → Option Ty
 
 /-- The return-terminator opcode paired with a function op (`func.return` for
     `func.func`, `llvm.return` for `llvm.func`, `cir.return` for `cir.func`). -/
+@[single_eq]
 def returnOpCodeFor : OpCode → OpCode
   | .llvm .func => .llvm .return
   | .cir .func => .cir .return

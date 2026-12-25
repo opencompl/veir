@@ -635,6 +635,7 @@ private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
     ("llvm.memory_effects".toByteArray, fun body => (MemoryEffectsAttr.mk body : Attribute)),
     ("llvm.loop_annotation".toByteArray, fun body => (LoopAnnotationAttr.mk body : Attribute)),
     ("llvm.target_features".toByteArray, fun body => (TargetFeaturesAttr.mk body : Attribute)),
+    ("llvm.captures".toByteArray, fun body => (CapturesAttr.mk body : Attribute)),
     ("dlti.dl_spec".toByteArray, fun body => (DlSpecAttr.mk body : Attribute)),
     ("vector.kind".toByteArray, fun body => (VectorKindAttr.mk body : Attribute)) ]
 
@@ -681,6 +682,23 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
     let body ← parseUnregisteredAttrBody
     parsePunctuation ">"
     return some (toAttr body)
+
+  /- CIRCT's `hw` dialect spells its attributes `#hw<mnemonic...>`. Of those, VeIR knows the
+     inner symbol `#hw<innerSym...>`, whose body it keeps verbatim. -/
+  if dialectName = "hw".toByteArray && (← peekToken).kind == .less then
+    parsePunctuation "<"
+    let bodyStart := (← peekToken).slice.start
+    let isInnerSym ← parseOptionalKeyword "innerSym".toByteArray
+    let body ← parseUnregisteredAttrBody (startPos := bodyStart)
+    let endPos := (← peekToken).slice.stop
+    parsePunctuation ">"
+    if isInnerSym then
+      return some (HW.InnerSymAttr.mk body : Attribute)
+    if !(← getThe AttrParserState).allowUnregisteredDialect then
+      throwAt startPos s!"attribute '#hw<{body}>' is not registered. \
+        Consider using --allow-unregistered-dialect."
+    let value := (Slice.mk startPos endPos).of (← getThe ParserState).input
+    return some (UnregisteredAttr.mk (String.fromUTF8! value) false none)
 
   if !(← getThe AttrParserState).allowUnregisteredDialect then
     throwAt startPos s!"attribute '#{String.fromUTF8! dialectName}' is not registered. \

@@ -12,6 +12,7 @@ public import Veir.Interpreter.Memory
 public import Veir.Data.LLVM.Int.Basic
 public import Veir.Data.GMIR.Basic
 import Veir.Dialects.Builtin.Properties
+import all Veir.IR.Attribute
 meta import Veir.Meta.OpCode
 
 open Veir.Data.GMIR
@@ -46,6 +47,7 @@ inductive GMIR where
 | g_sext_inreg
 | g_constant
 | g_fconstant
+| g_sitofp
 | g_inttoptr
 | g_ptrtoint
 | g_ptr_add
@@ -93,7 +95,7 @@ inductive GMIR where
 | g_global_value
 deriving Inhabited, Repr, Hashable, DecidableEq
 
-@[expose, implicit_reducible, properties_of]
+@[expose, implicit_reducible, single_eq, properties_of]
 def GMIR.propertiesOf : GMIR → Type
   | .g_add | .g_sub | .g_mul | .g_shl | .g_trunc => NswNuwProperties
   | .g_sdiv | .g_udiv | .g_lshr | .g_ashr => ExactProperties
@@ -106,7 +108,7 @@ def GMIR.propertiesOf : GMIR → Type
   | .g_global_value => LLVMAddressOfProperties
   | .g_load | .g_store => MachineMemOperand
   | .g_brcond => GMIRBrCondProperties
-  | .g_select | .g_anyext | .g_sext
+  | .g_select | .g_anyext | .g_sext | .g_sitofp
   | .g_and | .g_xor | .g_srem | .g_urem
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -133,7 +135,7 @@ def GMIR.fromAttrDict
   case g_load => exact MachineMemOperand.fromAttrDict "gmir.g_load" attrDict
   case g_store => exact MachineMemOperand.fromAttrDict "gmir.g_store" attrDict
   case g_brcond => exact GMIRBrCondProperties.fromAttrDict attrDict
-  case g_select | g_anyext | g_sext
+  case g_select | g_anyext | g_sext | g_sitofp
      | g_and | g_xor | g_srem | g_urem
      | g_inttoptr | g_ptrtoint | g_ptr_add | g_bswap | g_bitreverse | g_brev8
      | g_saddsat | g_uaddsat | g_ssubsat | g_usubsat | g_sshlsat | g_ushlsat
@@ -144,6 +146,7 @@ def GMIR.fromAttrDict
      | g_ctlz | g_cttz | g_ctlz_zero_poison | g_cttz_zero_poison | g_ctpop
      | g_fshl | g_fshr | g_rotl | g_rotr | g_poison | g_freeze => exact .ok ()
 
+@[single_eq]
 def GMIR.toAttrDict
     (op : GMIR) (props : GMIR.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
@@ -162,7 +165,7 @@ def GMIR.toAttrDict
   | .g_load | .g_store => props.toAttrDict
   | .g_brcond => (Std.HashMap.emptyWithCapacity 1).insert
       "operandSegmentSizes".toUTF8 (.denseArrayAttr props.operandSegmentSizes)
-  | .g_select | .g_anyext | .g_sext
+  | .g_select | .g_anyext | .g_sext | .g_sitofp
   | .g_and | .g_xor | .g_srem | .g_urem
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -208,6 +211,21 @@ def LLT.ofType? (type : TypeAttr) : Option LLT :=
   | .floatType type => some (.float type.format)
   | _ => none
 
+/-- A type with an `LLT` is an integer, a pointer or a float type. -/
+theorem LLT.forall_isSome_ofType?_iff (P : TypeAttr → Prop) :
+    (∀ t, (LLT.ofType? t).isSome = true → P t) ↔
+      (∀ i : IntegerType, P (.of IntegerType i)) ∧
+        (∀ p : LLVM.PointerType, P (.of LLVM.PointerType p)) ∧
+          (∀ f : FloatType, P (.of FloatType f)) := by
+  constructor
+  · intro h
+    exact ⟨fun i => h _ rfl, fun p => h _ rfl, fun f => h _ rfl⟩
+  · rintro ⟨hi, hp, hf⟩ ⟨t, ht⟩ h
+    cases t <;> simp [LLT.ofType?] at h
+    · exact hi _
+    · exact hf _
+    · exact hp _
+
 /--
 This replicates the type-group information in LLVM's `GenericOpcodes.td`
 (llvm/include/llvm/Target/GenericOpcodes.td).
@@ -228,6 +246,7 @@ structure GenericOpInfo where
   inOperandList : Array TypeGroup
 deriving Inhabited, Repr
 
+@[single_eq]
 def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor
   | .g_sdiv | .g_udiv | .g_srem | .g_urem
@@ -248,7 +267,7 @@ def GMIR.genericOpInfo : GMIR → GenericOpInfo
   | .g_select =>
     { outOperandList := #[.type 0]
       inOperandList := #[.type 1, .type 0, .type 0] }
-  | .g_anyext | .g_sext | .g_zext | .g_trunc
+  | .g_anyext | .g_sext | .g_zext | .g_trunc | .g_sitofp
   | .g_inttoptr | .g_ptrtoint | .g_ctlz | .g_cttz | .g_ctlz_zero_poison | .g_cttz_zero_poison
   | .g_ctpop =>
     { outOperandList := #[.type 0]
@@ -332,6 +351,7 @@ private def OperationPtr.verifyGMIRSelect {OpInfo : Type} [IsOpCode OpInfo]
   ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIntegerOrPointerType
     "gmir.g_select: Expected the selected values to have integer or pointer type"
 
+@[single_eq]
 def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (blockOperands : Array BlockPtr)
     (mem : MemoryState)
@@ -405,6 +425,12 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let some resType := resultTypes[0]? | none
     let .floatType _ := resType.val | none
     return (#[.float properties.value.type (.val properties.value.value)], mem, none)
+  | .g_sitofp => do
+    let [.int _ val] := operands.toList | none
+    let some resType := resultTypes[0]? | none
+    let .floatType ty := resType.val | none
+    if _ : ty.format.IsIEEE then return (#[.float ty (Data.LLVM.Float.sitofp val)], mem, none)
+    else none
   | .g_poison => do
     let some resType := resultTypes[0]? | none
     match resType.val with
@@ -415,7 +441,7 @@ def GMIR.interpretOp' (opType : Veir.GMIR) (properties : propertiesOf opType)
     let [.int w val] := operands.toList | none
     return (#[.int w val.freeze], mem, none)
   | .g_global_value => do
-    let some p := mem.pointerToGlobal properties.global_name.value | none
+    let some p := mem.pointerToGlobalRef properties.global_name | none
     return (#[.addr (.val p)], mem, none)
   | .g_mul => do
     let [.int bw lhs, .int bw' rhs] := operands.toList | none
@@ -810,6 +836,9 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
   | .g_trunc =>
     opPtr.checkIsNonNullIntegerType ctx opIn
     opPtr.verifyTruncTypes ctx opIn (allowByte := false)
+  | .g_sitofp =>
+    opPtr.checkIsNonNullIntegerType ctx opIn
+    opPtr.verifyIntToFloatTypes ctx opIn
   | .g_add | .g_sub | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
   | .g_saddsat | .g_uaddsat | .g_ssubsat | .g_usubsat | .g_sshlsat | .g_ushlsat
@@ -933,8 +962,9 @@ def GMIR.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo]
       let instrName := String.fromUTF8! (IsOpCode.name (opPtr.getOpType ctx.raw opIn))
       throw s!"{instrName}: Expected the carry to have type i1, but got {carryType}"
 
+@[single_eq]
 def GMIR.propagatesPoison : GMIR → Bool
-  | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc
+  | .g_add | .g_sub | .g_icmp | .g_anyext | .g_sext | .g_zext | .g_trunc | .g_sitofp
   | .g_mul | .g_and | .g_or | .g_xor | .g_sdiv | .g_udiv | .g_srem | .g_urem
   | .g_shl | .g_lshr | .g_ashr
   | .g_inttoptr | .g_ptrtoint | .g_ptr_add | .g_bswap | .g_bitreverse | .g_brev8
@@ -953,13 +983,14 @@ def GMIR.propagatesPoison : GMIR → Bool
 `g_load` reads and `g_store` writes memory; a volatile access does both, as for `llvm.load` and
 `llvm.store`. Other operations have no effects.
 -/
-@[get_effects]
+@[single_eq, get_effects]
 def GMIR.getEffects (op : GMIR) (props : GMIR.propertiesOf op) : MemoryEffects :=
   match op, props with
   | .g_load, props => if props.volatile_ then .readWrite else .read
   | .g_store, props => if props.volatile_ then .readWrite else .write
   | _, _ => .none
 
+@[single_eq]
 def GMIR.isCommutative : GMIR → Bool
   | .g_add | .g_mul | .g_and | .g_or | .g_xor
   | .g_smulh | .g_umulh
@@ -967,11 +998,13 @@ def GMIR.isCommutative : GMIR → Bool
   | .g_uaddsat | .g_saddsat | .g_uaddo | .g_saddo | .g_umulo | .g_smulo => true
   | _ => false
 
+@[single_eq]
 def GMIR.isConstantLike : GMIR → Bool
   | .g_constant | .g_fconstant => true
   | _ => false
 
 /-- Materialize constants produced by folding GMIR operations. -/
+@[single_eq]
 def GMIR.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpInfo GMIR]
     (_op : GMIR) (value : RuntimeValue) (type : TypeAttr) : Option (Materialized OpInfo) :=
   match value, type.val with
@@ -985,17 +1018,19 @@ def GMIR.materializeConstant {OpInfo : Type} [HasOpInfo OpInfo] [HasDialect OpIn
 def GMIR.hasSSADominance (_op : GMIR) (_index : Nat) : Bool :=
   true
 
-@[is_terminator]
+@[single_eq, is_terminator]
 def GMIR.isTerminator : GMIR → Bool
   | .g_br | .g_brcond => true
   | _ => false
 
+@[single_eq]
 def GMIR.unconditionalBranch? (op : GMIR) (_props : GMIR.propertiesOf op) :
     Option (OpKind GMIR) :=
   match op with
   | .g_br | .g_brcond => some ⟨.g_br, ()⟩
   | _ => none
 
+@[single_eq]
 def GMIR.branchOpInterface? (op : GMIR) : Option (BranchOpInterface (GMIR.propertiesOf op)) :=
   match op with
   | .g_br =>

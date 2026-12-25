@@ -14,6 +14,7 @@ structure SeqFirRegProperties where
   name : StringAttr
   isAsync : Bool
   preset : Option IntegerAttr
+  innerSym : Option HW.InnerSymAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 def SeqFirRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute) :
@@ -29,7 +30,13 @@ def SeqFirRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute
     | some (.integerAttr i) => pure (some i)
     | some other => throw s!"seq.firreg: expected 'preset' to be an integer attribute, but got {other}"
 
-  return { name, isAsync, preset }
+  let innerSym ← match attrDict["inner_sym".toUTF8]? with
+    | none => pure none
+    | some (.hwInnerSymAttr innerSym) => pure (some innerSym)
+    | some other =>
+      throw s!"seq.firreg: expected 'inner_sym' to be an inner symbol, but got {other}"
+
+  return { name, isAsync, preset, innerSym }
 
 /--
   Properties of the `seq.firmem` operation.
@@ -45,6 +52,7 @@ structure SeqFirMemProperties where
   writeLatency : IntegerAttr
   ruw : IntegerAttr
   wuw : IntegerAttr
+  innerSym : Option HW.InnerSymAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
 /-- Read one required `i32` property of `seq.firmem`. -/
@@ -68,7 +76,13 @@ def SeqFirMemProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribute
   let ruw ← seqFirMemInt attrDict "ruw"
   let wuw ← seqFirMemInt attrDict "wuw"
 
-  return { name, readLatency, writeLatency, ruw, wuw }
+  let innerSym ← match attrDict["inner_sym".toUTF8]? with
+    | none => pure none
+    | some (.hwInnerSymAttr innerSym) => pure (some innerSym)
+    | some other =>
+      throw s!"seq.firmem: expected 'inner_sym' to be an inner symbol, but got {other}"
+
+  return { name, readLatency, writeLatency, ruw, wuw, innerSym }
 
 /--
   Properties shared by the `seq.firmem` port operations.
@@ -100,6 +114,7 @@ def SeqFirMemPortProperties.fromAttrDict (opName : String)
 -/
 structure SeqCompRegProperties where
   name : Option StringAttr
+  innerSym : Option HW.InnerSymAttr
   operandSegmentSizes : DenseArrayAttr
 deriving Inhabited, Repr, Hashable, DecidableEq
 
@@ -109,12 +124,17 @@ def SeqCompRegProperties.fromAttrDict (attrDict : Std.HashMap ByteArray Attribut
     | none => pure none
     | some (.stringAttr name) => pure (some name)
     | some other => throw s!"seq.compreg: expected 'name' to be a string attribute, but got {other}"
+  let innerSym ← match attrDict["inner_sym".toUTF8]? with
+    | none => pure none
+    | some (.hwInnerSymAttr innerSym) => pure (some innerSym)
+    | some other =>
+      throw s!"seq.compreg: expected 'inner_sym' to be an inner symbol, but got {other}"
   let some sizesAttr := attrDict["operandSegmentSizes".toUTF8]?
     | throw "seq.compreg: missing 'operandSegmentSizes' property"
   let .denseArrayAttr sizesAttr := sizesAttr
     | throw s!"seq.compreg: expected 'operandSegmentSizes' to be a dense array attribute, \
         but got {sizesAttr}"
-  return { name, operandSegmentSizes := sizesAttr }
+  return { name, innerSym, operandSegmentSizes := sizesAttr }
 
 end
 

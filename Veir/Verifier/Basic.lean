@@ -26,6 +26,7 @@ variable {OpInfo : Type} [IsOpCode OpInfo]
   agree and they are of the same type of register, treating an unconstrained `!riscv.reg` (no index) as matching any
   physical register such as `!riscv.reg<x0>`. All other types must be equal.
 -/
+@[single_eq]
 def Attribute.branchArgCompatible (opTy argTy : Attribute) : Bool :=
   match opTy, argTy with
   | .registerType r1, .registerType r2 =>
@@ -34,6 +35,7 @@ def Attribute.branchArgCompatible (opTy argTy : Attribute) : Bool :=
   | _, _ => decide (opTy = argTy)
 
 /-- Whether `attr` is definitely a non-zero initializer. -/
+@[single_eq]
 def Attribute.isKnownNonZero (attr : Attribute) : Bool :=
   match attr with
   | .integerAttr intAttr => intAttr.value != 0

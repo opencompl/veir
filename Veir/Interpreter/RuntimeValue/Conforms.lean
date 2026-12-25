@@ -19,7 +19,7 @@ namespace RuntimeValue
   A predicate indicating whether a `RuntimeValue` is a value that is a runtime value
   of a given `TypeAttr`.
 -/
-@[expose]
+@[expose, single_eq]
 def Conforms (val : RuntimeValue) (ty : TypeAttr) : Prop :=
   match val, ty with
   | .int bw _, ⟨.integerType intType, _⟩ => intType.bitwidth = bw
@@ -31,12 +31,23 @@ def Conforms (val : RuntimeValue) (ty : TypeAttr) : Prop :=
   | .addr _, ⟨.llvmPointerType _, _⟩ => True
   | .felt fieldType value, ⟨.feltType expectedType, _⟩ =>
     fieldType = expectedType ∧ FeltSemantics.IsCanonical fieldType value
+  | .vec bw lanes, ⟨.vectorType vecType, _⟩ => vecConforms bw lanes.size vecType = true
   | .ioAddr _, ⟨.ioAddressType _, _⟩ => True
   | _, _ => False
 
-instance : Decidable (Conforms val ty) := by
+/-
+Decides `Conforms`. This is a separate `def`, whose body is not exported, rather than the body of
+the instance, which is: `split` refers to a splitter that is private to this module, so an
+importer could not unfold the instance.
+
+TODO: Once a Lean release includes leanprover/lean4#17377, which makes such splitters public,
+build the instance with `split` again and remove `decideConforms`.
+-/
+def decideConforms (val : RuntimeValue) (ty : TypeAttr) : Decidable (Conforms val ty) := by
   unfold Conforms
   split <;> infer_instance
+
+instance : Decidable (Conforms val ty) := decideConforms val ty
 
 @[simp, grind =]
 theorem Conforms.integerType :
@@ -93,6 +104,16 @@ theorem Conforms.feltType {runtimeValue feltTy} :
     ∃ val, runtimeValue = .felt feltTy val ∧ FeltSemantics.IsCanonical feltTy val := by
   simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, Conforms]
   cases runtimeValue <;> simp_all <;> grind
+
+@[simp, grind =]
+theorem Conforms.vectorType {runtimeValue vecType} :
+    Conforms runtimeValue (.of VectorType vecType) ↔
+    ∃ bw lanes, runtimeValue = .vec bw lanes ∧ vecConforms bw lanes.size vecType = true := by
+  simp only [TypeAttr.of_def, Attribute.of_def, IsAttr.inject, Conforms]
+  cases runtimeValue <;> simp_all
+  constructor
+  · intro h; exact ⟨_, _, ⟨rfl, HEq.rfl⟩, h⟩
+  · rintro ⟨bw, lanes, ⟨rfl, h⟩, h2⟩; cases h; exact h2
 
 @[expose]
 def ArrayConforms (source : Array RuntimeValue) (target : Array TypeAttr) : Prop :=
