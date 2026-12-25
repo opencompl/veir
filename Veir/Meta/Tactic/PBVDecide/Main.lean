@@ -72,16 +72,73 @@ meta def runGrind (g : MVarId) : MetaM (Option MVarId) := g.withContext do
 /--
 Run `grind` on a list of `MVarId`s, warning if any were not discharged.
 -/
-meta def runGrindOnSubgoals (subgoals : List MVarId) : MetaM (List MVarId) := do
+meta def runGrindOnSubgoals (subgoals : List MVarId) (warn : Bool := false) : MetaM (List MVarId) := do
   let result := subgoals.map (fun mvar => mvar.withContext do
     let ty ← mvar.getType
     let proved ← withTraceNode `pbv_decide (fun _ => return m!"`grind` on the side goal {ty}") do
       return (← runGrind mvar).isNone
-    if !proved then
+    if !proved && warn then
       logWarning m!"`grind` could not prove the following : {ty}"
     return if proved then none else some mvar)
 
   return List.reduceOption <| ← result.mapM (·)
+
+/--
+Whether the non-width `Nat` term `natTm` can be expressed as a mask: it must not depend on a
+`BitVec` variable to be reverted, and the atoms it needs bounded must be bounded, either already
+(as widths, or by the preconditions) or provably by `bound`.
+-/
+meta def natTmIsMaskable (g : MVarId) (reifiedState : ReifyState) (boundAtoms : HashSet Nat)
+    (bound : Nat) (natTm : WidthTm) : MetaM Bool := do
+  -- A literal is already a constant, and as a mask it would raise the blast width to its
+  -- value, so a literal above the bound is not expressed as a mask.
+  if let .lit val := natTm then
+    if val > bound then
+      trace[pbv_decide] m!"it is a literal larger than the bound {bound}"
+      return false
+  let atoms := natTm.atoms
+  let hasRevertedFvar ← atoms.foldM (fun acc id => do
+      let some expr := reifiedState.env[id]? | return acc
+      let hasFvar := expr.hasAnyFVar (fun f => reifiedState.bvs.contains f)
+      return acc || hasFvar
+    ) false
+  if hasRevertedFvar then
+    trace[pbv_decide] m!"it depends on a `BitVec` variable to be reverted"
+    return false
+  let toBoundAtoms := natTm.boundAtoms true
+  if boundAtoms.union toBoundAtoms == boundAtoms then
+    trace[pbv_decide] m!"the atoms it needs bounded are widths, or bounded by the preconditions"
+    return true
+  -- Some non-width nat variables might be bounded in the context, so check:
+  -- create the bounds for the extra atoms
+  let extra := toBoundAtoms.diff boundAtoms
+  trace[pbv_decide] m!"it needs the atoms \
+    {← extra.toList.mapM fun id => (WidthTm.atom id).toExpr reifiedState.env} bounded by {bound}"
+  let (_, tstate) ← TranslateM.run { reifiedState with blastWidth := bound} do
+    for id in extra do
+      let _ ← getOrCreateFreshMVar g (.rel (.atom id) .le (.lit bound))
+  -- try to prove them: if they are all proven, the term can be expressed as a mask
+  let unproven ← runGrindOnSubgoals tstate.subgoals
+  return unproven.isEmpty
+
+/-- Add the non-width `Nat` terms that can be expressed as masks to `WidthTms`. -/
+meta def filterNatTms (g : MVarId) (reifiedState : ReifyState) (bound : Nat) : MetaM ReifyState := do
+  -- Find the atoms which will be bound
+  let boundAtoms : HashSet Nat :=
+    reifiedState.widthTms.fold (fun acc wTm =>
+      HashSet.union acc $ wTm.boundAtoms true)
+    <| reifiedState.props.fold (fun acc wprop _ =>
+      acc.union wprop.boundAtoms) {}
+  -- Add `WidthTm` terms which don't correspond to widths but can be expressed as masks
+  -- without introducing any extra bounds on `Nat` variables
+  let widthTms' ← reifiedState.natTms.foldM
+    (init := reifiedState.widthTms)
+    fun tms natTm => do
+      let expr ← natTm.toExpr reifiedState.env
+      let maskable ← withTraceNode `pbv_decide (fun _ => return m!"the `Nat` term {expr}") do
+        natTmIsMaskable g reifiedState boundAtoms bound natTm
+      return if maskable then tms.insert natTm else tms
+  return { reifiedState with widthTms := widthTms'}
 
 /--
 Compute the blast width, or get it from the configuration.
@@ -106,12 +163,20 @@ public meta def runPbvDecide (g : MVarId) (ctx : PbvDecideContext) : TacticM Uni
   let (_, g) ← g.introNP (getIntrosSize (← instantiateMVars (← g.getType)))
   -- Split conjunctions
   let g ← g.casesAnd
+  -- Unfold the operations defined in terms of others
+  let some g ← unfoldDerivedOps g
+    | replaceMainGoal []
+      return
   trace[pbv_decide.goal] m!"the goal seen by the reification:{indentD g}"
   -- Keep the untranslated goal, to check counterexamples against it
   let origGoal := g
   let (ldeclsToRevert, reifiedState) ←
     withTraceNode `pbv_decide (fun _ => return "reifying the widths") do
       ReifyM.run <| reifyWidths g
+  -- Add the `natTms` that can be expressed as masks to the `widthTms`
+  let reifiedState ←
+    withTraceNode `pbv_decide (fun _ => return "expressing the `Nat` terms as masks") do
+      filterNatTms g reifiedState ctx.bmcBound
   -- Revert all ldecls
   let (_, g) ← g.revert ldeclsToRevert.keys.toArray
   trace[pbv_decide.goal] m!"after reverting the hypotheses:{indentD g}"
@@ -121,7 +186,7 @@ public meta def runPbvDecide (g : MVarId) (ctx : PbvDecideContext) : TacticM Uni
 
   let subgoals ← if ctx.config.grind
                 then withTraceNode `pbv_decide (fun _ => return "discharging the side goals") do
-                  runGrindOnSubgoals translated.subgoals
+                  runGrindOnSubgoals translated.subgoals true
                 else pure translated.subgoals
 
   if ctx.config.bv_decide then
