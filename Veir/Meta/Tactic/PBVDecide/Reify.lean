@@ -21,7 +21,7 @@ meta def getIdOrPush (width : Expr) : ReifyM Nat := do
     modifyGet fun s => (s.env.size, { s with env := s.env.push width })
 
 /--
-Reify a `Nat` width: literals, `+` and `-` become the corresponding `WidthTm`
+Reify a `Nat` width: literals, `+`, `-` and `%` become the corresponding `WidthTm`
 constructors, anything else (including a width variable) becomes an atom.
 -/
 public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
@@ -34,6 +34,9 @@ public meta partial def WidthTm.reify (e : Expr) : ReifyM WidthTm := do
   | HSub.hSub ty _ _ _ ae be =>
     if Expr.isNat ty then
       return .bin (← WidthTm.reify ae) .sub (← WidthTm.reify be)
+  | HMod.hMod ty _ _ _ ae be =>
+    if Expr.isNat ty then
+      return .bin (← WidthTm.reify ae) .mod (← WidthTm.reify be)
   | _ => pure ()
   return .atom (← getIdOrPush e)
 
