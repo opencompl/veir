@@ -8,7 +8,9 @@ Scalar ports of `llvm-tic/rules/InstCombineSimplifyRules.td` (Apache-2.0 WITH
 LLVM-exception), written as Puddle patterns. Rule names follow that file.
 
 Commutative nodes expand into ordered Puddle alternatives, including nested
-nodes. One-use checks are profitability guards, not semantic assumptions.
+nodes. A node needs no alternatives when swapping its operands only renames the
+pattern's variables, as for the root of `(a ^ c) ^ (b ^ c)`. One-use checks are
+profitability guards, not semantic assumptions.
 Named uncompiled patterns are exposed for `Puddle.CTree.Pattern.Valid` proofs.
 
 This module and its proofs are not part of the default build: they are the
@@ -45,7 +47,7 @@ def xor_pair_common_operand_cancel_pattern (swaps : Nat) : Pattern OpCode :=
       let op2 ← MatchProg.operation (.llvm .xor) (orient swaps 0 a3 c4) #[t0]
       let b6 ← MatchProg.value t0
       let op5 ← MatchProg.operation (.llvm .xor) (orient swaps 1 b6 c4) #[t0]
-      let op1 ← MatchProg.root (.llvm .xor) (orient swaps 2 op2.res[0]! op5.res[0]!) #[t0]
+      let op1 ← MatchProg.root (.llvm .xor) #[op2.res[0]!, op5.res[0]!] #[t0]
       let () ← MatchProg.inspectOperation (Outputs := Unit) op2.op fun ctx op =>
         guard ((op.getResult 0 : ValuePtr).hasOneUse! ctx)
       let () ← MatchProg.inspectOperation (Outputs := Unit) op5.op fun ctx op =>
@@ -57,7 +59,7 @@ def xor_pair_common_operand_cancel_pattern (swaps : Nat) : Pattern OpCode :=
     (fun result => result)
 
 def xor_pair_common_operand_cancel : Array (CompiledPattern OpCode) :=
-  compileVariants 3 xor_pair_common_operand_cancel_pattern
+  compileVariants 2 xor_pair_common_operand_cancel_pattern
 
 /-- Imported rules by source name, in source order. -/
 def namedPatterns : Array (String × Array (CompiledPattern OpCode)) := #[
