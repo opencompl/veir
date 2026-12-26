@@ -12,6 +12,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  check-lean-toolchains:
+    name: Check Lean toolchains match
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            **/lean-toolchain
+          sparse-checkout-cone-mode: false
+
+      - name: Compare Lean toolchain files
+        run: |
+          diff -u lean-toolchain lean-ctrees/lean-toolchain
+          diff -u lean-toolchain QPFTypes/lean-toolchain
+
   check-orphan-modules:
     name: Check orphan Lean modules
     runs-on: ubuntu-latest
