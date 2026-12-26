@@ -37,8 +37,9 @@ Lake builds ExArray's native C code with Lean's bundled LLVM toolchain.
 The optional InstCombine rule table and its proofs are excluded from the default
 build. `make instcombine` builds them along with `veir-opt-instcombine`, which is
 `veir-opt` with the rule table added to its `instcombine` and `apply-patterns`
-passes, and `make instcombine-tests` runs the FileCheck tests against it,
-including those marked `REQUIRES: instcombine-rules`.
+passes. `make all-tests` runs `make tests`, then runs the FileCheck tests again
+against `veir-opt-instcombine`, including those marked `REQUIRES: instcombine-rules`,
+with the CTree interpreter checks also enabled.
 
 With Nix, `nix develop` enters a development shell containing Lean's toolchain
 manager and all native and Python dependencies needed by those Make targets.
