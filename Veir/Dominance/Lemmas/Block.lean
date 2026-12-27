@@ -499,9 +499,7 @@ theorem ValuePtr.DominatesIp.predecessor_exit_of_successor_entry {value : ValueP
       (dominance.predecessor_exit_of_successor_entry blockParent succParent regionSSA hsucc))
   | BlockArg argumentInBounds ipParent dominance =>
     rename_i argument ipBlock
-    have succInBounds : succ.InBounds ctx.raw := by
-      grind [BlockPtr.getParent!_of_not_inBounds]
-    have ipParentEq := InsertPoint.block!_atStart!_eq ctx.wellFormed succInBounds
+    have ipParentEq := InsertPoint.block!_atStart!_eq succ ctx.wellFormed
     by_cases same : argument.block = succ
     · exact Or.inr ((BlockArgumentPtr.block_of_mem_getArguments! (by grind)).mp same)
     · exact Or.inl (.BlockArg argumentInBounds (by simp)
@@ -518,10 +516,9 @@ theorem BlockPtr.argument_dominatesIp {ip : InsertPoint}
 
 /-- An argument of an in-bounds block dominates the entry of that block. -/
 theorem BlockPtr.argument_dominatesIp_atStart
-    (blockInBounds : block.InBounds ctx.raw)
     (hMem : value ∈ block.getArguments! ctx.raw) :
     value.DominatesIp (InsertPoint.atStart! block ctx.raw) ctx := by
   exact BlockPtr.argument_dominatesIp
-    (InsertPoint.block!_atStart!_eq (by grind) blockInBounds) hMem
+    (InsertPoint.block!_atStart!_eq block (by grind)) hMem
 
 end Veir
