@@ -1193,7 +1193,7 @@ private def verifyCudaTileShape (rawShape : Array Int) (dimPositions : Array Loc
     if dim ≤ 0 then
       throwAt dimPos s!"all dimensions must be positive constants, got {shapeText}"
     let dimNat := dim.toNat
-    if !decide dimNat.isPowerOfTwo then
+    if !decide dimNat.IsPowerOfTwo then
       throwAt dimPos s!"all dimensions must be powers of two, got {shapeText}"
     if numElems > CudaTile.maxTileNumElements / dimNat then
       throwAt dimPos s!"tile would exceed the maximum of {CudaTile.maxTileNumElements} elements"
