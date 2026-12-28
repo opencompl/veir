@@ -16,8 +16,8 @@ tests: build ## run all tests
 	uv run lit Test/ -v
 	cd ExArray && lake exe test
 
-.PHONY: all-tests
-all-tests: tests ## run all tests, then the filecheck tests again with the InstCombine rules and CTree interpreter (slow)
+.PHONY: instcombine-tests
+instcombine-tests: tests ## run all tests, then the filecheck tests again with the InstCombine rules and CTree interpreter (slow)
 	lake build VeirInstCombine veir-opt-instcombine
 	uv run lit Test/ -v -Dinstcombine=1 -Dctree=1
 
