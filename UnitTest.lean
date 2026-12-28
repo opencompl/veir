@@ -5,6 +5,7 @@ import UnitTest.Parser
 import UnitTest.AttrParser
 import UnitTest.MlirParser
 import UnitTest.IR.Operation
+import UnitTest.IR.BlockArguments
 import UnitTest.Dialect
 import UnitTest.BuiltinProperties
 import UnitTest.Verifier
