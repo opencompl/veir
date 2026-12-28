@@ -23,17 +23,6 @@
     "func.return"(%r) : (i32) -> ()
   }) : () -> ()
 
-  "func.func"() <{sym_name = "cfg", function_type = (i32) -> i32}> ({
-  ^entry(%a: i32):
-    %one = "arith.constant"() <{value = 1 : i64}> : () -> i64
-    %p = "llvm.alloca"(%one) <{elem_type = i32}> : (i64) -> !llvm.ptr
-    "llvm.store"(%a, %p) : (i32, !llvm.ptr) -> ()
-    "cf.br"() [^exit] : () -> ()
-  ^exit:
-    %r = "llvm.load"(%p) : (!llvm.ptr) -> i32
-    "func.return"(%r) : (i32) -> ()
-  }) : () -> ()
-
   "func.func"() <{sym_name = "callee", function_type = () -> i32}> ({}) : () -> ()
 
   "func.func"() <{sym_name = "calls", function_type = (i32) -> i32}> ({
@@ -60,13 +49,6 @@
 // CHECK-NEXT: "llvm.store"(%{{[^ ]+}}, [[P]])
 // CHECK-NEXT: [[R:%[^ ]+]] = "llvm.load"([[P]]) <{"alignment" = 0 : i64, volatile_}>
 // CHECK-NEXT: "func.return"([[R]]) : (i32) -> ()
-// CHECK-LABEL: "sym_name" = "cfg"
-// CHECK: [[SLOT:%[^ ]+]] = "llvm.alloca"
-// CHECK-NEXT: "llvm.store"(%{{[^ ]+}}, [[SLOT]])
-// CHECK-NEXT: "cf.br"() [^[[EXIT:[0-9]+]]] : () -> ()
-// CHECK-NEXT: ^[[EXIT]]():
-// CHECK-NEXT: [[VALUE:%[^ ]+]] = "llvm.load"([[SLOT]])
-// CHECK-NEXT: "func.return"([[VALUE]]) : (i32) -> ()
 // CHECK-LABEL: "sym_name" = "calls"
 // CHECK: [[CALL_SLOT:%[^ ]+]] = "llvm.alloca"
 // CHECK-NEXT: "llvm.store"(%{{[^ ]+}}, [[CALL_SLOT]])

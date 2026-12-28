@@ -20,10 +20,13 @@ private def promoteFunction (ctx : WfIRContext OpCode) (op : OperationPtr) :
     if op.getOpType! ctx.raw == .llvm .alloca then
       allocations := allocations.push op
     next := op.getNextOp! ctx.raw
+  -- Promotion preserves CFG edges, so block dominance can be reused across allocations.
+  let dfCtx := if (entry.getNextBlock! ctx.raw).isNone then .empty
+    else DominanceAnalysis op .empty ctx
   let mut ctx := ctx
   for allocation in allocations do
     if allocation.InBounds ctx.raw then
-      let (_, promoted) ← promoteSingleBlock? ctx region allocation
+      let (_, promoted) ← promote? ctx region allocation dfCtx
       ctx := promoted
   return ctx
 
@@ -42,7 +45,7 @@ end Mem2Reg
 
 public def Mem2RegPass : Pass OpCode :=
   { name := "mem2reg"
-    description := "Promote initialised scalar LLVM allocations in single-block function bodies."
+    description := "Promote initialised scalar LLVM allocations to SSA values."
     run := fun _ => Mem2Reg.Mem2RegPass.impl }
 
 end Veir
