@@ -624,7 +624,8 @@ def parseOptionalUnregisteredType (name : String) (short := false) :
   `>` is kept verbatim and printed back unchanged.
 -/
 private def verbatimBodyAttrs : List (ByteArray × (String → Attribute)) :=
-  [ ("llvm.cconv".toByteArray, fun body => (CConvAttr.mk body : Attribute)),
+  [ ("arith.fastmath".toByteArray, fun body => .unregisteredAttr ⟨s!"#arith.fastmath<{body}>", false, none⟩),
+    ("llvm.cconv".toByteArray, fun body => (CConvAttr.mk body : Attribute)),
     ("llvm.linkage".toByteArray, fun body => (LinkageAttr.mk body : Attribute)),
     ("llvm.framePointerKind".toByteArray, fun body => (FramePointerKindAttr.mk body : Attribute)),
     ("llvm.uwtableKind".toByteArray, fun body => (UwtableKindAttr.mk body : Attribute)),
