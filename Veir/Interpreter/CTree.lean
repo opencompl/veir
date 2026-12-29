@@ -261,8 +261,11 @@ theorem tauG_iff (c : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) c → CTree E C R) (r :
   constructor
   · intro h
     generalize heq : CTree.tauG c k = t at h
-    cases h <;> have hhead := congrArg CTree.unfold heq <;>
-      simp only [unfold_ret, unfold_tauG, unfold_vis] at hhead <;> cases hhead <;> grind
+    cases h with
+    | tau c' k' =>
+      obtain ⟨rfl, rfl⟩ : c = c' ∧ k ≍ k' := by grind
+      grind
+    | _ => exfalso; grind
   · rintro ⟨x, h⟩
     exact .tau c k x h
 
@@ -281,19 +284,10 @@ theorem vis_iff (e : EIn) (k : E e → CTree E C R) (r : R) :
   · intro h
     generalize heq : CTree.vis e k = t at h
     cases h with
-    | ret r' =>
-      have hhead := congrArg CTree.unfold heq
-      simp [unfold_vis] at hhead
-    | tau c f x hx =>
-      have hhead := congrArg CTree.unfold heq
-      simp [unfold_tauG, unfold_vis] at hhead
-    | vis e' k' x hx =>
-      have hhead := congrArg CTree.unfold heq
-      simp only [unfold_vis] at hhead
-      injection hhead with he hk
-      subst he
-      obtain rfl : k = k' := eq_of_heq hk
-      exact ⟨x, hx⟩
+    | vis e' k' =>
+      obtain ⟨rfl, rfl⟩ : e = e' ∧ k ≍ k' := by grind
+      grind
+    | _ => exfalso; grind
   · rintro ⟨x, h⟩
     exact .vis e k x h
 
@@ -368,7 +362,7 @@ theorem PureOrErr.bind {EIn CIn X Y} {E : EIn → Type} {C : CIn → Type}
   (forall x, PureOrErr (k x)) →
   PureOrErr (Bind.bind t k) := by
   intros ht
-  induction ht <;> grind
+  induction ht <;> simp -failIfUnchanged only [CTree.ret_pure, pure_bind] <;> grind
 
 /--
 `CanInterpretTo t r` means that the CTree `t` can produce the outcome `r` when interpreted.

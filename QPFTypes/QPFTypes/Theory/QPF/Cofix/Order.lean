@@ -224,6 +224,26 @@ theorem Cofix.le_step [Cofix.ReprChainClosed F α] {x y : Cofix F α}
     subst k'
     exact Or.inr ⟨a, fd, g, g', hx, hy', fun i => h₃ i⟩
 
+theorem Cofix.leStep_iff_liftR {F : TypeVec.{u} 1 → Type u} [QPF F] [IsPolynomial F]
+    [HasBot F TypeVec.nil] (p : Cofix F TypeVec.nil → Cofix F TypeVec.nil → Prop) (x y) :
+    Cofix.LeStep p x y ↔ x = Cofix.bot F ∨
+      MvFunctor.LiftR (TypeVec.RelLast TypeVec.nil p) (Cofix.dest x) (Cofix.dest y) := by
+  unfold Cofix.LeStep
+  rw [QPF.liftR_iff]
+  apply or_congr_right
+  constructor
+  · rintro ⟨a, fd, g, g', hx, hy, h⟩
+    refine ⟨a, _, _, (QPF.abs_repr _).symm.trans (congrArg QPF.abs hx),
+      (QPF.abs_repr _).symm.trans (congrArg QPF.abs hy), ?_⟩
+    intro i; obtain rfl : i = 0 := Fin.ext (by omega)
+    exact h
+  · rintro ⟨a, f, g, hx, hy, h⟩
+    refine ⟨a, TypeVec.nilFun, TypeVec.lastFun f, TypeVec.lastFun g, ?_, ?_, h 0⟩
+    all_goals
+      first | erw [hx, IsPolynomial.repr_abs] | erw [hy, IsPolynomial.repr_abs]
+      apply congrArg _
+      exact (TypeVec.split_dropFun_lastFun _).symm.trans
+        (congrArg (fun fd => TypeVec.splitFun fd _) (TypeVec.eq_nilFun _))
 
 /-! ## Monotonicity of the constructor
 
