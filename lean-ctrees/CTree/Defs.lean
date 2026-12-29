@@ -5,8 +5,6 @@ module
 public import CTree.Effect
 public import QPFTypes
 
-public section
-
 /-!
 Choice Trees (CTrees) are a data structure for representing and reasoning about
 nondeterministic programs.
@@ -22,7 +20,6 @@ in how nondeterminism is handled and in how an LTS is built from a CTree.
 /-! Definitions and monotonicity proofs are partly adapted from the ones in Coinductive and EffectSSA. -/
 
 namespace CTree
-
 open Lean.Order QPFTypes QPF QPFTypes.Unary
 open Subeffect (mapEff mapCont)
 
@@ -30,7 +27,7 @@ open Subeffect (mapEff mapCont)
 Type of the basic CTree choices: nullary and unary choices.
 It is used to encode respectively a stuck empty state and ITree-style tau nodes.
 -/
-inductive C01In : Type u where
+public inductive C01In : Type u where
 | c0
 | c1
 
@@ -39,7 +36,7 @@ The only case of the unary choice gives a unit result.
 ITree-style tau nodes only have a single child.
 -/
 @[expose]
-def C01 (c : C01In.{u}) : Type u :=
+public def C01 (c : C01In.{u}) : Type u :=
   match c with
   | .c0 => PEmpty
   | .c1 => PUnit
@@ -52,18 +49,26 @@ The basic coinductive functor for CTree, with constructor resp. for leaves (`ret
 for n-ary nondeterministic choices (`tau`), and for n-ary events/effects (`vis`).
 In the `tau` case, nullary and unary choices are hardcoded with `C01`.
 -/
-inductive CTreeF {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u)
+public inductive CTreeF {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u)
     (R : Type v) (CTree : Type w) : Type (max u v w) where
   | ret (r : R)
   | tau (i : C01In ⊕ CIn) (k : (C01 ⊕ₑ C) i → CTree)
   | vis (i : EIn) (k : E i → CTree)
 
-@[expose, qpf] def CTreeF.__def {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u)
+
+
+/--
+`CTreeF.__def` is an equivalent definition of CTrees, in terms of sum types.
+It is used purely for its auto-generated QPF instance, given by `@[qpf]`.
+
+This will be removed once `@[qpf] inductive` is supported, at which point the
+instance will be auto-generated directly on the `CTreeF` definition above.
+-/
+@[qpf] private def CTreeF.__def {EIn : Type u} (E : EIn → Type u) {CIn : Type u} (C : CIn → Type u)
     (R : Type v) (X : liveParam (Type (max u v))) : Type (max u v) :=
     R                       -- `ret`
-  ⊕ (Σ i, (C01 ⊕ₑ C) i → X)  -- `tau`
+  ⊕ (Σ i, (C01 ⊕ₑ C) i → X) -- `tau`
   ⊕ (Σ i, E i → X)          -- `vis`
-
 
 -- TODO: the following all ought to be auto-generated once QPFTypes supports `@[qpf] inductive`
 namespace CTreeF.__def
@@ -71,37 +76,43 @@ namespace CTreeF.__def
 variable {EIn CIn : Type u} {E : EIn → Type u} {C : CIn → Type u}
   {R : Type v} {ρ : Type (max u v)}
 
-def toFun : CTreeF E C R ρ → CTreeF.__def E C R ρ
+private def toFun : CTreeF E C R ρ → CTreeF.__def E C R ρ
   | .ret r => .inl r
   | .tau i k => .inr <| .inl ⟨i, k⟩
   | .vis i k => .inr <| .inr ⟨i, k⟩
 
-def invFun : CTreeF.__def E C R ρ → CTreeF E C R ρ
+private def invFun : CTreeF.__def E C R ρ → CTreeF E C R ρ
   | .inl r => .ret r
   | .inr (.inl ⟨i, k⟩) => .tau i k
   | .inr (.inr ⟨i, k⟩) => .vis i k
 
-@[simp] theorem invFun_toFun (x : CTreeF E C R ρ) : invFun (toFun x) = x := by
+@[simp] private theorem invFun_toFun (x : CTreeF E C R ρ) : invFun (toFun x) = x := by
   cases x <;> rfl
 
-@[simp] theorem toFun_invFun (x : CTreeF.__def E C R ρ) : toFun (invFun x) = x := by
+@[simp] private theorem toFun_invFun (x : CTreeF.__def E C R ρ) : toFun (invFun x) = x := by
   rcases x with r | ⟨i, k⟩ | ⟨i, k⟩ <;> rfl
 
-instance : MvFunctor (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
-  MvFunctor.ofEquiv (F' := TypeFun.ofCurried <| CTreeF.__def E C R)
+end CTreeF.__def
+
+public section
+
+@[instance_reducible, instance]
+def CTreeF.instMvFunctor : MvFunctor (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
+  .ofEquiv (F' := TypeFun.ofCurried <| CTreeF.__def E C R)
     __def.toFun __def.invFun
 
-instance : QPF (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
+@[instance_reducible, instance]
+def CTreeF.instQPF : QPF (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
   .ofEquiv (F' := TypeFun.ofCurried <| CTreeF.__def E C R)
     __def.toFun __def.invFun __def.invFun_toFun __def.toFun_invFun
 
-instance : IsPolynomial (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
+@[instance]
+theorem CTreeF.instIsPolynomial : IsPolynomial (@TypeFun.ofCurried 1 <| CTreeF E C R) :=
   IsPolynomial.ofEquiv (F := @TypeFun.ofCurried 1 <| CTreeF E C R)
     (F' := @TypeFun.ofCurried 1 <| CTreeF.__def E C R)
     __def.toFun __def.invFun __def.invFun_toFun __def.toFun_invFun
     (by intros; rfl)
 
-end CTreeF.__def
 
 /--
 The bottom shape is a unary silent step, so its cofixpoint is the spinning CTree.
@@ -617,4 +628,5 @@ theorem bind_tau {α β} c k (t : β → CTree E C α) :
 theorem bind_vis {α β} i k (t : β → CTree E C α) :
   (.vis i k) >>= t = .vis i (λ o => k o >>= t) := by simp [Bind.bind]
 
+end
 end CTree
