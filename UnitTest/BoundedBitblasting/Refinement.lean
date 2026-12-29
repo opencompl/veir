@@ -39,3 +39,9 @@ example {w : Nat} (hw : w ≤ 4) :
     LLVM.Int.constant w (2 ^ w - 1) ⊒ LLVM.Int.constant w (-1) := by
   veir_bv_normalize
   pbv_decide 4
+
+/-- `-2 ^ (w - 1)` is the signed minimum, which is its own negation -/
+example {w : Nat} (hw : w ≤ 4) :
+    LLVM.Int.constant w (-2 ^ (w - 1)) ⊒ LLVM.Int.constant w (2 ^ (w - 1)) := by
+  veir_bv_normalize
+  pbv_decide 4

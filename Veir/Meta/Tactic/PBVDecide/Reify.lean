@@ -87,38 +87,44 @@ meta def reifyPreconditions (visitedFvars : HashMap FVarId LocalDecl) : ReifyM U
         pushProp prop ldecl.toExpr
 
 /--
-Given an expression, if it is of `BitVec w` type then create a `WidthTm` for the
-width `w`. If it is also an FVar then it is a variable, and hence has to be
-added to the set of FVars to be reverted. A let-bound FVar is not a variable:
-its value is returned instead, for the caller to visit.
--/
-meta def visitExprNonrec (e : Expr) : ReifyM (Option Expr) := do
-  let te ← inferType e
-  let some wExpr := getBitvecType? te | return none
-  let widthTm ← WidthTm.reify wExpr
-  modify fun s => { s with widthTms := s.widthTms.insert widthTm }
-  if let some fvarId := e.fvarId? then
-    if let some value ← fvarId.getValue? then
-      return value
-    else
-      modify fun s => { s with bvs := s.bvs.insert fvarId widthTm }
+Visit `e` without recursing into it. Returns the expressions the caller should visit
+in place of the subterms of `e`, or `none`. If `e` is a `Nat`, reify it into a
+`WidthTm` and record it in `natTms`. Return the `Expr`s of the atoms it is built
+from, unless it is itself an atom. If `e` is of `BitVec w` type, create a `WidthTm`
+for the width `w`. If it is also an FVar then it is a variable, and hence has to
+be added to the set of FVars to be reverted. A let-bound FVar is not a variable:
+its value is returned instead, for the caller to visit. -/
+meta def visitExprNonrec (e : Expr) : ReifyM (Option (List Expr)) := do
+  let type ← inferType e
+  if Expr.isNat type then
+    -- `Nat` exprs possibly built from widths without being the `w` in `BitVec w`
+    let natTm ← WidthTm.reify e
+    if !(← get).widthTms.contains natTm then
+      modify fun s => { s with natTms := s.natTms.insert natTm }
+    let env := (← get).env
+    match natTm with
+    | .atom _ => return none
+    | _ => return some <| natTm.atoms.toList.filterMap (env[·]?)
+  else if let some wExpr := getBitvecType? type then
+    let widthTm ← WidthTm.reify wExpr
+    modify fun s => { s with widthTms := s.widthTms.insert widthTm }
+    if let some fvarId := e.fvarId? then
+      if let some value ← fvarId.getValue? then
+        return [value]
+      else
+        modify fun s => { s with bvs := s.bvs.insert fvarId widthTm }
   return none
+
 /--
 Visit an expression, collecting all widths and all bitvectors `FVars` that
 correspond to individual bitvector variables.
 -/
 meta partial def visitExprRec (e : Expr) : ReifyM Unit := do
-  if let some e' ← visitExprNonrec e then
-    visitExprRec e'
-  if e.isApp then
+  if let some es ← visitExprNonrec e then
+    for e' in es do
+      visitExprRec e'
+  else if e.isApp then
     let (f, args) := (e.getAppFn, e.getAppArgs)
-    -- ExtractLsb takes a width expression as input which does not appear as a
-    -- `w` in a `BitVec w` type, hence it needs to be reified separately.
-    match f, args with
-    | .const ``BitVec.extractLsb' _, #[_, start, _, _] =>
-      let startTm ← WidthTm.reify start
-      modify fun s => { s with widthTms := s.widthTms.insert startTm }
-    | _, _ => pure ()
     args.forM fun arg =>
       visitExprRec arg
     visitExprRec f
@@ -173,11 +179,15 @@ public meta def reifyWidths (g : MVarId) : ReifyM (HashMap FVarId LocalDecl) := 
   let ldecls ← getBvLocalDecls
   -- Traverse the context to find props on widths (preconditions)
   reifyPreconditions ldecls
-  let s ← get
+  -- Drop the `natTms` that are already in `widthTms`
+  let s ← modifyGet fun s =>
+    let s' := { s with natTms := s.natTms.filter (!s.widthTms.contains ·) };
+    (s', s')
   trace[pbv_decide] m!"reified widths: {← s.widthTms.toList.mapM (·.toExprM)}\n\
     opaque width atoms: {s.env.toList.filter (!·.isFVar)}\n\
     `BitVec` variables: {s.bvs.keys.map mkFVar}\n\
     preconditions: {← s.props.toList.mapM (·.1.toExprM)}\n\
+    non-width `Nat` terms: {← s.natTms.toList.mapM (·.toExprM)}\n\
     reverted hypotheses: {ldecls.keys.map mkFVar}"
   return ldecls
 

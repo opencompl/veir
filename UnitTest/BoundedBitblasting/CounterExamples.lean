@@ -154,15 +154,6 @@ example (w : Nat) (x : BitVec (w / 2)) (hw : w ≤ 4) :
     (x.setWidth w).setWidth (w / 2) = x := by
   pbv_decide 4
 
--- Expected failure: the exponent `w - 1` of `twoPow` is not the width of any bitvector,
--- so it is abstracted and a true statement fails spuriously
-/--
-error: `pbv_decide` found a spurious counterexample.
--/
-#guard_msgs(error, substring := true) in
-example {w : Nat} (hw : w ≤ 4) : BitVec.twoPow w (w - 1) = BitVec.intMin w := by
-  pbv_decide 4
-
 -- `w + w` correctly interpreted as a sum of widths
 /--
 `pbv_decide` found a counterexample, consider the following assignment:
@@ -171,17 +162,6 @@ example {w : Nat} (hw : w ≤ 4) : BitVec.twoPow w (w - 1) = BitVec.intMin w := 
 example (a : BitVec (w + w)) (b : BitVec w) (hw4 : w + w ≤ 4):
   a ++ b = (b ++ a).cast (by grind)
   := by
-  pbv_decide 4
-
--- Extracting at a symbolic offset induces spurious bound requirement
-/--
-warning: `grind` could not prove the following : s ≤ 4
----
-error: unsolved goals
--/
-#guard_msgs(error, warning, substring := true) in
-example {w s v : Nat} (x : BitVec w) (hw : w ≤ 4) (hv : v ≤ w) :
-    x.extractLsb' s v = (x >>> s).setWidth v := by
   pbv_decide 4
 
 /--
@@ -196,17 +176,6 @@ Consider the following assignment:
 example (u v : Nat) (h : u + v ≤ 4) (hu : u = 4) (y z : BitVec v) :
     y = z := by
   pbv_decide 2
-
--- SshiftRight by `w - 1` (encoded as v) equals negation of normal shift right
--- `v` is abstracted since it is not introduces as a mask anywhere
-/--
-error: `pbv_decide` found a spurious counterexample.
-  The following expressions were abstracted as opaque variables:
-    - BitVec.ofNatClamp 9 v
--/
-#guard_msgs(error, substring := true) in
-example {w v : Nat} (a : BitVec w) (h : v + 1 = w) (hw : w ≤ 4):
-  (a.sshiftRight v) = -(a >>> v) := by pbv_decide 8
 
 /-! ## Confirmed counterexamples -/
 
@@ -278,3 +247,12 @@ The assignment satisfies the hypotheses and falsifies the original goal.
 example (w : Nat) (x : BitVec w) (hw : w ≤ 4) (hw1 : 0 < w) :
     x + (1 : BitVec (w + 0)) = x := by
   pbv_decide 4
+
+-- Without `0 < w` this fails at `w = 0`
+/--
+error: `pbv_decide` found a counterexample
+-/
+#guard_msgs(error, substring := true) in
+example {w : Nat} (hw : w ≤ 8) :
+    BitVec.ofNat w (w - 1) < BitVec.ofNat w w := by
+  pbv_decide 8
