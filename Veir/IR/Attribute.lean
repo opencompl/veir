@@ -4,7 +4,7 @@ import Veir.ForLean
 public import Veir.Data.Float
 public import Lean.Elab.Command
 public import Std.Data.Iterators.Producers.Array
-
+public import Veir.IR.AffineMap
 public meta import Veir.Meta.SingleEq
 meta import Veir.Meta.Deriving
 
@@ -362,6 +362,16 @@ def FloatAttr.mantissa (attr : FloatAttr) : BitVec attr.type.mantissa :=
 /-- Extract sign bit (true for negative). -/
 def FloatAttr.sign (attr : FloatAttr) : Bool :=
   attr.value.sign
+
+structure AffineMapAttr where
+  value: AffineMap
+deriving Inhabited, DecidableEq, Hashable, Repr
+
+/-- Selects signed or unsigned conversion to the Linalg accumulator type. -/
+inductive LinalgTypeFnAttr where
+  | castSigned
+  | castUnsigned
+deriving Inhabited, DecidableEq, Hashable, Repr
 
 /--
   An attribute containing a string.
@@ -822,6 +832,9 @@ inductive Attribute
 | indexAttr (attr : IndexAttr)
 /-- Float attribute -/
 | floatAttr (attr : FloatAttr)
+/-- Affine Map attribute -/
+| affineMapAttr (attr: AffineMapAttr)
+| linalgTypeFnAttr (attr : LinalgTypeFnAttr)
 /-- Float fast math flags attribute -/
 | fastMathFlagsAttr (attr : FastMathFlagsAttr)
 /-- Arith integer overflow flags attribute -/
@@ -1141,6 +1154,14 @@ instance : ToString FloatAttr where
   let front := (str.split '#').toArray.getD 0 ""
   s!"{front} : {attr.type}"
 
+instance : ToString AffineMapAttr where
+  toString attr := attr.value.toString
+
+instance : ToString LinalgTypeFnAttr where
+  toString
+    | .castSigned => "#linalg.type_fn<cast_signed>"
+    | .castUnsigned => "#linalg.type_fn<cast_unsigned>"
+
 instance : ToString RegisterType where
   toString type :=
     let name := match type.cls with
@@ -1420,6 +1441,8 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .integerAttr attr => ToString.toString attr
   | .indexAttr attr => ToString.toString attr
   | .floatAttr attr => ToString.toString attr
+  | .affineMapAttr attr => ToString.toString attr
+  | .linalgTypeFnAttr attr => ToString.toString attr
   | .registerType type => ToString.toString type
   | .registerAttr attr => ToString.toString attr
   | .stringAttr attr => ToString.toString attr
@@ -1926,6 +1949,10 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case floatAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case affineMapAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case linalgTypeFnAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case fastMathFlagsAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case arithIntegerOverflowFlagsAttr x =>
@@ -2099,6 +2126,8 @@ def isType (attr : Attribute) : Bool :=
   | .integerAttr _ => false
   | .indexAttr _ => false
   | .floatAttr _ => false
+  | .affineMapAttr _ => false
+  | .linalgTypeFnAttr _ => false
   | .stringAttr _ => false
   | .unitAttr _ => false
   | .locationAttr _ => false

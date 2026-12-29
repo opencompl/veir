@@ -589,6 +589,42 @@ private def parseOptionalTypeName (name : String) (short : Bool) : AttrParserM B
   let _ ← consumeToken
   return true
 
+
+private def parseAffineRef(dims symbols: Array ByteArray) : AttrParserM AffineExpr := do
+  let name <- parseIdentifier "expected an affine dimension symbol"
+  if let some i := dims.findIdx? (· == name) then return .dim i
+  if let some i := symbols.findIdx? (· == name) then return .symbol i
+  throwAtCurrentPos s!"unknown affine identifier '{String.fromUTF8! name}'"
+
+private def parseOptionalAffineMapAttr : AttrParserM (Option Attribute) := do
+
+  unless <- parseOptionalKeyword "affine_map".toUTF8 do
+    return none
+
+  parsePunctuation "<"
+  let dims <- parseDelimitedList .paren (parseIdentifier "expected a dimension name")
+  let symbols := (<- parseOptionalDelimitedList .square (parseIdentifier "expected a symbol name")).getD #[]
+
+  -- Ensure that all dimensions are declared
+  for (name, i) in dims.zipIdx do
+    unless (s!"d{i}").toUTF8 == name do
+      throwAtCurrentPos s!"expected dimension declaration d{i}"
+
+  -- Ensure that all symbols are declared
+  for (name, i) in symbols.zipIdx do
+    unless (s!"s{i}").toUTF8 == name do
+      throwAtCurrentPos s!"expected symbol declaration s{i}"
+
+  parsePunctuation "->"
+  let results <- parseDelimitedList .paren (parseAffineRef dims symbols)
+  parsePunctuation ">"
+
+  return some (.affineMapAttr ⟨{
+    numDims := dims.size
+    numSymbols := symbols.size
+    results := results
+  }⟩)
+
 /--
   The LLVM types that take no parameters. `void` and `ptr` have their own parsers.
 -/
@@ -676,6 +712,16 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
   if dialectName = "arith.overflow".toByteArray then do
     let (nsw, nuw) ← parseIntegerOverflowFlags
     return some (ArithIntegerOverflowFlagsAttr.mk nsw nuw : Attribute)
+
+  if dialectName = "linalg.type_fn".toByteArray then do
+    parsePunctuation "<"
+    let mnemonic ← parseIdentifier "expected a Linalg type function"
+    let cast ←
+      if mnemonic == "cast_signed".toByteArray then pure LinalgTypeFnAttr.castSigned
+      else if mnemonic == "cast_unsigned".toByteArray then pure LinalgTypeFnAttr.castUnsigned
+      else throwAtCurrentPos "expected 'cast_signed' or 'cast_unsigned' in #linalg.type_fn"
+    parsePunctuation ">"
+    return some (.linalgTypeFnAttr cast)
 
   if let some (_, toAttr) := verbatimBodyAttrs.find? (fun (name, _) => dialectName == name) then
     parsePunctuation "<"
@@ -1620,6 +1666,9 @@ partial def parseOptionalUnregisteredAttrType (attr : Attribute) : AttrParserM A
   Parse an attribute, if present.
 -/
 partial def parseOptionalAttribute : AttrParserM (Option Attribute) := do
+
+  if let some affineMapAttr <- parseOptionalAffineMapAttr then
+    return some affineMapAttr
   if let some feltConstAttr ← parseOptionalFeltConstAttr then
     return some feltConstAttr
   if let some cirIntAttr ← parseOptionalCirIntAttr then
