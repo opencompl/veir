@@ -52,14 +52,21 @@ meta def pbvTranslate (g : MVarId) : TranslateM MVarId := g.withContext do
     trace[pbv_decide.goal] m!"after removing the references to the `Nat` widths:{indentD g}"
     return g
 
+/-- `Nat.mod_le` (`x % y ≤ x`), instantiated on every `x % y` in the goal. -/
+meta def modLeTheorem : MetaM Grind.EMatchTheorem := do
+  let type ← inferType (mkConst ``Nat.mod_le)
+  forallTelescope type fun xs _ => do
+    let pat ← mkAppM ``HMod.hMod #[xs[0]!, xs[1]!]
+    Grind.mkEMatchTheorem ``Nat.mod_le xs.size [pat.abstract xs] .user (minIndexable := false) []
+
 /--
-Helper to run grind on a given `MVarId`. If `grind` could not prove the goal
-the original goal state is restored and returned.
+Helper to run grind on a given `MVarId` with the given `params`. If `grind` could not
+prove the goal the original goal state is restored and returned.
 -/
-meta def runGrind (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+meta def runGrind (g : MVarId) (params : Grind.Params) : MetaM (Option MVarId) := g.withContext do
   let s ← saveState
   try
-    let result ← Grind.main g <| ← Grind.mkDefaultParams {}
+    let result ← Grind.main g params
     if result.hasFailed then
       s.restore
       return some g
@@ -73,10 +80,13 @@ meta def runGrind (g : MVarId) : MetaM (Option MVarId) := g.withContext do
 Run `grind` on a list of `MVarId`s, warning if any were not discharged.
 -/
 meta def runGrindOnSubgoals (subgoals : List MVarId) (warn : Bool := false) : MetaM (List MVarId) := do
+  -- `Nat.mod_le` is needed for the side goals bounding widths that contain `%`
+  let grindParams ← Grind.mkDefaultParams {}
+  let grindParams := { grindParams with extra := grindParams.extra.push (← modLeTheorem) }
   let result := subgoals.map (fun mvar => mvar.withContext do
     let ty ← mvar.getType
     let proved ← withTraceNode `pbv_decide (fun _ => return m!"`grind` on the side goal {ty}") do
-      return (← runGrind mvar).isNone
+      return (← runGrind mvar grindParams).isNone
     if !proved && warn then
       logWarning m!"`grind` could not prove the following : {ty}"
     return if proved then none else some mvar)

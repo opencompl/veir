@@ -201,6 +201,25 @@ theorem sub_eq_shiftRight_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : B
   simp
   grind
 
+/-- Mask of the modulo of two widths is computed by taking the modulo of the
+popcount of the masks and then computing the mask using shift and sub one. -/
+theorem mod_eq_shiftLeft_of_maskOfWidth {o w₁ w₂ : Nat} {m₁ m₂ m₃ : BitVec o}
+    (h₁ : w₁ + 1 ≤ o)
+    (hm₁ : m₁ = maskOfWidth o w₁) (hm₂ : m₂ = maskOfWidth o w₂)
+    (hm₃ : m₃ = maskOfWidth o (w₁ % w₂)) :
+    m₃ = (1#o <<< (m₁.cpop % m₂.cpop)) - 1 := by
+  subst m₃
+  rw [cpop_eq_width_of_maskOfWidth_of_le (by grind) hm₁, cpop_eq_min_of_maskOfWidth hm₂,
+      maskOfWidth_eq_twoPow_sub_one, BitVec.twoPow_eq]
+  congr 2
+  simp only [BitVec.toNat_umod, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by grind [Nat.lt_two_pow_self] : w₁ < 2 ^ o),
+    Nat.mod_eq_of_lt (by grind [Nat.lt_two_pow_self] : min w₂ o < 2 ^ o)]
+  by_cases h₂ : w₂ ≤ o
+  case pos =>
+    grind
+  case neg =>
+    rw [Nat.min_eq_right (by grind), Nat.mod_eq_of_lt (by grind), Nat.mod_eq_of_lt (by grind)]
+
 /-! ## The sign bit helpers -/
 
 /-- `signBitOfMask m` keeps only the top bit of the mask `m`.

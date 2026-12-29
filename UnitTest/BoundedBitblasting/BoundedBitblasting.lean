@@ -869,3 +869,16 @@ example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 0 < w) : (~~~x)[0] = !x[0] 
 example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 0 < w) : (x >>> (w - 1))[0] = x.msb := by
   pbv_decide 4
 
+/-- Rotating left by one moves the second-highest bit to the top -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) (h : 1 < w) :
+    (x.rotateLeft 1).msb = x.getLsbD (w - 2) := by
+  pbv_decide 4
+
+/-- Rotating right by one, as shifts -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 4) :
+    x.rotateRight 1 = (x >>> 1) ||| (x <<< (w - 1)) := by
+  pbv_decide 4
+
+/-- Rotating left then right is the identity -/
+example {w : Nat} (x : BitVec w) (hw : w ≤ 8) : (x.rotateLeft 13).rotateRight 13 = x := by
+  pbv_decide 8

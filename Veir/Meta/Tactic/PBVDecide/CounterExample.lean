@@ -223,8 +223,8 @@ meta def prettyPrintCounterExample (counterExample : CounterExample) (translated
       return m!"{eq} = {bv.bv}"
     )
 
-  -- Widths that are neither variables, literals nor sums are atoms whose masks
-  -- are unrelated to the masks of the other widths.
+  -- Widths that are neither variables, literals nor composite terms are
+  -- atoms whose masks are unrelated to the masks of the other widths.
   let opaqueWidths : Array Expr :=
     translated.widthInfos.keys.filterMap
       (fun | .atom id => if translated.env[id]!.isFVar then none else some id | _ => none)

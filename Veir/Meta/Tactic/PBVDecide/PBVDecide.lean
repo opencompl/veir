@@ -15,10 +15,10 @@ open Lean Elab Tactic Meta
 parametric bitvector goal into a concrete width formula, and then solve it
 using `bv_decide`.
 
-Widths built out of width variables, numeric literals and `+` are supported. So
-are the width relations `<`, `≤`, `>`, `≥` and `=`, and conjunctions (`∧`) of
-them, when they occur as hypotheses: each is translated into the corresponding
-relation on the width masks.
+Widths built out of width variables, numeric literals, `+`, `-` and `%` are
+supported. So are the width relations `<`, `≤`, `>`, `≥` and `=`, and
+conjunctions (`∧`) of them, when they occur as hypotheses: each is translated
+into the corresponding relation on the width masks.
 
 By default, the tactic discharged the generated main goal using `bv_decide` and
 any side goals using `grind`, these prove the width parameters are bounded by
