@@ -701,7 +701,7 @@ def OpCode.verifyLocalInvariants (opCode : OpCode) (op : OperationPtr)
   | .function opType => LLZK.Function.verifyLocalInvariants opType op ctx opIn
   | .seq opType => Seq.verifyLocalInvariants opType op ctx opIn
   | .tensor opType => Tensor.verifyLocalInvariants opType op ctx opIn
-  | .linalg _ => pure ()
+  | .linalg opType => Linalg.verifyLocalInvariants opType op ctx opIn
   | .smt opType => SMT.verifyLocalInvariants opType op ctx opIn
 
 /-- Delegate commutativity to the operation's dialect-local `HasOpInfo` instance. -/
