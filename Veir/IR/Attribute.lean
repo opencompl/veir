@@ -366,6 +366,13 @@ def FloatAttr.sign (attr : FloatAttr) : Bool :=
 structure AffineMapAttr where
   value: AffineMap
 deriving Inhabited, DecidableEq, Hashable, Repr
+
+/-- Selects signed or unsigned conversion to the Linalg accumulator type. -/
+inductive LinalgTypeFnAttr where
+  | castSigned
+  | castUnsigned
+deriving Inhabited, DecidableEq, Hashable, Repr
+
 /--
   An attribute containing a string.
   The string is stored as a `ByteArray` as unicode is not supported.
@@ -827,6 +834,7 @@ inductive Attribute
 | floatAttr (attr : FloatAttr)
 /-- Affine Map attribute -/
 | affineMapAttr (attr: AffineMapAttr)
+| linalgTypeFnAttr (attr : LinalgTypeFnAttr)
 /-- Float fast math flags attribute -/
 | fastMathFlagsAttr (attr : FastMathFlagsAttr)
 /-- Arith integer overflow flags attribute -/
@@ -1149,6 +1157,11 @@ instance : ToString FloatAttr where
 instance : ToString AffineMapAttr where
   toString attr := attr.value.toString
 
+instance : ToString LinalgTypeFnAttr where
+  toString
+    | .castSigned => "#linalg.type_fn<cast_signed>"
+    | .castUnsigned => "#linalg.type_fn<cast_unsigned>"
+
 instance : ToString RegisterType where
   toString type :=
     let name := match type.cls with
@@ -1429,6 +1442,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .indexAttr attr => ToString.toString attr
   | .floatAttr attr => ToString.toString attr
   | .affineMapAttr attr => ToString.toString attr
+  | .linalgTypeFnAttr attr => ToString.toString attr
   | .registerType type => ToString.toString type
   | .registerAttr attr => ToString.toString attr
   | .stringAttr attr => ToString.toString attr
@@ -1937,6 +1951,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case affineMapAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case linalgTypeFnAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case fastMathFlagsAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case arithIntegerOverflowFlagsAttr x =>
@@ -2111,6 +2127,7 @@ def isType (attr : Attribute) : Bool :=
   | .indexAttr _ => false
   | .floatAttr _ => false
   | .affineMapAttr _ => false
+  | .linalgTypeFnAttr _ => false
   | .stringAttr _ => false
   | .unitAttr _ => false
   | .locationAttr _ => false

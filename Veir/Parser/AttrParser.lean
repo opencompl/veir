@@ -713,6 +713,16 @@ partial def parseOptionalDialectAttr : AttrParserM (Option Attribute) := do
     let (nsw, nuw) ← parseIntegerOverflowFlags
     return some (ArithIntegerOverflowFlagsAttr.mk nsw nuw : Attribute)
 
+  if dialectName = "linalg.type_fn".toByteArray then do
+    parsePunctuation "<"
+    let mnemonic ← parseIdentifier "expected a Linalg type function"
+    let cast ←
+      if mnemonic == "cast_signed".toByteArray then pure LinalgTypeFnAttr.castSigned
+      else if mnemonic == "cast_unsigned".toByteArray then pure LinalgTypeFnAttr.castUnsigned
+      else throwAtCurrentPos "expected 'cast_signed' or 'cast_unsigned' in #linalg.type_fn"
+    parsePunctuation ">"
+    return some (.linalgTypeFnAttr cast)
+
   if let some (_, toAttr) := verbatimBodyAttrs.find? (fun (name, _) => dialectName == name) then
     parsePunctuation "<"
     let body ← parseUnregisteredAttrBody
