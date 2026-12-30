@@ -320,6 +320,16 @@ structure TargetFeaturesAttr where
 deriving Inhabited, Repr, DecidableEq, Hashable
 
 /--
+  LLVM `vscale_range` function attribute, e.g.
+  `#llvm.vscale_range<minRange = 2 : i32, maxRange = 1024 : i32>`: the function only runs
+  with a `vscale` from `minRange` to `maxRange`, a `maxRange` of 0 standing for no upper bound.
+-/
+structure VScaleRangeAttr where
+  minRange : IntegerAttr
+  maxRange : IntegerAttr
+deriving Inhabited, Repr, DecidableEq, Hashable
+
+/--
   DLTI data layout spec attribute, e.g. `#dlti.dl_spec<i64 = dense<64> : vector<2xi64>>`.
 -/
 structure DlSpecAttr where
@@ -850,6 +860,8 @@ inductive Attribute
 | hwInnerSymAttr (attr : HW.InnerSymAttr)
 /-- LLVM target features attribute -/
 | targetFeaturesAttr (attr : TargetFeaturesAttr)
+/-- LLVM `vscale_range` attribute -/
+| vscaleRangeAttr (attr : VScaleRangeAttr)
 /-- LLVM captures attribute -/
 | capturesAttr (attr : CapturesAttr)
 /-- DLTI data layout spec attribute -/
@@ -1130,6 +1142,9 @@ instance : ToString IntegerAttr where
     if attr.type = IntegerType.signless 1 then
       if attr.value % 2 = 0 then "false" else "true"
     else s!"{attr.value} : {attr.type}"
+
+instance : ToString VScaleRangeAttr where
+  toString attr := s!"#llvm.vscale_range<minRange = {attr.minRange}, maxRange = {attr.maxRange}>"
 
 instance : ToString IndexAttr where
   toString attr := s!"{attr.value.toInt} : index"
@@ -1414,6 +1429,7 @@ partial def Attribute.toString (attr : Attribute) : String :=
   | .loopAnnotationAttr attr => ToString.toString attr
   | .hwInnerSymAttr attr => ToString.toString attr
   | .targetFeaturesAttr attr => ToString.toString attr
+  | .vscaleRangeAttr attr => ToString.toString attr
   | .capturesAttr attr => ToString.toString attr
   | .dlSpecAttr attr => ToString.toString attr
   | .vectorKindAttr attr => ToString.toString attr
@@ -1954,6 +1970,8 @@ def Attribute.decEq (attr1 attr2 : @& Attribute) : Decidable (attr1 = attr2) := 
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case targetFeaturesAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
+  case vscaleRangeAttr x =>
+    exact IsAttr.decEqAgainst x attr2 (decEq x)
   case capturesAttr x =>
     exact IsAttr.decEqAgainst x attr2 (decEq x)
   case dlSpecAttr x =>
@@ -2093,6 +2111,7 @@ def isType (attr : Attribute) : Bool :=
   | .loopAnnotationAttr _ => false
   | .hwInnerSymAttr _ => false
   | .targetFeaturesAttr _ => false
+  | .vscaleRangeAttr _ => false
   | .capturesAttr _ => false
   | .dlSpecAttr _ => false
   | .vectorKindAttr _ => false
@@ -2192,6 +2211,8 @@ theorem isType_loopAnnotation attr : (Attribute.of LoopAnnotationAttr attr).isTy
 theorem isType_hwInnerSym attr : (Attribute.of HW.InnerSymAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_targetFeatures attr : (Attribute.of TargetFeaturesAttr attr).isType = false := by rfl
+@[simp, grind =]
+theorem isType_vscaleRange attr : (Attribute.of VScaleRangeAttr attr).isType = false := by rfl
 @[simp, grind =]
 theorem isType_dlSpec attr : (Attribute.of DlSpecAttr attr).isType = false := by rfl
 @[simp, grind =]
