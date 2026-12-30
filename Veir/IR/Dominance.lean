@@ -2,12 +2,11 @@ module
 
 public import Veir.Analysis.DominanceAnalysis
 public import Veir.Interfaces.RegionKindInterfaces
+public import Veir.Rewriter.InsertPoint
 
 public section
 
 namespace Veir
-
-open Std (HashSet)
 
 /--
 Normalize an insertion point into `region` by walking outward through enclosing
@@ -36,17 +35,17 @@ reaches `dominator` or the chain ends.
 -/
 private def BlockPtr.dominatesWithinRegion
     (dominator block : BlockPtr)
-    (dfCtx : DataFlowContext) : Bool := Id.run do
+    (domInfo : DominanceInfo) : Bool := Id.run do
   if dominator = block then
     return true
   -- Preserve the convention that reachable blocks dominate unreachable ones.
-  if (block.getIDom? dfCtx).isNone then
+  if (block.getIDom? domInfo).isNone then
     return true
-  if (dominator.getIDom? dfCtx).isNone then
+  if (dominator.getIDom? domInfo).isNone then
     return false
   let mut current := block
   while current ≠ dominator do
-    let some immediateDominator := current.getIDom? dfCtx
+    let some immediateDominator := current.getIDom? domInfo
       | return false
     if immediateDominator = current then
       return false
@@ -137,7 +136,7 @@ operation's results are not available inside its own regions.
 private def properlyDominates
     (dominator : InsertPoint)
     (point : InsertPoint)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode)
     (enclosingOk : Bool := true)
     (positions : Option (Std.HashMap OperationPtr Nat) := none) : Bool := Id.run do
@@ -165,7 +164,7 @@ private def properlyDominates
   if dominatorBlock = pointBlock then
     return !hasSSADominance || dominator.dominatesWithinBlock point irCtx positions
   else
-    return dominatorBlock.dominatesWithinRegion pointBlock dfCtx
+    return dominatorBlock.dominatesWithinRegion pointBlock domInfo
 
 /--
 Dominance query between two insertion points.
@@ -176,10 +175,10 @@ A point always dominates itself. Otherwise this is the same query as
 private def dominates
     (dominator : InsertPoint)
     (point : InsertPoint)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode)
     (positions : Option (Std.HashMap OperationPtr Nat) := none) : Bool :=
-  dominator = point || dominator.properlyDominates point dfCtx irCtx (positions := positions)
+  dominator = point || dominator.properlyDominates point domInfo irCtx (positions := positions)
 
 
 end InsertPoint
@@ -191,21 +190,19 @@ Immediate dominator for the block entry, if the dominance analysis has
 initialized this block's region.
 -/
 def immediateDominator?
-    [FactSpec .dominator]
     (block : BlockPtr)
-    (dfCtx : DataFlowContext) : Option BlockPtr :=
-  block.getIDom? dfCtx
+    (domInfo : DominanceInfo) : Option BlockPtr :=
+  block.getIDom? domInfo
 
 /--
 Dominance query between two blocks, where a block dominates itself.
 -/
 def dominates
-    [FactSpec .dominator]
     (dominator block : BlockPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : Bool :=
   (InsertPoint.atStart! dominator irCtx.raw).dominates
-    (InsertPoint.atStart! block irCtx.raw) dfCtx irCtx
+    (InsertPoint.atStart! block irCtx.raw) domInfo irCtx
 
 /--
 Proper dominance query between two blocks. A block does not properly dominate
@@ -213,12 +210,11 @@ itself in an SSACFG region, while the sole block of a graph region properly
 dominates itself.
 -/
 def properlyDominates
-    [FactSpec .dominator]
     (dominator block : BlockPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : Bool :=
   (InsertPoint.atStart! dominator irCtx.raw).properlyDominates
-    (InsertPoint.atStart! block irCtx.raw) dfCtx irCtx
+    (InsertPoint.atStart! block irCtx.raw) domInfo irCtx
 
 end BlockPtr
 
@@ -229,9 +225,9 @@ Dominance query between two operations, where an operation dominates itself.
 -/
 def dominates
     (dominator op : OperationPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : Bool :=
-  (InsertPoint.before dominator).dominates (InsertPoint.before op) dfCtx irCtx
+  (InsertPoint.before dominator).dominates (InsertPoint.before op) domInfo irCtx
 
 /--
 Proper dominance query between two operations. An operation does not properly
@@ -243,11 +239,11 @@ dominate every operation in the same block, including themselves.
 -/
 def properlyDominates
     (dominator op : OperationPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode)
     (enclosingOk : Bool := true)
     (positions : Option (Std.HashMap OperationPtr Nat) := none) : Bool :=
-  (InsertPoint.before dominator).properlyDominates (InsertPoint.before op) dfCtx irCtx
+  (InsertPoint.before dominator).properlyDominates (InsertPoint.before op) domInfo irCtx
     enclosingOk positions
 
 /-- Collect nested operations in reverse postorder. Unreachable blocks are omitted.
@@ -255,20 +251,20 @@ TODO: Replace this with an iterator, which should be more efficient.
 -/
 partial def opsInDominanceOrder
     (op : OperationPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : Array OperationPtr := Id.run do
   let mut ops := #[]
   for region in op.getRegions! irCtx.raw do
     let mut currentBlock := region.getFirstBlock! irCtx.raw
     while let some block := currentBlock do
-      let some dominatorFact := block.getDominatorFact? dfCtx
+      let some blockInfo := domInfo.get? block
         | break
       let mut currentOp := block.getFirstOp! irCtx.raw
       while let some innerOp := currentOp do
         ops := ops.push innerOp
-        ops := ops ++ innerOp.opsInDominanceOrder dfCtx irCtx
+        ops := ops ++ innerOp.opsInDominanceOrder domInfo irCtx
         currentOp := innerOp.getNextOp! irCtx.raw
-      currentBlock := dominatorFact.nextInReversePostOrder
+      currentBlock := blockInfo.nextInReversePostOrder
   return ops
 
 end OperationPtr
@@ -284,15 +280,15 @@ are ordered without walking the block.
 def properlyDominatesUse
     (value : ValuePtr)
     (op : OperationPtr)
-    (dfCtx : DataFlowContext)
+    (domInfo : DominanceInfo)
     (positions : Std.HashMap OperationPtr Nat)
     (irCtx : WfIRContext OpCode) : Bool :=
   match value with
   | .opResult result =>
-      result.op.properlyDominates op dfCtx irCtx (enclosingOk := false)
+      result.op.properlyDominates op domInfo irCtx (enclosingOk := false)
         (positions := some positions)
   | .blockArgument argument =>
-      (InsertPoint.atStart! argument.block irCtx.raw).dominates (.before op) dfCtx irCtx
+      (InsertPoint.atStart! argument.block irCtx.raw).dominates (.before op) domInfo irCtx
         (positions := some positions)
 
 end ValuePtr

@@ -24,21 +24,21 @@ Compute ordinary dominance frontiers using predecessor walks up the immediate
 dominator tree. A block `b` belongs to `DF(a)` when `a` dominates a reachable
 predecessor of `b`, but does not strictly dominate `b`.
 -/
-def compute (region : RegionPtr) (dfCtx : DataFlowContext)
+def compute (region : RegionPtr) (domInfo : DominanceInfo)
     (irCtx : WfIRContext OpCode) : DominanceFrontier := Id.run do
   let mut result : DominanceFrontier := {}
   let mut current := region.getFirstBlock! irCtx.raw
   while let some block := current do
     current := block.getNextBlock! irCtx.raw
-    if block.isReachable dfCtx then
+    if block.isReachable domInfo then
       result := { result with
         blocks := result.blocks.push block
         frontiers := result.frontiers.insert block #[] }
 
   for block in result.blocks do
-    let idom := (block.getIDom? dfCtx).get!
+    let idom := (block.getIDom? domInfo).get!
     for pred in block.getPredecessors! irCtx.raw do
-      if !pred.isReachable dfCtx then
+      if !pred.isReachable domInfo then
         continue
       let mut runner := pred
       while runner ≠ idom do
@@ -46,7 +46,7 @@ def compute (region : RegionPtr) (dfCtx : DataFlowContext)
           break
         result := { result with
           frontiers := result.frontiers.modify runner (·.push block) }
-        runner := (runner.getIDom? dfCtx).get!
+        runner := (runner.getIDom? domInfo).get!
   return result
 
 /--
