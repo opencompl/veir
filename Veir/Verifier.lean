@@ -568,11 +568,11 @@ theorem OperationPtr.Verified.llvm_mlir__constant_resultType {op : OperationPtr}
   replace opVerify := Except.ok_of_bind_ok opVerify
   simp only [verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts, hProp, ne_eq, bind,
     Except.bind, throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at opVerify
-  cases hty : ((op.getResult 0).getType! ctx.raw).val with
-  | integerType intTy => exact ⟨intTy, by grind⟩
-  | _ =>
-    rw [hty] at opVerify
-    split at opVerify <;> simp_all [reduceCtorEq]
+  split at opVerify
+  · cases opVerify
+  · split at opVerify
+    next intTy hty => exact ⟨intTy, hty⟩
+    · cases opVerify
 
 /--
   The structural facts shared by every verified `llvm.icmp`: exactly 2 operands and 1 result, no
@@ -1230,7 +1230,7 @@ theorem OperationPtr.Verified.riscv_andi {ctx : WfIRContext OpCode} {op : Operat
       op.getResultTypes! ctx.raw = #[(resultType : TypeAttr)] := by
   simp only [OperationPtr.Verified, OperationPtr.verifyLocalInvariants,
     HasOpInfo.verifyLocalInvariants, OpCode.verifyLocalInvariants,
-    ← OperationPtr.getOpType!_eq_getOpType, opType, Riscv.verifyLocalInvariants] at opVerify
+    ← OperationPtr.getOpType!_eq_getOpType, opType, Riscv.verifyLocalInvariants.eq_def] at opVerify
   obtain ⟨_, hTypes, hCounts⟩ := Except.bind_eq_ok.mp opVerify
   simp only [OperationPtr.verifyRISCVimm12, OperationPtr.verifyPlainOpCounts,
     OperationPtr.verifyOpCounts, OperationPtr.verifyNonOperandCounts, ne_eq, bind,
