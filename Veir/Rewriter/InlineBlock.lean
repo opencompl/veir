@@ -5,6 +5,7 @@ public import Veir.Rewriter.Basic
 import all Veir.Rewriter.Basic
 import Veir.Rewriter.WellFormed.Operation
 import Veir.Rewriter.GetSet
+import Veir.Rewriter.LinkedList.WellFormed
 
 public section
 

@@ -4,6 +4,7 @@ public import Veir.Rewriter.Basic
 
 import all Veir.Rewriter.Basic
 import Veir.Rewriter.GetSet
+import Veir.Rewriter.LinkedList.WellFormed
 import Veir.Rewriter.WellFormed.BlockOperands
 import Veir.Rewriter.WellFormed.OpOperands
 import Veir.Rewriter.WellFormed.OpRegion

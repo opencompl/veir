@@ -1,4 +1,5 @@
 import Veir.Verifier
+import Veir.Rewriter.WfRewriter.Basic
 
 open Veir
 
