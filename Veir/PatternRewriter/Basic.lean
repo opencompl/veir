@@ -1,6 +1,6 @@
 module
 
-public import Veir.Rewriter.WfRewriter
+public import Veir.Rewriter.WfRewriter.Basic
 public import Veir.Interfaces.DeadCodeInterfaces
 public import Veir.Interfaces.FunctionInterfaces
 

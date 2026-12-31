@@ -1,6 +1,7 @@
 module
 
-public import Veir.Rewriter.LinkedList
+public import Veir.Rewriter.InsertPoint
+public import Veir.Rewriter.LinkedList.GetSet
 public import Veir.Dialects.Builtin.OpInfo
 
 public section

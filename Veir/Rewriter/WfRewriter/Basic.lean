@@ -1,6 +1,7 @@
 module
 
 public import Veir.Rewriter.Basic
+public import Veir.Rewriter.LinkedList
 
 import Veir.Rewriter.WellFormed
 

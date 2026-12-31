@@ -3,6 +3,7 @@ module
 public import Veir.Interpreter
 public import Veir.PatternRewriter.Basic
 import Veir.Dominance.Basic
+import Veir.Rewriter.WfRewriter
 
 import all Veir.Interpreter.VariableState
 

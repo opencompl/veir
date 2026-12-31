@@ -11,7 +11,7 @@ public import Veir.Data.Felt
 import Veir.Data.Comb.Basic
 import Veir.Data.HW.Basic
 public import Veir.Data.Casting
-public import Veir.Interfaces.FunctionInterfaces
+public import Veir.Interfaces.FunctionInterfaces.Basic
 
 public section
 

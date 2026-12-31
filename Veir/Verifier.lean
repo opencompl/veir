@@ -2,7 +2,7 @@ module
 
 public import Veir.Verifier.Lemmas
 public import Veir.GlobalOpInfo
-public import Veir.Interfaces.FunctionInterfaces
+public import Veir.Interfaces.FunctionInterfaces.Basic
 public import Veir.Interfaces.SideEffectInterfaces
 public import Veir.IRNesting
 public import Veir.Interfaces.RegionIsolationInterfaces

@@ -1,5 +1,6 @@
 module
 
+public import Veir.Interfaces.FunctionInterfaces
 public import Veir.Verifier
 public import Std.Data.HashMap
 

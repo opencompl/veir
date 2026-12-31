@@ -3,7 +3,7 @@ module
 public import Veir.Rewriter.Basic
 
 import all Veir.Rewriter.Basic
-import Veir.Rewriter.GetSet
+import Veir.Rewriter.GetSet.Regions
 
 public section
 
