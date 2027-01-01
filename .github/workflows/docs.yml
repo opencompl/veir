@@ -42,7 +42,7 @@ jobs:
       # Only installs elan; docgen-action builds the docs itself. lean-action
       # saves its cache before docgen-action runs, so its own cache would be
       # empty.
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           auto-config: false
           use-github-cache: false
@@ -83,7 +83,7 @@ jobs:
 
       # `deploy: false` also turns off the upload of the action, which writes
       # the site to `docs/`.
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs/
 
