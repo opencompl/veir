@@ -14,6 +14,12 @@ structure MatmulTileSizes where
   n : Nat := 32
   k : Nat := 0
 
+/-- Unroll factors for the M, N and K tile loops. Zero and one keep the loop as is. -/
+structure MatmulUnrollFactors where
+  m : Nat := 0
+  n : Nat := 0
+  k : Nat := 0
+
 private abbrev TileM := StateT (WfIRContext OpCode) (Except String)
 
 private def emit {Dialect : Type} [HasOpInfo Dialect] [HasDialect OpCode Dialect]
@@ -74,52 +80,67 @@ private structure TileIteration where
   insertionPoint : InsertPoint
   reuseOriginal : Bool
 
-/-- Emit a loop for full tiles and a separate body for a partial tile, if needed. -/
-private def tileDimension (extent step : Nat) (type : TypeAttr) (init : ValuePtr)
+private def emitTileLoop (start stop stride : Nat) (type : TypeAttr) (init : ValuePtr)
+    (ip : InsertPoint) (body : ValuePtr → ValuePtr → InsertPoint → TileM ValuePtr) :
+    TileM ValuePtr := do
+  let lower ← emitIndex start ip
+  let upper ← emitIndex stop ip
+  let step ← emitIndex stride ip
+  let (region, block) ← modifyGet fun ctx =>
+    let (ctx, region) := WfRewriter.createRegion! ctx
+    let (ctx, block) := WfRewriter.createBlock! ctx #[indexType, type] (some (.atEnd region))
+    ((region, block), ctx)
+  let loop ← emit SCF.«for» #[type] #[lower, upper, step, init] () ip #[region]
+  let bodyIP := InsertPoint.atEnd block
+  let iv := ValuePtr.blockArgument (block.getArgument 0)
+  let iterArg := ValuePtr.blockArgument (block.getArgument 1)
+  let next ← body iv iterArg bodyIP
+  let _ ← emit SCF.yield #[] #[next] () bodyIP
+  return loop.getResult 0
+
+/-- Emit consecutive full tiles, feeding the result of each tile into the next. -/
+private def emitTileGroup (factor : Nat) (first : TileIteration)
+    (body : TileIteration → TileM ValuePtr) : TileM ValuePtr := do
+  let mut carried ← body first
+  for tile in [1:factor] do
+    let delta := tile * first.size
+    let offset : TileOffset ← match first.offset with
+      | .static start => pure (.static (start + delta))
+      | .dynamic iv => do
+        let displacement ← emitIndex delta first.insertionPoint
+        let props : ArithIntegerOverflowFlagsProperties := ⟨⟨false, false⟩⟩
+        let add ← emit Arith.addi #[indexType] #[iv, displacement] props first.insertionPoint
+        pure (.dynamic (add.getResult 0))
+    carried ← body { first with offset, carried, reuseOriginal := false }
+  return carried
+
+/-- Tile one axis, unrolling groups of full tiles before the cleanup loop and partial tile. -/
+private def tileDimension (extent step unroll : Nat) (type : TypeAttr) (init : ValuePtr)
     (ip : InsertPoint) (reuseOriginal : Bool) (body : TileIteration → TileM ValuePtr) :
     TileM ValuePtr := do
   if step == extent then
     return ← body ⟨.static 0, extent, init, ip, reuseOriginal⟩
 
-  /- To ensure we our tile stays within the range: clamp the dimension extent down to a multiple of the step size-/
-  let fullEnd := extent - extent % step
+  let fullTiles := extent / step
+  let factor := min fullTiles (max 1 unroll)
+  let stride := step * factor
+  let fullEnd := fullTiles * step
+  let groupEnd := fullEnd - fullEnd % stride
 
-  /- tile loop: for i = 0; i < fullEnd; i += step -/
-  let lower ← emitIndex 0 ip
-  let upper ← emitIndex fullEnd ip
-  let stride ← emitIndex step ip
+  let mut result ←
+    if factor > 1 && groupEnd == stride then
+      -- This group would run once, so its offsets are all static.
+      emitTileGroup factor ⟨.static 0, step, init, ip, reuseOriginal⟩ body
+    else
+      emitTileLoop 0 groupEnd stride type init ip fun iv carried bodyIP =>
+        emitTileGroup factor ⟨.dynamic iv, step, carried, bodyIP, reuseOriginal⟩ body
 
-  /- Create the region inside the for loop and the block -/
-  let (region, block) ← modifyGet fun ctx =>
-
-    let (ctx, region) := WfRewriter.createRegion! ctx
-
-    /- scf.for has a induction variable and loop accumulator -/
-    let (ctx, block) := WfRewriter.createBlock! ctx #[indexType, type] (some (.atEnd region))
-
-    ((region, block), ctx)
-
-  /- Emits the scf.for tiling loop -/
-  let loop ← emit SCF.«for» #[type] #[lower, upper, stride, init] () ip #[region]
-  let bodyIP := InsertPoint.atEnd block
-
-  /- loop induction variable and accumulator -/
-  let iv := ValuePtr.blockArgument (block.getArgument 0)
-  let iterArg := ValuePtr.blockArgument (block.getArgument 1)
-
-  /- emit the loop body -/
-  let next ← body ⟨.dynamic iv, step, iterArg, bodyIP, reuseOriginal⟩
-
-  /- yield accumulator -/
-  let _ ← emit SCF.yield #[] #[next] () bodyIP
-
-  /- return the loop result as ssa value -/
-  let result := loop.getResult 0
+  if groupEnd < fullEnd then
+    result ← emitTileLoop groupEnd fullEnd step type result ip fun iv carried bodyIP =>
+      body ⟨.dynamic iv, step, carried, bodyIP, false⟩
 
   if fullEnd == extent then
     return result
-
-  /- Emit the tail if tile size does not divide extent cleanly -/
   body ⟨.static fullEnd, extent - fullEnd, result, ip, false⟩
 
 private structure ScalarOp where
@@ -185,6 +206,7 @@ private structure MatmulTiling where
   resultType : TypeAttr
   extents : MatmulTileSizes
   steps : MatmulTileSizes
+  unroll : MatmulUnrollFactors
   properties : MatmulProperties
   attributes : DictionaryAttr
   body : MatmulBody
@@ -194,7 +216,8 @@ private structure MatmulTiling where
 
 -- Finish reading the old IR before handing the context to the rewrite.
 @[noinline]
-private def readMatmulTiling (tile : MatmulTileSizes) (op : OperationPtr)
+private def readMatmulTiling (tile : MatmulTileSizes) (unroll : MatmulUnrollFactors)
+    (op : OperationPtr)
     (raw : IRContext OpCode) : Option MatmulTiling := do
 
   let insertionPoint ← InsertPoint.after? op raw
@@ -243,6 +266,7 @@ private def readMatmulTiling (tile : MatmulTileSizes) (op : OperationPtr)
     resultType
     extents := ⟨m, n, k⟩
     steps := ⟨stepM, stepN, stepK⟩
+    unroll
     properties
     attributes := op.getAttributes! raw
     body
@@ -281,7 +305,8 @@ private def tileOutput (matmul : MatmulTiling) (row col : TileIteration) : TileM
   let sizes := #[row.size, col.size, matmul.extents.k]
   let ip := col.insertionPoint
   let (initial, outputType) ← extractTile dest offsets sizes ip
-  let completed ← tileDimension matmul.extents.k matmul.steps.k outputType initial ip
+  let completed ← tileDimension matmul.extents.k matmul.steps.k matmul.unroll.k
+    outputType initial ip
     col.reuseOriginal (emitMatmulTile matmul row col outputType)
 
   let shape := dest.dims.map fun dim => sizes[dim]!
@@ -293,12 +318,15 @@ private def tileOutput (matmul : MatmulTiling) (row col : TileIteration) : TileM
 
 /-- Tile the columns of one row tile, carrying the full destination across columns. -/
 private def tileRow (matmul : MatmulTiling) (row : TileIteration) : TileM ValuePtr :=
-  tileDimension matmul.extents.n matmul.steps.n matmul.resultType row.carried
+  tileDimension matmul.extents.n matmul.steps.n matmul.unroll.n
+    matmul.resultType row.carried
     row.insertionPoint row.reuseOriginal (tileOutput matmul row)
 
-private def tileMatmul (tile : MatmulTileSizes) (op : OperationPtr) : TileM Unit := do
-  let some matmul := readMatmulTiling tile op (← get).raw | return ()
-  let result ← tileDimension matmul.extents.m matmul.steps.m matmul.resultType matmul.dest.value
+private def tileMatmul (tile : MatmulTileSizes) (unroll : MatmulUnrollFactors)
+    (op : OperationPtr) : TileM Unit := do
+  let some matmul := readMatmulTiling tile unroll op (← get).raw | return ()
+  let result ← tileDimension matmul.extents.m matmul.steps.m matmul.unroll.m
+    matmul.resultType matmul.dest.value
     matmul.insertionPoint true (tileRow matmul)
   for use in matmul.originalUses do
     modify fun ctx => WfRewriter.replaceOperand! ctx use result
@@ -319,21 +347,28 @@ private partial def collectMatmuls (ctx : IRContext OpCode) (root : OperationPtr
   return found
 
 /-- Tile statically shaped tensor matmuls, preserving their scalar regions and reduction order. -/
-def LinalgTileOpsPass (tile : MatmulTileSizes := {}) : Pass OpCode where
+def LinalgTileOpsPass (tile : MatmulTileSizes := {})
+    (unroll : MatmulUnrollFactors := {}) : Pass OpCode where
   name := "linalg-tile-ops"
-  description := "Tile statically shaped tensor linalg.matmul operations."
+  description := "Tile statically shaped tensor linalg.matmul operations and optionally unroll tile loops."
   natOptions := .ofList [
     ("tile-m", ⟨"M tile size, or zero to keep M whole", tile.m⟩),
     ("tile-n", ⟨"N tile size, or zero to keep N whole", tile.n⟩),
-    ("tile-k", ⟨"K tile size, or zero to keep K whole", tile.k⟩)]
+    ("tile-k", ⟨"K tile size, or zero to keep K whole", tile.k⟩),
+    ("unroll-m", ⟨"Unroll factor for the M tile loop (zero or one disables)", unroll.m⟩),
+    ("unroll-n", ⟨"Unroll factor for the N tile loop (zero or one disables)", unroll.n⟩),
+    ("unroll-k", ⟨"Unroll factor for the K tile loop (zero or one disables)", unroll.k⟩)]
   run := fun options ctx root _ => do
     let sizes : MatmulTileSizes :=
       ⟨options.nats.getD "tile-m" tile.m, options.nats.getD "tile-n" tile.n,
         options.nats.getD "tile-k" tile.k⟩
+    let factors : MatmulUnrollFactors :=
+      ⟨options.nats.getD "unroll-m" unroll.m, options.nats.getD "unroll-n" unroll.n,
+        options.nats.getD "unroll-k" unroll.k⟩
     let matmuls := collectMatmuls ctx.raw root #[]
     let action : TileM Unit := do
       for op in matmuls do
-        tileMatmul sizes op
+        tileMatmul sizes factors op
     match action.run ctx with
     | .ok (_, result) => pure result
     | .error message => throw message

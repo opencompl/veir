@@ -1,5 +1,6 @@
 // RUN: veir-opt %s -p='linalg-tile-ops{tile-m=2 tile-n=2 tile-k=3}' --print-op-generic | filecheck %s
 // RUN: veir-opt %s -p='linalg-tile-ops{tile-m=1 tile-n=1 tile-k=1}' --print-op-generic | filecheck %s --check-prefix=LOOPS
+// RUN: veir-opt %s -p='linalg-tile-ops{tile-m=1 tile-n=1 tile-k=0 unroll-m=3 unroll-n=9}' --print-op-generic | filecheck %s --check-prefix=UNROLL-MN --implicit-check-not='"scf.for"'
 // RUN: %if mlir-opt %{ veir-opt %s -p='linalg-tile-ops{tile-m=2 tile-n=2 tile-k=3}' | mlir-opt -o /dev/null %}
 
 // Complete tiles use nested M, N and K loops. The partial K tile takes the
@@ -42,3 +43,7 @@
 // LOOPS: "linalg.matmul"
 // LOOPS-NOT: "linalg.matmul"
 // LOOPS-NOT: "scf.for"
+
+// Unroll both output axes completely, including a factor larger than the trip count.
+// UNROLL-MN-COUNT-9: "linalg.matmul"
+// UNROLL-MN-NOT: "linalg.matmul"
