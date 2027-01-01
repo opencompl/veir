@@ -21,6 +21,15 @@
       "func.return"(%sum) : (i32) -> ()
   }) : () -> ()
 
+  "func.func"() <{function_type = (index) -> index, sym_name = "addi_index_zero"}> ({
+    ^bb0(%x : index):
+      // CHECK:      func.func @addi_index_zero(%[[X:.*]]: index) -> index
+      %c0 = "arith.constant"() <{value = 0 : index}> : () -> index
+      %sum = "arith.addi"(%x, %c0) <{overflowFlags = #arith.overflow<nsw, nuw>}> : (index, index) -> index
+      // CHECK-NEXT: "func.return"(%[[X]]) : (index) -> ()
+      "func.return"(%sum) : (index) -> ()
+  }) : () -> ()
+
   // A nonzero addend leaves the operation alone.
   "func.func"() <{function_type = (i32) -> i32, sym_name = "addi_nonzero"}> ({
     ^bb0(%x : i32):
