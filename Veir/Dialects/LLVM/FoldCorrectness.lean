@@ -32,7 +32,8 @@ variable {ctx : WfIRContext OpCode} {op : OperationPtr}
 theorem Llvm.tryFold_add_correct (opType : op.getOpType! ctx.raw = .llvm .add) :
     FoldTable.CorrectAt ctx op := .of_verified fun _ verified => by
   obtain ⟨type, hOperands, hResults⟩ := (verified.llvm_add opType).types
-  apply FoldTable.correctAt_int_rhs hOperands (fun width => .val (0#width))
+  apply FoldTable.correctAt_int_rhs hOperands (fun _ => RuntimeValue.Conforms.integerType)
+    (fun width => .val (0#width))
     (decisions := #[.useOperand 0])
     (fun _ _ h => llvm_add_lookup (opType ▸ h))
   · grind [FoldDecision.HasType]

@@ -99,7 +99,13 @@ def flagsToNswNuw (p : ArithIntegerOverflowFlagsProperties) : NswNuwProperties :
 def lowerConstant := lower1to1? .constant .mlir__constant
   (fun props => props.intAttr?.map (LLVMConstantProperties.mk ∘ .integer)) 0
 
-def lowerAddI := lower1to1 .addi .add flagsToNswNuw 2
+/-- Index addition needs index type conversion before it can become `llvm.add`. -/
+def lowerAddI (rewriter : PatternRewriter OpCode) (op : OperationPtr)
+    (opInBounds : op.InBounds rewriter.ctx.raw) : Option (PatternRewriter OpCode) :=
+  if (op.getResultTypes! rewriter.ctx.raw)[0]?.any (·.isa IndexType) then
+    some rewriter
+  else
+    lower1to1 .addi .add flagsToNswNuw 2 rewriter op opInBounds
 def lowerSubI := lower1to1 .subi .sub flagsToNswNuw 2
 def lowerMulI := lower1to1 .muli .mul flagsToNswNuw 2
 def lowerShlI := lower1to1 .shli .shl flagsToNswNuw 2

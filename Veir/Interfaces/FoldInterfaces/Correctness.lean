@@ -108,13 +108,14 @@ theorem CorrectAt.of_tryFold_none {ctx : WfIRContext OpCode} {op : OperationPtr}
   hasTypes _ known decisions _ hFold := by simp [h] at hFold
   preservesSemantics _ known decisions hFold := by simp [h] at hFold
 
-/-- Reduce an integer binary fold with a known right operand to its typing and
+/-- Reduce a binary fold over integer runtime values with a known right operand to its typing and
 value semantics. The lookup describes which decisions are returned; this helper
 handles width agreement and every consistent runtime completion. The right
 operand may depend on its width, for example zero or all ones. -/
 theorem correctAt_int_rhs
-    {ctx : WfIRContext OpCode} {op : OperationPtr} {type : IntegerType}
-    (operandTypes : op.getOperandTypes! ctx.raw = #[(type : TypeAttr), (type : TypeAttr)])
+    {ctx : WfIRContext OpCode} {op : OperationPtr} {type : TypeAttr} {bitwidth : Nat}
+    (operandTypes : op.getOperandTypes! ctx.raw = #[type, type])
+    (conforms : ∀ value : RuntimeValue, value.Conforms type ↔ ∃ v, value = .int bitwidth v)
     (rhs : (width : Nat) → Data.LLVM.Int width)
     (lookup : ∀ known results,
       HasOpInfo.tryFold (op.getOpType! ctx.raw)
@@ -124,7 +125,7 @@ theorem correctAt_int_rhs
     (typed : FoldDecision.HasTypes decisions
       (op.getOperandTypes! ctx.raw) (op.getResultTypes! ctx.raw))
     (evaluate : ∀ lhs memory layout,
-      let operands := #[.int type.bitwidth lhs, .int type.bitwidth (rhs type.bitwidth)]
+      let operands := #[.int bitwidth lhs, .int bitwidth (rhs bitwidth)]
       (op.interpret ctx.raw operands memory layout).isFail = false ∧
       ∃ replacements,
         FoldDecision.resolveAll decisions operands = some replacements ∧
@@ -137,7 +138,7 @@ theorem correctAt_int_rhs
     exact typed
   preservesSemantics _ known results hFold operands hOperands hAgree memory layout := by
     obtain ⟨⟨left, width, rfl⟩, rfl⟩ := lookup known results hFold
-    obtain ⟨lhs, actualRhs, rfl⟩ := by simpa [operandTypes] using hOperands
+    obtain ⟨lhs, actualRhs, rfl⟩ := by simpa [operandTypes, conforms] using hOperands
     cases hAgree.2 1 (by simp) _ rfl
     exact evaluate lhs memory layout
 
