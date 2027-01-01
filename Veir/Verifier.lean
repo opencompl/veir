@@ -704,9 +704,42 @@ theorem OperationPtr.Verified.llvm_lshr {op : OperationPtr} {opInBounds}
   simp [← getOpType!_eq_getOpType, opType]
 
 theorem OperationPtr.Verified.arith_addi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi)
+    (hIndex : (op.getResultTypes! ctx.raw)[0]?.any (·.isa IndexType) = false) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp [← getOpType!_eq_getOpType, opType, hIndex]
+
+/-- Index addition has two index operands and one index result. -/
+theorem OperationPtr.Verified.arith_addi_index {op : OperationPtr} {opInBounds}
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi)
+    (hIndex : (op.getResultTypes! ctx.raw)[0]?.any (·.isa IndexType) = true) :
+    op.getOperandTypes! ctx.raw = #[.of IndexType ⟨⟩, .of IndexType ⟨⟩] ∧
+    op.getResultTypes! ctx.raw = #[.of IndexType ⟨⟩] := by
+  simp only [Verified, verifyLocalInvariants, HasOpInfo.verifyLocalInvariants,
+    OpCode.verifyLocalInvariants, Arith.verifyLocalInvariants, ← getOpType!_eq_getOpType,
+    opType, hIndex, beq_self_eq_true, Bool.and_self, ↓reduceIte] at opVerify
+  simp only [verifyPlainOpCounts, verifyOpCounts, verifyNonOperandCounts,
+    TypeAttr.verifyIndexType, ne_eq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw,
+    pure, Except.pure] at opVerify
+  have hNumResults : op.getNumResults! ctx.raw = 1 := by grind
+  have hResults : op.getResultTypes! ctx.raw = #[(op.getResult 0).getType! ctx.raw] := by
+    apply Array.ext <;> grind
+  have hResultType : ((op.getResult 0).getType! ctx.raw).isa IndexType := by
+    simpa [hResults] using hIndex
+  have indexUnique (type : IndexType) : type = ⟨⟩ := by cases type; rfl
+  have hResult : (op.getResult 0).getType! ctx.raw = .of IndexType ⟨⟩ :=
+    (IsTypeAttr.of_cast _ hResultType).symm.trans (congrArg (TypeAttr.of IndexType) (indexUnique _))
+  have hLhs : (op.getOperand! ctx.raw 0).getType! ctx.raw = .of IndexType ⟨⟩ := by
+    rw [TypeAttr.inj]
+    change _ = Attribute.indexType ⟨⟩
+    grind
+  have hRhs : (op.getOperand! ctx.raw 1).getType! ctx.raw = .of IndexType ⟨⟩ := by
+    rw [TypeAttr.inj]
+    change _ = Attribute.indexType ⟨⟩
+    grind
+  constructor
+  · apply Array.ext <;> grind
+  · rw [hResults, hResult]
 
 /-- The operand and result types of a verified `arith.addui_extended`: both operands and the sum
 share one integer type, and the carry is `i1`. -/

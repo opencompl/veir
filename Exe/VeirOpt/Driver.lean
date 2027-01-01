@@ -23,6 +23,7 @@ import Veir.Passes.RegisterAllocation.RegisterPrecolouring
 import Veir.Passes.ModArithToArith
 import Veir.Passes.ArithToLLVM
 import Veir.Passes.Canonicalize
+import Veir.Passes.LinalgTileOps
 import Veir.Passes.Legalization.RISCV64LegalizerInfo
 import Veir.Passes.Legalization.RISCV64PreLegalizerCombiner
 import Veir.Passes.Legalization.RISCV64PostLegalizerCombiner
@@ -61,6 +62,7 @@ def availablePasses (rules : Array (String × RewritePattern OpCode)) :
      ModArithToArithPass,
      ArithToLLVMPass,
      CanonicalizePass,
+     LinalgTileOpsPass {},
      LegalizeRISCV64Pass,
      PreLegalizerCombinerRISCV64Pass,
      PostLegalizerCombinerRISCV64Pass,
@@ -101,12 +103,15 @@ def passGroupsUsage : String :=
 -/
 def passOptionsUsage (passes : Std.HashMap String (Pass OpCode)) : String :=
   let withOptions := (passes.values.toArray.qsort (·.name < ·.name)).toList.filter
-    (!·.options.isEmpty)
+    (fun pass => !pass.options.isEmpty || !pass.natOptions.isEmpty)
   String.intercalate "\n" (withOptions.flatMap fun pass =>
-    s!"    {pass.name}:" ::
-      (pass.options.toList.toArray.qsort (·.1 < ·.1)).toList.map fun (name, option) =>
-        let defaultValue := if option.defaultValue then "true" else "false"
-        s!"      {name} (default: {defaultValue}): {option.description}")
+    let bools := pass.options.toList.map fun (name, option) =>
+      (name, option.description, toString option.defaultValue)
+    let nats := pass.natOptions.toList.map fun (name, option) =>
+      (name, option.description, toString option.defaultValue)
+    let options := (bools ++ nats).toArray.qsort (fun a b => a.1 < b.1)
+    s!"    {pass.name}:" :: (options.toList.map fun (name, description, defaultValue) =>
+      s!"      {name} (default: {defaultValue}): {description}"))
 
 /--
   Arguments for the `veir-opt` command-line tool, parsed from the CLI.

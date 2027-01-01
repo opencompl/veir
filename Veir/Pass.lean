@@ -20,8 +20,21 @@ structure BoolPassOption where
   /-- The option's default value. -/
   defaultValue : Bool := false
 
-/-- The boolean option values for one instance of a pass. -/
-abbrev PassOptions := Std.HashMap String Bool
+/-- The declaration of a nonnegative integer pass option. -/
+structure NatPassOption where
+  description : String
+  defaultValue : Nat
+
+/-- The option values for one instance of a pass. -/
+structure PassOptions where
+  bools : Std.HashMap String Bool := {}
+  nats : Std.HashMap String Nat := {}
+
+def PassOptions.get? (options : PassOptions) (key : String) : Option Bool :=
+  options.bools.get? key
+
+def PassOptions.getD (options : PassOptions) (key : String) (fallback : Bool) : Bool :=
+  options.bools.getD key fallback
 
 /-- A compilation pass. -/
 structure Pass (OpInfo : Type) [HasOpInfo OpInfo] where
@@ -36,6 +49,7 @@ structure Pass (OpInfo : Type) [HasOpInfo OpInfo] where
     The boolean options this pass accepts, mapping each option name to its declaration.
   -/
   options : Std.HashMap String BoolPassOption := ∅
+  natOptions : Std.HashMap String NatPassOption := ∅
   /--
     Execute the pass over the given IR context rooted at `op`, under the options this
     instance of the pass was given.
@@ -48,22 +62,26 @@ structure Pass (OpInfo : Type) [HasOpInfo OpInfo] where
     ExceptT String IO (WfIRContext OpInfo)
 
 /--
-  Check the given option words against the options this pass accepts and return their values.
-  An option word is either `name`, shorthand for `name=true`, or `name=true|false`.
-  Options not named take their declared default value.
+  Check option words and fill in defaults. Boolean options also accept bare names as
+  shorthand for `name=true`. Nonnegative integer options require `name=value`.
 -/
 def Pass.parseOptions {OpInfo : Type} [HasOpInfo OpInfo]
     (pass : Pass OpInfo) (flags : List String) : Except String PassOptions := do
-  let mut values : PassOptions := ∅
-  for (name, option) in pass.options.toList do
-    values := values.insert name option.defaultValue
+  let mut bools := pass.options.map fun _ option => option.defaultValue
+  let mut nats := pass.natOptions.map fun _ option => option.defaultValue
   for flag in flags do
     let (name, value?) ← match flag.splitOn "=" with
       | [name] => pure (name, none)
       | [name, value] => pure (name, some value)
       | _ => throw s!"malformed boolean option '{flag}' for pass '{pass.name}'"
+    if pass.natOptions.contains name then
+      let some value := value?.bind String.toNat?
+        | throw s!"invalid value for nonnegative integer option '{name}' of pass '{pass.name}'"
+      nats := nats.insert name value
+      continue
     unless pass.options.contains name do
-      let known := String.intercalate ", " (pass.options.keys.toArray.qsort (· < ·)).toList
+      let keys := (pass.options.keys ++ pass.natOptions.keys).toArray.qsort (· < ·)
+      let known := String.intercalate ", " keys.toList
       let known := if known.isEmpty then "it accepts no options" else s!"it accepts: {known}"
       throw s!"pass '{pass.name}' has no option '{name}' ({known})"
     let value ← match value? with
@@ -71,8 +89,8 @@ def Pass.parseOptions {OpInfo : Type} [HasOpInfo OpInfo]
       | some "false" => pure false
       | some value =>
           throw s!"invalid value '{value}' for boolean option '{name}' of pass '{pass.name}'"
-    values := values.insert name value
-  return values
+    bools := bools.insert name value
+  return { bools, nats }
 
 /--
   Split one pipeline element, either `name` or `name{option1 option2 ...}`, into the name and
@@ -107,7 +125,7 @@ namespace PassPipeline
 /--
   Parse a comma-separated list of pipeline elements into a `PassPipeline`, looking each
   name up in `registry`. An element is either `name` or `name{option1 option2 ...}`, where the
-  options are accepted boolean options in `name` or `name=true|false` form. Returns an error if
+  options use `name` or `name=value` syntax. Returns an error if
   a name does not exist in the registry, or if an element requests an option the pass does not
   accept.
 -/

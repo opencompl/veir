@@ -21,6 +21,7 @@ public section
 
 @[opcodes]
 inductive Arith where
+| addf
 | addi
 | addui_extended
 | andi
@@ -37,6 +38,7 @@ inductive Arith where
 | maxui
 | minsi
 | minui
+| mulf
 | muli
 | mulsi_extended
 | mului_extended
@@ -56,6 +58,7 @@ deriving Inhabited, Repr, Hashable, DecidableEq
 @[expose, implicit_reducible, single_eq, properties_of]
 def Arith.propertiesOf (op : Arith) : Type :=
 match op with
+| .addf | .mulf => Option Attribute
 | .constant => ArithConstantProperties
 | .addi => ArithIntegerOverflowFlagsProperties
 | .subi => ArithIntegerOverflowFlagsProperties
@@ -75,6 +78,7 @@ def Arith.fromAttrDict
     (op : Arith) (attrDict : Std.HashMap ByteArray Attribute) :
     Except String (Arith.propertiesOf op) := by
   cases op
+  case addf | mulf => exact .ok attrDict["fastmath".toUTF8]?
   case constant => exact ArithConstantProperties.fromAttrDict attrDict
   case addi | subi | muli | shli | trunci =>
     exact ArithIntegerOverflowFlagsProperties.fromAttrDict attrDict
@@ -90,6 +94,9 @@ def Arith.toAttrDict
     (op : Arith) (props : Arith.propertiesOf op) :
     Std.HashMap ByteArray Attribute :=
   match op with
+  | .addf | .mulf => match props with
+    | some flags => .ofList [("fastmath".toUTF8, flags)]
+    | none => {}
   | .constant =>
     let value : Attribute := match props with
       | .int attr => .integerAttr attr
@@ -139,7 +146,7 @@ def Arith.propagatesPoison : Arith → Bool
   | .muli | .ori | .remsi | .remui | .shli | .shrsi | .shrui | .subi
   | .trunci | .xori | .addui_extended | .subui_extended
   | .mulsi_extended | .mului_extended => true
-  | .constant | .select => false
+  | .constant | .select | .addf | .mulf => false
 
 @[single_eq]
 def Arith.tryFold (op : Arith) (_properties : Arith.propertiesOf op)
@@ -211,9 +218,20 @@ def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect Op
     (opType : Arith) (op : OperationPtr) (ctx : WfIRContext OpInfo)
     (opIn : op.InBounds ctx.raw) : Except String PUnit := do
   match opType with
+  | .addf | .mulf => do
+    op.verifyPlainOpCounts ctx opIn 2 1
+    let type ← op.verifyOperandTypesMatch ctx 0 1 "expected matching floating-point operands"
+    type.verifyFloatType "expected a scalar floating-point type"
+    op.verifyResultTypeMatches ctx type "floating-point result must match the operands"
   | .addi | .andi | .ceildivsi | .ceildivui | .divsi | .divui | .floordivsi
   | .maxsi | .maxui | .minsi | .minui | .muli | .ori | .remsi | .remui
   | .shli | .shrsi | .shrui | .subi | .xori => do
+    if opType == .addi && (op.getResultTypes! ctx.raw)[0]?.any (·.isa IndexType) then
+      op.verifyPlainOpCounts ctx opIn 2 1
+      ((op.getOperand! ctx.raw 0).getType! ctx.raw).verifyIndexType
+        "arith.addi expects operand 0 to have index type"
+      return ← ((op.getOperand! ctx.raw 1).getType! ctx.raw).verifyIndexType
+        "arith.addi expects operand 1 to have index type"
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyIntegerBinop ctx opIn
     pure ()
@@ -259,6 +277,7 @@ def Arith.interpretOp' (opType : Veir.Arith) (properties : propertiesOf opType)
     (resultTypes : Array TypeAttr) (operands : Array RuntimeValue) (_blockOperands : Array BlockPtr)
     : Interp ((Array RuntimeValue) × Option ControlFlowAction) :=
   match opType with
+  | .addf | .mulf => none
   | .constant => do
     let some resType := resultTypes[0]? | none
     match resType.val, properties with
