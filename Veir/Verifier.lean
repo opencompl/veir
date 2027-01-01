@@ -704,9 +704,21 @@ theorem OperationPtr.Verified.llvm_lshr {op : OperationPtr} {opInBounds}
   simp [← getOpType!_eq_getOpType, opType]
 
 theorem OperationPtr.Verified.arith_addi {op : OperationPtr} {opInBounds}
-    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi) :
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi)
+    (hIndex : op.getResultTypes! ctx.raw ≠ #[.of IndexType ⟨⟩]) :
     op.IsVerifiedIntegerBinop ctx := OperationPtr.Verified.integerBinop opVerify <| by
-  simp [← getOpType!_eq_getOpType, opType]
+  simp [← getOpType!_eq_getOpType, opType, hIndex]
+
+/-- Index addition has two index operands and one index result. -/
+theorem OperationPtr.Verified.arith_addi_index {op : OperationPtr} {opInBounds}
+    (opVerify : op.Verified ctx opInBounds) (opType : op.getOpType! ctx.raw = .arith .addi)
+    (hIndex : op.getResultTypes! ctx.raw = #[.of IndexType ⟨⟩]) :
+    op.getOperandTypes! ctx.raw = #[.of IndexType ⟨⟩, .of IndexType ⟨⟩] ∧
+    op.getResultTypes! ctx.raw = #[.of IndexType ⟨⟩] := by
+  refine ⟨?_, hIndex⟩
+  simp [Verified, ← getOpType!_eq_getOpType, opType, hIndex, bind, Except.bind,
+    throw, throwThe, MonadExceptOf.throw, pure, Except.pure] at opVerify
+  grind
 
 /-- The operand and result types of a verified `arith.addui_extended`: both operands and the sum
 share one integer type, and the carry is `i1`. -/

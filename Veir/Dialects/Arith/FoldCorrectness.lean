@@ -38,8 +38,19 @@ variable {ctx : WfIRContext OpCode} {op : OperationPtr}
 /-- The verified arithmetic add-zero entry, including arbitrary overflow flags and poison inputs. -/
 theorem Arith.tryFold_addi_correct (opType : op.getOpType! ctx.raw = .arith .addi) :
     FoldTable.CorrectAt ctx op := .of_verified fun _ verified => by
-  obtain ⟨type, hOperands, hResults⟩ := (verified.arith_addi opType).types
-  apply FoldTable.correctAt_int_rhs hOperands (fun width => .val (0#width))
+  have types : ∃ (type : TypeAttr) (bitwidth : Nat),
+      op.getOperandTypes! ctx.raw = #[type, type] ∧
+      op.getResultTypes! ctx.raw = #[type] ∧
+      ∀ value : RuntimeValue, value.Conforms type ↔ ∃ v, value = .int bitwidth v := by
+    by_cases hIndex : op.getResultTypes! ctx.raw = #[.of IndexType ⟨⟩]
+    · obtain ⟨hOperands, hResults⟩ := verified.arith_addi_index opType hIndex
+      exact ⟨.of IndexType ⟨⟩, IndexType.bitwidth, hOperands, hResults,
+        fun _ => RuntimeValue.Conforms.indexType⟩
+    · obtain ⟨type, hOperands, hResults⟩ := (verified.arith_addi opType hIndex).types
+      exact ⟨.of IntegerType type, type.bitwidth, hOperands, hResults,
+        fun _ => RuntimeValue.Conforms.integerType⟩
+  obtain ⟨type, bitwidth, hOperands, hResults, conforms⟩ := types
+  apply FoldTable.correctAt_int_rhs hOperands conforms (fun width => .val (0#width))
     (decisions := #[.useOperand 0])
     (fun _ _ h => arith_addi_lookup (opType ▸ h))
   · grind [FoldDecision.HasType]
@@ -54,7 +65,8 @@ theorem Arith.tryFold_addui_extended_correct
     (opType : op.getOpType! ctx.raw = .arith .addui_extended) :
     FoldTable.CorrectAt ctx op := .of_verified fun _ verified => by
   obtain ⟨type, carry, hCarry, hOperands, hResults⟩ := verified.arith_addui_extended opType
-  apply FoldTable.correctAt_int_rhs hOperands (fun width => .val (0#width))
+  apply FoldTable.correctAt_int_rhs hOperands (fun _ => RuntimeValue.Conforms.integerType)
+    (fun width => .val (0#width))
     (decisions := #[.useOperand 0, .useConstant (.int 1 (.val 0))])
     (fun _ _ h => arith_addui_extended_lookup (opType ▸ h))
   · grind [FoldDecision.HasType]

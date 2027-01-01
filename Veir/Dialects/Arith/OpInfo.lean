@@ -214,6 +214,11 @@ def Arith.verifyLocalInvariants {OpInfo : Type} [IsOpCode OpInfo] [HasDialect Op
   | .addi | .andi | .ceildivsi | .ceildivui | .divsi | .divui | .floordivsi
   | .maxsi | .maxui | .minsi | .minui | .muli | .ori | .remsi | .remui
   | .shli | .shrsi | .shrui | .subi | .xori => do
+    if opType = .addi ∧ op.getResultTypes! ctx.raw = #[.of IndexType ⟨⟩] then
+      op.verifyPlainOpCounts ctx opIn 2 1
+      unless op.getOperandTypes! ctx.raw = #[.of IndexType ⟨⟩, .of IndexType ⟨⟩] do
+        throw "arith.addi expects two index operands"
+      return ()
     op.checkIsNonNullIntegerType ctx opIn
     op.verifyIntegerBinop ctx opIn
     pure ()
